@@ -20,3 +20,14 @@ func TestWallClock(t *testing.T) {
 		})
 	})
 }
+
+func TestOuterCleanupWallClock(outer *testing.T) {
+	synctest.Test(outer, func(inner *testing.T) {
+		inner.Cleanup(func() {
+			_ = time.Now()
+		})
+		outer.Cleanup(func() {
+			_ = time.Now() // want "time.Now in non-synctest test"
+		})
+	})
+}

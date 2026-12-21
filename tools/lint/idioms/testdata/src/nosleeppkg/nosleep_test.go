@@ -49,3 +49,30 @@ func TestReal(t *testing.T) {
 	//idioms:allow nosleep: deliberate simulated delay
 	time.Sleep(time.Millisecond)
 }
+
+func bubbleCleanupHelper(tb testing.TB) {
+	tb.Cleanup(func() { time.Sleep(time.Second) })
+}
+
+func outerCleanupHelper(tb testing.TB) {
+	tb.Cleanup(func() {
+		time.Sleep(time.Second) // want "time.Sleep outside a testing/synctest bubble"
+	})
+}
+
+func sharedCleanupHelper() {
+	time.Sleep(time.Second) // want "time.Sleep outside a testing/synctest bubble"
+}
+
+func TestOuterCleanup(outer *testing.T) {
+	synctest.Test(outer, func(inner *testing.T) {
+		inner.Cleanup(func() { time.Sleep(time.Second) })
+		outer.Cleanup(func() {
+			time.Sleep(time.Second) // want "time.Sleep outside a testing/synctest bubble"
+		})
+		bubbleCleanupHelper(inner)
+		outerCleanupHelper(outer)
+		outer.Cleanup(sharedCleanupHelper)
+		sharedCleanupHelper()
+	})
+}

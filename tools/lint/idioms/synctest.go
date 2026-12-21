@@ -21,25 +21,42 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 	}
 
 	type funcMeta struct {
-		node         ast.Node // *ast.FuncDecl or *ast.FuncLit
-		obj          *types.Func
-		isRootBubble bool
-		isEntry      bool
-		callsWait    bool
-		callees      []*types.Func
-		callLits     []*ast.FuncLit
+		node          ast.Node // *ast.FuncDecl or *ast.FuncLit
+		obj           *types.Func
+		isRootBubble  bool
+		isEntry       bool
+		callsWait     bool
+		callees       []*types.Func
+		callLits      []*ast.FuncLit
+		outerCallees  []*types.Func
+		outerCallLits []*ast.FuncLit
+	}
+
+	type varAssign struct {
+		lhs *types.Var
+		rhs *types.Var
 	}
 
 	var metas []*funcMeta
 	byObj := map[*types.Func]*funcMeta{}
 	byNode := map[ast.Node]*funcMeta{}
 	localLit := map[*types.Var][]*ast.FuncLit{}
+	funcDecls := map[*types.Func]*ast.FuncDecl{}
+	localCalls := map[*types.Func][]*ast.CallExpr{}
+	var varAssigns []varAssign
+	var runCalls []*ast.CallExpr
+	var synctestTestCBs []ast.Expr
 	bubbleArgVars := map[*types.Var]bool{}
 
-	// First pass: map local variables to assigned FuncLits and find synctest.Test/Run roots.
+	// First pass: map local variables to assigned FuncLits/vars, collect local func decls/calls,
+	// testing.Run calls, and synctest.Test/Run roots.
 	for _, f := range pass.Files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch x := n.(type) {
+			case *ast.FuncDecl:
+				if obj, ok := pass.TypesInfo.Defs[x.Name].(*types.Func); ok {
+					funcDecls[obj] = x
+				}
 			case *ast.AssignStmt:
 				for i, lhs := range x.Lhs {
 					if i >= len(x.Rhs) {
@@ -53,8 +70,13 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 					if !ok {
 						continue
 					}
-					if lit, ok := x.Rhs[i].(*ast.FuncLit); ok {
-						localLit[v] = append(localLit[v], lit)
+					switch rhs := x.Rhs[i].(type) {
+					case *ast.FuncLit:
+						localLit[v] = append(localLit[v], rhs)
+					case *ast.Ident:
+						if rv, ok := pass.TypesInfo.Uses[rhs].(*types.Var); ok {
+							varAssigns = append(varAssigns, varAssign{lhs: v, rhs: rv})
+						}
 					}
 				}
 			case *ast.ValueSpec:
@@ -66,8 +88,13 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 					if !ok {
 						continue
 					}
-					if lit, ok := x.Values[i].(*ast.FuncLit); ok {
-						localLit[v] = append(localLit[v], lit)
+					switch rhs := x.Values[i].(type) {
+					case *ast.FuncLit:
+						localLit[v] = append(localLit[v], rhs)
+					case *ast.Ident:
+						if rv, ok := pass.TypesInfo.Uses[rhs].(*types.Var); ok {
+							varAssigns = append(varAssigns, varAssign{lhs: v, rhs: rv})
+						}
 					}
 				}
 			case *ast.CallExpr:
@@ -84,6 +111,15 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 							info.bubbleFuncs[fn] = true
 						}
 					}
+					if isSynctestTest(pass, x) {
+						synctestTestCBs = append(synctestTestCBs, arg)
+					}
+				}
+				if isTestingRunCall(pass, x) && len(x.Args) > 0 {
+					runCalls = append(runCalls, x)
+				}
+				if fn := calledLocalFunc(pass, x); fn != nil {
+					localCalls[fn] = append(localCalls[fn], x)
 				}
 			}
 			return true
@@ -93,6 +129,93 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 	for v := range bubbleArgVars {
 		for _, lit := range localLit[v] {
 			info.bubbleNodes[lit] = true
+		}
+	}
+
+	// Track *testing.T / testing.TB variables that originate inside synctest.Test callbacks so
+	// outer.Cleanup(...) called from inside a bubble is not treated as bubble code.
+	bubbleTestVars := map[*types.Var]bool{}
+	seedFirstParam := func(cb ast.Expr) {
+		switch a := cb.(type) {
+		case *ast.FuncLit:
+			if pv := firstParamVar(pass, a.Type); pv != nil {
+				bubbleTestVars[pv] = true
+			}
+		case *ast.Ident:
+			if v, ok := pass.TypesInfo.Uses[a].(*types.Var); ok {
+				for _, lit := range localLit[v] {
+					if pv := firstParamVar(pass, lit.Type); pv != nil {
+						bubbleTestVars[pv] = true
+					}
+				}
+			}
+			if fn, ok := pass.TypesInfo.Uses[a].(*types.Func); ok && fn.Pkg() == pass.Pkg {
+				if decl := funcDecls[fn]; decl != nil {
+					if pv := firstParamVar(pass, decl.Type); pv != nil {
+						bubbleTestVars[pv] = true
+					}
+				}
+			}
+		}
+	}
+	for _, cb := range synctestTestCBs {
+		seedFirstParam(cb)
+	}
+
+	changed := true
+	for changed {
+		changed = false
+		for _, asgn := range varAssigns {
+			if bubbleTestVars[asgn.rhs] && !bubbleTestVars[asgn.lhs] {
+				bubbleTestVars[asgn.lhs] = true
+				changed = true
+			}
+		}
+		for _, rc := range runCalls {
+			if !isBubbleTestReceiver(pass, rc, bubbleTestVars) {
+				continue
+			}
+			before := len(bubbleTestVars)
+			seedFirstParam(rc.Args[len(rc.Args)-1])
+			if len(bubbleTestVars) > before {
+				changed = true
+			}
+		}
+		for fn, decl := range funcDecls {
+			if decl.Name.IsExported() || decl.Type.Params == nil {
+				continue
+			}
+			sites := localCalls[fn]
+			if len(sites) == 0 {
+				continue
+			}
+			params := flattenParamVars(pass, decl.Type.Params)
+			for i, pv := range params {
+				if pv == nil || bubbleTestVars[pv] {
+					continue
+				}
+				allBubble := true
+				for _, site := range sites {
+					if i >= len(site.Args) {
+						allBubble = false
+						break
+					}
+					id, ok := site.Args[i].(*ast.Ident)
+					if !ok {
+						allBubble = false
+						break
+					}
+					av, ok := pass.TypesInfo.Uses[id].(*types.Var)
+					if !ok || !bubbleTestVars[av] {
+						allBubble = false
+						break
+					}
+				}
+				if allBubble {
+					bubbleTestVars[pv] = true
+					changed = true
+				}
+			}
 		}
 	}
 
@@ -141,24 +264,17 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 					}
 					return false
 				}
-				// t.Cleanup, wg.Go, and AfterFunc run in the caller's bubble (testing/synctest.Test runs T.Cleanup
-				// inside the bubble). Following t.Run also propagates non-bubble context to shared helpers.
-				if isSameContextCallbackCall(pass, x) && len(x.Args) > 0 {
-					switch a := x.Args[len(x.Args)-1].(type) {
-					case *ast.FuncLit:
-						m.callLits = append(m.callLits, a)
-					case *ast.Ident:
-						if v, ok := pass.TypesInfo.Uses[a].(*types.Var); ok {
-							m.callLits = append(m.callLits, localLit[v]...)
-						}
-						if fn, ok := pass.TypesInfo.Uses[a].(*types.Func); ok && fn.Pkg() == pass.Pkg {
-							m.callees = append(m.callees, fn)
-						}
-					case *ast.SelectorExpr:
-						if fn, ok := pass.TypesInfo.Uses[a.Sel].(*types.Func); ok && fn.Pkg() == pass.Pkg {
-							m.callees = append(m.callees, fn)
-						}
+				// testing.Cleanup/Run only run inside the bubble when registered on a bubble-owned *testing.T/TB;
+				// otherwise the callback runs outside (e.g. outer.Cleanup inside synctest.Test).
+				if isTestingCallbackCall(pass, x) && len(x.Args) > 0 {
+					arg := x.Args[len(x.Args)-1]
+					if isBubbleTestReceiver(pass, x, bubbleTestVars) {
+						recordCallback(pass, arg, localLit, &m.callLits, &m.callees)
+					} else {
+						recordCallback(pass, arg, localLit, &m.outerCallLits, &m.outerCallees)
 					}
+				} else if isGoroutineCallbackCall(pass, x) && len(x.Args) > 0 {
+					recordCallback(pass, x.Args[len(x.Args)-1], localLit, &m.callLits, &m.callees)
 				}
 				if lit, ok := x.Fun.(*ast.FuncLit); ok {
 					m.callLits = append(m.callLits, lit)
@@ -196,7 +312,7 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 		})
 	}
 
-	// Mark direct bubble roots and functions calling synctest.Wait().
+	// Mark direct bubble roots, functions calling synctest.Wait(), and callbacks registered on non-bubble tests.
 	inBubble := map[*funcMeta]bool{}
 	outside := map[*funcMeta]bool{}
 	for _, m := range metas {
@@ -205,6 +321,16 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 		}
 		if m.isEntry && !m.isRootBubble && !m.callsWait {
 			outside[m] = true
+		}
+		for _, fn := range m.outerCallees {
+			if target := byObj[fn]; target != nil {
+				outside[target] = true
+			}
+		}
+		for _, lit := range m.outerCallLits {
+			if target := byNode[lit]; target != nil {
+				outside[target] = true
+			}
 		}
 	}
 
@@ -278,20 +404,97 @@ func isSynctestWait(pass *analysis.Pass, call *ast.CallExpr) bool {
 	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "testing/synctest" && fn.Name() == "Wait"
 }
 
-func isSameContextCallbackCall(pass *analysis.Pass, call *ast.CallExpr) bool {
+func isSynctestTest(pass *analysis.Pass, call *ast.CallExpr) bool {
+	fn := calledFunc(pass, call)
+	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "testing/synctest" && fn.Name() == "Test"
+}
+
+func isTestingRunCall(pass *analysis.Pass, call *ast.CallExpr) bool {
+	fn := calledFunc(pass, call)
+	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "testing" && fn.Name() == "Run"
+}
+
+func isTestingCallbackCall(pass *analysis.Pass, call *ast.CallExpr) bool {
+	fn := calledFunc(pass, call)
+	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "testing" &&
+		(fn.Name() == "Run" || fn.Name() == "Cleanup")
+}
+
+func isGoroutineCallbackCall(pass *analysis.Pass, call *ast.CallExpr) bool {
 	fn := calledFunc(pass, call)
 	if fn == nil || fn.Pkg() == nil {
 		return false
 	}
 	switch fn.Pkg().Path() {
-	case "testing":
-		return fn.Name() == "Run" || fn.Name() == "Cleanup"
 	case "sync":
 		return fn.Name() == "Go"
 	case "context", "time":
 		return fn.Name() == "AfterFunc"
 	default:
 		return false
+	}
+}
+
+func isBubbleTestReceiver(pass *analysis.Pass, call *ast.CallExpr, bubbleTestVars map[*types.Var]bool) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, ok := pass.TypesInfo.Uses[id].(*types.Var)
+	return ok && bubbleTestVars[v]
+}
+
+func firstParamVar(pass *analysis.Pass, ft *ast.FuncType) *types.Var {
+	if ft == nil || ft.Params == nil || len(ft.Params.List) == 0 || len(ft.Params.List[0].Names) == 0 {
+		return nil
+	}
+	v, _ := pass.TypesInfo.Defs[ft.Params.List[0].Names[0]].(*types.Var)
+	return v
+}
+
+func flattenParamVars(pass *analysis.Pass, fields *ast.FieldList) []*types.Var {
+	var out []*types.Var
+	for _, field := range fields.List {
+		if _, isVariadic := field.Type.(*ast.Ellipsis); isVariadic {
+			break
+		}
+		if len(field.Names) == 0 {
+			out = append(out, nil)
+			continue
+		}
+		for _, name := range field.Names {
+			v, _ := pass.TypesInfo.Defs[name].(*types.Var)
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func recordCallback(
+	pass *analysis.Pass,
+	arg ast.Expr,
+	localLit map[*types.Var][]*ast.FuncLit,
+	lits *[]*ast.FuncLit,
+	callees *[]*types.Func,
+) {
+	switch a := arg.(type) {
+	case *ast.FuncLit:
+		*lits = append(*lits, a)
+	case *ast.Ident:
+		if v, ok := pass.TypesInfo.Uses[a].(*types.Var); ok {
+			*lits = append(*lits, localLit[v]...)
+		}
+		if fn, ok := pass.TypesInfo.Uses[a].(*types.Func); ok && fn.Pkg() == pass.Pkg {
+			*callees = append(*callees, fn)
+		}
+	case *ast.SelectorExpr:
+		if fn, ok := pass.TypesInfo.Uses[a.Sel].(*types.Func); ok && fn.Pkg() == pass.Pkg {
+			*callees = append(*callees, fn)
+		}
 	}
 }
 
