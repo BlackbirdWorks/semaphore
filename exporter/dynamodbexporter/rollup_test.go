@@ -298,6 +298,7 @@ func (f *failingWrites) BatchWriteItem(
 ) (*dynamodb.BatchWriteItemOutput, error) {
 	for _, requests := range input.RequestItems {
 		for _, request := range requests {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			sortKey, _ := request.PutRequest.Item["sk"].(*types.AttributeValueMemberS)
 			if f.fail.Load() && sortKey != nil &&
 				sortKey.Value == dynamoschema.AggShardSK(dynamoschema.Shard(f.flag), 0) {
@@ -332,6 +333,7 @@ func TestRollUp_FailedShardLeavesNoMarker(t *testing.T) {
 		count := 0
 
 		for _, held := range w.table.Items(eastRegion) {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			if sortKey, _ := held["sk"].(*types.AttributeValueMemberS); sortKey != nil &&
 				sortKey.Value == dynamoschema.MarkerSK {
 				count++

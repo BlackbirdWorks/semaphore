@@ -3,7 +3,7 @@ package segmentruntime
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -214,7 +214,7 @@ func defIdentity(def *flagspec.SegmentDefinition, lookupLayout segment.Layout) s
 		}
 	}
 
-	data, err := jsonv2.Marshal(&same, jsonkit.Wire())
+	data, err := json.Marshal(&same, jsonkit.Wire())
 	if err != nil {
 		return def.Name // cannot happen for this struct: the name makes it a different identity
 	}
@@ -1247,11 +1247,12 @@ func connectionFailing(bindings []*segBinding) bool {
 
 // repeats tells whether err has the text of the failure noted last; if not, it notes err.
 func (n *failureNote) repeats(err error) bool {
-	if err.Error() == n.text {
+	text := err.Error()
+	if text == n.text {
 		return true
 	}
 
-	n.text = err.Error()
+	n.text = text
 
 	return false
 }

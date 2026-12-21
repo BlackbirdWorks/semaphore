@@ -142,6 +142,7 @@ func TestStreamLimiter(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stream", nil)
 
 			func() {
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = recover() }()
 
 				wrapped.ServeHTTP(rec, req)

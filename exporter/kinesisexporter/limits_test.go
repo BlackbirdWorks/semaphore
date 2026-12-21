@@ -3,7 +3,7 @@ package kinesisexporter_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -63,12 +63,12 @@ func eventOfSize(t *testing.T, size int) *exporter.FeatureEvent {
 		Metadata:     nil,
 	}
 
-	raw, err := jsonv2.Marshal(evt, jsonkit.Wire())
+	raw, err := json.Marshal(evt, jsonkit.Wire())
 	require.NoError(t, err)
 
 	evt.Value = strings.Repeat("x", size-len(raw))
 
-	raw, err = jsonv2.Marshal(evt, jsonkit.Wire())
+	raw, err = json.Marshal(evt, jsonkit.Wire())
 	require.NoError(t, err)
 	require.Len(t, raw, size)
 

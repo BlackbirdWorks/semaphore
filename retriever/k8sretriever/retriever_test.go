@@ -1,7 +1,7 @@
 package k8sretriever_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -57,7 +57,7 @@ func apiServer(tb testing.TB) *httptest.Server {
 		writer.Header().Set("Content-Type", "application/json")
 
 		if req.URL.Path == "/api/v1/namespaces/"+namespace+"/configmaps/"+configMapOne {
-			assert.NoError(tb, jsonv2.MarshalWrite(writer, map[string]any{
+			assert.NoError(tb, json.MarshalWrite(writer, map[string]any{
 				"apiVersion": "v1", "kind": "ConfigMap",
 				"metadata": map[string]string{"name": configMapOne, "namespace": namespace},
 				"data":     map[string]string{valid: expectedContent},
@@ -67,7 +67,7 @@ func apiServer(tb testing.TB) *httptest.Server {
 		}
 
 		writer.WriteHeader(http.StatusNotFound)
-		assert.NoError(tb, jsonv2.MarshalWrite(writer, map[string]any{
+		assert.NoError(tb, json.MarshalWrite(writer, map[string]any{
 			"apiVersion": "v1",
 			"kind":       "Status",
 			"status":     "Failure",

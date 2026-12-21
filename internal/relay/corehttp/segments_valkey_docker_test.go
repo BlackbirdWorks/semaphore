@@ -161,6 +161,7 @@ func newOutage(tb testing.TB, target string) *outage {
 
 	out.wg.Go(out.accept)
 	tb.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		out.setDown(true)
@@ -193,6 +194,7 @@ func (o *outage) setDown(down bool) {
 
 	if down {
 		for conn := range o.conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	}
@@ -207,9 +209,11 @@ func (o *outage) accept() {
 
 		upstream, err := (&net.Dialer{Timeout: time.Second}).DialContext(context.Background(), "tcp", o.target)
 		if err != nil || !o.track(client) || !o.track(upstream) {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = client.Close()
 
 			if upstream != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = upstream.Close()
 			}
 
@@ -217,11 +221,15 @@ func (o *outage) accept() {
 		}
 
 		o.wg.Go(func() {
+			//nolint:errcheck // best-effort proxy copy in test helper
 			_, _ = io.Copy(upstream, client)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = upstream.Close()
 		})
 		o.wg.Go(func() {
+			//nolint:errcheck // best-effort proxy copy in test helper
 			_, _ = io.Copy(client, upstream)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = client.Close()
 		})
 	}
@@ -883,8 +891,10 @@ func aclDenied(ctx context.Context, store *valkeyStore) []string {
 	denied := make([]string, 0, len(entries))
 
 	for i := range entries {
+		//nolint:errcheck // test asserts parsed stream entry fields directly
 		fields, _ := entries[i].AsMap()
 		object := fields["object"]
+		//nolint:errcheck // test asserts parsed stream entry fields directly
 		text, _ := object.ToString()
 		denied = append(denied, text)
 	}
@@ -909,9 +919,12 @@ func logACLDenials(t *testing.T, store *valkeyStore) {
 	t.Logf("ACL LOG has %d entries", len(entries))
 
 	for i := range entries {
+		//nolint:errcheck // test asserts parsed stream entry fields directly
 		fields, _ := entries[i].AsMap()
 		object, user := fields["object"], fields["username"]
+		//nolint:errcheck // test asserts parsed stream entry fields directly
 		objectText, _ := object.ToString()
+		//nolint:errcheck // test asserts parsed stream entry fields directly
 		userText, _ := user.ToString()
 		t.Logf("denied for %s: %s", userText, objectText)
 	}

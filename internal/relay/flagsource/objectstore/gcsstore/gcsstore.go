@@ -2,7 +2,7 @@ package gcsstore
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -255,7 +255,7 @@ func checkGoogleEnvironment(getenv func(string) string, endpoint string) error {
 func checkServiceAccountKey(doc string) error {
 	var key map[string]any
 
-	if jsonv2.Unmarshal([]byte(doc), &key, jsonkit.Lenient()) != nil || key["type"] != "service_account" {
+	if json.Unmarshal([]byte(doc), &key, jsonkit.Lenient()) != nil || key["type"] != "service_account" {
 		return fmt.Errorf("%w: the credentials are not a service account key file", objectstore.ErrInvalidConfig)
 	}
 
@@ -295,6 +295,8 @@ func loopbackHost(host string) bool {
 }
 
 // Format implements [fmt.Formatter]: every verb prints the bucket and nothing of the setting.
+//
+//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 func (s *Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("GCSStore{" + s.name + "}")) }
 
 // transportOf returns cfg.RoundTripper when supplied, or builds a new transport from Endpoint and Client.
@@ -359,6 +361,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, classifyGCS(ctx, err, conditional)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = reader.Close() }()
 
 	gen := reader.Attrs.Generation
@@ -429,7 +432,7 @@ func missingBucket(apiErr *googleapi.Error) bool {
 		} `json:"error"`
 	}
 
-	if jsonv2.Unmarshal([]byte(apiErr.Body), &doc, jsonkit.Lenient()) == nil && doc.Error.Message != "" {
+	if json.Unmarshal([]byte(apiErr.Body), &doc, jsonkit.Lenient()) == nil && doc.Error.Message != "" {
 		message = doc.Error.Message
 	}
 

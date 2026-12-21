@@ -146,6 +146,7 @@ func TestWebsocketJoinInterleavings(t *testing.T) {
 			limiter := stream.NewLimiter()
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true), stream.WithLimiter(limiter))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			client := dial(t)
@@ -207,6 +208,7 @@ func TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conn := newMockConn()
@@ -232,6 +234,8 @@ func TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline(t *testing.T) {
 // read collects the frames of the socket, from the start: a socket that is not read fills its queue and is closed.
 func (h *hammer) read(i int, lastFrame string) {
 	for {
+		//idioms:allow wallclock: socket deadline uses Go runtime poller clock
+		//nolint:errcheck // best-effort socket deadline update
 		_ = h.conns[i].client.SetReadDeadline(time.Now().Add(anonBound))
 
 		_, data, err := h.conns[i].client.ReadMessage()
@@ -302,6 +306,7 @@ func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	rig := &hammer{
@@ -357,6 +362,7 @@ func TestWebsocketHeldConnectionWithAFullQueueIsClosed(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conn := newMockConn()
@@ -379,6 +385,7 @@ func TestWebsocketWaitForCleanup(t *testing.T) {
 
 	require.Error(t, svc.WaitForCleanup(endedContext()), "the service is open")
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = svc.Close(context.Background())
 
 	require.NoError(t, svc.WaitForCleanup(boundedContext(t, anonBound)))
@@ -391,6 +398,7 @@ func TestWebsocketBaselineDropsTheOlderMessagesAtOnce(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conn := newMockConn()

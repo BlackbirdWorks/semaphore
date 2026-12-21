@@ -51,12 +51,14 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, execute Runner) int {
 	opts, err := ParseCommandLine(args)
 	if err != nil {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintf(stderr, "soak: %v\n\n%s", err, UsageText())
 
 		return exitUsage
 	}
 
 	if opts.Help {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprint(stdout, UsageText())
 
 		return 0
@@ -67,6 +69,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, execute R
 	if opts.CPUProfile != "" {
 		stop, startCPUProfileErr := startCPUProfile(opts.CPUProfile)
 		if startCPUProfileErr != nil {
+			//nolint:errcheck // best-effort CLI/report output write
 			_, _ = fmt.Fprintln(stderr, "error:", startCPUProfileErr)
 
 			return exitUsage
@@ -81,6 +84,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, execute R
 
 	target, err := newTarget(ctx, &opts, workers)
 	if err != nil {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintln(stderr, "error:", err)
 
 		return exitUsage
@@ -92,6 +96,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, execute R
 		name += " endpoint=" + opts.Endpoint + " protocol=" + opts.Protocol
 	}
 
+	//nolint:errcheck // best-effort CLI/report output write
 	_, _ = fmt.Fprintf(stdout, "# %s GOMAXPROCS=%d %s duration=%s\n",
 		name, runtime.GOMAXPROCS(0), runtime.Version(), opts.Duration)
 
@@ -100,6 +105,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, execute R
 		WarmupIntervals: opts.Warmup,
 	}, stdout)
 	if ctx.Err() != nil {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintln(stderr, "interrupted: no verdict")
 
 		return exitInterrupted
@@ -166,6 +172,7 @@ func startCPUProfile(path string) (func(), error) {
 
 	startCPUProfileErr := pprof.StartCPUProfile(file)
 	if startCPUProfileErr != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = file.Close()
 
 		return nil, fmt.Errorf("start CPU profile: %w", startCPUProfileErr)
@@ -174,6 +181,7 @@ func startCPUProfile(path string) (func(), error) {
 	return func() {
 		pprof.StopCPUProfile()
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = file.Close()
 	}, nil
 }

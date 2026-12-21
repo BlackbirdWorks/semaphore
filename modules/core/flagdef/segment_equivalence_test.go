@@ -1,7 +1,7 @@
 package flagdef_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -103,7 +103,7 @@ func TestSegmentRuleIsEquivalentToTheListOfItsMembers(t *testing.T) {
 		keys = append(keys, fmt.Sprintf("user-%04d", rng.IntN(4000)))
 	}
 
-	quoted, err := jsonv2.Marshal(members, jsonkit.Wire())
+	quoted, err := json.Marshal(members, jsonkit.Wire())
 	require.NoError(t, err)
 
 	queries := map[string][2]string{

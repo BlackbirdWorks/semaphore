@@ -2,7 +2,7 @@ package relayapp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	metricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
-	tracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	collectorpb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 	"google.golang.org/protobuf/proto"
 
@@ -123,7 +123,7 @@ func TestRun_OpenTelemetryFromTheStandardVariables(t *testing.T) {
 	require.NotEmpty(t, traces, "no span reached "+tracesPath)
 	assert.Equal(t, protobufType, traces[0].contentType)
 
-	var spans tracepb.ExportTraceServiceRequest
+	var spans collectorpb.ExportTraceServiceRequest
 
 	require.NoError(t, proto.Unmarshal(traces[0].body, &spans))
 	require.NotEmpty(t, spans.GetResourceSpans())
@@ -158,6 +158,7 @@ func TestRun_OpenTelemetryFromTheStandardVariables(t *testing.T) {
 
 // text is the string of a JSON value, empty for a value that is left out.
 func text(value any) string {
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	out, _ := value.(string)
 
 	return out
@@ -170,7 +171,7 @@ func logLine(t *testing.T, logs, msg string) map[string]any {
 	for row := range strings.SplitSeq(logs, "\n") {
 		var line map[string]any
 
-		if jsonv2.Unmarshal([]byte(row), &line, jsonkit.Lenient()) == nil && line["msg"] == msg {
+		if json.Unmarshal([]byte(row), &line, jsonkit.Lenient()) == nil && line["msg"] == msg {
 			return line
 		}
 	}
@@ -228,6 +229,7 @@ func TestRun_OpenTelemetryInfoIsTheStartLine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				//nolint:errcheck // drains response body for connection reuse in test
 				_, _ = io.Copy(io.Discard, r.Body)
 
 				w.WriteHeader(http.StatusOK)
@@ -252,7 +254,7 @@ func TestRun_OpenTelemetryInfoIsTheStartLine(t *testing.T) {
 				OpenTelemetry map[string]any `json:"openTelemetry"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 			require.NotNil(t, info.OpenTelemetry)
 
 			line := logLine(t, rig.stdout.String()+rig.stderr.String(), "OpenTelemetry")
@@ -285,6 +287,7 @@ func TestRun_OpenTelemetryHungCollectorDoesNotBlockTheStop(t *testing.T) {
 	release := make(chan struct{})
 
 	collector := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, r.Body)
 
 		select {
@@ -379,7 +382,7 @@ func TestRun_OpenTelemetryStopsAfterTheCore(t *testing.T) {
 			continue
 		}
 
-		var request tracepb.ExportTraceServiceRequest
+		var request collectorpb.ExportTraceServiceRequest
 
 		require.NoError(t, proto.Unmarshal(got.body, &request))
 
@@ -417,6 +420,7 @@ func TestRun_OpenTelemetryNeverBlocksTheRequests(t *testing.T) {
 			}
 		}
 
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, r.Body)
 
 		select {

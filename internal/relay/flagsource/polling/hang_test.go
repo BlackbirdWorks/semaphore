@@ -117,6 +117,7 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 	case hangSlow:
 		obj, err := h.memStore.Get(ctx, req)
 
+		//idioms:allow nosleep: fake store delay runs inside synctest bubbles
 		time.Sleep(delay)
 
 		return obj, err
@@ -156,6 +157,7 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 
 // List is the listing of the memory store, after listDelay.
 func (h *hangStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	//idioms:allow nosleep: fake store list delay runs inside synctest bubbles
 	time.Sleep(h.listDelay)
 
 	return h.memStore.List(ctx, req)

@@ -30,6 +30,7 @@ func BenchmarkRedactURLError(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_ = urlredact.RedactURLError(tt.err)
 			}
 		})

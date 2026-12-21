@@ -55,7 +55,9 @@ func Write(path string, data []byte, perm fs.FileMode) (err error) {
 
 	defer func() {
 		if err != nil {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = tmp.Close()
+			//nolint:errcheck // best-effort temp file/directory cleanup
 			_ = os.Remove(tmp.Name())
 		}
 	}()
@@ -210,6 +212,7 @@ func removeStale(fresh *os.File, dir, base string) {
 			continue
 		}
 
+		//nolint:errcheck // best-effort temp file/directory cleanup
 		_ = os.Remove(filepath.Join(dir, entry.Name()))
 	}
 }

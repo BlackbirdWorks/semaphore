@@ -22,6 +22,7 @@ func failures(svc *flagdef.Service, logs *lockedLog, count int) []string {
 	user := ffcontext.NewEvaluationContextBuilder("u").AddCustom("tier", "gold").Build()
 
 	for range count {
+		//nolint:errcheck // test checks evaluation result, determinism, or logged failure
 		_, _ = rule.Evaluate(svc, "u", atFixedNow(user), "flag-under-test", false)
 	}
 

@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http"
@@ -165,11 +165,14 @@ func (u *usageRig) receive(tb testing.TB, count int) map[string]*exporter.UsageE
 
 	out := make(map[string]*exporter.UsageEvent, count)
 
+	deadline := time.NewTimer(waitBound)
+	defer deadline.Stop()
+
 	for range count {
 		select {
 		case record := <-u.usage.got:
 			out[record.FlagSet+"/"+record.Key] = record
-		case <-time.After(waitBound):
+		case <-deadline.C:
 			require.FailNow(tb, "a usage record did not reach the exporter", "got %d of %d", len(out), count)
 		}
 	}
@@ -220,7 +223,7 @@ func bulkKeys(tb testing.TB, body string) []string {
 		} `json:"flags"`
 	}
 
-	require.NoError(tb, jsonv2.Unmarshal([]byte(body), &answer, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal([]byte(body), &answer, jsonkit.Lenient()))
 
 	keys := make([]string, 0, len(answer.Flags))
 	for _, flag := range answer.Flags {
@@ -725,13 +728,16 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	got := map[string]int64{}
 	records := 0
 
+	deadline := time.NewTimer(waitBound)
+	defer deadline.Stop()
+
 	// the exporter has every record the ledger counted as taken: wait for them rather than read a snapshot of the queue
 	for int64(records) < rig.core.Usage().Stats().Queued {
 		select {
 		case record := <-rig.usage.got:
 			got[record.FlagSet+"/"+record.Key] += record.Count
 			records++
-		case <-time.After(waitBound):
+		case <-deadline.C:
 			require.FailNow(t, "a usage record did not reach the exporter", "got %d", records)
 		}
 	}

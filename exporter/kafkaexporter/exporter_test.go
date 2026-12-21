@@ -2,7 +2,7 @@ package kafkaexporter_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"sync"
 	"testing"
@@ -48,7 +48,9 @@ type recorder struct {
 func (unencodableEvent) MarshalJSON() ([]byte, error) { return nil, assert.AnError }
 
 func (r *recorder) OnSend(msg *sarama.ProducerMessage) {
+	//nolint:errcheck // controlled fixture event formatting in test
 	key, _ := msg.Key.Encode()
+	//nolint:errcheck // controlled fixture event formatting in test
 	value, _ := msg.Value.Encode()
 
 	r.mu.Lock()
@@ -182,6 +184,7 @@ func TestExporter_Export(t *testing.T) {
 				Settings: kafkaexporter.Settings{Topic: tt.topic, Addresses: []string{addr}, Config: cfg},
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			err := exp.Export(logctx.With(context.Background(), slog.Default()), tt.events)
@@ -197,7 +200,7 @@ func TestExporter_Export(t *testing.T) {
 			var want []sentMessage
 
 			for _, event := range tt.events {
-				body, marshalErr := jsonv2.Marshal(event, jsonkit.Wire())
+				body, marshalErr := json.Marshal(event, jsonkit.Wire())
 				require.NoError(t, marshalErr)
 
 				want = append(want, sentMessage{topic: tt.topic, key: event.GetUserKey(), value: string(body)})
@@ -219,6 +222,7 @@ func TestExporter_Export_defaultConfig(t *testing.T) {
 		Config:    nil,
 	}}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	require.NoError(

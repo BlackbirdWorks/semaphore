@@ -21,9 +21,11 @@ func TestVariationWithoutContextRecordsItsEvent(t *testing.T) {
 		name string
 	}{
 		{name: "bool", call: func(c *semaphore.Client) {
+			//nolint:errcheck // test checks fallback value, details, or emitted events
 			_, _ = c.BoolVariation(fixtures.FlagKeyTest, nil, false)
 		}},
 		{name: "bool details", call: func(c *semaphore.Client) {
+			//nolint:errcheck // test checks fallback value, details, or emitted events
 			_, _ = c.BoolVariationDetails(fixtures.FlagKeyTest, nil, false)
 		}},
 	}

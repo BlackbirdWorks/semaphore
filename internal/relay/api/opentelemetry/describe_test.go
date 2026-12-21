@@ -2,7 +2,7 @@ package opentelemetry_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"os"
 	"testing"
@@ -53,6 +53,7 @@ func started(t *testing.T, settings *opentelemetry.Settings) (map[string]any, st
 	require.NoError(t, svc.Init(t.Context(), settings))
 	require.NoError(t, svc.InitMetrics(t.Context(), settings))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Stop(t.Context()) })
 
 	described := svc.Describe(settings)
@@ -64,9 +65,9 @@ func started(t *testing.T, settings *opentelemetry.Settings) (map[string]any, st
 
 	var line map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal(out.Bytes(), &line, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(out.Bytes(), &line, jsonkit.Lenient()))
 
-	infoJSON, err := jsonv2.Marshal(described, jsonkit.Wire())
+	infoJSON, err := json.Marshal(described, jsonkit.Wire())
 	require.NoError(t, err)
 
 	return line, string(infoJSON)
@@ -226,7 +227,7 @@ func TestOtelService_Describe(t *testing.T) {
 			assert.Equal(t, "OpenTelemetry", line["msg"])
 			assert.Equal(t, tt.wantEnabled, line["enabled"])
 
-			serialized, err := jsonv2.Marshal(line, jsonkit.Wire())
+			serialized, err := json.Marshal(line, jsonkit.Wire())
 			require.NoError(t, err)
 
 			for _, secret := range []string{"secret", "pass", "user", "/v1/traces", "/path"} {

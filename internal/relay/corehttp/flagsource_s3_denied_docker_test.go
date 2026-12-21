@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -30,7 +31,11 @@ const (
 func awaitHealthySetServed(t *testing.T, rig *v2) {
 	t.Helper()
 
-	deadline := time.After(waitBound)
+	deadline := time.NewTimer(waitBound)
+	defer deadline.Stop()
+
+	ticks, stopTicks := poller.NewTicker(poll)
+	defer stopTicks()
 
 	for {
 		if slices.Contains(slices.Collect(maps.Keys(configInfoOf(t, rig.opsURL).Flagsets)), setName) {
@@ -38,8 +43,8 @@ func awaitHealthySetServed(t *testing.T, rig *v2) {
 		}
 
 		select {
-		case <-time.After(poll):
-		case <-deadline:
+		case <-ticks:
+		case <-deadline.C:
 			require.FailNow(t, "the flag set of the healthy source is not served")
 		case <-t.Context().Done():
 			require.FailNow(t, "the test ended before the healthy flag set was served")

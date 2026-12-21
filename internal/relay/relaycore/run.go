@@ -81,7 +81,12 @@ func (c *Core) Run(ctx context.Context) error {
 
 	loops.Go(func() { c.engine.Run(runCtx) })
 	loops.Go(func() { c.runSchedule(runCtx) })
-	loops.Go(func() { _ = c.data.Run(runCtx, c.feed) })
+	loops.Go(func() {
+		dataErr := c.data.Run(runCtx, c.feed)
+		if dataErr != nil {
+			c.log.LogAttrs(runCtx, slog.LevelError, "the flag data source stopped", slog.Any("error", dataErr))
+		}
+	})
 	loops.Go(func() { c.segs.Run(runCtx) })
 	loops.Go(func() {
 		views := func() []*segmentruntime.View { return c.holder.Load().SegmentViews() }
@@ -107,7 +112,12 @@ func (c *Core) Run(ctx context.Context) error {
 
 	if c.accel != nil {
 		// it only asks the reader to poll: it ends with the run and is joined by it
-		loops.Go(func() { _ = c.accel.Run(runCtx) })
+		loops.Go(func() {
+			accelErr := c.accel.Run(runCtx)
+			if accelErr != nil {
+				c.log.LogAttrs(runCtx, slog.LevelError, "the event accelerator stopped", slog.Any("error", accelErr))
+			}
+		})
 	}
 
 	// the writer of the cache directory outlives the change source: it writes the last generation before it returns
@@ -140,7 +150,7 @@ func (c *Core) runConnectionChecks(ctx context.Context) {
 		}
 	}
 
-	_ = panicguard.Call(ctx, "connection checks", func() { connectcheck.Run(ctx, c.connChecks, record) })
+	panicguard.Run(ctx, "connection checks", func() { connectcheck.Run(ctx, c.connChecks, record) })
 }
 
 // runStateWriter starts the writer of the cache directory, if there is one, and returns the function that stops it
@@ -333,6 +343,7 @@ func (c *Core) releaseAll(ctx context.Context) {
 
 	c.closeStores(ctx)
 
+	//nolint:errcheck // empty spec map cannot fail validation; only closes existing clients
 	_ = c.factory.Replace(map[string]connection.Spec{})
 
 	if c.svc != nil {

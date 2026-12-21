@@ -110,6 +110,7 @@ func WithClock(now func() time.Time) Option { return func(c *config) { c.now = n
 // example valkeystore.New). A nil store is not a panic: every call of the client returns [ErrNilStore] (not wrapped in
 // [ErrStore]: it is a programming error that a retry cannot cure).
 func New(backend Store, opts ...Option) *Client {
+	//nolint:forbidigo // public SDK default clock; callers can inject WithClock
 	cfg := &config{now: time.Now}
 
 	for _, opt := range opts {
@@ -233,6 +234,7 @@ func (c *Client) readNote(ctx context.Context, flight *learnFlight) {
 // nowUTC reads the clock once.
 func (c *Client) nowUTC() time.Time {
 	if c.now == nil {
+		//nolint:forbidigo // public SDK default clock; callers can inject WithClock
 		return time.Now().UTC()
 	}
 

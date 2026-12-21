@@ -2,7 +2,7 @@ package opentelemetry_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"strings"
 	"testing"
@@ -103,6 +103,7 @@ func TestLogStart(t *testing.T) {
 			require.NoError(t, svc.Init(t.Context(), &tt.settings))
 			require.NoError(t, svc.InitMetrics(t.Context(), &tt.settings))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Stop(t.Context()) })
 
 			var out bytes.Buffer
@@ -126,7 +127,7 @@ func TestLogStart(t *testing.T) {
 
 			var line map[string]any
 
-			require.NoError(t, jsonv2.Unmarshal([]byte(lines[0]), &line, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(lines[0]), &line, jsonkit.Lenient()))
 			delete(line, "level")
 
 			if tt.want != nil {
@@ -145,7 +146,7 @@ func TestLogStart(t *testing.T) {
 
 			var warn map[string]any
 
-			require.NoError(t, jsonv2.Unmarshal([]byte(lines[1]), &warn, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(lines[1]), &warn, jsonkit.Lenient()))
 			assert.Equal(t, "WARN", warn["level"])
 			assert.Equal(t, tt.wantWarn, warn["reason"])
 		})

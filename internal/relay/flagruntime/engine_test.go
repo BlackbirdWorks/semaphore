@@ -3,7 +3,7 @@ package flagruntime_test
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -670,17 +670,17 @@ func TestStoredStatusHasNoEventCount(t *testing.T) {
 
 	round := harness.feed(content(1, simpleObjs(t, 1)))
 
-	stored, err := jsonv2.Marshal(harness.holder.Load().Status, jsonkit.Wire())
+	stored, err := json.Marshal(harness.holder.Load().Status, jsonkit.Wire())
 	require.NoError(t, err)
 
 	var status map[string]jsontext.Value
 
-	require.NoError(t, jsonv2.Unmarshal(stored, &status, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(stored, &status, jsonkit.Lenient()))
 
 	assert.JSONEq(t, `{"outcome":"applied","code":"applied","detail":"","generation":1,"snapshot":1}`,
 		string(status["lastReload"]), "the status carries the reload, and no event count")
 
-	reported, err := jsonv2.Marshal(round, jsonkit.Wire())
+	reported, err := json.Marshal(round, jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.JSONEq(t,
@@ -1106,11 +1106,14 @@ func TestEngineAwaitsTheRevision(t *testing.T) {
 
 	close(gate)
 
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+
 	for name, ch := range map[string]chan flagruntime.Reload{"2": waited, "3": third, "4": fourth} {
 		select {
 		case got := <-ch:
 			assert.Equal(t, flagruntime.OutcomeApplied, got.Outcome, "revision "+name)
-		case <-time.After(5 * time.Second):
+		case <-deadline.C:
 			require.FailNow(t, "a call did not return", "revision %s", name)
 		}
 	}

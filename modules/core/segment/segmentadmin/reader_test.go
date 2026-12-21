@@ -187,6 +187,7 @@ func TestWithContext(t *testing.T) {
 
 		pipeReader, pipeWriter := io.Pipe()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = pipeWriter.Close() })
 
 		ctx, cancel := context.WithCancel(t.Context())

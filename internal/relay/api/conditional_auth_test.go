@@ -72,7 +72,9 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 				}
 
 				first := send(fixtureEvalKey, "")
+				//nolint:errcheck // drains response body for connection reuse in test
 				_, _ = io.Copy(io.Discard, first.Body)
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = first.Body.Close()
 
 				tag := first.Header.Get(protocol.HeaderETag)
@@ -81,6 +83,7 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 
 				resp := send(cred.apiKey, tag)
 
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = resp.Body.Close() }()
 
 				assert.Equal(t, cred.wantStatus, resp.StatusCode)

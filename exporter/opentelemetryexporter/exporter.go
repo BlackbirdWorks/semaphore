@@ -2,7 +2,7 @@ package opentelemetryexporter
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -116,7 +116,7 @@ func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent)
 
 	// Value (safe stringification)
 	if event.Value != nil {
-		b, err := jsonv2.Marshal(event.Value, jsonkit.Wire())
+		b, err := json.Marshal(event.Value, jsonkit.Wire())
 		if err != nil {
 			logger.DebugContext(
 				ctx,

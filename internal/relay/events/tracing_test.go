@@ -7,7 +7,7 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -123,11 +123,14 @@ func TestExporterFlushSpan(t *testing.T) {
 					// the client checks the digest of the body it sent
 					var sent struct{ MessageBody string }
 
-					_ = jsonv2.UnmarshalRead(r.Body, &sent, jsonkit.Lenient())
+					//nolint:errcheck // best-effort read/decode in test handler or fake
+					_ = json.UnmarshalRead(r.Body, &sent, jsonkit.Lenient())
 					sum := md5.Sum([]byte(sent.MessageBody))
 
+					//nolint:errcheck // best-effort write in test handler or fake
 					_, _ = w.Write([]byte(`{"MessageId":"m","MD5OfMessageBody":"` + hex.EncodeToString(sum[:]) + `"}`))
 				} else {
+					//nolint:errcheck // best-effort write in test handler or fake
 					_, _ = w.Write([]byte(`{"__type":"InvalidParameterValue","message":"bad"}`))
 				}
 			}))
@@ -457,6 +460,7 @@ func TestExporterFlush_LogLineAndCancel(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 				w.WriteHeader(http.StatusBadRequest)
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(`{"__type":"InvalidParameterValue","message":"bad"}`))
 			}))
 			t.Cleanup(server.Close)
@@ -485,6 +489,7 @@ func TestExporterFlush_LogLineAndCancel(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, disp.Collect(ev(1)))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_, _ = disp.Shutdown(bounded(t))
 
 			flush := findSpans(sink).flush

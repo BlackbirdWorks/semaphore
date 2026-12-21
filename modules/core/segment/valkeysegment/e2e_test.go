@@ -435,6 +435,7 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 
 	if out != nil {
 		buf := make([]byte, 4096)
+		//nolint:errcheck // test checks connection state after peek/read
 		n, _ := out.Read(buf)
 		_, _ = body.Write(buf[:n])
 	}
@@ -989,6 +990,7 @@ func runLoad(tb testing.TB, prov segment.Provider, goroutines, total int, atMid 
 
 	runtime.ReadMemStats(&before)
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	started := time.Now()
 
 	for gor := range goroutines {
@@ -1008,6 +1010,7 @@ func runLoad(tb testing.TB, prov segment.Provider, goroutines, total int, atMid 
 				size := loadSize(gor + i)
 				calls, ids := loadCalls(gor, i, size)
 
+				//idioms:allow wallclock: measures real wall-clock elapsed duration
 				begin := time.Now()
 				err := prov.Contains(context.Background(), calls)
 				took := time.Since(begin)
@@ -1276,6 +1279,7 @@ func newSnapEnv(tb testing.TB, srv *e2eServer, id int64) *snapEnv {
 		ctx, cancel := context.WithTimeout(context.Background(), e2eTimeout)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = prov.Shutdown(ctx)
 	})
 
@@ -1407,6 +1411,7 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 					shutdownCtx, cancel := context.WithTimeout(context.Background(), e2eTimeout)
 					defer cancel()
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = prov.Shutdown(shutdownCtx)
 				})
 

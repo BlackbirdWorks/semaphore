@@ -137,6 +137,7 @@ func (b *objectBody) start(info ObjectInfo) error {
 
 	plain := bufio.NewReader(b.current)
 
+	//nolint:errcheck // short read or peek error falls back to plain stream
 	magic, _ := plain.Peek(len(gzipMagic)) // a transport may have decompressed it already: then it is plain
 	if string(magic) != gzipMagic {
 		b.current = plain

@@ -272,6 +272,7 @@ func newExporter(t *testing.T, client dynamodbexporter.Client) *dynamodbexporter
 		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	return exp

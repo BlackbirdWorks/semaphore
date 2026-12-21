@@ -207,6 +207,7 @@ func FuzzQueryValue(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, query string) {
+		//nolint:errcheck // test helper parses controlled fixture input
 		parsed, _ := url.ParseQuery(query)
 
 		assert.Equal(t, parsed.Get("apiKey"), helper.QueryValue(query, "apiKey"), "query %q", query)

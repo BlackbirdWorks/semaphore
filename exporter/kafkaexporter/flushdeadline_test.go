@@ -115,6 +115,7 @@ func (h *hungLeader) accept() {
 
 		onward, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", h.upstream)
 		if err != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 
 			continue
@@ -131,6 +132,7 @@ func (h *hungLeader) accept() {
 		go func() {
 			defer h.wg.Done()
 
+			//nolint:errcheck // best-effort body read/copy in test fake
 			_, _ = io.Copy(conn, onward)
 		}()
 
@@ -200,6 +202,7 @@ func (h *hungLeader) release() {
 	defer h.mu.Unlock()
 
 	for _, conn := range h.conns {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 	}
 
@@ -207,6 +210,7 @@ func (h *hungLeader) release() {
 }
 
 func (h *hungLeader) stop() {
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = h.listener.Close()
 
 	h.release()

@@ -35,6 +35,7 @@ func BenchmarkSSEBroadcastTCP(b *testing.B) {
 		srv.CloseClientConnections()
 		srv.Close()
 
+		//nolint:errcheck // benchmark measures steady-state call
 		_ = svc.Close(b.Context())
 	})
 
@@ -42,6 +43,7 @@ func BenchmarkSSEBroadcastTCP(b *testing.B) {
 		conn, err := (&net.Dialer{}).DialContext(b.Context(), "tcp", srv.Listener.Addr().String())
 		require.NoError(b, err)
 
+		//nolint:errcheck // benchmark measures steady-state call
 		b.Cleanup(func() { _ = conn.Close() })
 
 		_, err = conn.Write([]byte("GET /?stream=set HTTP/1.1\r\nHost: bench\r\n\r\n"))

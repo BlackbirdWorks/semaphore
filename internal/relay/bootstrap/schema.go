@@ -1,7 +1,7 @@
 package bootstrap
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"reflect"
@@ -116,7 +116,7 @@ func JSONSchema() ([]byte, error) {
 	requireNonBlank(root)
 	storeRules(root)
 
-	out, err := jsonv2.Marshal(root, jsonkit.Indented("    "))
+	out, err := json.Marshal(root, jsonkit.Indented("    "))
 	if err != nil {
 		return nil, fmt.Errorf("marshal bootstrap schema: %w", err)
 	}

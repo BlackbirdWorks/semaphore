@@ -136,6 +136,7 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 
 				silent, listenErr := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 				require.NoError(t, listenErr)
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = silent.Close() })
 
 				return silent.Addr().String()

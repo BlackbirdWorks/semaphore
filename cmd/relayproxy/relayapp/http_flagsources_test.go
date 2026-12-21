@@ -1,7 +1,7 @@
 package relayapp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -219,7 +219,7 @@ func (r *relayRig) infoInvalid(t *testing.T) map[string]model.FlagSourceInvalidI
 		} `json:"config"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config.FlagSources, body)
 
 	out := map[string]model.FlagSourceInvalidInfo{}
@@ -264,7 +264,7 @@ func (r *relayRig) infoUnreadable(t *testing.T) int {
 		} `json:"config"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 
 	for _, conn := range info.Config.Incremental {
 		if conn.Connection != connName {

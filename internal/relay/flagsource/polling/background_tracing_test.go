@@ -256,6 +256,7 @@ func TestSource_Poll_TracingPlaceHasNoQuery(t *testing.T) {
 		cfg.Sources = []polling.SourceSpec{{Connection: connSrc, Prefix: "sets?X-Signature=" + secret + "#frag/"}}
 	})
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	_ = src.Poll(t.Context(), make(chan flagsource.Event, 8))
 
 	got := polls(sink)

@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"testing"
 	"time"
@@ -86,7 +86,7 @@ func encodeAs(t *testing.T, format string, doc map[string]any) string {
 
 	switch format {
 	case flagspec.FormatJSON:
-		out, err = jsonv2.Marshal(doc, jsonkit.Wire())
+		out, err = json.Marshal(doc, jsonkit.Wire())
 	case flagspec.FormatYAML:
 		out, err = yaml.Marshal(doc)
 	default:

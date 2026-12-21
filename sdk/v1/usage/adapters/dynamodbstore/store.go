@@ -162,6 +162,7 @@ func New(client Client, opts ...Option) (*Store, error) {
 		return nil, ErrNilClient
 	}
 
+	//nolint:forbidigo // public SDK default clock; callers can inject WithClock
 	cfg := config{now: time.Now, table: DefaultTable}
 
 	for _, opt := range opts {

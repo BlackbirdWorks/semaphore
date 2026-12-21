@@ -45,6 +45,7 @@ func TestBindBody_TooLargeIsTheSameForEveryLength(t *testing.T) {
 		resp, err := server.Client().Do(req)
 		require.NoError(t, err)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = resp.Body.Close() })
 
 		body, err := io.ReadAll(resp.Body)

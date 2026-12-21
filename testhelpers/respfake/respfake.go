@@ -108,6 +108,7 @@ func (s *Server) DropConnections() {
 	defer s.mu.Unlock()
 
 	for _, conn := range s.conns {
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = conn.Close()
 	}
 
@@ -122,6 +123,7 @@ func (s *Server) record(password string) {
 
 // serveConn answers one reply for each command that it reads, so a pipeline of commands gets as many replies.
 func (s *Server) serveConn(conn net.Conn, hello, reply string) {
+	//nolint:errcheck // best-effort close in test fake/helper
 	defer func() { _ = conn.Close() }()
 
 	reader := bufio.NewReader(conn)

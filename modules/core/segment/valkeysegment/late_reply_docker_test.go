@@ -46,6 +46,7 @@ type lateOutcome struct {
 
 func (c *slowReadConn) Read(buf []byte) (int, error) {
 	c.reads++
+	//idioms:allow nosleep: simulated socket read delay in late-reply stress test
 	time.Sleep(time.Duration(c.reads%lateDelayMod) * lateDelayStep)
 
 	got, err := c.Conn.Read(buf)

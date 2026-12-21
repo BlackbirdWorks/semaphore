@@ -149,6 +149,7 @@ func TestGroup_Pass_NeverOverlapsOnOneKey(t *testing.T) {
 
 	for range 16 {
 		wg.Go(func() {
+			//nolint:errcheck // test checks concurrency or faults; return error not under test
 			_ = group.Pass(t.Context(), "a", func(*deltaset.Set) error {
 				if !inside.CompareAndSwap(false, true) {
 					overlaps.Add(1)
@@ -227,6 +228,7 @@ func TestGroup_Pass_PanicLeavesTheSetAndReleasesTheKey(t *testing.T) {
 	}))
 
 	assert.Panics(t, func() {
+		//nolint:errcheck // test checks concurrency or faults; return error not under test
 		_ = group.Pass(t.Context(), "a", func(*deltaset.Set) error { panic("the store read blew up") })
 	})
 

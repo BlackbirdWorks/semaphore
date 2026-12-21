@@ -34,7 +34,9 @@ func Server(tb testing.TB, status int, body string) (string, func() int64) {
 			piece := body[:min(len(body), pieceSize)]
 			body = body[len(piece):]
 
+			//nolint:errcheck // best-effort write in test fake server
 			_, _ = w.Write([]byte(piece))
+			//nolint:errcheck // best-effort flush on client stream that may have disconnected
 			_ = http.NewResponseController(w).Flush()
 		}
 	}))

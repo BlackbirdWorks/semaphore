@@ -287,6 +287,7 @@ func Dial(redisOpts *redis.UniversalOptions, opts *Options) (*Provider, error) {
 
 	prov, err := New(client, &own)
 	if err != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Close()
 
 		return nil, err

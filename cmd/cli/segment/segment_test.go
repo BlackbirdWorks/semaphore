@@ -487,6 +487,7 @@ func assertRunResult(t *testing.T, tt *runCase, store *admintest.Fake, got *outc
 		assert.Equal(t, tt.wantMembers, store.Members(liveKeyOf(tt.args)))
 	}
 
+	//nolint:errcheck // error is intentionally ignored; test asserts resulting state or logs
 	_, versioned, _ := store.Value(t.Context(), versionKey)
 	assert.Equal(t, tt.wantVersion, versioned)
 }
@@ -627,6 +628,7 @@ func TestRun_inputThatNeverEnds(t *testing.T) {
 
 	pipeReader, pipeWriter := io.Pipe()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = pipeWriter.Close() })
 
 	ctx, cancel := context.WithCancel(t.Context())

@@ -198,6 +198,7 @@ func newGate(t *testing.T, target string) *gate {
 	})
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		gat.wg.Wait()
@@ -207,6 +208,7 @@ func newGate(t *testing.T, target string) *gate {
 }
 
 func (g *gate) serve(ctx context.Context, conn net.Conn) {
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }()
 
 	if !g.up.Load() {
@@ -218,11 +220,14 @@ func (g *gate) serve(ctx context.Context, conn net.Conn) {
 		return
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = back.Close() }()
 
 	done := make(chan struct{}, 2)
 
+	//nolint:errcheck // best-effort proxy copy in test helper
 	go func() { _, _ = io.Copy(back, conn); done <- struct{}{} }()
+	//nolint:errcheck // best-effort proxy copy in test helper
 	go func() { _, _ = io.Copy(conn, back); done <- struct{}{} }()
 
 	select {
@@ -244,6 +249,7 @@ func TestE2E_FlagSourceValkeyUnreachableAtStart(t *testing.T) {
 
 	admin := redis.NewClient(&redis.Options{Addr: address, DisableIdentity: true})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = admin.Close() })
 
 	require.NoError(t, admin.Set(t.Context(), "flags/a.yaml", flagsYAML(1), 0).Err())

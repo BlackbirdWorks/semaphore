@@ -188,6 +188,7 @@ func startSSE(out *Streams, cfg *StreamsConfig) {
 
 		config.Snapshot = change.Snapshot
 
+		//nolint:errcheck // best-effort config-change broadcast on stream service
 		_ = out.sse.BroadcastConfigChange(change.FlagSet, config)
 	}, func(flagSet string) {
 		out.sse.DisconnectFlagSet(flagSet)
@@ -239,13 +240,13 @@ func (s *Streams) Revalidate(ctx context.Context, current *flagruntime.Runtime) 
 	ctx = logctx.With(ctx, s.log)
 
 	if s.ws != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {
+		panicguard.Run(ctx, "corehttp revalidate websocket anonymous", func() {
 			s.ws.DisconnectAnonymous(keep)
 		})
 	}
 
 	if s.sse != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate sse anonymous", func() {
+		panicguard.Run(ctx, "corehttp revalidate sse anonymous", func() {
 			s.sse.DisconnectAnonymous(keep)
 		})
 	}
@@ -259,13 +260,13 @@ func (s *Streams) Revalidate(ctx context.Context, current *flagruntime.Runtime) 
 	}
 
 	if s.sse != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate sse revoked", func() {
+		panicguard.Run(ctx, "corehttp revalidate sse revoked", func() {
 			s.sse.DisconnectRevoked(routes)
 		})
 	}
 
 	if s.ws != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate websocket revoked", func() {
+		panicguard.Run(ctx, "corehttp revalidate websocket revoked", func() {
 			s.reaper.offer(s.ws.DisconnectRevoked(routes))
 		})
 	}
@@ -398,6 +399,7 @@ func (s *Streams) Close(ctx context.Context) error {
 	if stopped && s.ws != nil {
 		// the changes that the workers handed over reach the clients that take them, within the budget of ctx; a
 		// client that does not is closed by the service with the rest
+		//nolint:errcheck // wait stops on shutdown context; result cannot change drain path
 		_ = s.ws.WaitIdle(ctx)
 	}
 
@@ -555,7 +557,7 @@ func (l *lane) run(ctx context.Context) {
 				l.dropped.Add(1)
 
 				if l.onPanic != nil {
-					_ = panicguard.Call(ctx, "corehttp stream disconnect after panic", func() {
+					panicguard.Run(ctx, "corehttp stream disconnect after panic", func() {
 						l.onPanic(change.FlagSet)
 					})
 				}

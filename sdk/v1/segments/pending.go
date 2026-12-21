@@ -76,6 +76,7 @@ func (r *run) dropPending(ctx context.Context) {
 		return // the lock is not ours: the mark stays for the next writer
 	}
 
+	//nolint:errcheck // best-effort pending marker cleanup after apply
 	_ = r.writer.store.ClearPending(fctx, r.lease(), r.seg.metaKey, r.pend.pending)
 }
 
@@ -177,6 +178,7 @@ func (w *Writer) announceOnly(ctx context.Context, name string, mode func(*run))
 		return r.rep, false, err
 	}
 
+	//nolint:errcheck // best-effort lock release during teardown
 	defer func() { _ = r.unlock(ctx) }()
 
 	err = r.signal(ctx)

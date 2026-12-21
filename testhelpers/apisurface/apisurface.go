@@ -66,6 +66,7 @@ func Declarations(tb testing.TB, dir string) []string {
 		IgnoreFuncBodies: true,
 	}
 
+	//nolint:errcheck // returns partial package info even when typecheck reports errors
 	pkg, _ := conf.Check("p", fset, checked, info)
 
 	imports := map[string]string{}

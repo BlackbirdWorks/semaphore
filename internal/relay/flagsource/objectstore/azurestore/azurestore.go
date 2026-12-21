@@ -190,6 +190,7 @@ func newAzureContainer(
 
 // Format implements [fmt.Formatter]: every verb prints the container and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("AzureBlobStore{" + s.name + "}"))
 }
 
@@ -244,6 +245,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		}
 	}
 
+	//nolint:errcheck // best-effort HTTP body close after reading or on error path
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.ETag == nil || *resp.ETag == "" {

@@ -77,6 +77,7 @@ func freeLoopbackPortPair(t *testing.T) (int, int) {
 
 	ln2, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = ln1.Close()
 
 		require.NoError(t, err)
@@ -145,17 +146,20 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL, opsURL string) error {
 	exited := make(chan struct{})
 
 	go func() {
+		//nolint:errcheck // best-effort subprocess cleanup in test
 		_ = cmd.Wait()
 
 		close(exited)
 	}()
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort subprocess cleanup in test
 		_ = cmd.Process.Signal(os.Interrupt)
 
 		select {
 		case <-exited:
 		case <-time.After(ofrepStopTimeout):
+			//nolint:errcheck // best-effort subprocess cleanup in test
 			_ = cmd.Process.Kill()
 
 			<-exited
@@ -175,6 +179,7 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL, opsURL string) error {
 			return fmt.Errorf("relay exited before it was ready: %w", ofrepRelayExitError{output: output.String()})
 		case <-deadline.C:
 			require.FailNow(t, "relay not ready", "%s", output.String())
+		//idioms:allow loopwait: standalone module cannot import pkgs/poller or pkgs/ctxwait
 		case <-time.After(ofrepReadyTick):
 			// /readyz answers for this process only once it logged the addresses it listens on (another process may
 			// hold a port this one failed to bind), and it is still running
@@ -211,6 +216,7 @@ func ofrepReady(t *testing.T, client *http.Client, opsURL string) bool {
 		return false
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	return resp.StatusCode == http.StatusOK

@@ -440,6 +440,7 @@ func TestDispatcher_CancelledReloadDoesNotCutTheDrains(t *testing.T) {
 	done := make(chan events.ReloadSet, 1)
 
 	go func() {
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		set, _ := disp.Apply(canceled(), nil)
 		done <- set
 	}()
@@ -470,6 +471,7 @@ func TestDispatcher_ShutdownDoesNotWaitForAReload(t *testing.T) {
 
 	go func() {
 		// "a" leaves and its Stop hangs: the reload waits for it (for an hour)
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		set, _ := disp.Apply(context.Background(), defs("b"))
 		reloaded <- set
 	}()
@@ -479,6 +481,7 @@ func TestDispatcher_ShutdownDoesNotWaitForAReload(t *testing.T) {
 	finished := make(chan events.ShutdownReport, 1)
 
 	go func() {
+		//nolint:errcheck // shutdown error is secondary to the report under test
 		report, _ := disp.Shutdown(canceled())
 		finished <- report
 	}()
@@ -551,6 +554,7 @@ func TestDispatcher_ReloadBuildErrorChangesNothing(t *testing.T) {
 	disp := newDispatcher(t, &events.DispatcherConfig{NewManager: fac.build})
 	require.NoError(t, disp.Start(context.Background()))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _, _ = disp.Shutdown(canceled()) })
 
 	_, err := disp.Apply(context.Background(), defs("a"))
@@ -806,6 +810,7 @@ func TestDispatcher_CollectDuringShutdown(t *testing.T) {
 	acceptedKeys := []string{}
 
 	accepted.Range(func(key, _ any) bool {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		keyString, _ := key.(string)
 		acceptedKeys = append(acceptedKeys, keyString)
 
@@ -881,6 +886,7 @@ func TestDispatcher_WaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			_, err := disp.Apply(context.Background(), defs("a"))
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			go func() { _, _ = disp.Shutdown(context.Background()) }()
 
 			// the exporter is being closed, and its Stop holds

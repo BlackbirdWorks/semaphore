@@ -1,7 +1,7 @@
 package cloudfake
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -53,8 +53,9 @@ func gcsError(w http.ResponseWriter, status int, message string, header map[stri
 
 	doc.Error.Code, doc.Error.Message = status, message
 
-	body, err := jsonv2.Marshal(doc, jsonkit.Wire())
+	body, err := json.Marshal(doc, jsonkit.Wire())
 	if err == nil {
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = w.Write(body)
 	}
 }
@@ -98,6 +99,7 @@ func (g *GCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	want, _ := strconv.ParseInt(query.Get("generation"), 10, 64)
 
 	obj, ok := g.lookup(name, want)
@@ -109,6 +111,7 @@ func (g *GCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set(gcsHeader, strconv.FormatInt(obj.id, 10))
 
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	if held, _ := strconv.ParseInt(query.Get("ifGenerationNotMatch"), 10, 64); held == obj.id {
 		w.WriteHeader(http.StatusNotModified)
 

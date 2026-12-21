@@ -215,6 +215,7 @@ func TestSSEServiceNeverAnnouncesAStateOlderThanTheOneTheClientConnectedAt(t *te
 				limiter := stream.NewLimiter()
 				svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				// the relay serves the state of snapshot 6; the deliveries of 5 and 6 are still queued
@@ -246,6 +247,7 @@ func TestSSEServiceKeyedAndPublicStreamsKeepTheirOwnFloor(t *testing.T) {
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		keyed := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, 6), "")
@@ -295,6 +297,7 @@ func TestSSEServiceALateClientEndsOnTheNewestState(t *testing.T) {
 				limiter := stream.NewLimiter()
 				svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				client := bubbleClient(t, svc, resumeStream, atSnapshot("s0", 0), "")
@@ -335,6 +338,7 @@ func TestSSEServiceAStalledClientDelaysNoOtherFlagSet(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		stalled := bubbleClient(t, svc, "one", atSnapshot("s0", 0), "")
@@ -364,6 +368,7 @@ func TestSSEServiceIsReadableByASpecReader(t *testing.T) {
 
 	svc := stream.NewSSEBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	events := openResume(t, svc, nil, "")
@@ -416,6 +421,7 @@ func TestSSEServiceAnEventWithNoOrderIsTheOldest(t *testing.T) {
 				limiter := stream.NewLimiter()
 				svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				client := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, tt.connected), etagB)
@@ -442,6 +448,7 @@ func TestSSEServiceAnEventWithNoOrderQueuedBeforeTheStateIsDropped(t *testing.T)
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		// the client is subscribed when it reads its state: the event comes in between

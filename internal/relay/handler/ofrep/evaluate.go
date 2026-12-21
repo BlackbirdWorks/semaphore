@@ -224,6 +224,7 @@ func (h *EvaluateCtrl) EvaluateResolved(w http.ResponseWriter, r *http.Request, 
 	// we set a nil value to the default value to avoid the default value to be used.
 	var defaultValue any
 
+	//nolint:errcheck // failure is recorded in flagValue.Reason/ErrorCode
 	flagValue, _ := flagset.RawVariation(ctx, flagKey, evalCtx, defaultValue)
 	h.countEvaluation(ctx, flagset, flagKey, flagValue.ErrorCode)
 	countUsage(ctx, flagset, flagKey)

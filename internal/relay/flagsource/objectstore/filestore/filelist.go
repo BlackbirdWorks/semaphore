@@ -45,6 +45,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 		return objectstore.ListPage{}, classifyFileError(err)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = root.Close() }()
 
 	start := "."
@@ -169,6 +170,7 @@ func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, er
 		return objectstore.ListEntry{}, classifyFileError(err)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = root.Close() }()
 
 	info, err := root.Lstat(FileKeyPath(key))

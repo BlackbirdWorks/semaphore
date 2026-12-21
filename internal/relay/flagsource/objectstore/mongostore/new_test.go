@@ -154,6 +154,7 @@ func TestMongoStore_Format(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d"} {
@@ -322,6 +323,7 @@ func TestMongoStore_New_InsecureTLS(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = store.Close(context.WithoutCancel(t.Context())) })
 
 			assert.Equal(t, tt.want, store.InsecureTLS())

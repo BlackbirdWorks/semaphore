@@ -755,6 +755,7 @@ func TestContainsObserver(t *testing.T) {
 				Observer:   multi{rec, counters},
 			})
 
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = prov.Contains(context.Background(), tt.lookups)
 
 			got := rec.all()
@@ -1162,6 +1163,7 @@ func fakeStoreFixture(layout redissegment.Layout, data segmenttest.Data) (segmen
 // keyOf is the key a command works on: the second argument, the fourth for a script.
 func keyOf(args []any) string {
 	pos := 1
+	//nolint:errcheck // optional type assertion in test fake or helper
 	if name, _ := args[0].(string); strings.HasPrefix(name, "eval") {
 		pos = 3
 	}
@@ -1170,6 +1172,7 @@ func keyOf(args []any) string {
 		return "" // a command without a key, such as the probe of Init
 	}
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	key, _ := args[pos].(string)
 
 	return key
@@ -1404,6 +1407,7 @@ func TestACancelledCallLeavesTheHealth(t *testing.T) {
 				MissingKey: redissegment.MissingUnknown, Segments: twoSegments(),
 			})
 
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
 
 			ctx, cancel := context.WithCancel(context.Background())

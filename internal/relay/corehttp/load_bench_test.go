@@ -74,6 +74,7 @@ func TestStreams_IdleLoad(t *testing.T) {
 
 	t.Cleanup(func() {
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})

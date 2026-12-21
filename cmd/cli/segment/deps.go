@@ -132,6 +132,7 @@ func connector(options ...connection.Option) Connector {
 
 			seg, err := redisstore.New(client)
 			if err != nil {
+				//nolint:errcheck // best-effort close during teardown or error rollback
 				_ = client.Close()
 
 				return nil, fmt.Errorf("redis: %w", err)

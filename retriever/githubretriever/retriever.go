@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -210,6 +210,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 	defer func() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 	}()
 
@@ -253,6 +254,7 @@ func (r *Retriever) fetchWithRetry(ctx context.Context, requestURL, token string
 
 	if resp.StatusCode == http.StatusUnauthorized && r.isAppAuth() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 
 		r.invalidateCachedToken()
@@ -479,11 +481,13 @@ func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 	}
 	defer func() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 	}()
 
 	if resp.StatusCode != http.StatusCreated {
 		// GitHub explains the failure in the body (bad app id, suspended installation, clock skew...).
+		//nolint:errcheck // best-effort diagnostic output read
 		msg, _ := boundedio.ReadPrefix(resp.Body, maxErrorBodyBytes)
 
 		return tokenGrant{status: resp.StatusCode}, fmt.Errorf("%w %d for installation %d: %s",
@@ -498,7 +502,7 @@ func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 
 	var result installationTokenResponse
 
-	unmarshalErr := jsonv2.Unmarshal(body, &result, jsonkit.Lenient())
+	unmarshalErr := json.Unmarshal(body, &result, jsonkit.Lenient())
 	if unmarshalErr != nil {
 		return tokenGrant{}, fmt.Errorf("github app: failed to parse token response: %w", unmarshalErr)
 	}

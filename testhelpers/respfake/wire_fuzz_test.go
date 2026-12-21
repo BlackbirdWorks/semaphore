@@ -74,8 +74,10 @@ func exchange(t *testing.T, addr string, data []byte) {
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }()
 
+	//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 	require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 
 	tcp, ok := conn.(*net.TCPConn)
@@ -117,8 +119,10 @@ func TestServeSplitPipeline(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = conn.Close() }()
 
+			//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 
 			_, err = io.WriteString(conn, wire[:cut])

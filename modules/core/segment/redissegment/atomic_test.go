@@ -70,6 +70,7 @@ func newRespServer(t *testing.T) *respServer {
 	srv.wg.Go(srv.accept)
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = lis.Close()
 
 		srv.wg.Wait()
@@ -86,6 +87,7 @@ func (s *respServer) accept() {
 		}
 
 		s.wg.Go(func() {
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = conn.Close() }() // Stop may have closed it first
 
 			s.serve(conn)
@@ -154,6 +156,7 @@ func (s *respServer) serve(conn net.Conn) {
 			}
 		}
 
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = writer.WriteString(reply)
 
 		if reader.Buffered() == 0 && writer.Flush() != nil {
@@ -230,6 +233,7 @@ func dialRespServer(t *testing.T, srv *respServer, opts *redissegment.Options) *
 	}, opts)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = prov.Close() })
 
 	return prov

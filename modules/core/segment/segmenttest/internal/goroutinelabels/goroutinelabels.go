@@ -36,6 +36,7 @@ func Count(dump, key, value string) int {
 func Live(key, value string) int {
 	var dump strings.Builder
 
+	//nolint:errcheck // best-effort goroutine dump for leak diagnostics
 	_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
 
 	return Count(dump.String(), key, value)

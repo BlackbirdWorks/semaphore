@@ -38,6 +38,7 @@ func TestProviders_Transport_NilURL(t *testing.T) {
 			require.NotPanics(t, func() {
 				resp, err := rt.RoundTrip(&http.Request{Method: http.MethodGet, Header: http.Header{}})
 				if resp != nil {
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = resp.Body.Close()
 				}
 

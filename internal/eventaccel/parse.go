@@ -1,7 +1,7 @@
 package eventaccel
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/url"
 	"strings"
 
@@ -74,7 +74,7 @@ func classify(body string, watches []Watch) outcome {
 
 	var env envelope
 
-	err := jsonv2.Unmarshal([]byte(body), &env, jsonkit.Lenient())
+	err := json.Unmarshal([]byte(body), &env, jsonkit.Lenient())
 	if err != nil {
 		return outcomeMalformed
 	}
@@ -83,7 +83,7 @@ func classify(body string, watches []Watch) outcome {
 	if env.Type == snsType && env.Message != "" {
 		inner := envelope{}
 
-		err = jsonv2.Unmarshal([]byte(env.Message), &inner, jsonkit.Lenient())
+		err = json.Unmarshal([]byte(env.Message), &inner, jsonkit.Lenient())
 		if err != nil || inner.Type != "" {
 			return outcomeMalformed
 		}

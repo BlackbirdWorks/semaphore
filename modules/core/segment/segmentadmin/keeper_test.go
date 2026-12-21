@@ -196,6 +196,7 @@ func TestImport_keeperStopsWhenTheSourcePanics(t *testing.T) {
 	store := admintest.New()
 
 	assert.PanicsWithValue(t, "the input failed", func() {
+		//nolint:errcheck // test exercises reader or panic handling directly
 		_, _ = segmentadmin.Import(driven(t.Context(), make(chan time.Time)), store, vipTarget(), panicSource{},
 			&segmentadmin.ImportOptions{Token: runToken})
 	})

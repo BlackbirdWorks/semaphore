@@ -2,7 +2,7 @@ package ofrep_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -336,7 +336,7 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 			assert.Equal(t, http.StatusOK, rec.Code)
 
 			var got model.OFREPBulkEvaluateSuccessResponse
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.want, got.EventStreams)
 		})
 	}
@@ -641,7 +641,7 @@ func Test_Evaluate_CacheableMetadata(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var resp evaluateResponse
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &resp, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp, jsonkit.Lenient()))
 			assert.Equal(t, true, resp.Metadata[ofrep.LegacyMetadataCacheable], "the legacy key is always sent")
 			assert.Equal(t, true, resp.Metadata["gofeatureflag_cacheable"])
 
@@ -718,7 +718,7 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 				require.Equal(t, http.StatusOK, rec.Code)
 
 				var parsed map[string]any
-				require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &parsed, jsonkit.Lenient()))
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &parsed, jsonkit.Lenient()))
 				assert.Equal(t, tt.flagKey, parsed["key"])
 				assert.Equal(t, tt.wantReason, parsed["reason"])
 
@@ -760,7 +760,7 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 		var payload struct {
 			Flags []map[string]any `json:"flags"`
 		}
-		require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &payload, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload, jsonkit.Lenient()))
 
 		var disabledEntry map[string]any
 
@@ -853,7 +853,7 @@ func Test_Evaluate_OFREPReasonMapping(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var single evaluateResponse
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &single, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &single, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantReason, single.Reason, "single evaluation reason")
 
 			bulkReq := httptest.NewRequestWithContext(
@@ -869,7 +869,7 @@ func Test_Evaluate_OFREPReasonMapping(t *testing.T) {
 			require.Equal(t, http.StatusOK, bulkRec.Code)
 
 			var bulk model.OFREPBulkEvaluateSuccessResponse
-			require.NoError(t, jsonv2.Unmarshal(bulkRec.Body.Bytes(), &bulk, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(bulkRec.Body.Bytes(), &bulk, jsonkit.Lenient()))
 
 			var foundReason string
 
@@ -1321,7 +1321,7 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var got evaluateResponse
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantValue, got.Value)
 			assert.Equal(t, tt.wantReason, got.Reason)
 			assert.Equal(t, tt.wantMetadata, got.Metadata)

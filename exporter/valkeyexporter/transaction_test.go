@@ -31,6 +31,7 @@ func TestExporter_Export_PartialFailureCountsOnce(t *testing.T) {
 	store, fake := fakeEnv(t)
 	exp := hourOnly(store)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)
@@ -55,6 +56,7 @@ func TestExporter_Export_OnlyTheSetsThatDidNotCommitAreRepeated(t *testing.T) {
 	store, fake := fakeEnv(t)
 	exp := hourOnly(store)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)
@@ -83,6 +85,7 @@ func TestExporter_Export_RefusalForGoodDropsOnlyThatSet(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	exp := hourOnly(store)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)
@@ -111,6 +114,7 @@ func TestExporter_Export_FlushIsBoundedByTimeout(t *testing.T) {
 	exp := hourOnly(store)
 	exp.Timeout = 100 * time.Millisecond
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	fake.Inject(valkeyfake.FaultHang, 0)
@@ -150,6 +154,7 @@ func TestExporter_Export_RefusalAtTheDoorIsNotLoss(t *testing.T) {
 			store, fake := fakeEnv(t)
 			exp := hourOnly(store)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			used := now().Add(-time.Minute)
@@ -213,6 +218,7 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 			store, fake := fakeEnv(t)
 			exp := hourOnly(store)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			// a refusal for good is sent once; one that may pass is sent again in the second round of the flush
@@ -261,6 +267,7 @@ func TestExporter_Export_ReplyWithoutCodeIsOwed(t *testing.T) {
 			store, fake := fakeEnv(t)
 			exp := hourOnly(store)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			used := now().Add(-time.Minute)
@@ -302,6 +309,7 @@ func TestExporter_Export_MultiRefusedOnly(t *testing.T) {
 	store, fake := fakeEnv(t)
 	exp := hourOnly(store)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)
@@ -360,6 +368,7 @@ func TestExporter_Export_ResendCountsOnce(t *testing.T) {
 			store, fake := fakeEnv(t)
 			exp := hourOnly(store)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			used := now().Add(-time.Minute)
@@ -392,6 +401,7 @@ func TestExporter_Export_MultiRefusedThenACommandFails(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	exp := hourOnly(store)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)

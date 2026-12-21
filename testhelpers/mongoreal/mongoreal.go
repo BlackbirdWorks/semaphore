@@ -66,6 +66,7 @@ func Start(tb testing.TB, prefix string, replicaSet bool) *Server {
 
 	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
 	require.NoError(tb, err)
+	//nolint:errcheck // best-effort close in test fake/helper
 	tb.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(tb.Context())) })
 
 	if replicaSet {

@@ -153,6 +153,23 @@ type memFile struct {
 	name string
 }
 
+// noSyncOSFS wraps statedir.NewOSFS with no-op directory and file syncs.
+// Every real [os.Root], flock, permission, symlink, FIFO, rename, and remove check still runs
+// against the kernel without serializing parallel saveAndFlush subtests through ext4 journal commits.
+// Real fsync paths remain exercised by TestOS_RoundTripAndModes and
+// TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence.
+type noSyncOSFS struct {
+	inner statedir.OSFS
+}
+
+type noSyncRoot struct {
+	statedir.Root
+}
+
+type noSyncFile struct {
+	statedir.File
+}
+
 // persistOf is what the reader hands to Save: an accepted snapshot with its ETag and the ok objects.
 func persistOf(etag, snapshot string, ok ...string) cachestate.Persist {
 	objects := map[string]cachestate.ObjectState{}
@@ -895,3 +912,31 @@ func (r *memRoot) unlock() error {
 }
 
 func (r *memRoot) disk() *memDisk { return r.fsys.disk }
+
+func newNoSyncOSFS() noSyncOSFS {
+	inner := statedir.NewOSFS()
+	inner.SyncDir = func(string) error { return nil }
+	inner.FlushDir = func(*os.File) error { return nil }
+
+	return noSyncOSFS{inner: inner}
+}
+
+func (n noSyncOSFS) Open(dir string) (statedir.Root, error) { //nolint:ireturn // implements the FS seam
+	root, err := n.inner.Open(dir)
+	if err != nil {
+		return nil, fmt.Errorf("no-sync open: %w", err)
+	}
+
+	return noSyncRoot{Root: root}, nil
+}
+
+func (r noSyncRoot) Create(name string) (statedir.File, error) { //nolint:ireturn // implements the Root seam
+	file, err := r.Root.Create(name)
+	if err != nil {
+		return nil, fmt.Errorf("no-sync create: %w", err)
+	}
+
+	return noSyncFile{File: file}, nil
+}
+
+func (noSyncFile) Sync() error { return nil }

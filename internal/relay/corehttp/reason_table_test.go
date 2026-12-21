@@ -1,7 +1,7 @@
 package corehttp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http/httptest"
@@ -172,7 +172,7 @@ func decodeAnswer(t *testing.T, body []byte) *answerLine {
 
 	var line answerLine
 
-	require.NoError(t, jsonv2.Unmarshal(body, &line, jsonkit.Lenient()), string(body))
+	require.NoError(t, json.Unmarshal(body, &line, jsonkit.Lenient()), string(body))
 
 	return &line
 }
@@ -210,7 +210,7 @@ func TestReasonTable_AllRoutes(t *testing.T) {
 
 		rec := httptest.NewRecorder()
 		ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, current.ofrep()))
-		require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &bulk, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &bulk, jsonkit.Lenient()))
 
 		var all struct {
 			Flags map[string]*answerLine `json:"flags"`
@@ -218,7 +218,7 @@ func TestReasonTable_AllRoutes(t *testing.T) {
 
 		rec = httptest.NewRecorder()
 		require.NoError(t, ends.all.Handler(rec, postBody(t, pathAllFlags, current.v1())))
-		require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &all, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &all, jsonkit.Lenient()))
 
 		for _, flag := range flags {
 			req := postBody(t, pathOFREPOne+flag, current.ofrep())
@@ -338,7 +338,7 @@ func TestReasonTable_Rows(t *testing.T) {
 
 			rec = httptest.NewRecorder()
 			ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, current.ofrep()))
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &bulk, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &bulk, jsonkit.Lenient()))
 
 			var item *answerLine
 

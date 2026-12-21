@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -44,7 +44,7 @@ func lines(tb testing.TB, dir string) []map[string]any {
 		for scan.Scan() {
 			var doc map[string]any
 
-			require.NoError(tb, jsonv2.Unmarshal(scan.Bytes(), &doc, jsonkit.Lenient()))
+			require.NoError(tb, json.Unmarshal(scan.Bytes(), &doc, jsonkit.Lenient()))
 
 			out = append(out, doc)
 		}
@@ -58,6 +58,7 @@ func keysOf(docs []map[string]any) []string {
 	out := make([]string, 0, len(docs))
 
 	for _, doc := range docs {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		key, _ := doc[keyField].(string)
 
 		out = append(out, key)

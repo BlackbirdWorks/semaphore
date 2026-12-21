@@ -3,7 +3,7 @@ package connection_test
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -81,10 +81,10 @@ func TestCanary_NoSecretLeaks(t *testing.T) {
 	_, kindErr = fac.S3(t.Context(), "q")
 	require.Error(t, kindErr)
 
-	jsSpec, err := jsonv2.Marshal(spec, jsonkit.Wire(), nanoseconds())
+	jsSpec, err := json.Marshal(spec, jsonkit.Wire(), nanoseconds())
 	require.NoError(t, err)
 
-	jsCreds, err := jsonv2.Marshal(spec.Credentials, jsonkit.Wire())
+	jsCreds, err := json.Marshal(spec.Credentials, jsonkit.Wire())
 	require.NoError(t, err)
 
 	outputs := map[string]string{
@@ -127,8 +127,8 @@ func TestCanary_NoSecretLeaks(t *testing.T) {
 
 // nanoseconds writes a [time.Duration] as a number of nanoseconds: v2 has no default form for it, and this test dumps
 // configuration structs that hold durations to look for a secret in the JSON.
-func nanoseconds() interface{ jsonv2.Options } {
-	return jsonv2.WithMarshalers(jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
+func nanoseconds() interface{ json.Options } {
+	return json.WithMarshalers(json.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
 		err := enc.WriteToken(jsontext.Int(int64(d)))
 		if err != nil {
 			return fmt.Errorf("writing the duration: %w", err)

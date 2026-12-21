@@ -271,6 +271,7 @@ func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, e
 
 // Format implements [fmt.Formatter]: every verb prints the database and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("MongoStore{" + s.name + "}"))
 }
 

@@ -182,6 +182,7 @@ func newLRURig(t *testing.T, lcase layoutCase, missing valkeysegment.MissingKey)
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = res.Shutdown(ctx) // the provider is shut down by newProvider
 	})
 
@@ -481,6 +482,7 @@ func TestLookupsOfOneEvaluationAreOneRoundTrip(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 				defer cancel()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = res.Shutdown(ctx)
 			})
 

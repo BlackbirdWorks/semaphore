@@ -60,6 +60,7 @@ func TestRoundTrip(t *testing.T) {
 		DailyRetention: usagefold.DefaultDailyRetention, Now: now,
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	for _, record := range roundTripRecords() {

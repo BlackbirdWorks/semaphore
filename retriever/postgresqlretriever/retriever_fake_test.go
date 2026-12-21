@@ -260,6 +260,7 @@ func TestRetriever_ShutdownBesideRetrieve(t *testing.T) {
 
 	var wg sync.WaitGroup
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	wg.Go(func() { _, _ = r.Retrieve(context.Background()) })
 
 	wg.Go(func() { assert.NoError(t, r.Shutdown(context.Background())) })

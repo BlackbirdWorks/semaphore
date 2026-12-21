@@ -360,6 +360,7 @@ func BenchmarkComplexProcess(b *testing.B) {
 			b.ReportAllocs()
 
 			for range b.N {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = eval.Process(tt.items)
 			}
 		})
@@ -590,12 +591,14 @@ func BenchmarkOps(b *testing.B) {
 		eval, err := parser.NewEvaluator(tt.rule)
 		require.NoError(b, err)
 
+		//nolint:errcheck // benchmark measures steady-state call
 		_, _ = eval.Process(input)
 
 		b.Run(tt.name, func(b *testing.B) {
 			b.ReportAllocs()
 
 			for range b.N {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = eval.Process(input)
 			}
 		})
@@ -649,6 +652,7 @@ func BenchmarkOpsIn(b *testing.B) {
 					b.ReportAllocs()
 
 					for range b.N {
+						//nolint:errcheck // benchmark measures steady-state call
 						_, _ = eval.Process(input)
 					}
 				})
@@ -686,6 +690,7 @@ func BenchmarkProcessSegments(b *testing.B) {
 			b.ResetTimer()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = evaluator.ProcessSegments(items, bench.states)
 			}
 		})
@@ -697,6 +702,7 @@ func BenchmarkProcessSegments(b *testing.B) {
 // statistics, so it is only meaningful in a benchmark, which runs alone.
 func retainedHeapKiB(tb testing.TB, rule string) (float64, *parser.Evaluator) {
 	tb.Helper()
+	//nolint:revive // forced GC before capturing baseline MemStats for retained heap measurement
 	runtime.GC()
 
 	var memBefore, memAfter runtime.MemStats
@@ -708,6 +714,7 @@ func retainedHeapKiB(tb testing.TB, rule string) (float64, *parser.Evaluator) {
 	require.NoError(tb, err)
 
 	for range 3 {
+		//nolint:revive // forces GC passes before measuring retained heap MemStats
 		runtime.GC()
 	}
 

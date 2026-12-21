@@ -126,6 +126,7 @@ func modelError(model *huma.ErrorModel) *helper.HTTPError {
 }
 
 func asError(v any) error {
+	//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 	err, _ := v.(error)
 
 	return err

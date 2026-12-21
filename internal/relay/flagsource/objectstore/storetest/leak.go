@@ -2,7 +2,7 @@ package storetest
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"runtime"
 	"runtime/pprof"
 	"strings"
@@ -66,6 +66,7 @@ func settledLeaks(runID, caseID string) []string {
 func leakedGoroutines(runID, caseID string) []string {
 	var profile bytes.Buffer
 
+	//nolint:errcheck // best-effort goroutine dump for leak diagnostics
 	_ = pprof.Lookup("goroutine").WriteTo(&profile, profileDebugLvl)
 
 	var out []string
@@ -107,7 +108,7 @@ func groupLabels(group string) map[string]string {
 
 		var labels map[string]string
 
-		err := jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient())
+		err := json.Unmarshal([]byte(raw), &labels, jsonkit.Lenient())
 		if err == nil {
 			return labels
 		}

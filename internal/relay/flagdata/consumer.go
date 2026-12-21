@@ -359,7 +359,7 @@ func (c *Consumer) settleBuffered(ctx context.Context, events <-chan flagsource.
 // flag set brings its content again). The end of a pass is counted by a deferred call of the handler, so that the
 // callers of [Consumer.Await] are released.
 func (c *Consumer) guardedEvent(ctx context.Context, event *flagsource.Event) {
-	_ = panicguard.Call(ctx, "flag source event", func() { c.onEvent(ctx, event) })
+	panicguard.Run(ctx, "flag source event", func() { c.onEvent(ctx, event) })
 }
 
 // startWait returns the channel that the start deadline closes, and the function that releases it. A consumer with no
@@ -511,6 +511,7 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	switch {
 	case len(event.Bytes) > 0:
 		// the problem is one of the files the flag set file names: its own claims are known
+		//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 		_, unt.claims, _ = claimsOf(event.Set, event.Bytes)
 	case !event.Reason.Transient():
 		// the file is gone, refused, too large or empty: it claims nothing
@@ -776,6 +777,7 @@ func (c *Consumer) noteTimeout(ctx context.Context) {
 // [Consumer.noteTimeout] is the line that tells the unread sources then. It reads the wall clock, like the timer of
 // [Consumer.Run] that the same deadline arms.
 func (c *Consumer) boundIsOver() bool {
+	//nolint:forbidigo // compares against runtime-clock StartDeadline timer
 	return !c.timedOut && !c.pulled && !c.cfg.StartDeadline.IsZero() && !time.Now().Before(c.cfg.StartDeadline)
 }
 

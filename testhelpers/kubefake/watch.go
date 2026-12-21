@@ -1,7 +1,7 @@
 package kubefake
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -238,6 +238,7 @@ func (s *Server) serveWatch(w http.ResponseWriter, r *http.Request, namespace, n
 	for {
 		lines, done := stream.take()
 		for _, line := range lines {
+			//nolint:errcheck // best-effort write in test fake server
 			_, _ = w.Write(line)
 		}
 
@@ -310,7 +311,7 @@ func errorLine(code int, message string) []byte {
 // encode is the JSON of a document that holds strings and numbers only: it always encodes. A failure would show in
 // the stream as a document with the error text, never as an empty one.
 func encode(doc any) []byte {
-	out, err := jsonv2.Marshal(doc, jsonkit.Wire())
+	out, err := json.Marshal(doc, jsonkit.Wire())
 	if err != nil {
 		return []byte(`{"error":` + strconv.Quote(err.Error()) + `}`)
 	}

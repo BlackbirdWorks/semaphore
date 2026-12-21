@@ -15,7 +15,7 @@ package flagcheck
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"regexp"
@@ -358,7 +358,7 @@ func jsonFacts(err error) string {
 		return fmt.Sprintf("invalid JSON at byte %d", syntax.ByteOffset)
 	}
 
-	if typed, ok := errors.AsType[*jsonv2.SemanticError](err); ok {
+	if typed, ok := errors.AsType[*json.SemanticError](err); ok {
 		kind := jsonKindName(typed.JSONKind)
 
 		return fmt.Sprintf("invalid JSON at byte %d: a %s where %s is expected (field %s)",

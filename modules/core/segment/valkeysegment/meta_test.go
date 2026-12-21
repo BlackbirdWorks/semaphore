@@ -75,6 +75,7 @@ func metaProvider(tb testing.TB, srv *stubServer, names ...string) *valkeysegmen
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = prov.Shutdown(ctx)
 	})
 
@@ -280,6 +281,7 @@ func TestProvider_RefreshMeta_DeclaredVersionWins(t *testing.T) {
 	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix})
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = prov.Shutdown(context.Background()) })
 
 	require.NoError(t, prov.RefreshMeta(t.Context()))

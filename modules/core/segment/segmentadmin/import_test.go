@@ -151,6 +151,7 @@ func (g *genSource) Read(buf []byte) (int, error) {
 func (tt *importCase) arrange(ctx context.Context, store *admintest.Fake, cancel context.CancelFunc) {
 	if tt.leftover {
 		store.Put(lastKey, deadTmp)
+		//nolint:errcheck // test helper sets up or probes fake/backend store state
 		_, _ = store.Seed(ctx, deadTmp, []string{memberJunk}, 0)
 	}
 
@@ -174,6 +175,7 @@ func (tt *importCase) arrange(ctx context.Context, store *admintest.Fake, cancel
 
 	if tt.foreignRun {
 		store.Put(lastKey, otherTmp)
+		//nolint:errcheck // test helper sets up or probes fake/backend store state
 		_, _ = store.Seed(ctx, otherTmp, []string{memberTheirs}, 0)
 	}
 
@@ -298,6 +300,7 @@ func importCases1() []importCase {
 			opts: segmentadmin.ImportOptions{BatchSize: 1}, wantErrs: []error{segmentadmin.ErrIncomplete},
 			hook: func(store *admintest.Fake, line int) {
 				if line == 4 {
+					//nolint:errcheck // test helper sets up or probes fake/backend store state
 					_, _ = store.Unseed(context.Background(), tmpKey, []string{"id-1"})
 				}
 			},
@@ -467,6 +470,7 @@ func importCases3() []importCase {
 			hook: func(store *admintest.Fake, line int) {
 				if line == 2 {
 					store.Put(lockKey, otherToken)
+					//nolint:errcheck // test helper sets up or probes fake/backend store state
 					_, _ = store.Seed(context.Background(), otherTmp, []string{memberTheirs}, 0)
 				}
 			},
@@ -654,6 +658,7 @@ func TestImport_concurrent(t *testing.T) {
 	done := make(chan outcome, 1)
 
 	go func() {
+		//nolint:errcheck // test exercises reader or panic handling directly
 		reader, _ := segmentadmin.NewReader(first, segmentadmin.ReaderOptions{})
 
 		_, err := segmentadmin.Import(
@@ -694,6 +699,7 @@ func TestImport_blockedInput(t *testing.T) {
 
 	pipeReader, pipeWriter := io.Pipe()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = pipeWriter.Close() })
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -864,6 +870,7 @@ func TestImport_afterLock(t *testing.T) {
 			tt.opts.AfterLock = func(ctx context.Context, _ string) error {
 				runs++
 
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				holder, found, _ := store.Value(context.WithoutCancel(ctx), lockKey)
 				held = append(held, found && holder == runToken)
 

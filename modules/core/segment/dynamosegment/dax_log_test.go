@@ -428,6 +428,7 @@ func TestProvider_NeedsAcceleratorCheck(t *testing.T) {
 			}
 
 			if tt.lookup {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = daxLookup(ctx, rig) // a failing cluster fails it: only its effect on the state counts
 			}
 

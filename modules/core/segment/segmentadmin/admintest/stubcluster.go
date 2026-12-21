@@ -94,6 +94,7 @@ func (s *Stub) cluster(args []string) string {
 	_, _ = out.WriteString("*" + strconv.Itoa(len(s.peers)) + "\r\n")
 
 	for i, node := range s.peers {
+		//nolint:errcheck // test stub parses/writes controlled protocol fixture
 		host, port, _ := net.SplitHostPort(node.Addr())
 		start, end := firstSlot(i, len(s.peers)), firstSlot(i+1, len(s.peers))-1
 

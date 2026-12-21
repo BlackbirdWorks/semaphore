@@ -40,6 +40,7 @@ func echoServer(t *testing.T) string {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	go func() {
@@ -60,6 +61,7 @@ func echoServer(t *testing.T) string {
 						return
 					}
 
+					//nolint:errcheck // best-effort write in test handler or fake
 					_, _ = conn.Write([]byte(line))
 				}
 			}()
@@ -84,7 +86,9 @@ func dial(t *testing.T, proxy *testproxy.Proxy) net.Conn {
 
 	conn, err := (&net.Dialer{Timeout: ioBound}).DialContext(t.Context(), "tcp", proxy.Addr())
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
+	//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 	require.NoError(t, conn.SetDeadline(time.Now().Add(ioBound)))
 
 	return conn
@@ -215,6 +219,7 @@ func TestProxy_DelayIsLatencyNotARate(t *testing.T) {
 
 	sink, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = sink.Close() })
 
 	lines := make(chan string, 4)
@@ -314,6 +319,7 @@ func TestProxy_DelayHoldsEveryDirection(t *testing.T) {
 			proxy := startProxy(t)
 			proxy.SetDelay(tt.delay)
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			start := time.Now()
 			got, err := roundTrip(dial(t, proxy), "ping")
 			elapsed := time.Since(start)
@@ -409,6 +415,7 @@ func TestProxy_RefuseDoesNotDialTheTarget(t *testing.T) {
 
 	target, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = target.Close() })
 
 	var dialled atomic.Int64
@@ -422,6 +429,7 @@ func TestProxy_RefuseDoesNotDialTheTarget(t *testing.T) {
 
 			dialled.Add(1)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	}()
@@ -444,6 +452,7 @@ func TestProxy_HoldRepliesKeepsTheAnswerBack(t *testing.T) {
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	received := make(chan string, 1)
@@ -463,6 +472,7 @@ func TestProxy_HoldRepliesKeepsTheAnswerBack(t *testing.T) {
 
 		received <- line
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = conn.Write([]byte(line))
 	}()
 

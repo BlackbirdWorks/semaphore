@@ -1,7 +1,7 @@
 package webhooknotifier_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"os"
 	"testing"
@@ -66,7 +66,7 @@ func TestNotifier_Notify_MachineName(t *testing.T) {
 				Meta map[string]string `json:"meta"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal([]byte(reqs[0].Body), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(reqs[0].Body), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.want, got.Meta[metaHostnameKey])
 		})
 	}

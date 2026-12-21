@@ -66,6 +66,7 @@ func WithClock(clock Clock) Option {
 
 func realClock() Clock {
 	return Clock{
+		//nolint:forbidigo // testproxy default real clock; tests inject WithClock
 		Now: time.Now,
 		After: func(d time.Duration) (<-chan time.Time, func() bool) {
 			timer := time.NewTimer(d)
@@ -152,6 +153,7 @@ func (p *Proxy) Cut() {
 	defer p.mu.Unlock()
 
 	for conn := range p.conns {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = conn.Close()
 	}
 
@@ -183,6 +185,7 @@ func (p *Proxy) Close() {
 	close(p.done)
 	p.mu.Unlock()
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	_ = p.listener.Close()
 
 	p.Cut()
@@ -264,6 +267,7 @@ func (p *Proxy) accept() {
 		}
 
 		if p.refusing() {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = client.Close()
 
 			continue
@@ -271,9 +275,11 @@ func (p *Proxy) accept() {
 
 		upstream, err := (&net.Dialer{Timeout: dialTimeout}).DialContext(context.Background(), "tcp", p.currentTarget())
 		if err != nil || !p.track(client, upstream) {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = client.Close()
 
 			if upstream != nil {
+				//nolint:errcheck // best-effort close during teardown or error rollback
 				_ = upstream.Close()
 			}
 
@@ -299,7 +305,9 @@ func (p *Proxy) pump(dst, src net.Conn, conn *link, replies bool) {
 		defer func() {
 			close(stopped)
 
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = dst.Close()
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = src.Close()
 
 			p.untrack(dst, src)

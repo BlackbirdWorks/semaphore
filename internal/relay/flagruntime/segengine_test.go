@@ -244,6 +244,7 @@ func TestEngineCommitsBeforeSwapStoreAndAfterSwap(t *testing.T) {
 			}
 
 			lookups := []segment.Lookup{{Segment: target, ID: memberAlice}}
+			//nolint:errcheck // test checks error path or returned state directly
 			_ = view.Contains(ctx, lookups)
 			afterSeen = append(afterSeen, seen{
 				status: view.LookupStatus(),

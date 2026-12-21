@@ -44,6 +44,7 @@ func StartDenyProxy(tb testing.TB, target, code string) *DenyProxy {
 
 			w.Header().Set("Content-Type", "application/xml")
 			w.WriteHeader(http.StatusForbidden)
+			//nolint:errcheck // best-effort write in test fake server
 			_, _ = w.Write([]byte("<Error><Code>" + code + "</Code><Message>refused</Message></Error>"))
 
 			return

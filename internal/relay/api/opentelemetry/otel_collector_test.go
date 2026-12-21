@@ -21,6 +21,7 @@ func collectorOf(t *testing.T, onRequest func()) (*httptest.Server, <-chan strin
 
 	paths := make(chan string, 16)
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, r.Body)
 
 		paths <- r.URL.Path

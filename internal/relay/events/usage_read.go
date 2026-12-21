@@ -155,6 +155,7 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 		close(wait.done)
 
 		if orphan != nil {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = orphan.Close()
 		}
 	}()
@@ -352,6 +353,7 @@ func (l *lazyReader) close() {
 
 	// the store closes without the lock: it waits for the network, and a read must not wait for it
 	if closer != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = closer.Close()
 	}
 }

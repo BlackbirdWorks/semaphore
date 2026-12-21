@@ -3,7 +3,7 @@ package webhookexporter
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -98,6 +98,7 @@ func (f *Exporter) Export(
 		if _, ok := f.hostMeta["hostname"]; !ok {
 			hostname := f.Hostname
 			if hostname == "" {
+				//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 				hostname, _ = os.Hostname()
 			}
 
@@ -110,7 +111,7 @@ func (f *Exporter) Export(
 		Events: events,
 	}
 
-	payload, err := jsonv2.Marshal(body, jsonkit.Wire())
+	payload, err := json.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("marshal webhook payload: %w", err)
 	}
@@ -148,6 +149,7 @@ func (f *Exporter) Export(
 
 	defer func() {
 		httpclient.Drain(response.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = response.Body.Close()
 	}()
 
@@ -172,6 +174,7 @@ func (*Exporter) IsBulk() bool {
 func replyText(body io.Reader) string {
 	var text bytes.Buffer
 
+	//nolint:errcheck // best-effort error-body snippet read for diagnostics
 	_, _ = io.CopyN(&text, body, maxReplyText)
 
 	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {

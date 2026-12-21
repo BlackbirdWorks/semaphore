@@ -74,6 +74,7 @@ func BenchmarkSSEBroadcast(b *testing.B) {
 		cancel()
 		wg.Wait()
 
+		//nolint:errcheck // benchmark measures steady-state call
 		_ = svc.Close(context.Background())
 	})
 
@@ -101,6 +102,7 @@ func BenchmarkSSEBroadcast(b *testing.B) {
 func BenchmarkSSEBroadcastNoClients(b *testing.B) {
 	svc := stream.NewSSEBroker()
 
+	//nolint:errcheck // benchmark measures steady-state call
 	b.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	b.ReportAllocs()

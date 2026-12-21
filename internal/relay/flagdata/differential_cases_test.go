@@ -3,7 +3,7 @@ package flagdata_test
 import (
 	"bytes"
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"path"
 	"slices"
@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	toml "github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
@@ -303,7 +303,7 @@ func jsonOf(text string) string {
 		panic("corpus: " + err.Error())
 	}
 
-	out, err := jsonv2.Marshal(tree, jsonkit.Wire(), jsonv2.Deterministic(true))
+	out, err := json.Marshal(tree, jsonkit.Wire(), json.Deterministic(true))
 	if err != nil {
 		panic("corpus: " + err.Error())
 	}

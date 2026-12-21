@@ -1342,6 +1342,7 @@ func stubFixture(
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = prov.Shutdown(ctx)
 	}
 

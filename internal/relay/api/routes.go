@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http"
@@ -498,6 +498,7 @@ func writeProbe(w http.ResponseWriter, code int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
+	//nolint:errcheck // best-effort HTTP response write; client may have disconnected
 	_, _ = w.Write(data)
 }
 
@@ -530,7 +531,7 @@ func OpenAPIJSON() ([]byte, error) {
 		return nil, err
 	}
 
-	doc, err := jsonv2.Marshal(document, jsonkit.Indented("  "))
+	doc, err := json.Marshal(document, jsonkit.Indented("  "))
 	if err != nil {
 		return nil, fmt.Errorf("impossible to encode the OpenAPI document: %w", err)
 	}
@@ -607,6 +608,7 @@ func (s *Server) addFlagConfigurationRoute(
 	// POST for the validator, so no other route can answer 304 to a POST
 	// the option list is a constant that the library accepts, so the error cannot happen; were it to, the zero policy
 	// (GET and HEAD) would answer the POST with a full body and never a 304, and TestConditionalRoutes_* would fail
+	//nolint:errcheck // constant option list cannot fail; covered by TestConditionalRoutes_*
 	readPOST, _ := etag.NewPolicy(etag.WithMethods(http.MethodPost))
 
 	configuration := optionalKey(userAuth, operationFlagConfiguration())

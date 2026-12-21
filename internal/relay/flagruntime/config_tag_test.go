@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"slices"
 	"strconv"
@@ -273,7 +273,7 @@ func TestFlagSet_ChangeTag(t *testing.T) {
 			change, err := tt.set.Change()
 			require.NoError(t, err)
 
-			body, err := jsonv2.Marshal(change, jsonkit.Wire())
+			body, err := json.Marshal(change, jsonkit.Wire())
 			require.NoError(t, err)
 
 			wantBody := string(body) + "\n"
@@ -326,7 +326,7 @@ func TestFlagSet_ChangeBody(t *testing.T) {
 			change, err := tt.set.Change()
 			require.NoError(t, err)
 
-			want, err := jsonv2.Marshal(change, jsonkit.Wire())
+			want, err := json.Marshal(change, jsonkit.Wire())
 			require.NoError(t, err)
 
 			assert.Equal(t, string(want)+"\n", string(first), "the document and its final newline")
@@ -354,12 +354,12 @@ func servedMembers(tb testing.TB, set *flagruntime.FlagSet, key string, names []
 		}
 	}
 
-	want, err := jsonv2.Marshal(expected, jsonkit.Wire())
+	want, err := json.Marshal(expected, jsonkit.Wire())
 	require.NoError(tb, err)
 
 	var members map[string]jsontext.Value
 
-	require.NoError(tb, jsonv2.Unmarshal(want, &members, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal(want, &members, jsonkit.Lenient()))
 
 	return members
 }
@@ -442,7 +442,7 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 
 			var got answer
 
-			require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 			assert.ElementsMatch(t, tt.wantFlags, slices.Collect(maps.Keys(got.Flags)))
 			assert.Equal(t, tt.wantEnrichment, got.Enrichment)
 
@@ -455,7 +455,7 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 
 				var shown map[string]jsontext.Value
 
-				require.NoError(t, jsonv2.Unmarshal(raw, &shown, jsonkit.Lenient()))
+				require.NoError(t, json.Unmarshal(raw, &shown, jsonkit.Lenient()))
 
 				assert.Contains(t, shown, "trackEvents", key)
 

@@ -198,7 +198,9 @@ func TestSource_Run_ANewOwnerThatHasNotListedYetKeepsTheFile(t *testing.T) {
 	// the key source keeps the last state of a file that is gone; the listing of the prefix says it is not there
 	store.remove(ownedKey)
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	_ = rig.src.Refresh(t.Context())
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	_ = rig.src.Refresh(t.Context())
 
 	drainEvents(rig.out)

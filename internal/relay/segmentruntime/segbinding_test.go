@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"iter"
@@ -267,27 +267,30 @@ func (k *ticker) wait(ctx context.Context, _ time.Duration) error {
 	}
 }
 
-// step gives the loop n ticks and returns when it waits for the next one.
-func (k *ticker) step(t *testing.T, n int) {
+// step gives the loop count ticks and returns when it waits for the next one.
+func (k *ticker) step(t *testing.T, count int) {
 	t.Helper()
 
-	for range n {
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+
+	for range count {
 		select {
 		case <-k.entered:
-		case <-time.After(5 * time.Second):
+		case <-deadline.C:
 			require.Fail(t, "the loop did not wait")
 		}
 
 		select {
 		case k.ticks <- struct{}{}:
-		case <-time.After(5 * time.Second):
+		case <-deadline.C:
 			require.Fail(t, "the loop did not take the tick")
 		}
 	}
 
 	select {
 	case <-k.entered:
-	case <-time.After(5 * time.Second):
+	case <-deadline.C:
 		require.Fail(t, "the loop did not end the tick")
 	}
 
@@ -310,10 +313,13 @@ func (k *ticker) joined(t *testing.T, n int) {
 
 	k.step(t, n)
 
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+
 	for range k.started.Swap(0) {
 		select {
 		case <-k.ends:
-		case <-time.After(5 * time.Second):
+		case <-deadline.C:
 			require.Fail(t, "a pass did not end")
 		}
 	}
@@ -336,6 +342,9 @@ func (k *ticker) stepFreed(t *testing.T, connection string, ticks int) int {
 
 	total := 0
 
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+
 	for range ticks {
 		before := k.passes(connection)
 
@@ -347,7 +356,7 @@ func (k *ticker) stepFreed(t *testing.T, connection string, ticks int) int {
 		for range started {
 			select {
 			case <-k.freed:
-			case <-time.After(5 * time.Second):
+			case <-deadline.C:
 				require.Fail(t, "a pass did not free its connection")
 			}
 		}
@@ -368,6 +377,9 @@ func (k *ticker) passes(connection string) int {
 func (k *ticker) awaitEnd(t *testing.T) {
 	t.Helper()
 
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+
 	for {
 		select {
 		case got := <-k.ends:
@@ -376,7 +388,7 @@ func (k *ticker) awaitEnd(t *testing.T) {
 
 				return
 			}
-		case <-time.After(5 * time.Second):
+		case <-deadline.C:
 			require.Fail(t, "the pass did not end")
 		}
 	}
@@ -416,7 +428,7 @@ func (l *logLines) all(t *testing.T) []string {
 			Msg string `json:"msg"`
 		}
 
-		require.NoError(t, jsonv2.Unmarshal([]byte(line), &rec, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal([]byte(line), &rec, jsonkit.Lenient()))
 
 		out = append(out, rec.Msg)
 	}
@@ -745,13 +757,16 @@ func (g *gateSource) unhang() {
 func (g *gateSource) awaitBlocked(t *testing.T, name string) {
 	t.Helper()
 
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+
 	for {
 		select {
 		case got := <-g.blocked:
 			if got == name {
 				return
 			}
-		case <-time.After(5 * time.Second):
+		case <-deadline.C:
 			require.Fail(t, "the pull did not reach its gate", name)
 		}
 	}
@@ -761,13 +776,16 @@ func (g *gateSource) awaitBlocked(t *testing.T, name string) {
 func (g *gateSource) awaitAsk(t *testing.T) {
 	t.Helper()
 
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+
 	for {
 		select {
 		case got := <-g.entered:
 			if got == audienceSegmentName {
 				return
 			}
-		case <-time.After(5 * time.Second):
+		case <-deadline.C:
 			require.Fail(t, "the source was not asked")
 		}
 	}
@@ -1032,11 +1050,13 @@ func TestSegmentBindings(t *testing.T) {
 			set := built.Runtime.FlagSets["a"]
 			start := time.Unix(1_000, 0)
 
+			//nolint:errcheck // test checks concurrency or faults; return error not under test
 			_ = set.Segments.View.RefreshVersions(t.Context(), start)
 
 			if tt.poll2 {
 				source.Fail(segmenttest.OpVersion, errStoreDown)
 
+				//nolint:errcheck // test checks concurrency or faults; return error not under test
 				_ = set.Segments.View.RefreshVersions(t.Context(), start.Add(time.Minute))
 			}
 
@@ -1700,6 +1720,7 @@ func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 		"  - name: snap\n    connection: audiences\n    version: {key: w, interval: 1s}\n"
 	binder := &gateBinder{source: source}
 	tick := newTicker()
+	//idioms:allow wallclock: checks version refresh deadline against real runtime clock
 	before := time.Now()
 
 	startPoll(
@@ -1712,6 +1733,7 @@ func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 
 	tick.joined(t, 1)
 
+	//idioms:allow wallclock: checks version refresh deadline against real runtime clock
 	after := time.Now()
 	deadline := source.firstDeadline(audienceSegmentName)
 

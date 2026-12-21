@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -69,7 +69,7 @@ type Format int32
 type core struct {
 	out io.Writer
 	// urls is the marshalers of the URLs inside a logged struct, built once.
-	urls *jsonv2.Marshalers
+	urls *json.Marshalers
 	// pool is the one sync.Pool that non-test code may have: it holds a log-line buffer of at most
 	// maxPooledBuffer bytes that Handle takes and returns inside itself. What stays in it until the next line
 	// overwrites it is the last log line, which is already in the log: no request body or evaluation context is.
@@ -188,6 +188,7 @@ func (h *handler) WithGroup(name string) slog.Handler {
 
 //nolint:gocritic // hugeParam: signature fixed by log/slog.Handler
 func (h *handler) Handle(ctx context.Context, r slog.Record) error {
+	//nolint:errcheck // pool New returns *[]byte or nil is handled on next line
 	bufPtr, _ := h.core.pool.Get().(*[]byte)
 	buf := (*bufPtr)[:0]
 	isJSON := Format(h.core.format.Load()) == FormatJSON
@@ -324,6 +325,7 @@ func (c *core) appendCaller(buf []byte, isJSON bool, pc uintptr) []byte {
 // record of a call site.
 func (c *core) callSite(callerPC uintptr) string {
 	if cached, ok := c.sites.Load(callerPC); ok {
+		//nolint:errcheck // cache miss yields empty string and recomputes
 		site, _ := cached.(string)
 
 		return site
@@ -488,7 +490,7 @@ func (c *core) appendAny(buf []byte, isJSON bool, val any) []byte {
 		return appendStrings(buf, isJSON, typed)
 	}
 
-	encoded, err := jsonv2.Marshal(val, jsonkit.Wire(), jsonv2.WithMarshalers(c.urls))
+	encoded, err := json.Marshal(val, jsonkit.Wire(), json.WithMarshalers(c.urls))
 	if err != nil {
 		return appendString(buf, isJSON, "unsupported value type")
 	}
@@ -616,16 +618,16 @@ func needsNoEscape(chr byte) bool {
 
 // nestedURLs makes a URL value inside a struct, a slice or a map that is logged show scheme, host and path only, as a
 // URL attribute does: the default encoding of a [url.URL] writes its query and its fragment.
-func nestedURLs() *jsonv2.Marshalers {
-	return jsonv2.JoinMarshalers(
-		jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, value *url.URL) error {
+func nestedURLs() *json.Marshalers {
+	return json.JoinMarshalers(
+		json.MarshalToFunc(func(enc *jsontext.Encoder, value *url.URL) error {
 			if value == nil {
 				return enc.WriteToken(jsontext.Null)
 			}
 
 			return enc.WriteToken(jsontext.String(urlredact.WithoutSecrets(value).String()))
 		}),
-		jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, value url.URL) error {
+		json.MarshalToFunc(func(enc *jsontext.Encoder, value url.URL) error {
 			return enc.WriteToken(jsontext.String(urlredact.WithoutSecrets(&value).String()))
 		}),
 	)

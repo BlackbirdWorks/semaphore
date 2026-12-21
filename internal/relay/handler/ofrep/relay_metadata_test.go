@@ -2,7 +2,7 @@ package ofrep_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -150,7 +150,7 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var body map[string]any
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 
 			got, present := body["metadata"]
 			if tt.want == nil {
@@ -280,7 +280,7 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 				Metadata map[string]any `json:"metadata"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 			assert.Equal(t, map[string]any{metaTeam: metaCore, keyCacheable: true, keyLegacy: true}, body.Metadata)
 			assert.Equal(t, tt.wantWritten, metadata[keyCacheable] != nil)
 		})

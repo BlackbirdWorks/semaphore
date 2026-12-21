@@ -132,6 +132,7 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 			// while the lookup below runs: the window "no master" is held open, not raced
 			dep.FreezeReplica(t)
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			stopped := time.Now()
 
 			dep.StopMaster(t)
@@ -206,6 +207,7 @@ func TestSentinel_DialFailures_Docker(t *testing.T) {
 
 				handle, err := plan.Dial(ctx)
 				if handle != nil {
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = handle.Close()
 				}
 

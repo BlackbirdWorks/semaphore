@@ -1,7 +1,7 @@
 package semaphore_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,7 +13,7 @@ import (
 func jsonOf(t *testing.T, v any) string {
 	t.Helper()
 
-	b, err := jsonv2.Marshal(v, jsonkit.Wire())
+	b, err := json.Marshal(v, jsonkit.Wire())
 	require.NoError(t, err)
 
 	return string(b)

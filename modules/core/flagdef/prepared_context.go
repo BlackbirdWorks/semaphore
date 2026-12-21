@@ -72,6 +72,7 @@ func (o *overlayContext) IsAnonymous() bool {
 		return o.base.IsAnonymous()
 	}
 
+	//nolint:errcheck // missing or non-bool anonymous flag defaults to false
 	flag, _ := o.custom[anonymous].(bool)
 
 	return flag
@@ -119,6 +120,7 @@ func PrepareContext(ctx ffcontext.Context, enrichment map[string]any) *PreparedC
 
 // preparedOf returns ctx as a PreparedContext when it is one, else nil.
 func preparedOf(ctx ffcontext.Context) *PreparedContext {
+	//nolint:errcheck // nil check handles non-prepared Context
 	prepared, _ := ctx.(*PreparedContext)
 
 	return prepared

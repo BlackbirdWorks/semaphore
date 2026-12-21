@@ -89,6 +89,7 @@ func newOutageEnv(t *testing.T, limit int, names ...string) outageEnv {
 	out.exp.MaxRemembered = limit
 	out.exp.Now = out.clk.now
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = out.exp.Close() })
 
 	used := now().Add(-1)
@@ -172,6 +173,7 @@ func TestExporter_Export_MultiRefusedReleasesAtTheThirdFlush(t *testing.T) {
 	exp := hourOnly(store)
 	exp.MaxRemembered = 3
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-1)

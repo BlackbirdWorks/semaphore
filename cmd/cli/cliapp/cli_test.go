@@ -3,7 +3,7 @@ package cliapp_test
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -309,7 +309,7 @@ func decodeOneJSON(stdout string) (jsonDoc, error) {
 
 	var doc jsonDoc
 
-	err := jsonv2.UnmarshalDecode(dec, &doc, jsonkit.Lenient())
+	err := json.UnmarshalDecode(dec, &doc, jsonkit.Lenient())
 	if err != nil {
 		return doc, fmt.Errorf("first value: %w", err)
 	}

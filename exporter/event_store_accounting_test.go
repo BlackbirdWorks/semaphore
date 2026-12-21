@@ -66,6 +66,7 @@ func TestEventStore_FailedBatchesNeverLoseAnEventUncounted(t *testing.T) {
 	)
 
 	flush := func(fail bool) {
+		//nolint:errcheck // error ignored; test checks state or metrics
 		_ = batches.ProcessPendingBatches(
 			context.Background(), "c", 0, func(_ context.Context, batch []*exporter.FeatureEvent) error {
 				if fail {

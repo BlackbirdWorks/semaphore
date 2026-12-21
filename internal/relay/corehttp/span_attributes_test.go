@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -214,7 +214,7 @@ func TestSpanAttributes_RefusedHeaderInAFlag(t *testing.T) {
 
 	var info model.InfoResponse
 
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config.FlagSources)
 	require.Len(t, info.Config.FlagSources.Invalid, 1)
 	assert.True(t, info.Config.FlagSources.Invalid[0].KeptPrevious)

@@ -158,6 +158,7 @@ func TestE2EConformance(t *testing.T) {
 
 				closeCase := func() {
 					caseSrv.fault.Release()
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = caseSrv.client.Close()
 				}
 
@@ -278,6 +279,7 @@ func newOutageProxy(t *testing.T, upstream string) *outageProxy {
 	proxy.wg.Go(proxy.accept)
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		proxy.dropAll()
@@ -301,6 +303,7 @@ func (p *outageProxy) dropAll() {
 	defer p.mu.Unlock()
 
 	for conn := range p.conns {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 		delete(p.conns, conn)
 	}
@@ -322,6 +325,7 @@ func (p *outageProxy) accept() {
 		}
 
 		if p.down.Load() {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = client.Close()
 
 			continue
@@ -331,6 +335,7 @@ func (p *outageProxy) accept() {
 
 		upstream, dialErr := dialer.DialContext(context.Background(), "tcp", p.upstream)
 		if dialErr != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = client.Close()
 
 			continue
@@ -340,11 +345,15 @@ func (p *outageProxy) accept() {
 		p.track(upstream)
 
 		p.wg.Go(func() {
+			//nolint:errcheck // best-effort proxy copy in resilience test
 			_, _ = io.Copy(upstream, client)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = upstream.Close()
 		})
 		p.wg.Go(func() {
+			//nolint:errcheck // best-effort proxy copy in resilience test
 			_, _ = io.Copy(client, upstream)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = client.Close()
 		})
 	}
@@ -543,6 +552,7 @@ func BenchmarkE2EContains(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_ = prov.Contains(ctx, lookups)
 			}
 		})

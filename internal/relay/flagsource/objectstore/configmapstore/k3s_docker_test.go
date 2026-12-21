@@ -74,6 +74,7 @@ func startCluster(t *testing.T) *cluster {
 	reader, err := box.CopyFileFromContainer(t.Context(), k3sKubeFile)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = reader.Close() }()
 
 	raw, err := io.ReadAll(reader)

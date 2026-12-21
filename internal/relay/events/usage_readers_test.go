@@ -93,6 +93,7 @@ func TestRuntime_Apply_OverlappingReloadsLeaveTheReadersOfTheirExporters(t *test
 			winner = idSecond
 		}
 
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		_, _, _ = runtime.UsageReader(context.Background(), "u")
 
 		assert.Equal(t, winner, dialed.Load(), "round %d: the reader belongs to the exporter that stayed", round)
@@ -124,6 +125,7 @@ func TestRuntime_Apply_ReadersFollowTheExporters(t *testing.T) {
 		require.Error(t, err, "the dial of the test never connects")
 		assert.Equal(t, "u", name)
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		got, _ := dialed.Load().(string)
 
 		return got

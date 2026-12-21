@@ -94,6 +94,7 @@ func dialIn(t *testing.T, uri, db, extra string) (*dialed, error) {
 		return nil, fmt.Errorf("dial: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = handle.Close() })
 
 	return &dialed{Handle: handle}, nil

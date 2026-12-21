@@ -61,6 +61,7 @@ type GoogleCloudStorageHandler struct {
 func TestGoogleStorage_Export(t *testing.T) {
 	t.Parallel()
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 	flushes, flushLines := flushedEvents(4, 3)
 
@@ -405,6 +406,7 @@ func (g *GoogleCloudStorageHandler) handler(t *testing.T) http.Handler {
 		// Return a minimal but valid GCS object response so the client's writer
 		// can decode it on Close() without reporting an upload error.
 		w.Header().Set("Content-Type", "application/json")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(`{"name":"test-object","bucket":"test"}`))
 	})
 }
@@ -427,6 +429,7 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 				Version:   "",
 				Metadata:  nil,
 			}
+			//nolint:errcheck // controlled fixture event formatting in test
 			line, _ := event.FormatInJSON()
 
 			batch = append(batch, event)
@@ -448,6 +451,7 @@ func TestGoogleStorage_Export_UploadError(t *testing.T) {
 
 	serv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(`{"error":{"code":500,"message":"boom"}}`))
 	}))
 	httpclient := http.Client{
@@ -550,6 +554,7 @@ func TestGoogleStorage_Export_ConcurrentFlushesShareOneClient(t *testing.T) {
 		uploads.Add(1)
 
 		w.Header().Set("Content-Type", "application/json")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(`{"name":"o","bucket":"test"}`))
 	}))
 	t.Cleanup(serv.Close)
@@ -608,6 +613,7 @@ func TestGoogleStorage_Export_InitFailsTwiceThenWorks(t *testing.T) {
 		uploads.Add(1)
 
 		w.Header().Set("Content-Type", "application/json")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(`{"name":"o","bucket":"test"}`))
 	}))
 	t.Cleanup(serv.Close)

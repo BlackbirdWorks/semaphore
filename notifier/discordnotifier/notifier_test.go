@@ -1,7 +1,7 @@
 package discordnotifier_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"os"
@@ -440,7 +440,7 @@ func checkEmbeds(t *testing.T, body string, want *discordNotifyExpected) {
 		} `json:"embeds"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &msg, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &msg, jsonkit.Lenient()))
 
 	total := 0
 

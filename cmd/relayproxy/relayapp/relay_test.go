@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -480,6 +480,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() }) // the relay closes it when it serves; a failed bind never does
 
 	rig.url = "http://" + listener.Addr().String()
@@ -603,6 +604,7 @@ func (r *relayRig) addOpsListener(t *testing.T, ropts *rigOptions, serverOpts *[
 
 	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = opsListener.Close() }) // the relay closes it when it serves; a failed bind never does
 
 	r.opsURL = "http://" + opsListener.Addr().String()
@@ -629,6 +631,7 @@ func (r *relayRig) onDraining(ctx context.Context) {
 		return
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
@@ -728,7 +731,7 @@ func (r *relayRig) awaitFirstPull() {
 
 	var info model.InfoResponse
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
 	r.pulled, r.extraGen = true, info.Config.Generation-1
@@ -795,7 +798,8 @@ func (r *relayRig) evaluate(key string) (int, any) {
 		Value any `json:"value"`
 	}
 
-	_ = jsonv2.Unmarshal([]byte(body), &out, jsonkit.Lenient())
+	//nolint:errcheck // best-effort parse; mismatch fails next assertion
+	_ = json.Unmarshal([]byte(body), &out, jsonkit.Lenient())
 
 	return status, out.Value
 }
@@ -902,6 +906,7 @@ func TestRunShutsDownInOrder(t *testing.T) {
 
 	resp, err := testclient.New(t).Do(req)
 	if err == nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 	}
 
@@ -914,6 +919,7 @@ func TestRunRefusesWhatItCanNotServe(t *testing.T) {
 	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = taken.Close() })
 
 	dir := t.TempDir()
@@ -1470,6 +1476,7 @@ func scrapeStreams(
 		return streamCounts{}, fmt.Errorf("scrape: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
@@ -1488,9 +1495,11 @@ func scrapeStreams(
 
 			switch {
 			case strings.HasPrefix(line, row.series+`{transport="sse"} `):
+				//nolint:errcheck // best-effort parse; mismatch fails next assertion
 				_, _ = fmt.Sscanf(strings.TrimPrefix(line, row.series+`{transport="sse"} `), "%d", &value)
 				row.into.SSE = value
 			case strings.HasPrefix(line, row.series+`{transport="websocket"} `):
+				//nolint:errcheck // best-effort parse; mismatch fails next assertion
 				_, _ = fmt.Sscanf(strings.TrimPrefix(line, row.series+`{transport="websocket"} `), "%d", &value)
 				row.into.Websocket = value
 			}

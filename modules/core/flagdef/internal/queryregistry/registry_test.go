@@ -227,6 +227,7 @@ func work(t *testing.T, registry *queryregistry.Registry[resolved], seed uint64)
 			}
 		default:
 			if round%20 == 0 {
+				//nolint:revive // forces GC during concurrent churn to exercise weak-pointer eviction
 				runtime.GC()
 			}
 		}

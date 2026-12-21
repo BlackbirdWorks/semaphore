@@ -153,6 +153,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	}
 
 	retryReader := fileStream.NewRetryReader(ctx, nil)
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = retryReader.Close() }()
 
 	body, err := boundedio.Read(retryReader, shared.MaxBodyBytes)

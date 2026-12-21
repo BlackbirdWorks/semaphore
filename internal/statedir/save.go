@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -294,6 +294,7 @@ func (s *Store) destinationBlocked(name string) bool {
 // reopen opens the directory again (it may have been removed and made anew) and takes the lock.
 func (s *Store) reopen(ctx context.Context) error {
 	if s.root != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = s.root.Close()
 		s.root = nil
 	}
@@ -458,7 +459,7 @@ func (s *Store) persist(
 		return fmt.Errorf("%w: %s is a directory that is not empty", ErrUnsafe, snapshotFile)
 	}
 
-	content, err := jsonv2.Marshal(&envelope{
+	content, err := json.Marshal(&envelope{
 		Version: layoutVersion, ETag: job.etag, Digest: digest, Objects: refs, Stale: stale, Snapshot: job.snapshot,
 	}, jsonkit.Wire())
 	if err != nil {
@@ -503,6 +504,7 @@ func (s *Store) removeLegacy(ctx context.Context) {
 		return
 	}
 
+	//nolint:errcheck // best-effort directory sync; some filesystems do not support dir fsync
 	_ = s.root.SyncDir(".")
 }
 
@@ -529,6 +531,7 @@ func (s *Store) writeAtomic(name string, content []byte) error {
 	}
 
 	if err != nil {
+		//nolint:errcheck // best-effort temp file/directory cleanup
 		_ = s.root.Remove(tmp)
 
 		return fmt.Errorf("statedir: write %s: %w", path.Base(name), err)
@@ -624,6 +627,7 @@ func (s *Store) collect(keep []object) {
 	}
 
 	if removed {
+		//nolint:errcheck // best-effort directory sync; some filesystems do not support dir fsync
 		_ = s.root.SyncDir(objectsDir)
 	}
 }

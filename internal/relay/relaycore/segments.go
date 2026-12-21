@@ -111,6 +111,7 @@ func (c *Core) segmentsStatus() SegmentsStatus {
 // awaitedSnapshots counts the snapshot segments of the served flag sets that in-process clients wait for (see
 // [SegmentsStatus.AwaitedSnapshots]).
 func (c *Core) awaitedSnapshots(served *flagruntime.Runtime, stores []segmentstore.ConnectionState) int {
+	//nolint:forbidigo // compares against runtime-clock startDeadline
 	if !c.inProcess || !time.Now().Before(c.startDeadline) {
 		return 0
 	}

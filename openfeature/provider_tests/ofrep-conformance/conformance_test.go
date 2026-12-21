@@ -1,7 +1,7 @@
 package ofrepconformance_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"testing"
 
@@ -363,7 +363,7 @@ func runSingleFlagCase(
 
 	if len(testCase.wantFields) > 0 || len(testCase.wantAbsentFields) > 0 {
 		var parsed map[string]any
-		require.NoError(t, jsonv2.Unmarshal(res.body, &parsed, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(res.body, &parsed, jsonkit.Lenient()))
 
 		defer res.wantValidBody(t)
 
@@ -420,7 +420,7 @@ func parseBulkFlags(t *testing.T, body []byte) map[string]map[string]any {
 	var payload struct {
 		Flags []map[string]any `json:"flags"`
 	}
-	require.NoError(t, jsonv2.Unmarshal(body, &payload, jsonkit.Lenient()), "body: %s", string(body))
+	require.NoError(t, json.Unmarshal(body, &payload, jsonkit.Lenient()), "body: %s", string(body))
 
 	byKey := make(map[string]map[string]any, len(payload.Flags))
 	for _, entry := range payload.Flags {
@@ -454,7 +454,7 @@ func assertBulkValidResponse(t *testing.T, body []byte, valErr error, testCase *
 
 	if testCase.wantErrorCode != "" {
 		var errBody map[string]any
-		require.NoError(t, jsonv2.Unmarshal(body, &errBody, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(body, &errBody, jsonkit.Lenient()))
 		assert.Equal(t, testCase.wantErrorCode, errBody[jsonErrorCodeField])
 	}
 
@@ -789,7 +789,7 @@ disabled_flag:
 				single.body))
 
 			var singleParsed map[string]any
-			require.NoError(t, jsonv2.Unmarshal(single.body, &singleParsed, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(single.body, &singleParsed, jsonkit.Lenient()))
 
 			defer single.wantValidBody(t)
 

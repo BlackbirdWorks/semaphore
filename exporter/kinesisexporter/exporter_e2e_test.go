@@ -5,7 +5,7 @@ package kinesisexporter_test
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -108,12 +108,13 @@ func readAll(t *testing.T, client *kinesis.Client, stream string, want int) []*e
 	seen := map[string]struct{}{}
 
 	rep := gopherstack.Poll(ctx, callTimeout, 200*time.Millisecond, func(calls *gopherstack.Calls) bool {
-		for id, it := range iterators {
+		for id, iter := range iterators {
 			// Each shard gets its own call, with its own bound.
+			//nolint:errcheck // error ignored; test checks state or metrics
 			_ = calls.Do("GetRecords", func(ctx context.Context) error {
 				out, getRecordsErr := client.GetRecords(
 					ctx,
-					&kinesis.GetRecordsInput{ShardIterator: it, Limit: aws.Int32(10000)},
+					&kinesis.GetRecordsInput{ShardIterator: iter, Limit: aws.Int32(10000)},
 				)
 				if getRecordsErr != nil {
 					return fmt.Errorf("get records: %w", getRecordsErr)
@@ -122,7 +123,7 @@ func readAll(t *testing.T, client *kinesis.Client, stream string, want int) []*e
 				iterators[id] = out.NextShardIterator
 				for _, r := range out.Records {
 					var event *exporter.FeatureEvent
-					require.NoError(t, jsonv2.Unmarshal(r.Data, &event, jsonkit.Lenient()))
+					require.NoError(t, json.Unmarshal(r.Data, &event, jsonkit.Lenient()))
 
 					// PutRecords is at-least-once: under load the SDK retries a request whose answer was lost,
 					// and the emulator has stored its records already. An event is counted once.

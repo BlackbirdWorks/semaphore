@@ -154,6 +154,7 @@ func killRelay(work string) {
 
 	process, err := os.FindProcess(pid)
 	if err == nil {
+		//nolint:errcheck // best-effort subprocess cleanup in test
 		_ = process.Signal(syscall.SIGTERM)
 	}
 }

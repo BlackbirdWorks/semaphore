@@ -116,6 +116,7 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 	// after the handlers, outside the recovery
 	resp, err := get("/ws/v1/flag/change")
 	if err == nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 	}
 
@@ -130,6 +131,7 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 	resp, err = get(streamV1Sse)
 	require.NoError(t, err, "the next request, on a new connection, is served")
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)

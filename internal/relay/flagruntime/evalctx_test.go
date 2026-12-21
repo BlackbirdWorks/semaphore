@@ -229,6 +229,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "raw variation (OFREP single, eval)", wantStatus: segment.StatusStoreError,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.RawVariation(ctx, r.set, flagAudience, target, nil)
 
 				return res.SegmentStatus
@@ -236,6 +237,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "bool variation", wantStatus: segment.StatusStoreError,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.BoolVariationDetails(ctx, r.set, flagAudience, target, false)
 
 				return res.SegmentStatus
@@ -243,6 +245,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "int variation", wantStatus: segment.StatusNone,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.IntVariationDetails(ctx, r.set, flagAudience, target, 0)
 
 				return res.SegmentStatus
@@ -250,6 +253,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "float variation", wantStatus: segment.StatusNone,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.Float64VariationDetails(ctx, r.set, flagAudience, target, 0)
 
 				return res.SegmentStatus
@@ -257,6 +261,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "string variation", wantStatus: segment.StatusNone,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.StringVariationDetails(ctx, r.set, flagAudience, target, "")
 
 				return res.SegmentStatus
@@ -264,6 +269,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "json variation", wantStatus: segment.StatusNone,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.JSONVariationDetails(ctx, r.set, flagAudience, target, nil)
 
 				return res.SegmentStatus
@@ -271,6 +277,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "json array variation", wantStatus: segment.StatusNone,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.JSONArrayVariationDetails(ctx, r.set, flagAudience, target, nil)
 
 				return res.SegmentStatus
@@ -345,6 +352,7 @@ func TestCancelledRequestsAreNotStoreFailures(t *testing.T) {
 				}
 
 				out := evaluate(ctx, func(ctx context.Context) segment.Status {
+					//nolint:errcheck // test asserts returned value or details directly
 					res, _ := rig.eval.RawVariation(ctx, rig.set, flagAudience, target, nil)
 
 					return res.SegmentStatus
@@ -379,6 +387,7 @@ func TestCancelledRequestDoesNotCancelTheSharedCall(t *testing.T) {
 	rig := newCtxRig(t, tracing.Providers{})
 	target := ffcontext.NewEvaluationContext(memberAlice)
 	run := func(ctx context.Context) segment.Status {
+		//nolint:errcheck // test asserts returned value or details directly
 		res, _ := rig.eval.BoolVariationDetails(ctx, rig.set, flagAudience, target, false)
 		if res.Value {
 			return segment.StatusHealthy

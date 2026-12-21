@@ -2,7 +2,7 @@
 package main
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log"
 	"os"
@@ -33,7 +33,7 @@ func run() error {
 
 	var info map[string]any
 
-	unmarshalErr := jsonv2.Unmarshal(jsonFile, &info, jsonkit.Lenient())
+	unmarshalErr := json.Unmarshal(jsonFile, &info, jsonkit.Lenient())
 	if unmarshalErr != nil {
 		return fmt.Errorf("error decoding obj from file: %w", unmarshalErr)
 	}

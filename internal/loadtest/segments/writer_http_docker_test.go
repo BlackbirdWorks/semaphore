@@ -4,7 +4,7 @@ package segments_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -76,6 +76,7 @@ func TestWriterToRelayOverHTTP(t *testing.T) {
 			srv := segmenttest.StartServer(t, segmenttest.RedisImage)
 			client := redis.NewUniversalClient(srv.RedisOptions())
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = client.Close() })
 
 			backend, err := redisstore.New(client)
@@ -167,6 +168,7 @@ func evalOverHTTP(ctx context.Context, baseURL, key string) (string, error) {
 		return "", fmt.Errorf("evaluate: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
@@ -182,7 +184,7 @@ func evalOverHTTP(ctx context.Context, baseURL, key string) (string, error) {
 		Value string `json:"value"`
 	}
 
-	err = jsonv2.Unmarshal(raw, &out, jsonkit.Lenient())
+	err = json.Unmarshal(raw, &out, jsonkit.Lenient())
 	if err != nil {
 		return "", fmt.Errorf("unmarshal: %w", err)
 	}

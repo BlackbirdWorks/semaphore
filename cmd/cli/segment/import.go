@@ -334,6 +334,7 @@ func (s *session) recordFingerprint(
 
 // warnUnrecorded says that the import is done and its fingerprint is not recorded.
 func (s *session) warnUnrecorded() error {
+	//nolint:errcheck // best-effort CLI error/warning write
 	_, _ = io.WriteString(s.warn,
 		"warning: the import is done (the members, the metadata and the signal are written), "+
 			"but the fingerprint of the source was not recorded: the segment changed after the import\n"+

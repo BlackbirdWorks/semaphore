@@ -115,6 +115,7 @@ func TestDrain_ConnectionReuse(t *testing.T) {
 				w.WriteHeader(tt.status)
 
 				if tt.status != http.StatusNotModified {
+					//nolint:errcheck // best-effort write in test handler or fake
 					_, _ = w.Write([]byte(strings.Repeat("x", tt.size)))
 				}
 			}))

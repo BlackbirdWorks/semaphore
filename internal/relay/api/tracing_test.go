@@ -3,7 +3,7 @@ package api_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -120,6 +120,7 @@ func Test_Tracing(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			conf := testConfig(t)
@@ -180,11 +181,12 @@ func Test_Tracing(t *testing.T) {
 			for _, line := range lines {
 				var fields map[string]any
 
-				require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+				require.NoError(t, json.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
 				assert.Equal(t, span.SpanContext().TraceID().String(), fields["trace_id"], line)
 				assert.Equal(t, span.SpanContext().SpanID().String(), fields["span_id"], line)
 				assert.Equal(t, 1, strings.Count(line, `"trace_id"`), line)
 
+				//nolint:errcheck // optional type assertion in test fake or helper
 				msg, _ := fields["msg"].(string)
 				records = append(records, msg)
 			}
@@ -226,6 +228,7 @@ func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 	conf := testConfig(t)
@@ -312,6 +315,7 @@ func Test_TracingOps(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			srv := listenerServerTraced(t, provider)
@@ -373,6 +377,7 @@ func Test_TracingMainHealth(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			srv := listenerServerTraced(t, provider)
@@ -603,6 +608,7 @@ func Test_TracingHandlerSpans(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			srv := listenerServerTraced(t, provider)
@@ -663,6 +669,7 @@ func Test_TracingAndLogsDoNotRecordTheStreamKey(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			conf := testConfig(t)
@@ -764,6 +771,7 @@ func Test_TracingSampling(t *testing.T) {
 				sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(tt.ratio))),
 			)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			conf := testConfig(t)
@@ -791,8 +799,9 @@ func Test_TracingSampling(t *testing.T) {
 			var fields map[string]any
 
 			line, _, _ := strings.Cut(strings.TrimSpace(logged.String()), "\n")
-			require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+			require.NoError(t, json.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
 
+			//nolint:errcheck // optional type assertion in test fake or helper
 			traceID, _ := fields["trace_id"].(string)
 			assert.Len(t, traceID, 32, "the context of the request carries a valid trace ID: %s", line)
 			assert.Equal(t, tt.wantJoined, traceID == callerTrace)

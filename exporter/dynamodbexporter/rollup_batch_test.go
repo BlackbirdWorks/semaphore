@@ -59,6 +59,7 @@ func markers(w *world, region string) int {
 	count := 0
 
 	for _, held := range w.table.Items(region) {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		if sortKey, _ := held["sk"].(*types.AttributeValueMemberS); sortKey != nil &&
 			sortKey.Value == dynamoschema.MarkerSK {
 			count++
@@ -73,7 +74,9 @@ func shards(w *world, region string) int {
 	count := 0
 
 	for _, held := range w.table.Items(region) {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		partition, _ := held["pk"].(*types.AttributeValueMemberS)
+		//nolint:errcheck // optional type assertion in test fake or helper
 		sortKey, _ := held["sk"].(*types.AttributeValueMemberS)
 
 		if partition == nil || sortKey == nil || !strings.HasPrefix(partition.Value, "u4#") {

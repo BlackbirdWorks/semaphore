@@ -168,6 +168,7 @@ func TestSource_Stats_RereadsOfAListing(t *testing.T) {
 			require.NoError(t, err)
 
 			for range tt.passes {
+				//nolint:errcheck // test checks concurrency or faults; return error not under test
 				_, _ = pass(t, src)
 			}
 
@@ -203,6 +204,7 @@ func TestSource_Stats_RereadsExhaustedOnceForTheLookAndTheRead(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	_, _ = pass(t, src)
 
 	assert.Equal(t, uint64(1), src.Stats().RereadsExhausted)

@@ -5,7 +5,7 @@ package segments_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -57,6 +57,7 @@ type store struct {
 	client    valkey.Client
 	address   string
 	paused    atomic.Bool
+	verSeq    atomic.Int64
 }
 
 // syncBuffer is a log destination that the relay writes from many goroutines.
@@ -177,7 +178,7 @@ func (s *store) add(tb testing.TB, key string, members ...string) {
 func (s *store) version(tb testing.TB, key string) {
 	tb.Helper()
 
-	value := strconv.FormatInt(time.Now().UnixNano(), 10)
+	value := strconv.FormatInt(s.verSeq.Add(1), 10)
 	cmd := s.client.B().Set().Key(key + "-version").Value(value).Build()
 	require.NoError(tb, s.client.Do(tb.Context(), cmd).Error())
 }
@@ -227,6 +228,7 @@ func startRig(tb testing.TB, opts *rigOptions) *rig {
 }
 
 func (a answer) status() string {
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	status, _ := a.Metadata[statusKey].(string)
 
 	return status
@@ -268,7 +270,7 @@ func (r *rig) eval(flag, key string) (_ answer, err error) {
 
 	var got answer
 
-	err = jsonv2.Unmarshal(raw, &got, jsonkit.Lenient())
+	err = json.Unmarshal(raw, &got, jsonkit.Lenient())
 	if err != nil {
 		return got, fmt.Errorf("unmarshal: %w", err)
 	}
@@ -302,7 +304,7 @@ func (r *rig) info(tb testing.TB) *model.ConfigInfo {
 
 	var info model.InfoResponse
 
-	require.NoError(tb, jsonv2.Unmarshal(raw, &info, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal(raw, &info, jsonkit.Lenient()))
 	require.NotNil(tb, info.Config)
 
 	return info.Config

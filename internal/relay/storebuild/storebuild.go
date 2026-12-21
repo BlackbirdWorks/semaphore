@@ -436,6 +436,7 @@ func Redis(
 		Client: client, Cluster: client.Cluster(), FlagFiles: files, Retry: retry, Backoff: backoff,
 	})
 	if err != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Close()
 
 		return nil, fmt.Errorf("redis store: %w", err)

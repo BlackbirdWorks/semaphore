@@ -79,6 +79,7 @@ func TestExporter_Export_RealServerOldACL(t *testing.T) {
 			}})
 			exp.Now = clk.now
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			logger, logs := slogutil.NewObserver(-8)

@@ -31,6 +31,7 @@ func clientOf(t *testing.T, addr string) *redis.Client {
 
 	client := redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = client.Close() })
 
 	return client
@@ -149,6 +150,7 @@ func TestNew_retries(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = tt.client.Close() })
 
 			backend, err := redisstore.New(tt.client)

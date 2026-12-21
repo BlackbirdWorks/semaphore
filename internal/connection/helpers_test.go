@@ -238,6 +238,7 @@ func stringsReader(s string) io.Reader { return strings.NewReader(s) }
 // certificates against the real clock, and macOS Security.framework rejects TLS server certificates issued on
 // or after 2019-07-01 whose validity exceeds 825 days as not standards compliant before checking trust.
 func certValidity() (time.Time, time.Time) {
+	//idioms:allow wallclock: TLS certificate validity is checked against the real clock
 	now := time.Now().UTC()
 
 	return now.Add(-certValidBackdate), now.Add(certValidForward)

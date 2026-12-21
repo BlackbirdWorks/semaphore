@@ -14,6 +14,7 @@ type budgetKey struct{}
 // deadline (it is made with [context.WithoutCancel]), so the budget is the only deadline there; the version refresh
 // passes the context of its caller, whose earlier deadline keeps its owner.
 func WithBudget(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	//nolint:forbidigo // matches Go runtime clock used by context.WithDeadline
 	deadline := time.Now().Add(timeout)
 	bounded, cancel := context.WithDeadline(ctx, deadline)
 

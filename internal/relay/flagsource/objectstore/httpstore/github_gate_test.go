@@ -419,6 +419,7 @@ func TestHTTPStore_Get_DirectoryMedia(t *testing.T) {
 
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", tt.contentType)
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte("[]"))
 			}))
 			t.Cleanup(srv.Close)

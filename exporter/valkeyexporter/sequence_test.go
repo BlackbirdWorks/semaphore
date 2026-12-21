@@ -134,6 +134,7 @@ func newSequence(t *testing.T, seed uint64) *sequence {
 		seq.exp.MaxRemembered = 6
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = seq.exp.Close() })
 
 	return seq
@@ -268,6 +269,7 @@ func (s *sequence) flush(kind fault) {
 	}
 
 	for _, entry := range s.logs.FilterMessageSnippet("drops the counts of").All() {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		if n, _ := entry.ContextMap()["unconfirmed_sets"].(int64); n > 0 {
 			s.unconfirmed = true
 		}

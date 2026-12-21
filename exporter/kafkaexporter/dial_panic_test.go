@@ -87,6 +87,7 @@ func TestExporter_PanickingDialSettlesTheReservation(t *testing.T) {
 		go func() {
 			defer func() { panicked <- recover() }()
 
+			//nolint:errcheck // error ignored; test checks state or metrics
 			_ = exp.Export(t.Context(), oneEvent())
 		}()
 
@@ -127,6 +128,7 @@ func TestExporter_PanickingPreparationReleasesTheLock(t *testing.T) {
 		Topic: mockTopic, Addresses: []string{addr}, Config: config,
 	}}
 
+	//nolint:errcheck // call is expected to panic in test
 	require.PanicsWithValue(t, errStrategyPanic, func() { _ = exp.Export(t.Context(), oneEvent()) })
 
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)

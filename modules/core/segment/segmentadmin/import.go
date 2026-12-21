@@ -629,6 +629,7 @@ func (run *importRun) commit(ctx context.Context) (CommitResult, bool, error) {
 		}
 
 		if try < tries-1 {
+			//nolint:errcheck // best-effort wait pause; caller checks context or retries
 			_ = segseam.Wait(context.WithoutCancel(ctx), retryPause(try))
 		}
 	}

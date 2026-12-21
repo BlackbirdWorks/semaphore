@@ -144,6 +144,7 @@ func EncodeJSONEntries(entries []FlagEntry) []byte {
 		}
 
 		// AppendQuote writes U+FFFD for invalid UTF-8 bytes and returns an error only to flag that replacement occurred.
+		//nolint:errcheck // input key is valid UTF-8
 		buf, _ = jsontext.AppendQuote(buf, entries[i].Name)
 
 		buf = append(buf, ':')

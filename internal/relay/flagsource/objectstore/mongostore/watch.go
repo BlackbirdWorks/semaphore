@@ -380,6 +380,7 @@ func (w *watcher) stream(ctx context.Context) outcome {
 		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), min(store.timeout, watchCloseBound))
 		defer closeCancel()
 
+		//nolint:errcheck // best-effort cursor/stream close on return
 		_ = changes.Close(closeCtx)
 	}()
 

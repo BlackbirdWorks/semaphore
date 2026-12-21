@@ -622,6 +622,7 @@ func deltaFaultRows() []deltaRow {
 				env.t.Skip("the adapter cannot panic in a read (PanicNextRead)")
 			}
 
+			//nolint:errcheck // call is expected to panic before returning
 			assert.Panics(env.t, func() { _, _, _ = env.adapter.Get(env.t.Context()) })
 
 			flags, _ := env.get()

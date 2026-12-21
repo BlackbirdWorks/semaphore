@@ -127,6 +127,7 @@ func TestPostgresStore_Tracing(t *testing.T) {
 			srv.Inject(tcase.fault)
 
 			ctx, parent := provider.Tracer("test").Start(t.Context(), "poll")
+			//nolint:errcheck // error ignored; test checks side effects or faults
 			_, _ = read(ctx, store, "flags/"+secretMarker+".json", "") // the flag set is a bind parameter
 
 			parent.End()

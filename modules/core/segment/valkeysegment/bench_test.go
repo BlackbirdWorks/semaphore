@@ -85,6 +85,7 @@ func containsProviders(b *testing.B, srv *e2eServer, opt *valkey.ClientOption) [
 		},
 	)
 	require.NoError(b, dialErr)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	b.Cleanup(func() { _ = redisProv.Close() })
 
 	return append(providers, containsProvider{redisProv, "redis"})

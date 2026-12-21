@@ -2,7 +2,7 @@ package httpstore
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"net/url"
 	"strings"
@@ -109,7 +109,7 @@ func isBitbucketListing(body []byte) bool {
 		Values  *[]bitbucketEntry `json:"values"`
 	}
 
-	err := jsonv2.Unmarshal(body, &page, jsonkit.Lenient())
+	err := json.Unmarshal(body, &page, jsonkit.Lenient())
 	if err != nil || page.Pagelen == nil || page.Values == nil {
 		return false
 	}

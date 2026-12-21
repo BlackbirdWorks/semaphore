@@ -1,7 +1,7 @@
 package ofrepconformance_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"net/http"
 	"slices"
@@ -207,7 +207,7 @@ func decodeObject(t *testing.T, body []byte) map[string]any {
 
 	var parsed map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal(body, &parsed, jsonkit.Lenient()), "body: %s", string(body))
+	require.NoError(t, json.Unmarshal(body, &parsed, jsonkit.Lenient()), "body: %s", string(body))
 
 	return parsed
 }
@@ -304,7 +304,7 @@ func conformanceEventStreams(t *testing.T, hns *harness) {
 		} `json:"eventStreams"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(res.body, &payload, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(res.body, &payload, jsonkit.Lenient()))
 	require.Len(t, payload.EventStreams, 1)
 
 	assert.Equal(t, "sse", payload.EventStreams[0].Type)

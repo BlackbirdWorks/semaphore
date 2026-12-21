@@ -107,6 +107,7 @@ func specKeys(xKey, authorization, query string) (string, string) {
 }
 
 func queryKey(query string) string {
+	//nolint:errcheck // test helper parses controlled fixture input
 	parsed, _ := url.ParseQuery(query)
 
 	return parsed.Get("apiKey")

@@ -54,6 +54,7 @@ func run(ctx context.Context, url, key string) error {
 		down, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = openfeature.ShutdownWithContext(down)
 	}()
 

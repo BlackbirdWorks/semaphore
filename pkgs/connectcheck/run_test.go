@@ -428,6 +428,7 @@ func TestRun_SlowReportKeepsTheClass(t *testing.T) {
 			Name: "c", Kind: kindValkey, Endpoint: endpoint, Bound: time.Minute,
 			Check: func(context.Context) error { return connectcheck.Fail(connectcheck.ClassOther) },
 			After: func() []slog.Attr {
+				//idioms:allow nosleep: fake-clock sleep inside synctest.Test composite literal callback
 				time.Sleep(2 * time.Minute)
 
 				return nil

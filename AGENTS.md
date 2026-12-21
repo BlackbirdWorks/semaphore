@@ -118,7 +118,7 @@ bootstrap file: its configuration file, folder and environment aliases are gone.
 
 ## Lint
 
-- `task lint` must be clean (golangci-lint plus `mulint` through `go vet -vettool`, the linter is built from `tools/lint/go.mod`, the one place that pins its version, and runs on every module; see `.golangci.yml`, every linter is enabled
+- `task lint` must be clean (golangci-lint plus `mulint` and `lint-idioms` through `go vet -vettool`, built from `tools/lint/go.mod`, the one place that pins their versions, and run on every module; see `.golangci.yml`, every linter is enabled
   or listed there with a reason). Run `task tidy-check` (tree stays clean) too.
 - No blanket or path-wide exclusions, with one exception decided by the owner: test files (`_test\.go` in `.golangci.yml`) are not checked by `funlen` and `gosec` (findings there have no honest fix, table tests are long by nature). `gocognit`, `dupl` and every other linter run on tests. A suppression is one line, `//nolint:<linter> // <specific reason>`, and unused ones
   are removed (`nolintlint`). Generated files are excluded by their `Code generated` header only.

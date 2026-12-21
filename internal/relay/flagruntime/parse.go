@@ -3,7 +3,7 @@ package flagruntime
 import (
 	"context"
 	"crypto/sha256"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"slices"
@@ -253,7 +253,7 @@ func parseDoc(obj *Object) *parsedDoc {
 // no JSON encoding (for example a NaN in its metadata) gets a hash of the checksum of its object and of its key:
 // it may report a change that is not one, and never misses a change.
 func contentHash(fl *flagdef.InternalFlag, checksum, key string) (uint64, bool) {
-	data, err := jsonv2.Marshal(fl, jsonkit.Wire())
+	data, err := json.Marshal(fl, jsonkit.Wire())
 	if err != nil {
 		return mixString(mixString(fnvOffset, checksum), key), false
 	}

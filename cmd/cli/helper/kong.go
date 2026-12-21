@@ -100,5 +100,6 @@ func Parse(parser *kong.Kong, args []string) (*kong.Context, bool, error) {
 func IsMissingSubcommand(err error) bool {
 	parseErr, ok := errors.AsType[*kong.ParseError](err)
 
+	//idioms:allow errtext: kong v1.17 returns an untyped fmt.Errorf for missing subcommand
 	return ok && strings.HasPrefix(parseErr.Unwrap().Error(), "expected one of ")
 }

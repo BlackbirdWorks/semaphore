@@ -171,6 +171,7 @@ func TestExporter_Export_MultiRefusedIsBounded(t *testing.T) {
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-1)

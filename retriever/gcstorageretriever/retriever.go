@@ -94,6 +94,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 		return nil, fmt.Errorf("open GCS object reader: %w", err)
 	}
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = reader.Close() }()
 
 	if held > 0 && reader.Attrs.Generation == held {

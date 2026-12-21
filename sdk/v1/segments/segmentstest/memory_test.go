@@ -139,6 +139,7 @@ func TestMemory_injection(t *testing.T) {
 
 			down := segmentstest.NewMemory()
 			down.FailFrom(opName, 2)
+			//nolint:errcheck // test checks concurrency or faults; return error not under test
 			_ = call(t.Context(), down) // the first call works
 			require.ErrorIs(t, call(t.Context(), down), segmentstest.ErrInjected)
 
@@ -146,6 +147,7 @@ func TestMemory_injection(t *testing.T) {
 
 			hooked := segmentstest.NewMemory()
 			hooked.AfterCall(opName, func() { after = true })
+			//nolint:errcheck // test checks concurrency or faults; return error not under test
 			_ = call(t.Context(), hooked)
 
 			if opName == "LOCK" || opName == "APPLY" || opName == "REPLACE" {

@@ -189,6 +189,7 @@ func BenchmarkManagerAddEvent(b *testing.B) {
 				b.ReportMetric(float64(max(int64(b.N)-exported, 0))/float64(b.N), "retained/op")
 				b.ReportMetric(float64(exp.Failures.Load()), "failed-batches")
 
+				//nolint:errcheck // benchmark measures steady-state call
 				_ = mgr.Stop(context.Background())
 			})
 		}

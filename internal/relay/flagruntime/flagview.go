@@ -2,7 +2,7 @@ package flagruntime
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"hash/fnv"
 	"maps"
@@ -145,12 +145,12 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		flagBuf.Reset()
 		keyBuf.Reset()
 
-		err := jsonv2.MarshalWrite(&flagBuf, flags[key], jsonkit.Wire())
+		err := json.MarshalWrite(&flagBuf, flags[key], jsonkit.Wire())
 		if err != nil {
 			return &changeMemo{err: fmt.Errorf("encoding the flag %q: %w", key, err)}
 		}
 
-		err = jsonv2.MarshalWrite(&keyBuf, key, jsonkit.Wire())
+		err = json.MarshalWrite(&keyBuf, key, jsonkit.Wire())
 		if err != nil {
 			return &changeMemo{err: fmt.Errorf("encoding the flag key %q: %w", key, err)}
 		}
@@ -216,7 +216,7 @@ func (f *FlagSet) ChangeBody() ([]byte, error) {
 			return
 		}
 
-		body, err := jsonv2.Marshal(memo.change, jsonkit.Wire())
+		body, err := json.Marshal(memo.change, jsonkit.Wire())
 		if err != nil {
 			memo.body = changeBody{err: fmt.Errorf("encoding the flag change: %w", err)}
 

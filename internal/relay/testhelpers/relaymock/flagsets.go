@@ -4,7 +4,7 @@ package relaymock
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -24,7 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
-	cmodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
@@ -131,7 +131,7 @@ func (e Engine) Capabilities() service.FlagSetCapabilities {
 // RawVariation evaluates one flag without a type.
 func (e Engine) RawVariation(
 	_ context.Context, flagKey string, evalCtx ffcontext.Context, defaultValue any,
-) (cmodel.RawVarResult, error) {
+) (coremodel.RawVarResult, error) {
 	res, err := e.Client.RawVariation(flagKey, evalCtx, defaultValue)
 	if err != nil {
 		return res, fmt.Errorf("raw variation: %w", err)
@@ -186,7 +186,7 @@ func (e Engine) FlagChange() (map[string]uint32, uint32, error) {
 		return nil, 0, fmt.Errorf("reading the flags: %w", err)
 	}
 
-	table, err := jsonv2.Marshal(flags, jsonkit.Wire())
+	table, err := json.Marshal(flags, jsonkit.Wire())
 	if err != nil {
 		return nil, 0, fmt.Errorf("encoding the flags: %w", err)
 	}
@@ -194,7 +194,7 @@ func (e Engine) FlagChange() (map[string]uint32, uint32, error) {
 	hashes := make(map[string]uint32, len(flags))
 
 	for key, flag := range flags {
-		encoded, encErr := jsonv2.Marshal(flag, jsonkit.Wire())
+		encoded, encErr := json.Marshal(flag, jsonkit.Wire())
 		if encErr != nil {
 			return nil, 0, fmt.Errorf("encoding the flag %q: %w", key, encErr)
 		}
@@ -212,7 +212,7 @@ func (e Engine) FlagChangeTag() (string, error) {
 		return "", err
 	}
 
-	body, err := jsonv2.Marshal(struct {
+	body, err := json.Marshal(struct {
 		Flags map[string]uint32 `json:"flags"`
 		Hash  uint32            `json:"hash"`
 	}{Flags: flags, Hash: hash}, jsonkit.Wire())
@@ -243,7 +243,7 @@ func (e Engine) ConfigTag(flagsToList []string) (string, bool) {
 		flags = listed
 	}
 
-	encoded, err := jsonv2.Marshal(flags, jsonkit.Wire())
+	encoded, err := json.Marshal(flags, jsonkit.Wire())
 	if err != nil {
 		return "", false
 	}

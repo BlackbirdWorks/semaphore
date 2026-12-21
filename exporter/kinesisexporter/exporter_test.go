@@ -3,7 +3,7 @@ package kinesisexporter_test
 import (
 	"context"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -125,22 +125,29 @@ func newFakeKinesis(tb testing.TB, respond func(index int, got *call) (int, stri
 
 		var body map[string]any
 
-		assert.NoError(tb, jsonv2.Unmarshal(raw, &body, jsonkit.Lenient()))
+		assert.NoError(tb, json.Unmarshal(raw, &body, jsonkit.Lenient()))
 
 		got := call{}
+		//nolint:errcheck // optional type assertion in test fake or helper
 		got.streamName, _ = body["StreamName"].(string)
+		//nolint:errcheck // optional type assertion in test fake or helper
 		got.streamARN, _ = body["StreamARN"].(string)
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		records, _ := body["Records"].([]any)
 		for _, rec := range records {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			entry, _ := rec.(map[string]any)
 
+			//nolint:errcheck // optional type assertion in test fake or helper
 			encoded, _ := entry["Data"].(string)
 			decoded, decodeErr := base64.StdEncoding.DecodeString(encoded)
 			assert.NoError(tb, decodeErr)
 
 			got.data = append(got.data, string(decoded))
+			//nolint:errcheck // optional type assertion in test fake or helper
 			got.partitionKey, _ = entry["PartitionKey"].(string)
+			//nolint:errcheck // optional type assertion in test fake or helper
 			got.hashKey, _ = entry["ExplicitHashKey"].(string)
 		}
 
@@ -157,6 +164,7 @@ func newFakeKinesis(tb testing.TB, respond func(index int, got *call) (int, stri
 
 		w.Header().Set("Content-Type", "application/x-amz-json-1.1")
 		w.WriteHeader(status)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(answer))
 	}))
 	tb.Cleanup(srv.Close)
@@ -224,7 +232,7 @@ func encoded(t *testing.T, idx ...int) []string {
 
 	out := make([]string, 0, len(idx))
 	for _, i := range idx {
-		raw, err := jsonv2.Marshal(newEvents(i + 1)[i], jsonkit.Wire())
+		raw, err := json.Marshal(newEvents(i + 1)[i], jsonkit.Wire())
 		require.NoError(t, err)
 
 		out = append(out, string(raw))

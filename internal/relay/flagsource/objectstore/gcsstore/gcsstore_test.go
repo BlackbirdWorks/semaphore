@@ -7,7 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
 	"log/slog"
@@ -100,6 +100,7 @@ func gcsStoreOn(t *testing.T, handler http.Handler) *gcsstore.Store {
 		Bucket: gcsBucket, Endpoint: srv.URL + "/storage/v1/",
 	})
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	return store
@@ -386,7 +387,7 @@ func serviceAccountKey(t *testing.T, tokenURL string) string {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	require.NoError(t, err)
 
-	doc, err := jsonv2.Marshal(map[string]string{
+	doc, err := json.Marshal(map[string]string{
 		"type": "service_account", "project_id": "p", "private_key_id": "k", "client_email": "sa@p.example",
 		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), "token_uri": tokenURL,
 	}, jsonkit.Wire())
@@ -404,6 +405,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			w.Header().Set("Content-Type", "application/json")
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write(
 				[]byte(
 					`{"access_token":"` + testsecret.Decode(
@@ -418,6 +420,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 		auth <- r.Header.Get("Authorization")
 
 		w.Header().Set(hdrGeneration, "3")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("ok"))
 	}))
 	t.Cleanup(srv.Close)
@@ -427,6 +430,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
@@ -575,7 +579,7 @@ func TestNewGCSStore_KeyErrorsQuoteNothing(t *testing.T) {
 func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 	t.Parallel()
 
-	doc, err := jsonv2.Marshal(map[string]string{
+	doc, err := json.Marshal(map[string]string{
 		keyType: serviceAccountType, "client_email": "a@b.example", "private_key": "CANARY-KEY",
 	}, jsonkit.Wire())
 	require.NoError(t, err)
@@ -594,6 +598,7 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 		return
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
@@ -812,6 +817,7 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			w.Header().Set("Content-Type", "application/json")
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write(
 				[]byte(
 					`{"access_token":"` + testsecret.Decode(
@@ -830,6 +836,7 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 		}
 
 		w.Header().Set(hdrGeneration, "3")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("ok"))
 	}))
 	t.Cleanup(srv.Close)
@@ -839,6 +846,7 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	const readers = 64
@@ -910,6 +918,7 @@ func TestStore_Tracing(t *testing.T) {
 				headers.record(r)
 				w.Header().Set(hdrGeneration, "7")
 				w.WriteHeader(tt.status)
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(bodyABC))
 			}))
 			t.Cleanup(srv.Close)
@@ -923,6 +932,7 @@ func TestStore_Tracing(t *testing.T) {
 				Bucket: gcsBucket, Endpoint: srv.URL + "/storage/v1/", Tracing: providers,
 			})
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 			ctx, parent := tracing.New(provider, nil, nil).
@@ -990,6 +1000,7 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/token") {
 					w.Header().Set("Content-Type", "application/json")
+					//nolint:errcheck // best-effort write in test handler or fake
 					_, _ = w.Write(
 						[]byte(
 							`{"access_token":"` + testsecret.Decode(
@@ -1002,6 +1013,7 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 				}
 
 				w.Header().Set(hdrGeneration, "7")
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(bodyABC))
 			}))
 			t.Cleanup(srv.Close)
@@ -1016,6 +1028,7 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 				CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 			})
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 			ctx, parent := tracing.New(provider, nil, nil).
@@ -1051,6 +1064,7 @@ func siblingHost(t *testing.T, hits *atomic.Int32) string {
 		hits.Add(1)
 		w.Header().Set(hdrGeneration, "9")
 		w.Header().Set("ETag", tagOne)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("elsewhere"))
 	}))
 	t.Cleanup(srv.Close)
@@ -1068,6 +1082,7 @@ func TestGCSStore_RedirectDoesNotCarryTheToken(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write(
 				[]byte(
 					`{"access_token":"` + testsecret.Decode(
@@ -1088,6 +1103,7 @@ func TestGCSStore_RedirectDoesNotCarryTheToken(t *testing.T) {
 		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 100})
@@ -1105,6 +1121,7 @@ func TestGCSStore_GzipObject(t *testing.T) {
 		var buf bytes.Buffer
 
 		zw := gzip.NewWriter(&buf)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = zw.Write([]byte(content))
 		require.NoError(t, zw.Close())
 
@@ -1116,6 +1133,7 @@ func TestGCSStore_GzipObject(t *testing.T) {
 			w.Header().Set(hdrGeneration, "4")
 			w.Header().Set("Content-Encoding", "gzip")
 			w.Header().Set("X-Goog-Stored-Content-Encoding", "gzip")
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write(content)
 		})
 	}

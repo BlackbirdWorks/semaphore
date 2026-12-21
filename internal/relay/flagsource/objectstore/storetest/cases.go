@@ -531,6 +531,7 @@ func pseudoRandom(seed uint64, size int) []byte {
 	binary.LittleEndian.PutUint64(key[:], seed)
 
 	out := make([]byte, size)
+	//nolint:errcheck // math/rand/v2.ChaCha8.Read never returns an error
 	_, _ = rand.NewChaCha8(key).Read(out) // the same bytes for the same seed, on every run
 
 	return out
@@ -1151,10 +1152,15 @@ func caseGetsLeaveNothing(t TB, fixture Fixture) {
 	cancel()
 
 	for range leakGets {
+		//nolint:errcheck // leak test exercises all get outcomes; results are not under test
 		_, _ = get(t.Context(), t, fixture, keyMain, "", bigLimit)
+		//nolint:errcheck // leak test exercises all get outcomes; results are not under test
 		_, _ = get(t.Context(), t, fixture, keyMain, etag, bigLimit)
+		//nolint:errcheck // leak test exercises all get outcomes; results are not under test
 		_, _ = get(t.Context(), t, fixture, keyOther, "", bigLimit)
+		//nolint:errcheck // leak test exercises all get outcomes; results are not under test
 		_, _ = get(t.Context(), t, fixture, keyMain, "", 1)
+		//nolint:errcheck // leak test exercises all get outcomes; results are not under test
 		_, _ = get(canceled, t, fixture, keyMain, "", bigLimit)
 	}
 }

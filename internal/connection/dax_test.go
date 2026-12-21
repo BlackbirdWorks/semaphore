@@ -31,6 +31,7 @@ func deadCluster(t *testing.T) string {
 	done := make(chan struct{})
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = lis.Close()
 
 		<-done
@@ -45,6 +46,7 @@ func deadCluster(t *testing.T) string {
 				return
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	}()
@@ -68,6 +70,7 @@ func silentCluster(t *testing.T) string {
 	t.Cleanup(func() {
 		close(stop)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = lis.Close()
 
 		<-done
@@ -80,6 +83,7 @@ func silentCluster(t *testing.T) string {
 
 		defer func() {
 			for _, conn := range held {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = conn.Close()
 			}
 		}()
@@ -120,6 +124,7 @@ func TestFactory_DAX(t *testing.T) {
 	require.NoError(t, fac.Set("queue", &connection.AWSSpec{Type: connection.KindSQS, Common: testS3().Common}))
 	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+deadCluster(t))))
 	require.NoError(t, fac.Set("badscheme", daxSpec("ftp://h:1")))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = fac.Replace(map[string]connection.Spec{}) }) // stops the background work of the clients
 
 	t.Run("a connection without daxEndpoint", func(t *testing.T) {
@@ -191,6 +196,7 @@ func TestDAXClient_Tracing(t *testing.T) {
 	ctx, parent := providers.Tracer().Start(baggageContext(t), "parent", trace.WithSpanKind(trace.SpanKindInternal))
 	fac := connection.New(connection.WithTracing(providers))
 	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+deadCluster(t))))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = fac.Replace(map[string]connection.Spec{}) })
 
 	client, err := fac.DAX(ctx, "accelerated")
@@ -367,6 +373,7 @@ func TestDAXClient_BuiltBeforeTheContextEnded(t *testing.T) {
 
 	fac := connection.New()
 	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+deadCluster(t))))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = fac.Replace(map[string]connection.Spec{}) })
 
 	client, err := fac.DAX(t.Context(), "accelerated")

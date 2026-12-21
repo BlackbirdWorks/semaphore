@@ -14,6 +14,7 @@ var ErrNoCertificate = errors.New("tlsroots: the bundle holds no PEM certificate
 // to. It reports [ErrNoCertificate] when pem holds no certificate.
 func Pool(pem []byte) (*x509.CertPool, error) {
 	// An error of the system pool leaves it nil: the bundle alone is then the trust.
+	//nolint:errcheck // nil pool falls back to empty cert pool
 	pool, _ := x509.SystemCertPool()
 	pool = cmp.Or(pool, x509.NewCertPool())
 

@@ -188,8 +188,13 @@ func TestFromFlagEvaluationAt_ScheduledTrackEvents(t *testing.T) {
 			}
 			require.NoError(t, flg.IsValid(svc))
 
-			state := flagstate.FromFlagEvaluationAt(time.Now(), "flag", ffcontext.NewEvaluationContext("user"),
-				flagdef.Context{Service: svc}, flg)
+			state := flagstate.FromFlagEvaluationAt(
+				time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC),
+				"flag",
+				ffcontext.NewEvaluationContext("user"),
+				flagdef.Context{Service: svc},
+				flg,
+			)
 
 			assert.Equal(t, tt.wantTrackEvents, state.TrackEvents)
 		})

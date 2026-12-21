@@ -219,6 +219,7 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 
 			reads.Add(1)
 
+			//nolint:errcheck // optional type assertion in test fake or helper
 			value, _ := current.Load().(string)
 
 			return value, true
@@ -245,6 +246,7 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	export := func() {
 		used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 		// the fake answers every command with +OK, which the exporter may reject: only the login is looked at
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		_ = built[0].Config.Exporter.Export(t.Context(),
 			[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
 				FlagSet:     "s",

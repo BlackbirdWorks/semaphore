@@ -111,12 +111,14 @@ func StartStub(t *testing.T, noUnlink bool) *Stub {
 	go srv.accept()
 
 	t.Cleanup(func() {
+		//nolint:errcheck // test stub parses/writes controlled protocol fixture
 		_ = lis.Close()
 
 		srv.accepting.Wait() // no connection is accepted (and tracked) after this
 
 		srv.mu.Lock()
 		for conn := range srv.conns {
+			//nolint:errcheck // test stub parses/writes controlled protocol fixture
 			_ = conn.Close()
 		}
 		srv.mu.Unlock()
@@ -296,6 +298,7 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 }
 
 func (s *Stub) serve(conn net.Conn) {
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
 	defer func() { _ = conn.Close() }() // Stop may have closed it first, a stub has no one to tell
 
 	reader, writer := bufio.NewReader(conn), bufio.NewWriter(conn)
@@ -333,6 +336,7 @@ func (s *Stub) serve(conn net.Conn) {
 			return // the command was applied and the reply is lost: the connection ends
 		}
 
+		//nolint:errcheck // test stub parses/writes controlled protocol fixture
 		_, _ = writer.WriteString(reply)
 
 		if reader.Buffered() == 0 && writer.Flush() != nil {
@@ -553,6 +557,7 @@ func btoi(on bool) int {
 func (s *Stub) sscan(key, cursor string) string {
 	members := slices.Sorted(maps.Keys(s.sets[key]))
 
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
 	from, _ := strconv.Atoi(cursor)
 	from = min(from, len(members))
 	end := min(from+stubPage, len(members))
@@ -670,6 +675,7 @@ func (s *Stub) pttl(key string) string {
 		return integer(-1)
 	}
 
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
 	millis, _ := strconv.Atoi(s.ttl[key])
 
 	return integer(millis)
@@ -705,6 +711,7 @@ func (s *Stub) scan(args []string) string {
 		},
 	} {
 		group(func(key string) {
+			//nolint:errcheck // test stub parses/writes controlled protocol fixture
 			if ok, _ := path.Match(pattern, key); ok { // the same wildcards and escapes as a server's MATCH
 				seen[key] = true
 			}
@@ -739,6 +746,7 @@ func (s *Stub) eval(args []string) string {
 		return "-NOPERM this user has no permissions to run the '" + s.denyCommand + "' command\r\n"
 	}
 
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
 	count, _ := strconv.Atoi(args[2])
 	keys, argv := args[3:3+count], args[3+count:]
 
@@ -800,12 +808,13 @@ func (s *Stub) evalRenew(keys, argv []string) string {
 }
 
 // extend is the extend function of the scripts: the life of the key moves only when the new one is longer.
-func (s *Stub) extend(key, ms string) {
+func (s *Stub) extend(key, ttlMS string) {
 	left, set := strconv.Atoi(s.ttl[key])
-	want, _ := strconv.Atoi(ms)
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
+	want, _ := strconv.Atoi(ttlMS)
 
 	if set != nil || left < want { // a key without an expiry gets one
-		s.ttl[key] = ms
+		s.ttl[key] = ttlMS
 	}
 }
 
@@ -1033,6 +1042,7 @@ func (s *Stub) evalStage(keys, argv []string) string {
 }
 
 func (s *Stub) evalCommit(keys, argv []string) string {
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
 	want, _ := strconv.Atoi(argv[1])
 
 	switch {

@@ -27,6 +27,7 @@ import (
 //nolint:gochecknoglobals // single allowed globals so tests can swap the clock via clocktest
 var (
 	wall = utcNow
+	//nolint:forbidigo // implements clock.Mono
 	mono = time.Now
 )
 
@@ -34,6 +35,8 @@ var (
 type Mark struct{ at time.Time }
 
 // utcNow is [time.Now] in UTC, with no monotonic reading.
+//
+//nolint:forbidigo // implements clock.Now
 func utcNow() time.Time { return time.Now().UTC() }
 
 // Now returns the current date, in UTC. It is the clock of every stamp. Never compute an elapsed time from it: use

@@ -94,6 +94,7 @@ func (w *world) writer(t *testing.T, client dynamodbexporter.Client) *dynamodbex
 		HourlyRetention: 168 * time.Hour, DailyRetention: 720 * time.Hour, LastUsedRetention: 24 * time.Hour,
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	return exp

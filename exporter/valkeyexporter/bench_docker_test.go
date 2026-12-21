@@ -26,6 +26,7 @@ func BenchmarkExporter_Export_TenThousandFlagsRealServer(b *testing.B) {
 		KeyPrefix: "u", HourlyRetention: hourlyDefault, DailyRetention: hourlyDefault, Now: now,
 	}
 
+	//nolint:errcheck // benchmark measures steady-state call
 	b.Cleanup(func() { _ = exp.Close() })
 
 	pinger, err := valkey.NewClient(srv.ValkeyOption())

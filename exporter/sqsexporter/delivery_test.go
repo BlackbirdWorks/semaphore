@@ -97,6 +97,7 @@ func (c cancelAfterAnswer) RoundTrip(req *http.Request) (*http.Response, error) 
 	}
 
 	raw, err := io.ReadAll(resp.Body)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	if err != nil {

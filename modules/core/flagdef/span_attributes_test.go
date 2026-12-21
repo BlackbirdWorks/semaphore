@@ -1,7 +1,7 @@
 package flagdef_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"testing"
 	"time"
 
@@ -128,10 +128,10 @@ func TestInternalFlag_SpanAttributes_NotInTheClientForm(t *testing.T) {
 	plain := spanFlag(nil)
 	spanned := spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{hdrAName}, FlagMetadata: []string{"k"}})
 
-	want, err := jsonv2.Marshal(plain, jsonkit.Wire())
+	want, err := json.Marshal(plain, jsonkit.Wire())
 	require.NoError(t, err)
 
-	got, err := jsonv2.Marshal(spanned, jsonkit.Wire())
+	got, err := json.Marshal(spanned, jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.Equal(t, string(want), string(got))

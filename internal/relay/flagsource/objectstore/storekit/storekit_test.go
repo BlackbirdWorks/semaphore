@@ -2,7 +2,7 @@ package storekit_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -154,7 +154,7 @@ func TestSecret(t *testing.T) {
 	assert.True(t, storekit.NewSecret("").IsZero())
 	assert.Equal(t, content, secret.Reveal())
 
-	asJSON, err := jsonv2.Marshal(secret, jsonkit.Wire())
+	asJSON, err := json.Marshal(secret, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(secret)

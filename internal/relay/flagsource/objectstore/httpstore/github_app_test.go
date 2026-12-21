@@ -9,7 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -124,11 +124,13 @@ func (e *appEnv) handler() http.Handler {
 
 		w.Header().Set("Content-Length", "1000")
 		w.WriteHeader(http.StatusUnauthorized)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = http.NewResponseController(w).Flush()
 
 		close(slow.sent)
 		<-slow.release
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(strings.Repeat("x", 1000)))
 	})
 }
@@ -1140,6 +1142,7 @@ func TestStore_Authorize(t *testing.T) {
 
 	log := &httpLog{}
 	srv := httptest.NewServer(logged(log, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("x"))
 	})))
 	t.Cleanup(srv.Close)
@@ -1204,6 +1207,7 @@ func TestStore_Reject(t *testing.T) {
 					return
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte("x"))
 			})))
 			t.Cleanup(srv.Close)
@@ -1290,7 +1294,7 @@ func TestGitHubAppTokens_NeverPrints(t *testing.T) {
 	require.Equal(t, "Bearer "+appToken(1), auth, "the token is held")
 
 	// a type with no exported field is refused by the encoder: nothing is written
-	_, err = jsonv2.Marshal(tokens, jsonkit.Wire())
+	_, err = json.Marshal(tokens, jsonkit.Wire())
 	require.Error(t, err)
 
 	asYAML, err := yaml.Marshal(tokens)

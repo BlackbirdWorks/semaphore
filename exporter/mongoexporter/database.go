@@ -61,6 +61,7 @@ func (d ClientDatabase) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	_ = d.client.Disconnect(ctx)
 }
 

@@ -376,6 +376,7 @@ func TestFlagsTree_Hostile(t *testing.T) {
 			assert.Len(t, entries, tt.wantCount)
 
 			for i := range entries {
+				//nolint:errcheck // test exercises state transition or checks returned value directly
 				_, _ = tree.CheckEntry(&entries[i])
 			}
 		})

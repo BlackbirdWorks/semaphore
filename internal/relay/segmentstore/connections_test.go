@@ -935,6 +935,7 @@ func BenchmarkLookupOnAConnectedStore(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
+		//nolint:errcheck // benchmark measures steady-state call
 		_ = binding.Provider.Contains(ctx, lookups)
 	}
 }

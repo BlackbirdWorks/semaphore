@@ -65,6 +65,7 @@ func lostEnv(t *testing.T) lostRig {
 	}})
 	exp.Now = clk.now
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	return lostRig{exp: exp, fake: fake, blind: blind, clk: clk}

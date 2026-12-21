@@ -41,6 +41,7 @@ func TestRetriever_ShutdownClosesTheIdleConnectionsOfItsTLSTransport(t *testing.
 			closed := make(chan struct{}, 8)
 
 			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(tlsBody))
 			}))
 			srv.TLS = &tls.Config{Certificates: []tls.Certificate{serverCert.tls}, MinVersion: tls.VersionTLS12}

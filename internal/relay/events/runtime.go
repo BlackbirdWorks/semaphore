@@ -257,12 +257,12 @@ func (r *Runtime) Apply(ctx context.Context, expDefs []ExporterDef, notDefs []No
 
 	// the drains of the sets that left run at runtime, on a reload: a panic in one is logged and ends that drain only
 	wg.Go(func() {
-		_ = panicguard.Call(expCtx, "reload: drain the exporters that left", func() {
+		panicguard.Run(expCtx, "reload: drain the exporters that left", func() {
 			r.Dispatcher.finishReload(expCtx, &set.report.Exporters, set.leavingExporters)
 		})
 	})
 	wg.Go(func() {
-		_ = panicguard.Call(notCtx, "reload: drain the notifiers that left", func() {
+		panicguard.Run(notCtx, "reload: drain the notifiers that left", func() {
 			r.Notifications.finishReload(notCtx, &set.report.Notifiers, set.leavingNotifiers)
 		})
 	})

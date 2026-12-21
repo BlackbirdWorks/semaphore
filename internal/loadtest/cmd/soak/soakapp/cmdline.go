@@ -174,6 +174,7 @@ func UsageText() string {
 		return err.Error()
 	}
 
+	//nolint:errcheck // best-effort CLI/report output write
 	_ = ctx.PrintUsage(false)
 
 	return out.String()

@@ -162,6 +162,7 @@ func TestExporter_Export(t *testing.T) {
 }
 
 func exportCases() []exportCase {
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 	events := []exporter.ExportableEvent{feature()}
 

@@ -282,6 +282,7 @@ func TestFactory_ClientSectionHTTPReachesTheTransport(t *testing.T) {
 			var conns atomic.Int64
 
 			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(valueHello))
 			}))
 			srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
@@ -307,6 +308,7 @@ func TestFactory_ClientSectionHTTPReachesTheTransport(t *testing.T) {
 				)
 				require.NoError(t, getErr)
 
+				//nolint:errcheck // drains response body for connection reuse in test
 				_, _ = io.Copy(io.Discard, out.Body)
 				require.NoError(t, out.Body.Close())
 			}

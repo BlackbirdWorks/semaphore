@@ -1,7 +1,7 @@
 package dto_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"testing"
 
 	"github.com/pelletier/go-toml/v2"
@@ -46,7 +46,7 @@ func TestDTO_SpanAttributes(t *testing.T) {
 			t.Helper()
 			require.NoError(
 				t,
-				jsonv2.Unmarshal(
+				json.Unmarshal(
 					[]byte(`{"spanAttributes":{"requestHeaders":["x-tenant-id","X-Client"],"flagMetadata":["team"]}}`),
 					out,
 					jsonkit.Lenient(),

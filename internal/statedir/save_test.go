@@ -475,7 +475,7 @@ func TestStore_ASaveNeverRemovesAnObjectTheSnapshotStillNeeds(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir, MaxBytes: tt.budget})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir, MaxBytes: tt.budget})
 			run.saveAndFlush(tt.first)
 
 			for _, content := range tt.blocked {

@@ -74,5 +74,6 @@ func (a Answer) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	}
 
 	w.WriteHeader(a.Status)
+	//nolint:errcheck // best-effort HTTP response write; client may have disconnected
 	_, _ = w.Write([]byte(a.Body))
 }

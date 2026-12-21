@@ -309,6 +309,7 @@ func refuseHuma(hctx huma.Context, refusal string) {
 	// the headers first: setting the status sends them.
 	hctx.SetHeader(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	hctx.SetStatus(http.StatusUnauthorized)
+	//nolint:errcheck // best-effort HTTP response write; client may have disconnected
 	_, _ = io.WriteString(hctx.BodyWriter(), refusal)
 }
 

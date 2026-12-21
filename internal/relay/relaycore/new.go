@@ -103,6 +103,7 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		s3Metrics:   s3Metrics,
 		holder:      flagruntime.NewHolder(),
 		// the start deadline runs from here, once, for every component that must come up
+		//nolint:forbidigo // startDeadline tracks real startup deadline against context timers
 		startDeadline: time.Now().Add(startTimeoutOf(cfg)),
 		inProcess:     cfg.Server.InProcessEvaluation.Enabled,
 		registry:      deps.Registerer,

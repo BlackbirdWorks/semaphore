@@ -22,6 +22,7 @@ func TestRetriever_StatusWhileRetrieving(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for range 50 {
+				//nolint:errcheck // test checks concurrency or faults; return error not under test
 				_, _ = r.Retrieve(t.Context())
 			}
 		})

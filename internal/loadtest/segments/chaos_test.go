@@ -158,6 +158,7 @@ func (env *chaos) key() string { return fmt.Sprintf("key-%d", env.fresh.Add(1)) 
 
 // timed evaluates one flag and returns how long the request took.
 func (env *chaos) timed(flag, key string) (answer, time.Duration, error) {
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	start := time.Now()
 	got, err := env.eval(flag, key)
 
@@ -205,6 +206,7 @@ func (env *chaos) awaitBreaker(t *testing.T, state string, want func(float64) bo
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		// a closed breaker is the rest: it only changes state when a call reaches it
+		//nolint:errcheck // error is intentionally ignored; test asserts resulting state or logs
 		_, _ = env.eval(lookupFlag, env.key())
 
 		open, _ := env.metric(t, "semaphore_segment_breaker_state", map[string]string{"state": state})
@@ -301,6 +303,7 @@ func TestChaos_PauseStore(t *testing.T) {
 
 	_, _ = env.storm(t, 8, 10) // the connections and the goroutines of a healthy load of this shape
 
+	//nolint:revive // collect finished resources before capturing healthy goroutine baseline
 	runtime.GC()
 
 	healthy := runtime.NumGoroutine()

@@ -27,8 +27,12 @@ func Serve(tb testing.TB) string {
 	require.NoError(tb, err)
 
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "127.0.0.1"}, NotBefore: time.Now().Add(-time.Hour),
-		NotAfter: time.Now().Add(time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "127.0.0.1"},
+		//nolint:forbidigo // TLS certificate validity is checked by crypto/tls against the real clock
+		NotBefore: time.Now().Add(-time.Hour),
+		//nolint:forbidigo // TLS certificate validity is checked by crypto/tls against the real clock
+		NotAfter:    time.Now().Add(time.Hour),
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
 	}
 
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
@@ -39,6 +43,7 @@ func Serve(tb testing.TB) string {
 	})
 	require.NoError(tb, err)
 
+	//nolint:errcheck // best-effort close in test fake/helper
 	tb.Cleanup(func() { _ = lis.Close() })
 
 	go func() {
@@ -49,9 +54,11 @@ func Serve(tb testing.TB) string {
 			}
 
 			go func() {
+				//nolint:errcheck // best-effort close in test fake/helper
 				defer func() { _ = conn.Close() }()
 
 				if tlsConn, ok := conn.(*tls.Conn); ok {
+					//nolint:errcheck // test server ignores client handshake rejection errors
 					_ = tlsConn.HandshakeContext(tb.Context())
 				}
 			}()

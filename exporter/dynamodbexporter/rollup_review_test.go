@@ -50,6 +50,7 @@ func (c refusingKey) BatchGetItem(
 ) (*dynamodb.BatchGetItemOutput, error) {
 	for _, request := range input.RequestItems {
 		for _, key := range request.Keys {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			partition, _ := key["pk"].(*types.AttributeValueMemberS)
 			if partition != nil && partition.Value == c.partition {
 				return nil, &smithy.GenericAPIError{Code: "ThrottlingException", Message: modelMessage}
@@ -178,7 +179,9 @@ func TestExporter_RollUpDuty_ClaimLeaseStartsAtTheClaim(t *testing.T) {
 	var latest int64
 
 	for _, held := range w.table.Items(eastRegion) {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		sortKey, _ := held["sk"].(*types.AttributeValueMemberS)
+		//nolint:errcheck // optional type assertion in test fake or helper
 		until, _ := held["until"].(*types.AttributeValueMemberN)
 
 		if sortKey == nil || until == nil || sortKey.Value != dynamoschema.ClaimSK {

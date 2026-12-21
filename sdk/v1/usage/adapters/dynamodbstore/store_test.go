@@ -299,6 +299,7 @@ func assertCounts(t *testing.T, reader *dynamodbstore.Store, items []item, keys 
 		want = map[string][]int64{"absent": {0, 0}}
 
 		for _, held := range items {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			entries, _ := held["c"].(*types.AttributeValueMemberM)
 			if entries == nil {
 				continue

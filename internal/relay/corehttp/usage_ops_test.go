@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"strings"
@@ -395,6 +395,7 @@ func readStatus(ctx context.Context, client *http.Client, url string) (int, erro
 		return 0, fmt.Errorf("reading: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	return resp.StatusCode, nil
@@ -417,7 +418,7 @@ func TestUsageOps_BoundedPeriod(t *testing.T) {
 
 	var answer opsBounded
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &answer, jsonkit.Lenient()), body)
+	require.NoError(t, json.Unmarshal([]byte(body), &answer, jsonkit.Lenient()), body)
 	assert.True(t, answer.Partial, body)
 
 	wantFrom := usageEpoch().Add(-usagefold.DefaultDailyRetention).Truncate(24 * time.Hour)

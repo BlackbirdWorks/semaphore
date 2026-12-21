@@ -551,6 +551,7 @@ func TestS3Store_List_RepeatedToken(t *testing.T) {
 		requests++
 
 		w.Header().Set("Content-Type", "application/xml")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(`<?xml version="1.0"?><ListBucketResult><IsTruncated>true</IsTruncated>` +
 			`<NextContinuationToken>same</NextContinuationToken></ListBucketResult>`))
 	}))

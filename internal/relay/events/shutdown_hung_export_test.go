@@ -84,6 +84,7 @@ func TestDispatcher_ShutdownDeadlineCancelsAHungExport(t *testing.T) {
 	reports := make(chan events.ShutdownReport, 1)
 
 	go func() {
+		//nolint:errcheck // shutdown error is secondary to the report under test
 		report, _ := disp.Shutdown(ctx)
 		reports <- report
 	}()

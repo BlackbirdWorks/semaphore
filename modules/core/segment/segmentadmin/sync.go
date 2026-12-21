@@ -250,6 +250,7 @@ func syncLoop(
 	if opts.Wait != nil {
 		// A seam of a test: its failure while ctx lives only ends the pause, as it always did.
 		wait = func(ctx context.Context, delay time.Duration, _ <-chan struct{}) error {
+			//nolint:errcheck // best-effort wait pause; caller checks context or retries
 			_ = opts.Wait(ctx, delay) // a failing seam while ctx lives only ends the pause
 
 			if ctx.Err() != nil {

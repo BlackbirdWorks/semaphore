@@ -15,6 +15,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -154,7 +155,7 @@ func startPostgreSQLAndAddData(t *testing.T, files []string) string {
 		}
 
 		if i < maxRetries-1 {
-			time.Sleep(time.Duration(i+1) * time.Second)
+			require.NoError(t, ctxwait.Sleep(ctx, time.Duration(i+1)*time.Second))
 		}
 	}
 
@@ -162,6 +163,7 @@ func startPostgreSQLAndAddData(t *testing.T, files []string) string {
 
 	defer func() {
 		if conn != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close(ctx)
 		}
 	}()
@@ -358,6 +360,7 @@ func TestRetrieverDataHandlingErrors(t *testing.T) {
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, connectionString)
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close(ctx) })
 
 	// Insert a row with malformed JSON that will cause unmarshaling issues

@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -245,6 +245,7 @@ func (s *Store) InsecureTLS() bool { return s.insecure }
 
 // Format implements [fmt.Formatter]: every verb prints the ConfigMap and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("ConfigMapStore{" + s.namespace + "/" + s.name + "}"))
 }
 
@@ -330,7 +331,7 @@ func (s *Store) fetch(ctx context.Context) (*configMap, error) {
 
 	var doc configMap
 
-	err = jsonv2.Unmarshal(body, &doc, jsonkit.Lenient())
+	err = json.Unmarshal(body, &doc, jsonkit.Lenient())
 	if err != nil || doc.Kind != "ConfigMap" {
 		return nil, &objectstore.FetchError{Err: ErrNotConfigMap, Reason: objectstore.ReasonError, Retryable: true}
 	}

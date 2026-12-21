@@ -66,6 +66,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	//nolint:errcheck // best-effort CLI/report output write
 	_, _ = fmt.Fprintln(stderr, err)
 
 	return 1
@@ -120,6 +121,7 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 		return fmt.Errorf("impossible to prettify jsonschema: %w", err)
 	}
 
+	//nolint:errcheck // best-effort CLI/report output write
 	_, _ = fmt.Fprintln(stdout, "Writing jsonschema to", cfg.SchemaLocation)
 
 	err = cfg.write(cfg.SchemaLocation, pretty)

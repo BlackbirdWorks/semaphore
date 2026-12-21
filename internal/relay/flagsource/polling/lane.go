@@ -367,6 +367,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.mu.Lock()
 	s.started++
 	s.runningSince = s.now()
+	//nolint:forbidigo // compares against runtime-clock StartDeadline
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
 	s.unstarted = false
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them

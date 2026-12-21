@@ -97,6 +97,9 @@ func TestSegments_AHeldSetAnswersTheEvaluations(t *testing.T) {
 		}
 
 		// tick the loop until it holds the set: a tick that nobody takes within waitBound (fake time) fails the test by
+		deadline := time.NewTimer(waitBound)
+		defer deadline.Stop()
+
 		// name instead of by a count of ticks
 		for {
 			synctest.Wait()
@@ -107,7 +110,7 @@ func TestSegments_AHeldSetAnswersTheEvaluations(t *testing.T) {
 
 			select {
 			case gate.ticks <- struct{}{}:
-			case <-time.After(waitBound):
+			case <-deadline.C:
 				require.FailNow(t, "the loop did not take a tick: the set is not held")
 			}
 		}

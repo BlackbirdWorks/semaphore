@@ -254,10 +254,12 @@ func (s *Store) Hash(key string) (map[string]int64, int64) {
 func (s *Store) stop() {
 	close(s.done)
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	_ = s.listener.Close()
 
 	s.mu.Lock()
 	for conn := range s.conns {
+		//nolint:errcheck // in-memory valkey fake validates args upstream
 		_ = conn.Close()
 	}
 	s.mu.Unlock()
@@ -303,6 +305,7 @@ func (s *Store) openConns() (int, <-chan struct{}) {
 
 func (s *Store) serve(conn net.Conn) {
 	defer s.track(conn, false)
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	defer func() { _ = conn.Close() }() // Stop may have closed it first, a stub has no one to tell
 
 	reader := bufio.NewReader(conn)

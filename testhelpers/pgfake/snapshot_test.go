@@ -104,6 +104,7 @@ func TestServer_Probe(t *testing.T) {
 	conn, err := connect(t.Context(), t, srv.URI("u", "p"), pgx.QueryExecModeExec)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close(t.Context()) })
 
 	tests := []struct {
@@ -190,6 +191,7 @@ func TestServer_Snapshot(t *testing.T) {
 	conn, err := connect(t.Context(), t, srv.URI("u", "p"), pgx.QueryExecModeExec)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close(t.Context()) })
 
 	rows, err := conn.Query(t.Context(), fullSQL, int64(100), "one")

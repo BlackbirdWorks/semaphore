@@ -2,7 +2,7 @@ package docstest_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"os"
 	"strings"
 	"testing"
@@ -103,7 +103,7 @@ func TestClientCachingPageEndpointsMatchTheOpenAPIDocument(t *testing.T) {
 
 	raw, err := api.OpenAPIJSON()
 	require.NoError(t, err)
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		method          string

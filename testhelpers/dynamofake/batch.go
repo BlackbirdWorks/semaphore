@@ -124,6 +124,7 @@ func (s *Server) readBatch(names []string, keys []batchKey, req *input) any {
 	}
 
 	for _, key := range slices.Backward(read) {
+		//nolint:errcheck // missing table item yields nil
 		if item, _ := s.keyed[key.table].lookup(key.key); item != nil {
 			responses[key.table] = append(responses[key.table], item.raw)
 		}

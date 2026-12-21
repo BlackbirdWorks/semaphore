@@ -33,6 +33,7 @@ func opsDynamoUsageTable(tb testing.TB) (string, string) {
 
 	srv, err := gopherstack.StartIsolated(ctx)
 	require.NoError(tb, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	tb.Cleanup(func() { _ = srv.Terminate() })
 
 	client := dynamodb.New(dynamodb.Options{

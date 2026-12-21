@@ -76,6 +76,7 @@ func ParseTemplate(name, templateToParse, defaultTemplate string) *template.Temp
 
 	t, err := template.New(name).Parse(templateToParse)
 	if err != nil {
+		//nolint:errcheck // parses a constant template literal
 		t, _ = template.New(name).Parse(defaultTemplate)
 	}
 
@@ -105,6 +106,7 @@ func uniqueTimestamp() string {
 // it gives the same name to every call.
 func ComputeFilename(tmpl *template.Template, format, hostname string) (string, error) {
 	if hostname == "" {
+		//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 		hostname, _ = os.Hostname()
 	}
 

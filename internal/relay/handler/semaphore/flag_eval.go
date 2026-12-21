@@ -98,6 +98,7 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 		return fmt.Errorf("getting the flag set of the flag evaluation: %w", httpErr)
 	}
 
+	//nolint:errcheck // failure is recorded in flagValue.Reason/ErrorCode
 	flagValue, _ := flagset.RawVariation(ctx, flagKey, evaluationCtx, reqBody.DefaultValue)
 	h.countEvaluation(ctx, flagset, flagKey, flagValue.ErrorCode)
 	countUsage(ctx, flagset, flagKey)

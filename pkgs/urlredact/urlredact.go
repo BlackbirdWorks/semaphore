@@ -134,6 +134,7 @@ func mayHoldURL(err error) bool {
 	}
 
 	return errtree.Any(err, func(node error) bool {
+		//idioms:allow errtext: detects raw URLs in error messages for redaction
 		return strings.Contains(node.Error(), "://")
 	})
 }
@@ -223,6 +224,7 @@ func cleanURLError(urlErr *url.Error, hostOnly bool) (bool, error) {
 	causeChanged, cause := clean(urlErr.Err, hostOnly)
 
 	// the redirect target is quoted, possibly without a scheme.
+	//idioms:allow errtext: detects raw redirect target text in url.Error for redaction
 	if urlErr.Err != nil && strings.Contains(urlErr.Err.Error(), "Location header") {
 		cause, causeChanged = errInvalidLocationHeaderIn, true
 	}

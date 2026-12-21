@@ -122,6 +122,7 @@ func listen(t *testing.T, sets map[string][]string, values map[string]string, tl
 	stub.accepting.Go(stub.accept)
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort stub teardown or simulated partial write
 		_ = listener.Close()
 
 		// the accept loop ends with the listener, so no connection is registered after the sweep below
@@ -130,6 +131,7 @@ func listen(t *testing.T, sets map[string][]string, values map[string]string, tl
 		stub.mu.Lock()
 
 		for conn := range stub.conns {
+			//nolint:errcheck // best-effort stub teardown or simulated partial write
 			_ = conn.Close()
 		}
 
@@ -168,6 +170,7 @@ func (s *Stub) accept() {
 }
 
 func (s *Stub) serve(conn net.Conn) {
+	//nolint:errcheck // best-effort stub teardown or simulated partial write
 	defer func() { _ = conn.Close() }() // Stop may have closed it first, a stub has no one to tell
 
 	held := &stashConn{Conn: conn, pipelined: s.pipelined}

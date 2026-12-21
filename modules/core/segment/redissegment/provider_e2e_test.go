@@ -241,6 +241,7 @@ func (srv *server) newClient(tb testing.TB, address string) *redis.Client {
 		ReadTimeout:           time.Second,
 	})
 	client.AddHook(srv.fault)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	tb.Cleanup(func() { _ = client.Close() })
 
 	return client
@@ -472,6 +473,7 @@ func TestE2ETimeout(t *testing.T) {
 			conns.Go(func() {
 				<-done
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = conn.Close()
 			})
 		}
@@ -480,6 +482,7 @@ func TestE2ETimeout(t *testing.T) {
 	t.Cleanup(func() {
 		close(done)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		// the accept loop calls conns.Go: wait for it to end before conns.Wait (a WaitGroup Add that is not ordered
@@ -494,6 +497,7 @@ func TestE2ETimeout(t *testing.T) {
 		ReadTimeout:           time.Minute, DialTimeout: time.Minute,
 	})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = client.Close() })
 
 	prov, err := redissegment.New(client, &redissegment.Options{
@@ -852,6 +856,7 @@ func startCluster(t *testing.T) *redis.ClusterClient {
 
 	if out != nil {
 		buf := make([]byte, 4096)
+		//nolint:errcheck // test checks connection state after peek/read
 		n, _ := out.Read(buf)
 		_, _ = body.Write(buf[:n])
 	}
@@ -894,6 +899,7 @@ func startCluster(t *testing.T) *redis.ClusterClient {
 		},
 	})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = client.Close() })
 
 	// every node agrees that the cluster is up and a write goes through
@@ -1177,6 +1183,7 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 					Addr: srv.address, Username: tt.user, Password: "pw", ContextTimeoutEnabled: true, MaxRetries: -1,
 				})
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = client.Close() })
 
 				prov, err := redissegment.New(

@@ -250,6 +250,7 @@ func TestProvider_Contains_AReconnectHoldsOnlyTheCallsOfItsShard(t *testing.T) {
 				ask := func(shard int) ([]segment.Lookup, time.Duration) {
 					lookups := []segment.Lookup{lk(rig.names[shard], idAlice)}
 					started := time.Now()
+					//nolint:errcheck // test checks state or concurrency; return error not under test
 					_ = prov.Contains(t.Context(), lookups)
 
 					return lookups, time.Since(started)
@@ -362,6 +363,7 @@ func TestProvider_Contains_AReconnectIsNarrowedToTheShardsThatFail(t *testing.T)
 
 				both := func() {
 					pair := []segment.Lookup{lk(rig.names[0], idAlice), lk(rig.names[1], idAlice)}
+					//nolint:errcheck // test checks state or concurrency; return error not under test
 					_ = prov.Contains(t.Context(), pair)
 				}
 
@@ -378,6 +380,7 @@ func TestProvider_Contains_AReconnectIsNarrowedToTheShardsThatFail(t *testing.T)
 
 				lookups := []segment.Lookup{lk(rig.names[1], idAlice)}
 				started := time.Now()
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(t.Context(), lookups)
 
 				assert.Equal(t, tt.want, want{state: lookups[0].State, slow: time.Since(started) >= bound})
@@ -443,6 +446,7 @@ func TestProvider_TransactionTry_WaitsForTheReconnectOfItsShard(t *testing.T) {
 
 		ask := func(name string) segment.State {
 			lookups := []segment.Lookup{lk(name, idAlice)}
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = prov.Contains(t.Context(), lookups)
 
 			return lookups[0].State
@@ -501,6 +505,7 @@ func (r *shardRig) reconnecting(t *testing.T, prov *valkeysegment.Provider) {
 	t.Helper()
 
 	both := func() {
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		_ = prov.Contains(t.Context(), []segment.Lookup{lk(r.names[0], idAlice), lk(r.names[1], idAlice)})
 	}
 

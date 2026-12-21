@@ -106,6 +106,7 @@ func TestRun_syncSwapRecordFails(t *testing.T) {
 				}
 			},
 			heal: func(mem *segmentstest.Memory) {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = mem.Unlock(context.Background(), refOfSegment(segVIP), "other")
 			},
 			// the lock is found out before anything is written: no member, no version key

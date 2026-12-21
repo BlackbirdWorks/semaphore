@@ -334,6 +334,7 @@ func newCLIRig(t *testing.T) *cliRig {
 
 	srv, err := gopherstack.StartIsolated(t.Context())
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = srv.Terminate() })
 
 	bucket := srv.CreateBucket(t, "ids")

@@ -115,6 +115,7 @@ func (n *namesOnly) Register(c prometheus.Collector) error {
 
 func (n *namesOnly) MustRegister(cs ...prometheus.Collector) {
 	for _, c := range cs {
+		//nolint:errcheck // error is intentionally ignored; test asserts resulting state or logs
 		_ = n.Register(c)
 	}
 }

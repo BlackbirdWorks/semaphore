@@ -110,6 +110,7 @@ func servedSerial(t *testing.T, store *tlscert.Store, trust ...tlstest.Pair) *bi
 	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	serverCfg := store.TLSConfig(tls.VersionTLS12)
@@ -123,6 +124,7 @@ func servedSerial(t *testing.T, store *tlscert.Store, trust ...tlstest.Pair) *bi
 			return
 		}
 
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = conn.Close() }()
 
 		done <- tls.Server(conn, serverCfg).HandshakeContext(context.Background())
@@ -133,6 +135,7 @@ func servedSerial(t *testing.T, store *tlscert.Store, trust ...tlstest.Pair) *bi
 	conn, err := dialer.DialContext(t.Context(), "tcp", listener.Addr().String())
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	require.NoError(t, <-done)
@@ -528,6 +531,7 @@ func TestStore_TLSConfig_slowRead(t *testing.T) {
 			looked := make(chan *tls.Certificate, 1)
 
 			go func() {
+				//nolint:errcheck // error ignored; test checks side effects or faults
 				cert, _ := cfg.GetCertificate(&tls.ClientHelloInfo{})
 				looked <- cert
 			}()

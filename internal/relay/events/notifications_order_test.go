@@ -392,10 +392,12 @@ func (s *randomSim) step(rng *rand.Rand, step int) {
 		}
 		s.live = true
 
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		s.applies.Go(func() { _, _ = s.notes.Apply(context.Background(), defs) })
 	case pick == 6 && s.live:
 		s.live = false
 
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		s.applies.Go(func() { _, _ = s.notes.Apply(context.Background(), nil) })
 	default:
 		s.gate.toggle()

@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"os"
@@ -240,7 +240,7 @@ func describe(t *testing.T, out, detail *strings.Builder, runtime *flagruntime.R
 		obj := *runtime.Status.Objects[name]
 		obj.Checksum = ""
 
-		encoded, err := jsonv2.Marshal(&obj, jsonkit.Wire(), jsonv2.Deterministic(true))
+		encoded, err := json.Marshal(&obj, jsonkit.Wire(), json.Deterministic(true))
 		require.NoError(t, err)
 
 		_, _ = out.WriteString("object " + string(encoded) + "\n")
@@ -264,7 +264,7 @@ func describeSet(t *testing.T, out, detail *strings.Builder, name string, set *f
 	all := sha256.New()
 
 	for _, flag := range flags {
-		encoded, err := jsonv2.Marshal(set.Flags[flag], jsonkit.Wire(), jsonv2.Deterministic(true))
+		encoded, err := json.Marshal(set.Flags[flag], jsonkit.Wire(), json.Deterministic(true))
 		if err != nil {
 			// a value that JSON cannot hold (NaN): a fixed word stands for the definition, as the text of the error of
 			// the encoder differs from one process to the next
@@ -518,6 +518,7 @@ func TestZoneHelper(t *testing.T) {
 	t.Parallel()
 
 	_, offset := time.Unix(noonUnix, 0).Zone()
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = fmt.Fprintf(os.Stdout, "%szone=%d\n", rowPrefix, offset)
 
 	cases := corpusCases(t)
@@ -526,6 +527,7 @@ func TestZoneHelper(t *testing.T) {
 		index := slices.IndexFunc(cases, func(c corpusCase) bool { return c.name == name })
 		require.GreaterOrEqual(t, index, 0)
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, strings.Join(datesOf(t, &cases[index]), " "))
 	}
 }

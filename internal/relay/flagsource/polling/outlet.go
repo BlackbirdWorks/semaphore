@@ -191,6 +191,7 @@ func (m *merged) failed(ctx context.Context, from *lane) {
 	view.failed = true
 
 	end := m.src.view()
+	//nolint:errcheck // deliverEnd only fails on context cancellation during shutdown
 	_ = from.deliverEnd(ctx, m.out, &end)
 }
 
@@ -459,5 +460,6 @@ func (s *Source) retire(ctx context.Context, gone *lane, out *merged) {
 	}
 
 	end := s.view()
+	//nolint:errcheck // deliverEnd only fails on context cancellation during shutdown
 	_ = s.deliverEnd(ctx, out.out, &end)
 }

@@ -69,12 +69,15 @@ func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.We
 
 	tb.Cleanup(func() {
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 
 		readers.Wait()
 		server.Close()
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = broker.Close(context.Background())
+		//nolint:errcheck // error ignored; test checks side effects or faults
 		_ = broker.WaitForCleanup(cleanupContext(tb))
 	})
 
@@ -147,6 +150,7 @@ func TestWSFlagChange_HeldClientOverflowIsClosed(t *testing.T) {
 
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = broker.Close(context.Background()) })
 
 	url := "ws" + strings.TrimPrefix(server.URL, fixtures.KindHTTP) + fixtures.WebsocketFlagChangePath
@@ -155,6 +159,7 @@ func TestWSFlagChange_HeldClientOverflowIsClosed(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	<-mgr.entered

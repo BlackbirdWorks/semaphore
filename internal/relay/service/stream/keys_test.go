@@ -233,6 +233,7 @@ func TestSSEDisconnectRevoked(t *testing.T) {
 
 			svc := stream.NewSSEBroker()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			subscribed := make(chan string, 8)
@@ -333,6 +334,7 @@ func connectSSE(t *testing.T, base, key, set string) *sseClient {
 
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = resp.Body.Close() })
 
 	client := &sseClient{lines: make(chan string, 8), ended: make(chan struct{})}
@@ -358,6 +360,7 @@ func TestSSEServeKeyedRefusesAKeyRevokedWhileItRegisters(t *testing.T) {
 
 	svc := stream.NewSSEBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	recorder := httptest.NewRecorder()
@@ -491,6 +494,7 @@ func TestSSEBlockedWriteEndsAtRevocation(t *testing.T) {
 
 	svc := stream.NewSSEBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	subscribed := make(chan string, 1)
@@ -609,6 +613,7 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 				stream.WithClock(func() time.Time { return now }),
 			)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			subscribed := make(chan string, 1)
@@ -709,6 +714,7 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 
 			svc := stream.NewSSEBroker(stream.WithWriteTimeout(time.Minute), stream.WithSSEHeartbeatInterval(0))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			subscribed := make(chan string, 1)
@@ -739,6 +745,7 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 			resp, err := srv.Client().Do(req)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = resp.Body.Close() })
 
 			assert.Equal(t, tt.wantProtocol, resp.ProtoMajor)
@@ -832,6 +839,7 @@ func TestWebsocketBroker_DisconnectFlagSet(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			keyedOne := &closableConn{}
@@ -900,6 +908,7 @@ func TestSSEBroker_DisconnectFlagSet(t *testing.T) {
 
 			svc := stream.NewSSEBroker()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			subscribed := make(chan string, 4)

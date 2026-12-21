@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -510,7 +510,9 @@ func Test_collect_tracking_and_evaluation_events(t *testing.T) {
 			require.NoError(t, err)
 
 			defer func() {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = os.Remove(evalExporter.Name())
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = os.Remove(trackingExporter.Name())
 			}()
 
@@ -684,6 +686,7 @@ func describeCounters(t *testing.T, body []byte) string {
 }
 
 func loggedCount(fields map[string]any, name string) int64 {
+	//nolint:errcheck // optional type assertion in test fake or helper
 	count, _ := fields[name].(int64)
 
 	return count
@@ -794,7 +797,7 @@ func recordedCollectRows(tb testing.TB) []collectRecorded {
 			results[in.Name] = describeCollect(tb, in.bytes(tb))
 		}
 
-		data, err := jsonv2.Marshal(results, jsonkit.Indented(" "))
+		data, err := json.Marshal(results, jsonkit.Indented(" "))
 		require.NoError(tb, err)
 		fixture.Assert(tb, collectFixtures, collectOutputsFile, string(data)+"\n")
 	}

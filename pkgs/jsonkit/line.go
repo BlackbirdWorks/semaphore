@@ -2,7 +2,7 @@ package jsonkit
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 )
 
@@ -14,11 +14,11 @@ type CodecError struct {
 	Err error
 }
 
-// MarshalLine is [jsonv2.Marshal] with a newline after the value, the form that the Encode of encoding/json (v1)
+// MarshalLine is [json.Marshal] with a newline after the value, the form that the Encode of encoding/json (v1)
 // wrote and that clients of the relay were served: one document, one line, in a single piece (a value that cannot be
 // encoded leaves nothing behind).
-func MarshalLine(value any, opts jsonv2.Options) ([]byte, error) {
-	out, err := jsonv2.Marshal(value, opts)
+func MarshalLine(value any, opts json.Options) ([]byte, error) {
+	out, err := json.Marshal(value, opts)
 	if err != nil {
 		return nil, fmt.Errorf("marshal JSON line: %w", err)
 	}

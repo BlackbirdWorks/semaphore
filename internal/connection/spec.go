@@ -400,6 +400,7 @@ func newFingerprint(kind string) *fingerprint {
 }
 
 func (f *fingerprint) str(key, value string) {
+	//nolint:errcheck // hash.Hash.Write never returns an error
 	_, _ = fmt.Fprintf(f.h, "%d:%s=%d:%s;", len(key), key, len(value), value)
 }
 

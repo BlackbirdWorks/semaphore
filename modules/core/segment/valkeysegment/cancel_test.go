@@ -198,6 +198,7 @@ func TestProvider_Shutdown_AfterAbandonedLookups(t *testing.T) {
 			var wg sync.WaitGroup
 
 			for range abandoned {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				wg.Go(func() { _ = prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) })
 			}
 
@@ -258,6 +259,7 @@ func TestProvider_Lookups_FailAtTheTimeoutWhenTheServerIsSilent(t *testing.T) {
 
 	for range callers {
 		wg.Go(func() {
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			begun := time.Now()
 
 			err := prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)})

@@ -171,6 +171,7 @@ func (d NotifierDef) GoString() string { return d.String() }
 
 // Format implements [fmt.Formatter] so that no verb prints the notifier.
 func (d NotifierDef) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte(d.String()))
 }
 

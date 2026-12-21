@@ -2,7 +2,7 @@ package flagdef_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"slices"
 	"strings"
@@ -52,7 +52,7 @@ func FuzzEvaluateRule(f *testing.F) {
 		svc := flagdef.NewService()
 
 		var attributes map[string]any
-		if jsonv2.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
+		if json.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
 			return
 		}
 
@@ -65,14 +65,16 @@ func FuzzEvaluateRule(f *testing.F) {
 
 		switch r.GetQueryFormat() {
 		case flagdef.JSONLogicQueryFormat:
-			strCtx, err := jsonv2.Marshal(mapCtx, jsonkit.Wire())
+			strCtx, err := json.Marshal(mapCtx, jsonkit.Wire())
 			require.NoError(t, err)
 
+			//nolint:errcheck // test checks evaluation result, determinism, or logged failure
 			_ = jsonlogic.Apply(strings.NewReader(r.GetTrimmedQuery()), bytes.NewReader(strCtx), io.Discard)
 		default:
 			ev, err := parser.NewEvaluator(r.GetTrimmedQuery())
 			require.NoError(t, err, "query passed validation but does not parse")
 
+			//nolint:errcheck // test checks evaluation result, determinism, or logged failure
 			_, _ = ev.Process(mapCtx)
 		}
 	})
@@ -228,8 +230,8 @@ func FuzzInternalFlagValue(f *testing.F) {
 			internalFlag flagdef.InternalFlag
 			attributes   map[string]any
 		)
-		if jsonv2.Unmarshal([]byte(flagJSON), &internalFlag, jsonkit.Lenient()) != nil ||
-			jsonv2.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
+		if json.Unmarshal([]byte(flagJSON), &internalFlag, jsonkit.Lenient()) != nil ||
+			json.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
 			return
 		}
 
@@ -238,6 +240,7 @@ func FuzzInternalFlagValue(f *testing.F) {
 		}
 
 		date := time.Unix(evalUnix, 0)
+		//nolint:errcheck // optional type assertion in test fake or helper
 		targetingKey, _ := attributes[fixtures.TargetingKeyAttribute].(string)
 		evalCtx := evalcore.ConvertEvaluationCtxFromRequest(targetingKey, attributes)
 		evalCtx.AddCustomAttribute(fixtures.GoFeatureFlagOrg, map[string]any{fixtures.CurrentDateTime: date})

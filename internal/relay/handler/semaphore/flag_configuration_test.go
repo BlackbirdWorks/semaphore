@@ -3,7 +3,7 @@ package semaphore_test
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -416,7 +416,7 @@ func TestFlagConfigurationAPICtrl_Handler_TrackEvents(t *testing.T) {
 		} `json:"flags"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
 
 	want := map[string]bool{"default-tracked": true, "explicitly-tracked": true, "not-tracked": false}
 	have := map[string]bool{}
@@ -465,7 +465,7 @@ func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
 
 	var got map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
 	assert.Equal(t, semaphore.FlagConfigErrorInvalidRequest, got["errorCode"])
 	assert.NotContains(t, got, "flags")
 	assert.Contains(t, got["errorDetails"], "impossible to read request body")
@@ -568,12 +568,12 @@ func TestFlagConfigurationAPICtrl_Handle_Segments(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 200, out.Status)
 
-			encoded, err := jsonv2.Marshal(out.Body.Flags, jsonkit.Wire())
+			encoded, err := json.Marshal(out.Body.Flags, jsonkit.Wire())
 			require.NoError(t, err)
 
 			var got map[string]jsontext.Value
 
-			require.NoError(t, jsonv2.Unmarshal(encoded, &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(encoded, &got, jsonkit.Lenient()))
 			require.Len(t, got, len(tt.wantFlags))
 
 			for key, want := range tt.wantFlags {
@@ -673,7 +673,7 @@ func TestSegmentStatusInTheV1Responses(t *testing.T) {
 				} `json:"flags"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(all.Body.Bytes(), &states, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(all.Body.Bytes(), &states, jsonkit.Lenient()))
 			require.Contains(t, states.Flags, betaFlag)
 			require.Contains(t, states.Flags, "plain")
 			require.Contains(t, states.Flags, "own")
@@ -703,6 +703,7 @@ func assertV1Status(t *testing.T, want, body string) {
 }
 
 func statusOf(metadata map[string]any) string {
+	//nolint:errcheck // optional type assertion in test fake or helper
 	status, _ := metadata[statusKey].(string)
 
 	return status

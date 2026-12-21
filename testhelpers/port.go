@@ -18,6 +18,7 @@ func ListenLocal(t *testing.T) (net.Listener, int) {
 
 	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort close in test fake/helper
 	t.Cleanup(func() { _ = listener.Close() })
 
 	tcpAddr, ok := listener.Addr().(*net.TCPAddr)

@@ -574,6 +574,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	if opts.down {
 		require.NoError(tb, os.Chmod(dir, 0o000))
+		//nolint:errcheck // best-effort permission restore in test cleanup
 		tb.Cleanup(func() { _ = os.Chmod(dir, 0o750) })
 	}
 

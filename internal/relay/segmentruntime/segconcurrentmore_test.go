@@ -301,12 +301,14 @@ func TestView_Fetch_EveryConnectionKeepsTheSpanAndTheContext(t *testing.T) {
 func goroutinesLabeled(label string) int {
 	var buf bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&buf, 1)
 
 	count, current := 0, 0
 
 	for line := range strings.SplitSeq(buf.String(), "\n") {
 		if n, _, ok := strings.Cut(line, " @ "); ok {
+			//nolint:errcheck // test helper parses controlled fixture input
 			_, _ = fmt.Sscanf(n, "%d", &current)
 
 			continue

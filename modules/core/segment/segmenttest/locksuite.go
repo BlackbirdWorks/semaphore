@@ -450,10 +450,12 @@ func runLockDropped(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 
 	// real time, on the clock of the server: the lock ends by itself within a bound of many ttls. A stall of the host
 	// only ends it sooner, and the check of the deadline comes after the try
+	//nolint:forbidigo // polls real external store TTL expiry
 	deadline := time.Now().Add(expiryBound)
 
 	for {
 		_, err = writer.Add(ctx, ref.Name, []string{"a"})
+		//nolint:forbidigo // polls real external store TTL expiry
 		if err == nil || time.Now().After(deadline) {
 			break
 		}

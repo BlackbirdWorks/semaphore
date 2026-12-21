@@ -126,6 +126,7 @@ func BenchmarkViewContainsSnapshotBeside(b *testing.B) {
 			lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", k), ID: fmt.Sprintf("u%d-%d", iter, k)}
 		}
 
+		//nolint:errcheck // benchmark measures steady-state call
 		_ = view.Contains(context.Background(), lookups)
 	}
 }

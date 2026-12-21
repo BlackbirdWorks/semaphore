@@ -287,18 +287,21 @@ func run(ctx context.Context, opts *Options) int {
 	// one strict parse decides: --version does not excuse an unknown flag, and --help wins over --version
 	line, err := cmdline.Parse(opts.Args)
 	if err != nil {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintf(opts.Stderr, "semaphore: %v\n\n%s", err, cmdline.Usage())
 
 		return exitUsage
 	}
 
 	if line.Help {
+		//nolint:errcheck // best-effort CLI/report output write
 		_ = cmdline.WriteUsage(opts.Stdout) // a closed stdout leaves nothing to report to
 
 		return 0
 	}
 
 	if line.Version {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprint(opts.Stdout, cmdline.VersionText(opts.Build))
 
 		return 0
@@ -321,6 +324,7 @@ func run(ctx context.Context, opts *Options) int {
 	}
 
 	if !cfg.Server.HideBanner {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintf(opts.Stdout, banner+"\n", opts.Build.Version)
 	}
 
@@ -603,7 +607,7 @@ func newStreams(
 		}
 
 		if err != nil {
-			_ = streams.Close(ctx)
+			closeStreamsOfFailedStart(ctx, streams)
 
 			return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
 		}
@@ -752,6 +756,7 @@ func (r *relay) reload(ctx context.Context, load func() (*bootstrap.Config, erro
 func (r *relay) drain(ctx context.Context) {
 	if r.drainDelay <= 0 || ctx.Err() != nil {
 		// no delay, or the shutdown is already a hard stop: new streams are refused all the same
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = r.streams.Drain(ctx, 0, nil)
 
 		return
@@ -929,6 +934,7 @@ func coreDeps(
 
 	// the name of the machine is read once, here, and handed down
 	if deps.Hostname == "" {
+		//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 		deps.Hostname, _ = os.Hostname()
 	}
 

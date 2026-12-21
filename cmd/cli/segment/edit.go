@@ -129,6 +129,7 @@ func apply(
 	locked := sess.res.conn.Cloud.DynamoDB() != nil
 	if args.verbose && !locked {
 		opts = append(opts, segments.WithOnBatch(func(res segments.BatchResult) {
+			//nolint:errcheck // best-effort CLI/report output write
 			_, _ = fmt.Fprintf(sess.out, "batch: %d\nsize: %d\npresent: %d\nmissing: %d\nfailed: %t\n", res.Index,
 				res.Size, res.Present, res.Missing, res.Err != nil)
 		}))

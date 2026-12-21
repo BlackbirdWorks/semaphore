@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 	"testing"
@@ -140,7 +140,7 @@ func TestPostgreSQLConnection_Dumps(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(cfg)

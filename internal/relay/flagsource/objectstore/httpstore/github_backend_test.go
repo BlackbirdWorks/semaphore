@@ -128,12 +128,14 @@ func ghServeObject(w http.ResponseWriter, r *http.Request, content []byte, hang 
 	w.WriteHeader(http.StatusOK)
 
 	if hang.hang == nil || !hang.body {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write(content)
 
 		return
 	}
 
 	half := len(content) / 2
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = w.Write(content[:half])
 
 	if flusher, ok := w.(http.Flusher); ok {
@@ -141,6 +143,7 @@ func ghServeObject(w http.ResponseWriter, r *http.Request, content []byte, hang 
 	}
 
 	if hang.hang.Block(r.Context()) == nil {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write(content[half:])
 	}
 }

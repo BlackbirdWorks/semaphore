@@ -264,6 +264,7 @@ func (f *fakeManager) Stop(ctx context.Context) error {
 	f.mu.Unlock()
 
 	if f.exp != nil && len(pending) > 0 {
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		_ = f.exp.Export(ctx, pending)
 	}
 
@@ -391,6 +392,7 @@ func startDispatcher(tb testing.TB, fac *factory, cfg *events.DispatcherConfig) 
 	disp := events.NewDispatcher(cfg)
 
 	require.NoError(tb, disp.Start(context.Background()))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _, _ = disp.Shutdown(canceled()) })
 
 	return disp
@@ -430,6 +432,7 @@ func waitDrains(tb testing.TB, disp *events.Dispatcher) []events.DrainResult {
 func labelled(value string) int {
 	var buf bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&buf, 1)
 
 	header := regexp.MustCompile(`^(\d+) @`)
@@ -440,6 +443,7 @@ func labelled(value string) int {
 	for scanner.Scan() {
 		line := scanner.Text()
 		if m := header.FindStringSubmatch(line); m != nil {
+			//nolint:errcheck // test helper parses controlled fixture input
 			current, _ = strconv.Atoi(m[1])
 
 			continue
@@ -792,6 +796,7 @@ func newDispatcher(tb testing.TB, cfg *events.DispatcherConfig) *events.Dispatch
 
 	disp := events.NewDispatcher(cfg)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _, _ = disp.Shutdown(canceled()) })
 
 	return disp
@@ -803,6 +808,7 @@ func newNotifications(tb testing.TB, cfg *events.NotificationsConfig) *events.No
 
 	notes := events.NewNotifications(cfg)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _ = notes.Shutdown(canceled()) })
 
 	return notes
@@ -814,6 +820,7 @@ func newRuntime(tb testing.TB, cfg *events.RuntimeConfig) *events.Runtime {
 
 	rt := events.NewRuntime(cfg)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _, _ = rt.Shutdown(canceled()) })
 
 	return rt
@@ -911,6 +918,7 @@ func noSecrets(bootstrap.LoadOptions) bootstrap.LoadOptions { return bootstrap.L
 
 // safeClose closes a gate that may be closed already.
 func safeClose(gate chan struct{}) {
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = recover() }()
 
 	close(gate)
@@ -971,6 +979,7 @@ func openOnCleanup(tb testing.TB, gates ...chan struct{}) {
 func shutdownOnCleanup(tb testing.TB, rt *events.Runtime) {
 	tb.Helper()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _, _ = rt.Shutdown(context.Background()) })
 }
 

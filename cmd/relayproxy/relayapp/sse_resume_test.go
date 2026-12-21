@@ -3,7 +3,7 @@ package relayapp_test
 import (
 	"bufio"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -104,6 +104,7 @@ func dialResume(t *testing.T, httpClient *http.Client, base, key, lastID string)
 
 	resp, err := httpClient.Do(req)
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = resp.Body.Close() })
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -143,6 +144,9 @@ func (c *resumeClient) awaitConnected(t *testing.T) {
 func (c *resumeClient) next(t *testing.T) wireEvent {
 	t.Helper()
 
+	deadline := time.NewTimer(waitBound)
+	defer deadline.Stop()
+
 	for {
 		select {
 		case got, ok := <-c.events:
@@ -155,7 +159,7 @@ func (c *resumeClient) next(t *testing.T) wireEvent {
 			c.lastID = got.id
 
 			return got
-		case <-time.After(waitBound):
+		case <-deadline.C:
 			require.FailNow(t, "no event")
 		}
 	}
@@ -195,7 +199,7 @@ func (c *resumeClient) until(t *testing.T, stop string) []string {
 
 		var payload model.OFREPSSEEvent
 
-		require.NoError(t, jsonv2.Unmarshal([]byte(got.data), &payload, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal([]byte(got.data), &payload, jsonkit.Lenient()))
 		assert.Equal(t, model.OFREPSSEEventTypeRefetchEvaluation, payload.Type)
 		assert.Equal(t, got.id, payload.ETag, "the id is the etag of the configuration the event announces")
 

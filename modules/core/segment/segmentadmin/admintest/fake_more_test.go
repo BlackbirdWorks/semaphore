@@ -64,6 +64,7 @@ func TestFake_lostReplies(t *testing.T) {
 			t.Parallel()
 
 			store := admintest.New()
+			//nolint:errcheck // test helper sets up or probes fake/backend store state
 			_, _ = store.Lock(t.Context(), lock, token, time.Hour)
 			store.LoseReply(tt.op, 1, false)
 
@@ -91,7 +92,9 @@ func TestFake_commitMore(t *testing.T) {
 	store := admintest.New()
 	ctx := t.Context()
 
+	//nolint:errcheck // test helper sets up or probes fake/backend store state
 	_, _ = store.Lock(ctx, lock, token, time.Hour)
+	//nolint:errcheck // test helper sets up or probes fake/backend store state
 	_, staged, _ := store.StageAdd(
 		ctx,
 		&segmentadmin.Stage{
@@ -172,11 +175,13 @@ func TestFake_claim(t *testing.T) {
 	ctx := t.Context()
 
 	stale := "p:{s}:import:dead:new"
+	//nolint:errcheck // test helper sets up or probes fake/backend store state
 	_, _ = store.Seed(ctx, stale, []string{"junk"}, 0)
 
 	foreign, err := store.Claim(ctx, lock, last, stale, tmp, token) // no lock yet
 	require.NoError(t, err)
 
+	//nolint:errcheck // test helper sets up or probes fake/backend store state
 	_, _ = store.Lock(ctx, lock, token, time.Hour)
 
 	owned, err := store.Claim(ctx, lock, last, stale, tmp, token)
@@ -198,8 +203,11 @@ func TestFake_lockAgain(t *testing.T) {
 	store := admintest.New()
 	ctx := t.Context()
 
+	//nolint:errcheck // test helper sets up or probes fake/backend store state
 	first, _ := store.Lock(ctx, lock, token, time.Hour)
+	//nolint:errcheck // test helper sets up or probes fake/backend store state
 	again, _ := store.Lock(ctx, lock, token, time.Hour)
+	//nolint:errcheck // test helper sets up or probes fake/backend store state
 	other, _ := store.Lock(ctx, lock, "other", time.Hour)
 
 	assert.Equal(t, []bool{true, true, false}, []bool{first, again, other})

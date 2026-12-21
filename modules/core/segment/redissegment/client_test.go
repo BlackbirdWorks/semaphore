@@ -131,6 +131,7 @@ func resp(args ...string) string {
 // serveLoopbackConn refuses the HELLO of go-redis as an old store does, answers a first command when warm, reads the
 // request, hands it to received and writes the reply.
 func serveLoopbackConn(conn net.Conn, request, reply string, closeAfter, warm bool, received chan<- string) {
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }() // the client or the stop may have closed it first
 
 	// go-redis opens with HELLO: refuse it as an old store does, and it goes on without
@@ -141,6 +142,7 @@ func serveLoopbackConn(conn net.Conn, request, reply string, closeAfter, warm bo
 		return
 	}
 
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = io.WriteString(conn, "-ERR unknown command 'hello'\r\n")
 
 	if warm { // a first command that the store answers, so the connection is set up and pooled
@@ -151,6 +153,7 @@ func serveLoopbackConn(conn net.Conn, request, reply string, closeAfter, warm bo
 			return
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = io.WriteString(conn, "+PONG\r\n")
 	}
 
@@ -163,9 +166,11 @@ func serveLoopbackConn(conn net.Conn, request, reply string, closeAfter, warm bo
 		return
 	}
 
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = io.WriteString(conn, reply)
 
 	if !closeAfter {
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, conn) // ends when the client closes the connection
 	}
 }
@@ -180,6 +185,7 @@ func loopback(t *testing.T, request, reply string, closeAfter, warm bool) (strin
 	lis, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = lis.Close() })
 
 	received := make(chan string, 4)
@@ -220,6 +226,7 @@ func dialLoopback(t *testing.T, addr string, timeout time.Duration) *redissegmen
 	})
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = prov.Close() })
 
 	return prov
@@ -247,6 +254,7 @@ func TestAClientEndsACallAtItsDeadlineOnTheSocket(t *testing.T) {
 		PipelinePoolSize:      1, // pipelines have a pool of their own: one connection, so the warm-up one is reused
 	})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = client.Close() })
 
 	warm := client.Pipeline()
@@ -569,6 +577,7 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 						Addr: addr, ContextTimeoutEnabled: true, ReadTimeout: tt.read, WriteTimeout: tt.write,
 					})
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					t.Cleanup(func() { _ = node.Close() })
 
 					client = node
@@ -582,6 +591,7 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 						WriteTimeout:          tt.write,
 					})
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					t.Cleanup(func() { _ = clust.Close() })
 
 					client, wantErr = clust, tt.wantClustErr
@@ -667,6 +677,7 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 			}
 
 			conns.Go(func() {
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = conn.Close() }() // the client or the stop may have closed it first
 
 				reader := bufio.NewReader(conn)
@@ -688,6 +699,7 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 						once.Do(func() { reply += ":1\r\n" }) // a reply that nobody asked for
 					}
 
+					//nolint:errcheck // best-effort write in test handler or fake
 					_, _ = conn.Write([]byte(reply))
 				}
 			})
@@ -695,6 +707,7 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 	})
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		conns.Wait()
@@ -708,6 +721,7 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 			Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
 		})
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = prov.Close() })
 
 	first := []segment.Lookup{{Segment: segBeta, ID: "alice"}}
@@ -786,6 +800,7 @@ func (c *slowLink) Write(buf []byte) (int, error) {
 // serveRESP answers the commands of a connection like a store that does not know HELLO (so go-redis falls back to
 // RESP2): PING with PONG, everything else with OK. It returns when the connection ends.
 func serveRESP(conn net.Conn) {
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }()
 
 	reader := bufio.NewReader(conn)
@@ -870,10 +885,12 @@ func startStore(t *testing.T) string {
 	})
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = lis.Close()
 
 		mu.Lock()
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 		mu.Unlock()
@@ -1010,6 +1027,7 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 						DialTimeout: tt.dial,
 					})
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					t.Cleanup(func() { _ = client.Close() })
 
 					_, err = redissegment.New(
@@ -1024,6 +1042,7 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 						WriteTimeout: tt.write, DialTimeout: tt.dial,
 					})
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					t.Cleanup(func() { _ = client.Close() })
 
 					_, err = redissegment.New(
@@ -1119,6 +1138,7 @@ func TestUniversal_Describe(t *testing.T) {
 
 			client := redissegment.NewUniversal(&settings)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = client.Close() })
 
 			var opts redissegment.Options
@@ -1190,6 +1210,7 @@ func TestNewUniversal_SameKindAsGoRedis(t *testing.T) {
 			want := redis.NewUniversalClient(&wantOpts)
 			got := redissegment.NewUniversal(&gotOpts)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = want.Close(); _ = got.Close() })
 
 			assert.Equal(t, fmt.Sprintf("%T", want), fmt.Sprintf("%T", got.UniversalClient))
@@ -1230,6 +1251,7 @@ func TestNewDeploymentAndPrimariesAgree(t *testing.T) {
 			tt.settings.ContextTimeoutEnabled = true
 			client := redissegment.NewUniversal(tt.settings)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = client.Close() })
 
 			var opts redissegment.Options
@@ -1270,6 +1292,7 @@ func TestNewDeploymentMustBeStated(t *testing.T) {
 
 			client := redis.NewClient(&redis.Options{Addr: addr, ContextTimeoutEnabled: true})
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = client.Close() })
 
 			prov, err := redissegment.New(client, &tt.opts)

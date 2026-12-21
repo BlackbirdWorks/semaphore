@@ -2,7 +2,7 @@ package mongodbretriever
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"sync"
@@ -119,6 +119,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("find MongoDB documents: %w", err)
 	}
+	//nolint:errcheck // best-effort cursor/stream close on return
 	defer func() { _ = cursor.Close(ctx) }()
 
 	ffDocs := make(map[string]bson.M)
@@ -151,7 +152,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("iterate MongoDB documents: %w", err)
 	}
 
-	flags, err := jsonv2.Marshal(ffDocs, jsonkit.Wire())
+	flags, err := json.Marshal(ffDocs, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal MongoDB flags: %w", err)
 	}

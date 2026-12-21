@@ -3,7 +3,7 @@ package kinesisexporter
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -465,7 +465,7 @@ func (*Exporter) wait(ctx context.Context, d time.Duration) error {
 
 // formatMessage returns the event encoded in the selected format. Will always use JSON for now.
 func (*Exporter) formatMessage(event exporter.ExportableEvent) ([]byte, error) {
-	b, err := jsonv2.Marshal(event, jsonkit.Wire())
+	b, err := json.Marshal(event, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal kinesis event: %w", err)
 	}

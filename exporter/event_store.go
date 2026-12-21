@@ -984,6 +984,7 @@ func (e *memoryEventStore[T]) periodicCleanQueue() {
 
 	cfg := &poller.Config{Ticks: ticks, Wake: e.stopPeriodicCleaning}
 
+	//nolint:errcheck // poller loop runs until context cancellation
 	_ = poller.Run(context.Background(), cfg, func(context.Context) error {
 		select {
 		case <-e.stopPeriodicCleaning:

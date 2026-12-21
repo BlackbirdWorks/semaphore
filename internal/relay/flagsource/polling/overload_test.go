@@ -48,6 +48,7 @@ func (d *delayStore) Get(ctx context.Context, req objectstore.GetRequest) (objec
 	obj, err := d.memStore.Get(ctx, req)
 
 	if strings.HasPrefix(req.Key, d.slowPrefix) {
+		//idioms:allow nosleep: fake store delay runs inside synctest bubbles
 		time.Sleep(d.delay)
 	}
 

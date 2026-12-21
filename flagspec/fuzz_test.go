@@ -101,6 +101,7 @@ func FuzzUnmarshalFlags(f *testing.F) {
 			return
 		}
 
+		//nolint:errcheck // call is asserted for panic behavior, not return error
 		assert.NotPanics(t, func() { _ = flagspec.ValidateFlags(flags) })
 	})
 }
@@ -129,6 +130,7 @@ func FuzzUnmarshalSegments(f *testing.F) {
 				continue
 			}
 
+			//nolint:errcheck // call is asserted for panic behavior, not return error
 			assert.NotPanics(t, func() { _ = flagspec.ValidateSegments(doc) })
 		}
 	})

@@ -482,6 +482,7 @@ func TestBitbucketStore_Get_RateLimitOnASuccess(t *testing.T) {
 
 		w.Header().Set(headerLimit, "0")
 		w.Header().Set(headerReset, reset)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("x"))
 	}))
 	t.Cleanup(srv.Close)

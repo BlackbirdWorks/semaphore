@@ -771,6 +771,7 @@ func TestHolder_Held_IdenticalRefreshKeepsTheSet(t *testing.T) {
 				inner.Delete(segAlpha)
 			}
 
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = holder.Refresh(ctx) // the first answer that the segment is missing is an error
 
 			first, _ := holder.Held()
@@ -781,6 +782,7 @@ func TestHolder_Held_IdenticalRefreshKeepsTheSet(t *testing.T) {
 					inner.Set(segAlpha, []string{"b", "a"})
 				}
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = holder.Refresh(ctx)
 
 				again, _ := holder.Held()

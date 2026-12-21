@@ -100,6 +100,7 @@ func leave(t *testing.T, order []string) (*joinerObserver, *resolver.Counters) {
 
 	// the call of the segment that ignores its context starts first, so that it passes its deadline before the others
 	if slices.Contains(order, segDeaf) {
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(segDeaf, idAlice)}) })
 		synctest.Wait()
 		time.Sleep(callTimeout * 4 / 5)
@@ -107,6 +108,7 @@ func leave(t *testing.T, order []string) (*joinerObserver, *resolver.Counters) {
 
 	for _, name := range order {
 		if name != segDeaf {
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(name, idAlice)}) })
 		}
 	}

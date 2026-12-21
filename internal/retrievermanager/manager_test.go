@@ -370,6 +370,7 @@ variation = "A"
 			require.NoError(t, allErr)
 			assert.Equal(t, tt.wantFlags, slices.Sorted(maps.Keys(flags)))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = manager.Shutdown(ctx)
 		})
 	}

@@ -30,6 +30,7 @@ func get(t *testing.T, url string, header http.Header) (int, string, http.Header
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
@@ -160,6 +161,7 @@ func TestServer_Hang(t *testing.T) {
 	go func() {
 		resp, doErr := client.Do(req)
 		if resp != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = resp.Body.Close()
 		}
 

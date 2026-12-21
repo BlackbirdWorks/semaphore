@@ -157,7 +157,7 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta))
 			run.close()
 
@@ -424,7 +424,7 @@ func TestOS_ALiveWriterNoticesANameThatChangedType(t *testing.T) {
 			outside := filepath.Join(root, "outside.txt")
 			require.NoError(t, os.WriteFile(outside, []byte(outsideContent), 0o600))
 
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta))
 
 			victim := filepath.Join(dir, "objects", sumOf(contentBeta))
@@ -507,7 +507,7 @@ func TestOS_AnyWriteThatDoesNotCompleteOpensTheDirectoryAgainByPath(t *testing.T
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 			// somebody else's layout now
@@ -570,6 +570,7 @@ func TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence(t *testing.T) {
 	require.NoError(t, os.Mkdir(parent, 0o700))
 	require.NoError(t, os.Chmod(parent, 0o300))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
 
 	dir := filepath.Join(parent, "state")
@@ -627,12 +628,13 @@ func TestOS_OwnershipIsCheckedAfterAForcedReopen(t *testing.T) {
 	}
 
 	dir := filepath.Join(t.TempDir(), "state")
-	run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+	run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 	objects := filepath.Join(dir, "objects")
 	require.NoError(t, os.Chmod(objects, 0o500))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = os.Chmod(objects, 0o700) })
 
 	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
@@ -768,7 +770,7 @@ func refusalModes() []refusalMode {
 			t.Helper()
 
 			// a valid store whose first save is rejected, so that the next write opens the path again
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: path})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: path})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 			require.NoError(
 				t,

@@ -737,8 +737,10 @@ func change(word string, item attrs, name string, value types.AttributeValue) er
 			}
 		}
 
+		//nolint:errcheck // test fake parses controlled numeric fixture
 		sum, _ := strconv.ParseInt(typed.Value, 10, 64)
 		if found {
+			//nolint:errcheck // test fake parses controlled numeric fixture
 			old, _ := strconv.ParseInt(text(have), 10, 64)
 			sum += old
 		}

@@ -51,12 +51,14 @@ func TestExportStateLines(t *testing.T) {
 
 	require.NoError(t, svc.Init(ctx, settings))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Stop(context.WithoutCancel(ctx)) })
 
 	flush := func() {
 		_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")
 		span.End()
 
+		//nolint:errcheck // failing exporter flush is the subject of the test
 		_ = svc.TracerProvider().ForceFlush(ctx) // the error of a failing exporter is the subject of the test
 	}
 
@@ -92,12 +94,14 @@ func TestExportStateLines_Refused(t *testing.T) {
 	svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(exporter))
 	require.NoError(t, svc.Init(ctx, &opentelemetry.Settings{OTLPEndpoint: "http://127.0.0.1:4318"}))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Stop(context.WithoutCancel(ctx)) })
 
 	for range 50 {
 		_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")
 		span.End()
 
+		//nolint:errcheck // failing exporter flush is the subject of the test
 		_ = svc.TracerProvider().ForceFlush(ctx) // the failing exporter is the subject of the test
 	}
 
@@ -111,6 +115,7 @@ func TestExportStateLines_Refused(t *testing.T) {
 	_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")
 	span.End()
 
+	//nolint:errcheck // failing exporter flush is the subject of the test
 	_ = svc.TracerProvider().ForceFlush(ctx)
 
 	assert.Len(t, logs.FilterMessage("trace export recovered").All(), 1)

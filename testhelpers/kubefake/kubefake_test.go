@@ -2,7 +2,7 @@ package kubefake_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -70,7 +70,7 @@ func decode(t *testing.T, got answer) configMapOf {
 
 	var doc configMapOf
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(got.body), &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(got.body), &doc, jsonkit.Lenient()))
 
 	return doc
 }

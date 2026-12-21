@@ -35,6 +35,7 @@ func TestRetriever_Retrieve_MintPanic(t *testing.T) {
 	r := newAppRetriever(keyPEM, &client.inner)
 	r.SetHTTPClient(client)
 
+	//nolint:errcheck // call is expected to panic in test
 	require.Panics(t, func() { _, _ = r.Retrieve(t.Context()) })
 
 	// the bound only ends the test if the reservation was left behind

@@ -78,6 +78,7 @@ func TestRule_Evaluate_LogsNoQueryTextAndNoContext(t *testing.T) {
 			rule := flagdef.Rule{Name: new("r"), Query: new(tt.query), VariationResult: new("on")}
 			user := ffcontext.NewEvaluationContextBuilder("u").AddCustom("secret", tt.attrValue).Build()
 
+			//nolint:errcheck // test checks evaluation result, determinism, or logged failure
 			_, _ = rule.Evaluate(svc, "u", atFixedNow(user), "flag-under-test", false)
 
 			assert.Contains(t, logs.String(), tt.wantLog)

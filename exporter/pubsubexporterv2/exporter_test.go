@@ -2,7 +2,7 @@ package pubsubexporterv2_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"testing"
 
@@ -195,6 +195,7 @@ func TestExporter_Export(t *testing.T) {
 				}
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			err := exp.Export(logctx.With(ctx, logger), tt.events)
@@ -233,7 +234,7 @@ func assertMessages(
 
 		var event *exporter.FeatureEvent
 
-		err := jsonv2.Unmarshal(message.Data, &event, jsonkit.Lenient())
+		err := json.Unmarshal(message.Data, &event, jsonkit.Lenient())
 		require.NoError(t, err)
 
 		events[i] = event
@@ -249,6 +250,7 @@ func newTestServer(ctx context.Context, t *testing.T, projectID, topic string) *
 
 	server := pstest.NewServer()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = server.Close() })
 
 	conn := dial(t, server)
@@ -271,6 +273,7 @@ func dial(t *testing.T, server *pstest.Server) *grpc.ClientConn {
 
 	conn, err := grpc.NewClient(server.Addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	return conn
@@ -343,6 +346,7 @@ func TestExporter_Export_ClientOutlivesTheFirstFlush(t *testing.T) {
 		Options: []option.ClientOption{option.WithGRPCConn(dial(t, server))},
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	events := []exporter.ExportableEvent{&exporter.FeatureEvent{

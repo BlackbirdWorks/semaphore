@@ -1,7 +1,7 @@
 package flagruntime
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"strconv"
 	"strings"
@@ -205,6 +205,7 @@ func updateReevaluated(
 
 // Internal returns the flag itself, so that a notifier reads it (its editor, its changes).
 func (r reevaluated) Internal() *flagdef.InternalFlag {
+	//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 	internal, _ := r.Flag.(*flagdef.InternalFlag)
 
 	return internal
@@ -229,7 +230,7 @@ func (r reevaluated) InProcessForm() (*flagdef.InternalFlag, bool) {
 
 // MarshalJSON encodes the flag.
 func (r reevaluated) MarshalJSON() ([]byte, error) {
-	data, err := jsonv2.Marshal(r.Flag, jsonkit.Wire())
+	data, err := json.Marshal(r.Flag, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag: %w", err)
 	}

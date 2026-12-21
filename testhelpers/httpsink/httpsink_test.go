@@ -137,6 +137,7 @@ func TestSink_CheckRunsAfterShutdown(t *testing.T) {
 
 		resp, doErr := client.Do(req)
 		if doErr == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = resp.Body.Close()
 		}
 	}()
@@ -157,6 +158,7 @@ func TestSink_CheckRunsAfterShutdown(t *testing.T) {
 				return
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 
 			runtime.Gosched()

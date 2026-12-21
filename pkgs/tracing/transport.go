@@ -142,6 +142,7 @@ func (t *redactedTransport) CloseIdleConnections() {
 }
 
 func (t *realTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	//nolint:errcheck // nil check handles missing context value
 	call, _ := req.Context().Value(callKey{}).(*realCall)
 
 	// a shallow copy: the headers (the injected trace context) and the body are those of the request of the

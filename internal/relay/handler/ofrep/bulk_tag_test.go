@@ -2,7 +2,7 @@ package ofrep_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -704,7 +704,7 @@ func keysOfBulkBody(tb testing.TB, body string) []string {
 		} `json:"flags"`
 	}
 
-	require.NoError(tb, jsonv2.Unmarshal([]byte(body), &decoded, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal([]byte(body), &decoded, jsonkit.Lenient()))
 
 	keys := make([]string, 0, len(decoded.Flags))
 	for _, flag := range decoded.Flags {
@@ -856,6 +856,7 @@ func TestBulkEvaluationAnonymousConfigSync_SharedGate(t *testing.T) {
 
 	for i := range requests {
 		group.Go(func() {
+			//nolint:errcheck // error ignored; test checks side effects or faults
 			rec, _ := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up-"+strconv.Itoa(i))
 			statuses[i] = rec.Code
 		})
@@ -915,7 +916,7 @@ func TestBulkEvaluationNamesAConfiguration(t *testing.T) {
 				} `json:"flags"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 			require.Len(t, body.Flags, 1)
 			assert.Equal(t, tt.wantValue, body.Flags[0].Value)
 			assert.Equal(t, tt.wantRefresh, resolver.refreshes.Load())
@@ -1094,7 +1095,7 @@ func TestSingleEvaluationIgnoresTheConfigurationParameters(t *testing.T) {
 				Value string `json:"value"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantValue, body.Value)
 			assert.EqualValues(t, 0, resolver.refreshes.Load(), "no check starts")
 		})

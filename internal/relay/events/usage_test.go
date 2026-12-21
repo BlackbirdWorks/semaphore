@@ -219,11 +219,14 @@ func TestRuntime_UsageWithoutAnExporter(t *testing.T) {
 	set.CountList([]string{"a"})
 	set.Count("a")
 
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+
 	// the loop takes a tick only when it is done with the one before: two ticks, one window of nothing each
 	for range 2 {
 		select {
 		case rig.ticks <- usageEpoch():
-		case <-time.After(wait):
+		case <-deadline.C:
 			require.FailNow(t, "the loop is not taking ticks")
 		}
 	}

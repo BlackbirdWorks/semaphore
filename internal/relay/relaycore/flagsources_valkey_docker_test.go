@@ -26,6 +26,7 @@ func TestFlagSourcesValkey_Docker(t *testing.T) {
 
 	admin := redis.NewClient(&redis.Options{Addr: address, DisableIdentity: true})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = admin.Close() })
 
 	runFlags(t, &flagStore{

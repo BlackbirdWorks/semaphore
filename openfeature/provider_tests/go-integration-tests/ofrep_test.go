@@ -1,7 +1,7 @@
 package integrationtests_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,7 +66,7 @@ func loadOFREPScenarios(t *testing.T) []ofrepScenario {
 		Scenarios   []ofrepScenario `json:"scenarios"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &file, jsonv2.RejectUnknownMembers(true)))
+	require.NoError(t, json.Unmarshal(raw, &file, json.RejectUnknownMembers(true)))
 	require.NotEmpty(t, file.Scenarios)
 
 	return file.Scenarios
@@ -110,26 +110,32 @@ func evaluateOFREP(t *testing.T, client *openfeature.Client, scen *ofrepScenario
 
 	switch ofrepKind(scen) {
 	case ofrepInt:
+		//nolint:errcheck // conformance test asserts details struct fields directly
 		got, _ := client.IntValueDetails(t.Context(), scen.Flag, ofrepDefaultNum, ctx)
 
 		return detailsOf(got.Value, &got.EvaluationDetails), int64(ofrepDefaultNum)
 	case ofrepFloat:
+		//nolint:errcheck // conformance test asserts details struct fields directly
 		got, _ := client.FloatValueDetails(t.Context(), scen.Flag, ofrepDefaultNum, ctx)
 
 		return detailsOf(got.Value, &got.EvaluationDetails), float64(ofrepDefaultNum)
 	case ofrepObject:
 		fallback := map[string]any{"default": true}
+		//nolint:errcheck // conformance test asserts details struct fields directly
 		got, _ := client.ObjectValueDetails(t.Context(), scen.Flag, fallback, ctx)
 
 		return detailsOf(got.Value, &got.EvaluationDetails), fallback
 	case ofrepString:
+		//nolint:errcheck // conformance test asserts details struct fields directly
 		got, _ := client.StringValueDetails(t.Context(), scen.Flag, ofrepDefaultStr, ctx)
 
 		return detailsOf(got.Value, &got.EvaluationDetails), ofrepDefaultStr
 	default:
 		// the default is the opposite of the expected value, so a value that comes from the default fails
+		//nolint:errcheck // optional type assertion; zero value fails assertion
 		wantTrue, _ := scen.Body["value"].(bool)
 		fallback := !wantTrue
+		//nolint:errcheck // conformance test asserts details struct fields directly
 		got, _ := client.BooleanValueDetails(t.Context(), scen.Flag, fallback, ctx)
 
 		return detailsOf(got.Value, &got.EvaluationDetails), fallback
@@ -171,7 +177,9 @@ func wantOFREP(scen *ofrepScenario, fallback any) ofrepDetails {
 		return ofrepDetails{value: fallback, reason: openfeature.ErrorReason, errorCode: openfeature.ErrorCode(code)}
 	}
 
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	variant, _ := body["variant"].(string)
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	reason, _ := body["reason"].(string)
 
 	value, hasValue := body["value"]

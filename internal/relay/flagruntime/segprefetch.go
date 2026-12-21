@@ -70,6 +70,7 @@ func (p *prefetched) Contains(ctx context.Context, lookups []segment.Lookup) err
 
 	// an error leaves the lookups Unknown, and the evaluation reports STORE_ERROR: it is not returned, for the engine
 	// would write a line for every evaluation of an outage (the connection logs it once, the metrics count it)
+	//nolint:errcheck // error leaves lookups Unknown (STORE_ERROR); store logs outage once
 	_ = p.view.Contains(ctx, miss)
 
 	for n, i := range idx {
@@ -168,6 +169,7 @@ func (b *batch) provider(ctx context.Context) *prefetched {
 	}
 
 	// an error leaves the lookups Unknown, and so STORE_ERROR
+	//nolint:errcheck // error leaves lookups Unknown (STORE_ERROR); store logs outage once
 	_ = b.view.Fetch(ctx, b.lookups)
 
 	got := &prefetched{view: b.view, fetched: b.lookups}

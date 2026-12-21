@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"hash"
 	"maps"
@@ -426,6 +426,7 @@ func generateParityCases(seed uint64) []parityCase {
 		}
 
 		if strings.HasPrefix(key, `"`) && key != parityNoKey {
+			//nolint:errcheck // test helper parses controlled fixture input
 			current.name, _ = strconv.Unquote(key)
 		}
 
@@ -499,7 +500,7 @@ func (l *parityLog) add(group, label, kind string, rec *httptest.ResponseRecorde
 		fmt.Sprintf("%s: status %d, etag %q: %s", label, rec.Code, answer.ETag, body),
 	)
 
-	text, marshalErr := jsonv2.Marshal(answer, jsonkit.Wire())
+	text, marshalErr := json.Marshal(answer, jsonkit.Wire())
 	require.NoError(l.t, marshalErr)
 
 	_, _ = digest.Write(append([]byte(label+"\n"), text...))
@@ -526,7 +527,7 @@ func (l *parityLog) finish(events []string) []byte {
 		SHA256: hex.EncodeToString(sum[:]), First: events[:min(len(events), parityEventSample)], Count: len(events),
 	}
 
-	raw, err := jsonv2.Marshal(l.golden, jsonkit.Indented("  "))
+	raw, err := json.Marshal(l.golden, jsonkit.Indented("  "))
 	require.NoError(l.t, err)
 
 	return append(raw, '\n')
@@ -579,7 +580,7 @@ func startParityEvents(rig *v2) *parityEvents {
 		for event := range rig.events.got {
 			event.CreationDate = 0
 
-			text, err := jsonv2.Marshal(event, jsonkit.Wire())
+			text, err := json.Marshal(event, jsonkit.Wire())
 			if err != nil {
 				text = []byte("marshal error: " + err.Error())
 			}
@@ -746,7 +747,7 @@ func TestContextParity_BulkEqualsSingles(t *testing.T) {
 					} `json:"flags"`
 				}
 
-				require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &bulk, jsonkit.Lenient()))
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &bulk, jsonkit.Lenient()))
 				require.GreaterOrEqual(t, len(bulk.Flags), len(list)-1)
 
 				for _, item := range bulk.Flags {
@@ -761,7 +762,7 @@ func TestContextParity_BulkEqualsSingles(t *testing.T) {
 						Reason string `json:"reason"`
 					}
 
-					require.NoError(t, jsonv2.Unmarshal(one.Body.Bytes(), &single, jsonkit.Lenient()))
+					require.NoError(t, json.Unmarshal(one.Body.Bytes(), &single, jsonkit.Lenient()))
 					assert.Equal(t, single.Value, item.Value, "%s value", item.Key)
 					assert.Equal(t, single.Reason, item.Reason, "%s reason", item.Key)
 				}
@@ -790,6 +791,7 @@ func TestContextParity_ConcurrentRequests(t *testing.T) {
 		single := httptest.NewRecorder()
 		req := postBody(t, pathOFREPOne+"q-tier", body)
 		req.SetPathValue("flagKey", "q-tier")
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		_ = ends.one.Evaluate(single, req)
 
 		return rec.Body.String() + "|" + single.Body.String()
@@ -861,7 +863,7 @@ func v1Of(t *testing.T, body string) string {
 		Context map[string]jsontext.Value `json:"context"`
 	}
 
-	err := jsonv2.Unmarshal([]byte(body), &parsed, jsonkit.Lenient())
+	err := json.Unmarshal([]byte(body), &parsed, jsonkit.Lenient())
 	if err != nil {
 		return `{"evaluationContext":{"key":"u1","custom":` + body + `},"defaultValue":false}`
 	}

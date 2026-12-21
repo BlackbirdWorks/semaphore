@@ -312,9 +312,11 @@ func (s *Server) Close() {
 	conns := slices.Clone(s.conns)
 	s.mu.Unlock()
 
+	//nolint:errcheck // best-effort close in test fake/helper
 	_ = s.listener.Close()
 
 	for _, conn := range conns {
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = conn.Close()
 	}
 

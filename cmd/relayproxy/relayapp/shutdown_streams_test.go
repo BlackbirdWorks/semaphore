@@ -41,6 +41,7 @@ func TestShutdownRefusesNewStreamsWithoutADrainDelay(t *testing.T) {
 
 			statuses <- resp.StatusCode
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = resp.Body.Close()
 		},
 	})

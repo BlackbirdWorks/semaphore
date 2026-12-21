@@ -204,9 +204,10 @@ func newOptions(opts ...Option) options {
 		sseHeartbeatInterval: defaultSSEHeartbeatInterval,
 		writeTimeout:         defaultWriteTimeout,
 		websocketWriters:     DefaultWebsocketWriters,
-		now:                  time.Now,
-		jitter:               jitter.Fraction,
-		log:                  nilguard.LoggerOrDiscard(nil),
+		//nolint:forbidigo // default real clock for network write deadlines; tests inject a clock
+		now:    time.Now,
+		jitter: jitter.Fraction,
+		log:    nilguard.LoggerOrDiscard(nil),
 	}
 	for _, opt := range opts {
 		opt(&cfg)

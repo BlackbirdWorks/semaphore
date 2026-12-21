@@ -1,7 +1,7 @@
 package ofrepconformance_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -45,7 +45,7 @@ func loadScenarios(t *testing.T) []scenario {
 		Scenarios []scenario `json:"scenarios"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &table, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &table, jsonkit.Lenient()))
 	require.NotEmpty(t, table.Scenarios)
 
 	for idx := range table.Scenarios {
@@ -84,6 +84,7 @@ func assertFields(t *testing.T, rec *recorder, got map[string]any, scen *scenari
 	}
 
 	if len(scen.Metadata) > 0 {
+		//nolint:errcheck // optional type assertion; zero value fails assertion
 		gotMeta, _ := got["metadata"].(map[string]any)
 		for key, want := range scen.Metadata {
 			assert.Equal(t, want, gotMeta[key], "metadata %s of %v", key, got)
@@ -155,7 +156,7 @@ func conformanceScenarios(t *testing.T, hns *harness) {
 	for idx := range scenarios {
 		scen := scenarios[idx]
 
-		body, marshalErr := jsonv2.Marshal(map[string]any{"context": scen.Context}, jsonkit.Wire())
+		body, marshalErr := json.Marshal(map[string]any{"context": scen.Context}, jsonkit.Wire())
 		require.NoError(t, marshalErr)
 
 		t.Run("single: "+scen.Name, func(t *testing.T) {

@@ -2,7 +2,7 @@ package manifest
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -120,7 +120,7 @@ func (m *Manifest) Generate(ctx context.Context) (helper.Output, error) {
 
 // toJSON will convert the definitions to a JSON string.
 func (*Manifest) toJSON(flagManifest model.FlagManifest) (string, error) {
-	definitionsJSON, err := jsonv2.Marshal(flagManifest, jsonkit.Indented("  "))
+	definitionsJSON, err := json.Marshal(flagManifest, jsonkit.Indented("  "))
 	if err != nil {
 		return "", fmt.Errorf("encoding the flag manifest: %w", err)
 	}

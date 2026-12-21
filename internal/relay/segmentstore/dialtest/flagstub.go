@@ -309,6 +309,7 @@ func stalledReply(conn *stashConn, read stalledRead, stall func(context.Context)
 	half := len(value) / halves
 
 	// a client that has gone fails the write, and the hold ends at once with the context of the connection
+	//nolint:errcheck // best-effort stub teardown or simulated partial write
 	_, _ = io.WriteString(conn, "$"+strconv.Itoa(len(value))+"\r\n"+value[:half])
 
 	waitHeld(conn, stall)
@@ -401,10 +402,12 @@ func waitHeld(conn *stashConn, hold func(context.Context)) {
 
 	hold(ctx)
 
+	//nolint:errcheck // best-effort socket deadline update
 	_ = conn.SetReadDeadline(time.Unix(1, 0))
 
 	<-watched
 
+	//nolint:errcheck // best-effort socket deadline update
 	_ = conn.SetReadDeadline(time.Time{})
 }
 

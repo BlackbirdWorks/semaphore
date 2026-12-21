@@ -53,6 +53,7 @@ func Wait(bound time.Duration, match func(stack string) bool) []string {
 func Matching(match func(stack string) bool) []string {
 	var dump bytes.Buffer
 
+	//nolint:errcheck // best-effort goroutine dump for leak diagnostics
 	_ = pprof.Lookup("goroutine").WriteTo(&dump, fullStacks)
 
 	var left []string
@@ -88,9 +89,11 @@ func Finish(w io.Writer, bound time.Duration, code int, what string, match func(
 		return code
 	}
 
+	//nolint:errcheck // best-effort CLI/report output write
 	_, _ = fmt.Fprintln(w, "goroutine leak:", what, "is still running after", bound)
 
 	for _, stack := range left {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintln(w, stack+"\n")
 	}
 

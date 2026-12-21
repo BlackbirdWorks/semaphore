@@ -83,10 +83,12 @@ func Serve(tb testing.TB, handler http.Handler) string {
 	go func() {
 		defer close(done)
 
+		//nolint:errcheck // best-effort test sink server lifecycle
 		_ = server.Serve(listener)
 	}()
 
 	tb.Cleanup(func() {
+		//nolint:errcheck // best-effort test sink server lifecycle
 		_ = server.Shutdown(context.Background())
 
 		<-done

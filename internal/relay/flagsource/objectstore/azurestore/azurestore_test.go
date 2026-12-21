@@ -243,6 +243,7 @@ func TestAzureBlobStore_NoAnswer(t *testing.T) {
 
 		conn, _, err := hijacker.Hijack()
 		if err == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})
@@ -532,6 +533,7 @@ func TestAzureStore_Tracing(t *testing.T) {
 				headers.record(r)
 				w.Header().Set("ETag", tagOne)
 				w.WriteHeader(tt.status)
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(bodyABC))
 			}))
 			t.Cleanup(srv.Close)
@@ -599,6 +601,7 @@ func TestAzureBlobStore_ParallelGets(t *testing.T) {
 		}
 
 		w.Header().Set("ETag", tagOne)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("ok"))
 	}))
 

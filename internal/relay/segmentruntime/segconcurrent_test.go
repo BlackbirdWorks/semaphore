@@ -104,11 +104,13 @@ func (s *connStore) Contains(ctx context.Context, lookups []segment.Lookup) erro
 // as they do while a real connection waits.
 func wait(length time.Duration) {
 	if length >= time.Millisecond {
+		//idioms:allow nosleep: simulates real network round-trip latency for concurrency test
 		time.Sleep(length)
 
 		return
 	}
 
+	//idioms:allow wallclock: sub-millisecond busy-yield simulates real round-trip latency
 	for start := time.Now(); time.Since(start) < length; {
 		runtime.Gosched()
 	}
@@ -452,6 +454,7 @@ func BenchmarkViewContains(b *testing.B) {
 					lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", k), ID: fmt.Sprintf("u%d-%d", iter, k)}
 				}
 
+				//nolint:errcheck // benchmark measures steady-state call
 				_ = view.Contains(context.Background(), lookups)
 			}
 		})
@@ -528,6 +531,7 @@ func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 
 				ctx, request := provider.Tracer("test").Start(t.Context(), "request")
 				lookups := []segment.Lookup{{Segment: "s0", ID: "x"}}
+				//nolint:errcheck // test checks error path or returned state directly
 				_ = view.Fetch(ctx, lookups)
 
 				request.End()

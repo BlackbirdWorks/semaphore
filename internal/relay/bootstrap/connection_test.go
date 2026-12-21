@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"testing"
@@ -233,7 +233,7 @@ func TestHTTPConnection_DumpsShowReferencesOnly(t *testing.T) {
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(cfg)
@@ -472,7 +472,7 @@ func TestCloudConnection_DumpsShowReferencesOnly(t *testing.T) {
 			cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 			require.NoError(t, err)
 
-			asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+			asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 			require.NoError(t, err)
 
 			asYAML, err := yaml.Marshal(cfg)

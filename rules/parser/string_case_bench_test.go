@@ -38,6 +38,7 @@ func BenchmarkStringCase(b *testing.B) {
 			b.ReportAllocs()
 
 			for range b.N {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = eval.Process(attrs)
 			}
 		})

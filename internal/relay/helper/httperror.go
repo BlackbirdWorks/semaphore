@@ -196,6 +196,7 @@ func WriteJSON(w http.ResponseWriter, code int, body any) error {
 
 		failure, failed := jsonkit.MarshalWireLine(ErrorBody{Message: http.StatusText(http.StatusInternalServerError)})
 		if failed == nil {
+			//nolint:errcheck // best-effort HTTP response write; client may have disconnected
 			_, _ = w.Write(failure)
 		}
 
@@ -224,11 +225,13 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error, exposeError b
 	if r.Method == http.MethodHead {
 		w.WriteHeader(code)
 		// commit the response now: the router must not add a body of its own.
+		//nolint:errcheck // best-effort flush on client stream that may have disconnected
 		_ = http.NewResponseController(w).Flush()
 
 		return
 	}
 
+	//nolint:errcheck // best-effort HTTP error response write; connection may already be closed
 	_ = WriteJSON(w, code, body)
 }
 
@@ -288,6 +291,7 @@ func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string)
 
 	if r.Method == http.MethodHead {
 		w.WriteHeader(code)
+		//nolint:errcheck // best-effort flush on client stream that may have disconnected
 		_ = http.NewResponseController(w).Flush()
 
 		return
@@ -295,6 +299,7 @@ func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string)
 
 	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	w.WriteHeader(code)
+	//nolint:errcheck // best-effort HTTP error response write; connection may already be closed
 	_, _ = io.WriteString(w, body)
 }
 

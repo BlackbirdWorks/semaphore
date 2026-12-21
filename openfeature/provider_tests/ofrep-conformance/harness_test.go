@@ -203,6 +203,7 @@ func (h *harness) send(t *testing.T, call *request) *response {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
@@ -234,8 +235,10 @@ func (h *harness) postRaw(
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", parsed.Host)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }()
 
 	var reqBuf bytes.Buffer
@@ -271,6 +274,7 @@ func (h *harness) postRaw(
 	resp, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(raw[:headerEnd+crlfPairLen])), req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	wireBody := raw[headerEnd+crlfPairLen:]

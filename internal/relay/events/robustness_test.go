@@ -179,6 +179,7 @@ func TestRuntimeReloadIsAtomicAcrossBothSides(t *testing.T) {
 	runtime := newRuntime(t, &events.RuntimeConfig{Builder: events.Builder{Secrets: opts}})
 
 	require.NoError(t, runtime.Start(context.Background(), nil))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _, _ = runtime.Shutdown(canceled()) })
 
 	// only the notifier side is closed
@@ -328,6 +329,7 @@ func TestRuntimeShutdownClosesHealthyExportersWhileANotifierIsStuck(t *testing.T
 	finished := make(chan events.ShutdownReport, 1)
 
 	go func() {
+		//nolint:errcheck // shutdown error is secondary to the report under test
 		report, _ := runtime.Shutdown(ctx)
 		finished <- report
 	}()

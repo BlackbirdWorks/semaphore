@@ -71,6 +71,7 @@ func TestShutdownBeforeStart(t *testing.T) {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	conf := testConfig(t)
@@ -189,6 +190,7 @@ func (r *heldRig) hold(t *testing.T, names ...string) {
 		r.requests.Go(func() {
 			resp, doErr := testclient.New(t).Do(req)
 			if doErr == nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = resp.Body.Close()
 			}
 
@@ -216,7 +218,9 @@ func (r *heldRig) cutLogs() map[string]int64 {
 		}
 
 		fields := entry.ContextMap()
+		//nolint:errcheck // optional type assertion in test fake or helper
 		name, _ := fields["server"].(string)
+		//nolint:errcheck // optional type assertion in test fake or helper
 		count, _ := fields["inFlightRequests"].(int64)
 
 		perServer[name] = count
@@ -235,6 +239,7 @@ func (r *heldRig) idleConnection(t *testing.T, name string) {
 
 	conn, err := dialer.DialContext(t.Context(), "tcp", strings.TrimPrefix(r.urls[name], "http://"))
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.urls[name]+r.paths[name], http.NoBody)

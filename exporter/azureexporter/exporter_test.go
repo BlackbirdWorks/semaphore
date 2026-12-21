@@ -57,6 +57,7 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 				Version:   "",
 				Metadata:  nil,
 			}
+			//nolint:errcheck // controlled fixture event formatting in test
 			line, _ := event.FormatInJSON()
 
 			batch = append(batch, event)
@@ -72,6 +73,7 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 func TestAzureBlobStorage_Export(t *testing.T) {
 	t.Parallel()
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 	flushes, flushLines := flushedEvents(4, 3)
 

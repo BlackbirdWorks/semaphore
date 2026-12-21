@@ -97,6 +97,7 @@ func (s *Store) applySafely(name string, args []string) string {
 	}
 
 	func() {
+		//nolint:errcheck // discards recovered panic value in defer
 		defer func() { _ = recover() }()
 
 		reply = s.apply(name, args)
@@ -218,6 +219,7 @@ func (s *Store) hincrby(args []string) string {
 		held.hash = map[string]int64{}
 	}
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	n, _ := strconv.ParseInt(args[3], 10, 64)
 	held.hash[args[2]] += n
 
@@ -231,6 +233,7 @@ func (s *Store) set(args []string) string {
 	held.expireAt = 0
 
 	for i := 3; i+1 < len(args); i += 2 {
+		//nolint:errcheck // in-memory valkey fake validates args upstream
 		amount, _ := strconv.ParseInt(args[i+1], 10, 64)
 
 		switch strings.ToUpper(args[i]) {
@@ -284,6 +287,7 @@ func (s *Store) expireat(args []string) string {
 		return zeroReply
 	}
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	held.expireAt, _ = strconv.ParseInt(args[2], 10, 64)
 	if held.expireAt <= s.now().Unix() {
 		delete(s.data, args[1]) // a time in the past deletes the key, as on a real server
@@ -316,6 +320,7 @@ func (s *Store) zadd(args []string) string {
 	added := 0
 
 	for i := 3; i+1 < len(args); i += 2 {
+		//nolint:errcheck // in-memory valkey fake validates args upstream
 		score, _ := strconv.ParseInt(args[i], 10, 64)
 
 		old, exists := held.zset[args[i+1]]
@@ -341,6 +346,7 @@ func (s *Store) zremrange(args []string) string {
 		return "-ERR the fake takes -inf and an exclusive bound only\r\n"
 	}
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	limit, _ := strconv.ParseInt(args[3][1:], 10, 64)
 	removed := 0
 
@@ -388,6 +394,7 @@ func (s *Store) hmget(args []string) string {
 
 // scanReply pages the sorted members: the cursor is the index of the next member.
 func scanReply(args, members []string, value func(string) string) string {
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	cursor, _ := strconv.Atoi(args[2])
 	end := min(cursor+ScanPage, len(members))
 	next := end
@@ -428,6 +435,7 @@ func (s *Store) scan(args []string) string {
 
 	slices.Sort(keys)
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	cursor, _ := strconv.Atoi(args[1])
 	end := min(cursor+ScanPage, len(keys))
 
@@ -527,7 +535,9 @@ func limitOf(args []string) (int, int) {
 		return 0, math.MaxInt
 	}
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	offset, _ := strconv.Atoi(args[6])
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	count, _ := strconv.Atoi(args[7])
 
 	return offset, count

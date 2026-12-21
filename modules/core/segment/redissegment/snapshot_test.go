@@ -577,6 +577,7 @@ func TestAMalformedPageKeepsTheLastKnownGood(t *testing.T) {
 	require.NoError(t, seed(snapAlpha, []string{"c"}))
 
 	store.reply = func(args []any) *fakeReply {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		if name, _ := args[0].(string); name == "SSCAN" {
 			return &fakeReply{value: []any{"", []any{}}}
 		}
@@ -657,6 +658,7 @@ func TestSnapshotCallsFeedTheHealthOfTheProvider(t *testing.T) {
 				cancel()
 			}
 
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_, _ = prov.Version(ctx, snapAlpha)
 
 			health := prov.Health()
@@ -1006,6 +1008,7 @@ func TestASnapshotErrorIsTheClassOfTheSetOnlyForAWrongType(t *testing.T) {
 			require.NoError(t, seeder(store)(snapAlpha, []string{"a"}))
 
 			store.reply = func(args []any) *fakeReply {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				if name, _ := args[0].(string); name == "SSCAN" {
 					return &fakeReply{err: serverError{msg: tt.message}}
 				}

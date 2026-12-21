@@ -2,7 +2,7 @@ package flagfile
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -160,7 +160,7 @@ func jsonDuplicate(data []byte) []FlagError {
 
 	var flags map[string]dto.DTO
 
-	err := jsonv2.Unmarshal(data, &flags, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
+	err := json.Unmarshal(data, &flags, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
 	if !errors.Is(err, jsontext.ErrDuplicateName) {
 		return nil
 	}

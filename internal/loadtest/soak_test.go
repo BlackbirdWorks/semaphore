@@ -275,7 +275,7 @@ func runSampled(
 	for range count {
 		<-milestone
 
-		ticks <- time.Now()
+		ticks <- time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 	}
 
 	close(ticks)

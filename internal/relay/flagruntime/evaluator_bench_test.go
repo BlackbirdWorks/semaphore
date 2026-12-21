@@ -116,6 +116,7 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = legacy.RawVariation(flag, ctx, nil)
 			}
 		})
@@ -124,6 +125,7 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = eval.RawVariation(b.Context(), set, flag, ctx, nil)
 			}
 		})
@@ -133,6 +135,7 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = legacy.BoolVariationDetails(boolRule, ctx, false)
 		}
 	})
@@ -141,6 +144,7 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = eval.BoolVariationDetails(b.Context(), set, boolRule, ctx, false)
 		}
 	})
@@ -190,6 +194,7 @@ func BenchmarkNestedMetadata(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = legacy.RawVariation(boolRule, ctx, nil)
 		}
 	})
@@ -198,6 +203,7 @@ func BenchmarkNestedMetadata(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = eval.RawVariation(b.Context(), set, boolRule, ctx, nil)
 		}
 	})

@@ -282,6 +282,7 @@ func input(
 			return nil, closer, fmt.Errorf("open the input: %w", err)
 		}
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		return newReader(segmentadmin.WithContext(ctx, file), opts, func() { _ = file.Close() })
 	case len(ids) > 0:
 		return &inputSource{Source: segmentadmin.NewSliceSource(ids)}, closer, nil

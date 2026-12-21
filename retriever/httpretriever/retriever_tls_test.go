@@ -123,6 +123,7 @@ func tlsServer(tb testing.TB, server, clientCA *certificate) (*httptest.Server, 
 			seen.add(req.TLS.PeerCertificates[0].Subject.CommonName)
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = writer.Write([]byte(tlsBody))
 	})
 

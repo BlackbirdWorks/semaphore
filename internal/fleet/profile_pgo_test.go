@@ -5,7 +5,7 @@ package fleet_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"os"
@@ -81,10 +81,10 @@ func newProfileWork(t *testing.T, flt *fleet.Fleet, base string, profiled int64)
 		for i := range set.Contexts {
 			evc := &set.Contexts[i]
 
-			ofrepBody, err := jsonv2.Marshal(map[string]any{bodyContext: ofrepContext(evc)}, jsonkit.Wire())
+			ofrepBody, err := json.Marshal(map[string]any{bodyContext: ofrepContext(evc)}, jsonkit.Wire())
 			require.NoError(t, err)
 
-			evalBody, err := jsonv2.Marshal(v1Body(v1Context(evc.Key, evc)), jsonkit.Wire())
+			evalBody, err := json.Marshal(v1Body(v1Context(evc.Key, evc)), jsonkit.Wire())
 			require.NoError(t, err)
 
 			ofrep, evalV1 = append(ofrep, ofrepBody), append(evalV1, evalBody)
@@ -115,7 +115,9 @@ func (w *profileWork) send(ctx context.Context, path, key string, body []byte) {
 		return
 	}
 
+	//nolint:errcheck // drains response body for connection reuse in test
 	_, _ = io.Copy(io.Discard, resp.Body)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {

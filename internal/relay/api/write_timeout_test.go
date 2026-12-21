@@ -105,6 +105,7 @@ func dial(t *testing.T, base string) net.Conn {
 
 	conn, err := dialer.DialContext(t.Context(), "tcp", parsed.Host)
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	return conn
@@ -141,6 +142,7 @@ func TestServer_WriteTimeout_slowReader(t *testing.T) {
 
 			// the health probe of the start used a connection: its close is not the one to wait for
 			conn := dial(t, base)
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			started := time.Now()
 
 			_, err := fmt.Fprintf(conn, allFlagsRequest, len(allFlagsBody), allFlagsBody)
@@ -150,6 +152,7 @@ func TestServer_WriteTimeout_slowReader(t *testing.T) {
 				resp, readErr := http.ReadResponse(bufio.NewReader(conn), nil)
 				require.NoError(t, readErr)
 
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = resp.Body.Close() }()
 
 				n, copyErr := io.Copy(io.Discard, resp.Body)
@@ -184,10 +187,12 @@ func TestServer_WriteTimeout_streams(t *testing.T) {
 	t.Run("sse", func(t *testing.T) {
 		t.Parallel()
 
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		started := time.Now()
 		resp, err := testclient.New(t).Do(mustGet(t, base+streamV1Sse))
 		require.NoError(t, err)
 
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = resp.Body.Close() }()
 
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -207,7 +212,9 @@ func TestServer_WriteTimeout_streams(t *testing.T) {
 			"ws"+strings.TrimPrefix(base, "http")+streamV1Ws, nil)
 		require.NoError(t, err)
 
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = resp.Body.Close() }()
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = conn.Close() }()
 
 		var ponged atomic.Bool
@@ -216,13 +223,17 @@ func TestServer_WriteTimeout_streams(t *testing.T) {
 		conn.SetPongHandler(func(string) error {
 			ponged.Store(true)
 
+			//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 			return conn.SetReadDeadline(time.Now())
 		})
+		//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 		require.NoError(t, conn.SetReadDeadline(time.Now().Add(waitBound)))
 
 		// the client pings when the timeout is long past: the server answers on the connection that the timeout of
 		// the server did not close
 		timer := time.AfterFunc(3*shortWriteTimeout, func() {
+			//idioms:allow wallclock: socket deadline uses Go runtime poller clock
+			//nolint:errcheck // best-effort write in test handler or fake
 			_ = conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(waitBound))
 		})
 		defer timer.Stop()
@@ -253,6 +264,7 @@ func TestServer_WriteTimeout_opsPort(t *testing.T) {
 	resp, err := testclient.New(t).Do(mustGet(t, conf.opsURL+"/debug/pprof/trace?seconds=1"))
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)

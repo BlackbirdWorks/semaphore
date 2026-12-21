@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
@@ -94,6 +95,7 @@ func Test_SingleConsumer(t *testing.T) {
 	eventStore.AddConsumer(consumerName)
 	defer eventStore.Stop()
 
+	//nolint:errcheck // error ignored; test checks state or metrics
 	got, _ := eventStore.GetPendingEventCount(consumerName)
 	assert.Equal(t, int64(0), got)
 	assert.Equal(t, int64(0), eventStore.GetTotalEventCount())
@@ -114,6 +116,7 @@ func Test_SingleConsumer(t *testing.T) {
 		})
 	require.NoError(t, err)
 
+	//nolint:errcheck // error ignored; test checks state or metrics
 	got, _ = eventStore.GetPendingEventCount(consumerName)
 	assert.Equal(t, int64(0), got)
 
@@ -249,7 +252,8 @@ func Test_MultipleConsumersMultipleGORoutines(t *testing.T) {
 
 				return nil
 			})
-		require.NoError(t, err)
+		//nolint:testifylint // runs off the test goroutine; require is forbidden here
+		assert.NoError(t, err)
 
 		// the producer has to produce new events before the second call (this runs off the test goroutine)
 		assert.Eventually(t, func() bool {
@@ -386,6 +390,7 @@ func Test_ProcessPendingEvents_DoesNotBlockAdd(t *testing.T) {
 	var processedBatch []string
 
 	go func() {
+		//nolint:errcheck // error ignored; test checks state or metrics
 		_ = eventStore.ProcessPendingEvents(context.Background(), consumerName,
 			func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 				for _, e := range events {
@@ -501,6 +506,7 @@ func Test_ProcessPendingEvents_QueuedSameConsumerCallDoesNotBlockAdd(t *testing.
 	})
 
 	<-secondCallStarted
+	//idioms:allow nosleep: lets second goroutine enter ProcessPendingEvents wait before Add
 	time.Sleep(20 * time.Millisecond)
 
 	addDone := make(chan struct{})
@@ -664,7 +670,11 @@ func startEventProducer(
 		default:
 			if randomizeProducingTime {
 				randomNumber := rand.Intn(10) + 1
-				time.Sleep(time.Duration(randomNumber) * time.Millisecond)
+
+				err := ctxwait.Sleep(ctx, time.Duration(randomNumber)*time.Millisecond)
+				if err != nil {
+					return
+				}
 			}
 
 			eventStore.Add(testhelpers.NewExportableMockEvent("Hello"))
@@ -1163,6 +1173,7 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 				MaxFlushBackoff: 0,
 				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			const totalEvents = 100000

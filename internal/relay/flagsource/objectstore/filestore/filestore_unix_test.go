@@ -55,6 +55,7 @@ func TestFileStore_FIFOIsRefusedWithoutBlocking(t *testing.T) {
 		// a writer ends the wait of a blocked open
 		file, openErr := os.OpenFile(fifo, os.O_RDWR, 0)
 		if openErr == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = file.Close()
 		}
 	})
@@ -77,6 +78,7 @@ func TestFileStore_SocketIsRefused(t *testing.T) {
 	listener, err := lc.Listen(t.Context(), "unix", path)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = listener.Close() }()
 
 	err = getBounded(t, newFileStoreAt(t, dir), "sock", func() {})
@@ -100,6 +102,7 @@ func TestFileStore_FIFOInPlaceOfTheRootDoesNotBlock(t *testing.T) {
 	err := getBounded(t, store, fileA, func() {
 		file, openErr := os.OpenFile(root, os.O_RDWR, 0)
 		if openErr == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = file.Close()
 		}
 	})

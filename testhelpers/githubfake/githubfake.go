@@ -169,6 +169,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	case dir:
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = w.Write([]byte(`[{"name":"a.yaml","type":"file"}]`))
 	default:
 		inner := r.Clone(r.Context())
@@ -192,5 +193,6 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
+	//nolint:errcheck // best-effort write in test fake server
 	_, _ = w.Write([]byte(body))
 }

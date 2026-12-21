@@ -916,6 +916,7 @@ func TestFactory_RetireRacesBuild(t *testing.T) {
 				fac.Remove("a")
 			}
 
+			//nolint:errcheck // error is intentionally ignored; test asserts resulting state or logs
 			_ = fac.Set("a", other(func(s *connection.S3Spec) {
 				s.Bucket = []string{"one", "two"}[round%2]
 			}))

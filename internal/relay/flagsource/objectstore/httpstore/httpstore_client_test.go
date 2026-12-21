@@ -156,6 +156,7 @@ func TestNew_ClientSectionKeepsTheGuards(t *testing.T) {
 			return
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("0123456789"))
 	}))
 
@@ -224,6 +225,7 @@ func TestNew_ClientSectionOneConnectionStall(t *testing.T) {
 
 		select {
 		case <-release:
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(helloBody))
 		case <-r.Context().Done():
 		}
@@ -265,6 +267,7 @@ func TestNew_RoundTripperIsTraced(t *testing.T) {
 
 	network := memhttp.New()
 	network.Handle("flags.test", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("from memory"))
 	}))
 

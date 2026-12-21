@@ -916,6 +916,7 @@ func deadlineIn(timeout time.Duration) time.Time {
 		return time.Time{}
 	}
 
+	//idioms:allow wallclock: returns real runtime deadline matching timer
 	return time.Now().Add(timeout)
 }
 

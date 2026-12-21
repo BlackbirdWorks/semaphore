@@ -505,6 +505,7 @@ func TestSource_Refresh_BeforeRun(t *testing.T) {
 			after: func(t *testing.T, src *polling.Source, _ context.CancelFunc) {
 				t.Helper()
 
+				//nolint:errcheck // test checks concurrency or faults; return error not under test
 				go func() { _ = src.Run(t.Context(), make(chan flagsource.Event, 64)) }()
 			},
 		},

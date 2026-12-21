@@ -172,6 +172,7 @@ func TestSSEServiceTellsTheClientOfTheNewestSwapWhateverTheMomentItLandsIn(t *te
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				client := bubbleClient(t, svc, resumeStream, swapDuringRead(t, svc, tt.during, tt.read), tt.lastID)
@@ -200,6 +201,7 @@ func TestSSEServiceDeliversTheEventOfTheStateTheClientConnectedAt(t *testing.T) 
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, 6), "")
@@ -240,6 +242,7 @@ func TestWebsocketDeliversTheDiffOfTheSwapOfTheBaseline(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			client := dial(t)
@@ -289,6 +292,7 @@ func TestSSEServiceDoesNotReplayEventsToANewClient(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				for _, config := range tt.before {
@@ -316,6 +320,7 @@ func TestSSEServiceSupersedesAWaitingEventWithTheNewestOne(t *testing.T) {
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 0), etagA)

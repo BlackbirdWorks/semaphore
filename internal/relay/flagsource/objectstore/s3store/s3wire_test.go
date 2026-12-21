@@ -169,6 +169,7 @@ func (f *fakeS3) head(req *http.Request, key string) *http.Response {
 // at most max-keys of them. The page is truncated when keys are left, and its token is its last key.
 func (f *fakeS3) list(req *http.Request) *http.Response {
 	query := req.URL.Query()
+	//nolint:errcheck // test helper parses controlled fixture input
 	maxKeys, _ := strconv.Atoi(query.Get("max-keys"))
 
 	if maxKeys <= 0 {

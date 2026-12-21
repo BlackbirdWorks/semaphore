@@ -3,7 +3,7 @@ package events_test
 import (
 	"context"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -48,7 +48,7 @@ func jsonEscaped(value string, escapeHTML bool) string {
 		opts = jsonkit.Wire()
 	}
 
-	out, err := jsonv2.Marshal(value, opts)
+	out, err := json.Marshal(value, opts)
 	if err != nil {
 		return ""
 	}

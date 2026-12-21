@@ -344,7 +344,7 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, "alpha-content"))
 			run.close()
 
@@ -355,6 +355,7 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 
 			defer func() { require.NoError(t, store.Close()) }()
 
+			//nolint:errcheck // test exercises state transition or checks returned value directly
 			_, _ = store.Hooks().Restore(t.Context())
 			assert.Equal(t, tt.wantRestore, store.Hooks().StateStatus().Restore)
 		})
@@ -428,7 +429,7 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "state")
 			persist := persistOf(etagOne, snapshotOne, contentAlpha, contentBeta)
 
-			first := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			first := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			first.saveAndFlush(persist)
 			first.close()
 
@@ -440,8 +441,9 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 
 			before := treeImage(t, victim)
 
-			second := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			second := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 
+			//nolint:errcheck // test exercises state transition or checks returned value directly
 			_, _ = second.store.Hooks().Restore(t.Context())
 			second.saveAndFlush(persist)
 

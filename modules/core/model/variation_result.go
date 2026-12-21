@@ -1,7 +1,7 @@
 package model
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -58,7 +58,7 @@ type RawVarResult struct { //nolint:govet // fieldalignment: field order is the 
 
 // ToJSONStr converts the VariationResult to a JSON string.
 func (v VariationResult[T]) ToJSONStr() string {
-	content, err := jsonv2.Marshal(v, jsonkit.Wire())
+	content, err := json.Marshal(v, jsonkit.Wire())
 	if err != nil {
 		return ""
 	}

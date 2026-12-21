@@ -48,6 +48,7 @@ func BenchmarkResolverHeldVersusCache(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_ = res.Contains(ctx, lookups)
 			}
 		})

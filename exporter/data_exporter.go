@@ -186,6 +186,7 @@ func (d *DataExporter[T]) Start() {
 	// the poller keeps the component attribute
 	loopCtx := logctx.With(context.Background(), d.logger)
 
+	//nolint:errcheck // poller loop runs until context cancellation
 	_ = poller.Run(loopCtx, cfg, func(ctx context.Context) error {
 		// a tick that was buffered before Stop must not start a flush after it
 		select {
@@ -269,6 +270,7 @@ func (d *DataExporter[T]) abandon(ctx context.Context, err error) error {
 
 // Flush is sending the data to the exporter.
 func (d *DataExporter[T]) Flush(ctx context.Context) {
+	//nolint:errcheck // Flush is the error-ignoring wrapper; callers needing errors use FlushQueue
 	_ = d.FlushQueue(ctx)
 }
 

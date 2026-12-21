@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"reflect"
 	"slices"
 	"strconv"
@@ -237,7 +237,7 @@ func TestValidateTags_SchemaAgrees(t *testing.T) {
 		Defs schemaDefs `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	for _, root := range taggedRoots() {
 		t.Run(root.Name(), func(t *testing.T) {
@@ -324,7 +324,7 @@ func TestValidateTags_SchemaBoundsAreOnNumbers(t *testing.T) {
 		Defs schemaDefs `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	var misplaced []string
 

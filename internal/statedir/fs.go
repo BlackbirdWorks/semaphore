@@ -347,6 +347,7 @@ func (r *osRoot) Lock() (func() error, bool, error) {
 
 		err = r.lockFile(file)
 		if err != nil {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = file.Close()
 
 			return nil, false, err
@@ -361,6 +362,7 @@ func (r *osRoot) Lock() (func() error, bool, error) {
 		// the opener that held this file before us removed it (it was refused): what we locked is not at the path
 		// any more, and a later opener would lock another file. Take the one that is there, and decide again
 		// whether this attempt made it.
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = file.Close()
 	}
 
@@ -385,6 +387,7 @@ func (r *osRoot) ReadFile(name string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("statedir: open %s: %w", name, err)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = file.Close() }()
 
 	data, err := boundedio.Read(file, limit)
@@ -441,6 +444,7 @@ func (r *osRoot) ReadDir(name string) ([]string, error) {
 		return nil, fmt.Errorf("statedir: open %s: %w", name, err)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = dir.Close() }()
 
 	names, err := dir.Readdirnames(-1)
@@ -467,6 +471,7 @@ func (r *osRoot) SyncDir(name string) error {
 	}
 
 	err = r.flush(dir)
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	_ = dir.Close()
 
 	if err != nil {
@@ -567,6 +572,7 @@ func syncPath(name string) error {
 	}
 
 	err = flushDir(dir)
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	_ = dir.Close()
 
 	return err

@@ -108,6 +108,7 @@ func lifeEnv(binder segmentruntime.Binder) *segmentruntime.Env {
 func missOne(view *segmentruntime.View, name string) {
 	lookups := []segment.Lookup{{Segment: name, ID: carol}}
 
+	//nolint:errcheck // test checks error path or returned state directly
 	_ = view.Contains(context.Background(), lookups)
 }
 
@@ -525,6 +526,7 @@ func TestLifetime_ReloadsWhileLookupsRun(t *testing.T) {
 
 	// the objects of the first generation are not kept alive by what came after: the weak pointer to its view clears
 	for range 100 {
+		//nolint:revive // forces GC to assert weak pointer to prior generation clears
 		runtime.GC()
 
 		if dropped.Value() == nil {

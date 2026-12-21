@@ -100,6 +100,7 @@ func (b backend) Fail(key string, fault storetest.Fault) error {
 func (b backend) Hang(key string) (*storetest.Hang, error) {
 	hang := storetest.NewHang()
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	b.stub.HoldKey(key, func(ctx context.Context) { _ = hang.Block(ctx) })
 
 	return hang, nil
@@ -108,6 +109,7 @@ func (b backend) Hang(key string) (*storetest.Hang, error) {
 func (b backend) HangBody(key string) (*storetest.Hang, error) {
 	hang := storetest.NewHang()
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	b.stub.StallKey(key, func(ctx context.Context) { _ = hang.Block(ctx) })
 
 	return hang, nil
@@ -203,6 +205,7 @@ func storeWith(
 
 // slotsReply is the CLUSTER SLOTS answer of one primary at addr that holds the given ranges of slots.
 func slotsReply(addr string, ranges [][2]int) string {
+	//nolint:errcheck // test helper parses controlled fixture input
 	host, port, _ := net.SplitHostPort(addr)
 
 	var out strings.Builder

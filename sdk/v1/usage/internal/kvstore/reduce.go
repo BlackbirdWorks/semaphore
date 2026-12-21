@@ -44,6 +44,7 @@ func ended(ctx context.Context) error {
 	}
 
 	deadline, ok := ctx.Deadline()
+	//nolint:forbidigo // compares against Go runtime clock used by ctx.Deadline
 	if ok && !time.Now().Before(deadline) {
 		return context.DeadlineExceeded
 	}

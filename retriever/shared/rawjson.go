@@ -3,7 +3,7 @@ package shared
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -41,17 +41,17 @@ func FlagDocument(raw []byte, objectOnly bool) (jsontext.Value, error) {
 	if objectOnly {
 		var object map[string]any
 
-		err = jsonv2.Unmarshal(raw, &object, jsonkit.Lenient())
+		err = json.Unmarshal(raw, &object, jsonkit.Lenient())
 		tree = object
 	} else {
-		err = jsonv2.Unmarshal(raw, &tree, jsonkit.Lenient())
+		err = json.Unmarshal(raw, &tree, jsonkit.Lenient())
 	}
 
 	if err != nil {
 		return nil, fmt.Errorf("decode flag document: %w", err)
 	}
 
-	out, err := jsonv2.Marshal(tree, jsonkit.Wire())
+	out, err := json.Marshal(tree, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encode flag document: %w", err)
 	}

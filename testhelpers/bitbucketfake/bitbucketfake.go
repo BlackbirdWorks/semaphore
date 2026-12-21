@@ -134,6 +134,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	case dir:
 		w.Header().Set("Content-Type", "application/json")
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = w.Write([]byte(`{"pagelen":10,"page":1,"values":[{"path":"a.yaml","type":"commit_file"}]}`))
 	default:
 		// the media type follows the extension of the file
@@ -168,9 +169,13 @@ func (s *Server) route(r *http.Request) (target, bool) {
 	// the path was parsed by net/http, so every escape in it is valid
 	var got target
 
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	got.workspace, _ = url.PathUnescape(parts[0])
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	got.repo, _ = url.PathUnescape(parts[1])
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	got.ref, _ = url.PathUnescape(parts[3])
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	got.file, _ = url.PathUnescape(parts[4])
 
 	return got, true

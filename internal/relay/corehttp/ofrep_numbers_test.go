@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
-	ofrephandler "github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 )
 
@@ -75,7 +75,7 @@ func TestOFREP_NumbersInTheContext(t *testing.T) {
 
 	rig := newV2With(t, &v2Options{flags: ruleFlags})
 	adapter := corehttp.NewAdapter(rig.source)
-	ctrl := ofrephandler.NewOFREPEvaluate(adapter, &metric.Metrics{}, ofrephandler.EventStream{})
+	ctrl := ofrep.NewOFREPEvaluate(adapter, &metric.Metrics{}, ofrep.EventStream{})
 
 	answer := func(body string) string {
 		const target = "/ofrep/v1/evaluate/flags"

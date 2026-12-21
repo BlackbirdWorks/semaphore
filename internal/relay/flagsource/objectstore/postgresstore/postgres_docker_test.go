@@ -90,6 +90,7 @@ func scenarioGoff(t *testing.T, server *realPostgres, reader string) {
 	old := &postgresqlretriever.Retriever{URI: reader, Table: "goff"}
 	require.NoError(t, old.Init(logctx.With(t.Context(), nilguard.Discard()), nil))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = old.Shutdown(t.Context()) })
 
 	theirs, err := old.Retrieve(t.Context())
@@ -281,6 +282,7 @@ func scenarioSelectOnly(t *testing.T, server *realPostgres, _ string) {
 	conn, err := pgx.Connect(t.Context(), uri)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close(t.Context()) })
 
 	_, err = conn.Exec(t.Context(), `INSERT INTO single (flag_name, flagset, config) VALUES ('x', 'default', '{}')`)

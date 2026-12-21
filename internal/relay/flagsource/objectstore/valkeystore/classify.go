@@ -52,6 +52,7 @@ func exhausted(err error) error {
 func isWrongType(err error) bool {
 	reply, ok := valkeyerr.Reply(err)
 
+	//idioms:allow errtext: checks Redis/Valkey wire reply code after valkeyerr.Reply unwrap
 	return ok && strings.HasPrefix(reply.Error(), "WRONGTYPE")
 }
 
@@ -67,6 +68,7 @@ func classify(ctx context.Context, err error) error {
 	}
 
 	// the deadline of the socket is the deadline of the context, and it can fire before the context reports the end
+	//nolint:forbidigo // compares against Go runtime clock used by ctx.Deadline
 	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
 		return deadlineFailure()
 	}

@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -203,7 +203,7 @@ func (s *stats) problemf(format string, args ...any) {
 }
 
 func (r *runner) post(ctx context.Context, path, key string, body, out any) error {
-	data, err := jsonv2.Marshal(body, jsonkit.Wire())
+	data, err := json.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("encode: %w", err)
 	}
@@ -221,6 +221,7 @@ func (r *runner) post(ctx context.Context, path, key string, body, out any) erro
 		return fmt.Errorf("send: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
@@ -232,7 +233,7 @@ func (r *runner) post(ctx context.Context, path, key string, body, out any) erro
 		return &statusError{Code: resp.StatusCode, Body: raw}
 	}
 
-	callErr := jsonv2.Unmarshal(raw, out, jsonkit.Lenient())
+	callErr := json.Unmarshal(raw, out, jsonkit.Lenient())
 	if callErr != nil {
 		return fmt.Errorf("unmarshal: %w", callErr)
 	}
@@ -563,6 +564,7 @@ func settle(t *testing.T, baseline int, clients ...idler) {
 	if !ok {
 		var dump bytes.Buffer
 
+		//nolint:errcheck // in-memory buffer write never fails
 		_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
 
 		t.Logf("goroutines now %d, before the run %d:\n%s", runtime.NumGoroutine(), baseline, dump.String())
@@ -786,7 +788,9 @@ func getOK(ctx context.Context, r *runner, target string) error {
 		return fmt.Errorf("send: %w", err)
 	}
 
+	//nolint:errcheck // drains response body for connection reuse in test
 	_, _ = io.Copy(io.Discard, resp.Body)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
@@ -820,6 +824,7 @@ func openWatcher(
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 
 		cancel()
@@ -837,6 +842,7 @@ func openWatcher(
 // consume reads the stream until it ends, and closes its body.
 func (w *watcher) consume(resp *http.Response) {
 	defer close(w.done)
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	w.read(resp.Body)
@@ -868,7 +874,7 @@ func (w *watcher) read(body io.Reader) {
 			ETag string `json:"etag"`
 		}
 
-		err := jsonv2.Unmarshal([]byte(data), &payload, jsonkit.Lenient())
+		err := json.Unmarshal([]byte(data), &payload, jsonkit.Lenient())
 		w.events <- streamEvent{ID: id, Type: payload.Type, ETag: payload.ETag, Error: err}
 	}
 }
@@ -903,6 +909,7 @@ func configure(
 		return nil, fmt.Errorf("send: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
@@ -919,7 +926,7 @@ func configure(
 		Flags map[string]jsontext.Value `json:"flags"`
 	}
 
-	err = jsonv2.Unmarshal(raw, &body, jsonkit.Lenient())
+	err = json.Unmarshal(raw, &body, jsonkit.Lenient())
 	if err != nil {
 		return nil, fmt.Errorf("decode: %w", err)
 	}

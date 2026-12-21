@@ -699,6 +699,7 @@ func caseEachKeyPanic(ctx context.Context, tb testing.TB, store *Subject) string
 
 	isPanic := errors.Is(err, panicguard.ErrPanic)
 
+	//idioms:allow errtext: asserts recovered panic value is not leaked in error text
 	return fmt.Sprintf("panic=%t value=%t", isPanic, strings.Contains(err.Error(), panicked))
 }
 

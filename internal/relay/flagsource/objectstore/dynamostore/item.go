@@ -65,12 +65,11 @@ func itemOf(attrs map[string]types.AttributeValue) (deltaset.Item, itemState) {
 }
 
 func stringOf(value types.AttributeValue) string {
-	text, _ := value.(*types.AttributeValueMemberS)
-	if text == nil {
-		return ""
+	if text, ok := value.(*types.AttributeValueMemberS); ok {
+		return text.Value
 	}
 
-	return text.Value
+	return ""
 }
 
 func numberOf(value types.AttributeValue) (string, bool) {

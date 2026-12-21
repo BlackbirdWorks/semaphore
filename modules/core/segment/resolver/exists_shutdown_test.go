@@ -221,6 +221,7 @@ func runShutdownGraceRow(
 	require.Eventually(t, func() bool {
 		var dump bytes.Buffer
 
+		//nolint:errcheck // in-memory buffer write never fails
 		_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
 
 		return !bytes.Contains(dump.Bytes(), []byte(label))

@@ -199,6 +199,7 @@ func (r *run) locked(ctx context.Context, step func(context.Context) error) erro
 		return err
 	}
 
+	//nolint:errcheck // best-effort lock release during teardown
 	defer func() { _ = r.unlock(lockCtx) }()
 
 	return step(lockCtx)
@@ -545,6 +546,7 @@ func (w *Writer) SetStream(
 		return r.rep, err
 	}
 
+	//nolint:errcheck // best-effort lock release during teardown
 	defer func() { _ = r.unlock(ctx) }()
 
 	err = r.streamSwap(ctx, src)

@@ -110,6 +110,7 @@ func (a access) Unmark(ctx context.Context, name string, mark segbridge.Mark) er
 		return fmt.Errorf("%w: take the lock: %w", ErrMetaNotWritten, err)
 	}
 
+	//nolint:errcheck // best-effort lock release during teardown
 	defer func() { _ = r.unlock(ctx) }()
 
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)

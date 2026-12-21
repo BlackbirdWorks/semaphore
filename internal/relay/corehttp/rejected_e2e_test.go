@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -107,7 +107,7 @@ func TestFlagSources_InvalidFlagFile(t *testing.T) {
 		_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 
 		var info model.InfoResponse
-		require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 		require.NotNil(t, info.Config.FlagSources)
 
 		return info.Config.FlagSources.Invalid
@@ -186,7 +186,7 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 		_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 
 		var out model.InfoResponse
-		require.NoError(t, jsonv2.Unmarshal(body, &out, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(body, &out, jsonkit.Lenient()))
 		require.NotNil(t, out.Config)
 
 		// the key is "admin-key": its only legitimate appearance is inside the code "admin-key-collision"

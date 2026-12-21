@@ -329,6 +329,7 @@ func pingUntil(
 		default:
 		}
 
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		begin := time.Now()
 
 		pingErr := admin.Ping(ctx)
@@ -555,11 +556,18 @@ func importRows(
 	own.Token = rowsToken()
 	own.BatchSize = 1
 
-	_, err := segmentadmin.Import(
+	reader, err := segmentadmin.NewReader(
+		&idSource{prefix: "row", n: size, onLine: onLine}, segmentadmin.ReaderOptions{},
+	)
+	if err != nil {
+		return fmt.Errorf("new reader: %w", err)
+	}
+
+	_, err = segmentadmin.Import(
 		t.Context(),
 		admin,
 		target,
-		newReader(t, &idSource{prefix: "row", n: size, onLine: onLine}),
+		reader,
 		&own,
 	)
 	if err != nil {
@@ -608,6 +616,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 3 {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _, _ = back.store.Unlink(ctx, rowsTmp())
 			}
 		}, 5, &segmentadmin.ImportOptions{})
@@ -620,6 +629,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = back.unseed(ctx, rowsTmp(), []string{"row-0"})
 			}
 		}, 5, &segmentadmin.ImportOptions{})
@@ -632,6 +642,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _, _ = back.store.Unlink(ctx, rowsTmp())
 			}
 		}, 5, &segmentadmin.ImportOptions{})
@@ -647,6 +658,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err = run(func(line int) {
 			if line == 3 {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_ = back.store.SetValue(ctx, rowsLock, rowsTheir)
 			}
 		}, 5, &segmentadmin.ImportOptions{})
@@ -667,6 +679,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_ = back.store.SetValue(ctx, rowsLock, rowsTheir)
 			}
 		}, 5, &segmentadmin.ImportOptions{})
@@ -914,6 +927,7 @@ func markUnderLock(
 		return segmentpending.Mark{}, fmt.Errorf("take the lock: held=%t: %w", held, err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = backend.Unlock(ctx, ref, owner) }()
 
 	mark, err := segmentpending.MarkPending(ctx, writer, name, owner)
@@ -1260,6 +1274,7 @@ func wrap(tb testing.TB, inner segment.Provider) *resolver.Resolver {
 		ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = res.Shutdown(ctx)
 	})
 
@@ -1323,6 +1338,7 @@ func makers() []backendMaker {
 
 		sdkClient := redis.NewUniversalClient(&noRetry)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		tb.Cleanup(func() { _ = sdkClient.Close() })
 
 		sdk, err := redisstore.New(sdkClient)

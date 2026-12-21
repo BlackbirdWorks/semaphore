@@ -398,6 +398,7 @@ func TestWriter_Set_panickingSource(t *testing.T) {
 	writer := newWriter(t, mem)
 
 	require.PanicsWithValue(t, "source failed", func() {
+		//nolint:errcheck // test checks concurrency or faults; return error not under test
 		_, _ = writer.SetFrom(instantCtx(t), segVIP, stream(panicSource{}))
 	})
 	assert.False(t, mem.Held(ref))

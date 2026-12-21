@@ -398,6 +398,7 @@ func TestDocker_MissingTable(t *testing.T) {
 func (p poisoner) UpdateItem(
 	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
+	//nolint:errcheck // optional type assertion in test fake or helper
 	totals, _ := req.ExpressionAttributeValues[":c"].(*types.AttributeValueMemberM)
 	if totals != nil && strings.HasPrefix(strValue(req.Key["pk"]), "u3#h#") && hasFlag(totals, p.flag) {
 		_, err := p.PutItem(ctx, &dynamodb.PutItemInput{
@@ -425,6 +426,7 @@ func hasFlag(totals *types.AttributeValueMemberM, flag string) bool {
 }
 
 func strValue(value types.AttributeValue) string {
+	//nolint:errcheck // optional type assertion in test fake or helper
 	got, _ := value.(*types.AttributeValueMemberS)
 	if got == nil {
 		return ""

@@ -176,6 +176,7 @@ func TestProvider_Contains_WrongTypeIsLoggedOnce(t *testing.T) {
 
 	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&out, nil)))
 	ask := func() {
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		_ = prov.Contains(ctx, []segment.Lookup{{Segment: segGamma, ID: memAlice}})
 	}
 
@@ -638,6 +639,7 @@ func TestProvider_Contains_ConcurrentLookupsStatusAndShutdown(t *testing.T) {
 			wg.Go(func() {
 				<-start
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(ctx, []segment.Lookup{{Segment: segGamma, ID: memAlice}})
 				_ = prov.Status()
 			})

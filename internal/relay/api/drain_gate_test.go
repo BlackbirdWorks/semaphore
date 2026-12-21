@@ -117,6 +117,7 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 			return
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 
 		status <- resp.StatusCode
@@ -139,6 +140,7 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 			return true
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		return false
@@ -172,6 +174,7 @@ func postGateCheck(ctx context.Context, client *http.Client, baseURL string, res
 		return
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	results <- gateCheckResult{status: resp.StatusCode}
@@ -186,6 +189,7 @@ func awaitListenerClosed(t *testing.T, addr string) {
 			return true
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		return false
@@ -271,6 +275,7 @@ func TestServer_StartWithContext_DrainGate(t *testing.T) {
 			healthResp, doErr := testclient.New(t).Do(healthReq)
 			require.NoError(t, doErr)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = healthResp.Body.Close()
 			assert.Equal(t, tt.wantHealthStatus, healthResp.StatusCode)
 			assert.InDelta(t, tt.wantPanics, panicSeries(t, metrics.Registry)["api"], 0)

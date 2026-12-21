@@ -61,6 +61,7 @@ func corsServer(t *testing.T, opsPort int, limiter *stream.Limiter) *api.Server 
 
 	sse := stream.NewSSEBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = sse.Close(context.Background()) })
 
 	conf := testConfig(t)

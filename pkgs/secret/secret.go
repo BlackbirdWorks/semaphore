@@ -83,6 +83,8 @@ func (Sealed[T, M]) text() string {
 }
 
 // Format implements [fmt.Formatter]: every verb prints the marker.
+//
+//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 func (s Sealed[T, M]) Format(state fmt.State, _ rune) { _, _ = io.WriteString(state, s.text()) }
 
 // String implements [fmt.Stringer].

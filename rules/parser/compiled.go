@@ -353,6 +353,7 @@ func (n *compareNode) evalKey(state *evalState) (bool, bool) {
 		return false, false
 	}
 
+	//nolint:errcheck // folded constant is only string when opKind is kindString
 	literal, _ := n.folded.(string)
 
 	return n.keyOp.compareStrings(n.opType, state.src.Key, literal)
@@ -850,6 +851,7 @@ func compileValue(target *compareNode, v IValueContext, src *sourceText) bool {
 		target.opKind = kindNull
 	}
 
+	//nolint:errcheck // folded constant is only string when opKind is kindString
 	literal, _ := target.folded.(string)
 	target.apply = applyForKind(target.opKind, true, target.opType, isASCII(literal))
 
@@ -980,7 +982,10 @@ func (n *compareNode) compileKeyOp(isVersion bool) {
 		return
 	}
 
-	literal, _ := n.folded.(string)
+	literal, ok := n.folded.(string)
+	if !ok {
+		return
+	}
 
 	switch n.opType {
 	case JsonQueryParserEQ, JsonQueryParserNE, JsonQueryParserSW, JsonQueryParserEW, JsonQueryParserGT,

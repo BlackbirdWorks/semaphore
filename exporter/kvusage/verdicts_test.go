@@ -26,6 +26,7 @@ func blockOf(ops []kvusage.Op) int {
 
 		var num int
 
+		//nolint:errcheck // test fake parses controlled numeric fixture
 		_, _ = fmt.Sscanf(ops[i].Field, "flag-%d", &num)
 
 		return num / kvusage.FlagsPerTransaction

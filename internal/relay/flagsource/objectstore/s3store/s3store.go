@@ -83,6 +83,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, classifyS3(err, req.VersionID != "")
 	}
 
+	//nolint:errcheck // best-effort HTTP body close after reading or on error path
 	defer func() { _ = out.Body.Close() }()
 
 	buf, err := storekit.ReadBody(out.Body, out.ContentLength, limit)

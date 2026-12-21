@@ -134,6 +134,7 @@ func fingerprintOf(objects []ObjectInfo) string {
 	sum := sha256.New()
 
 	for _, info := range objects {
+		//nolint:errcheck // hash.Hash.Write never returns an error
 		_, _ = io.WriteString(sum, info.Key+"\x00"+info.ETag+"\x00"+strconv.FormatInt(info.Size, 10)+"\n")
 	}
 

@@ -263,6 +263,7 @@ func TestZoneHelper(t *testing.T) {
 	t.Parallel()
 
 	_, offset := time.Unix(noonUnix, 0).Zone()
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = fmt.Fprintf(os.Stdout, "%szone=%d\n", rowPrefix, offset)
 
 	for _, site := range dateSites() {
@@ -270,15 +271,18 @@ func TestZoneHelper(t *testing.T) {
 			flag, err := decodeSite(site, row.literal)
 			require.NoError(t, err, site.name, row.name)
 
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = fmt.Fprintf(os.Stdout, "%s%s / %s=%s\n", rowPrefix, site.name, row.name, render(site.get(flag)))
 		}
 	}
 
 	for name, value := range evalRows() {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, value)
 	}
 
 	for _, row := range outcomeRows() {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = fmt.Fprintf(os.Stdout, "%soutcome / %s=%s\n", rowPrefix, row.name, outcomeOf(row.body))
 	}
 }

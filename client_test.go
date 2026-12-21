@@ -138,9 +138,11 @@ func TestValidUseCase(t *testing.T) {
 	defer client.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasTestFlag, _ := client.BoolVariation(fixtures.FlagKeyTest, user, false)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasUnknownFlag, _ := client.BoolVariation(unknownFlag, user, false)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 	assert.NotEqual(t, time.Time{}, client.CacheRefreshDate())
@@ -173,9 +175,11 @@ func TestValidUseCaseToml(t *testing.T) {
 	defer gffClient.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasTestFlag, _ := gffClient.BoolVariation(fixtures.FlagKeyTest, user, false)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasUnknownFlag, _ := gffClient.BoolVariation(unknownFlag, user, false)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 }
@@ -195,9 +199,11 @@ func TestValidUseCaseJson(t *testing.T) {
 	defer gffClient.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasTestFlag, _ := gffClient.BoolVariation(fixtures.FlagKeyTest, user, false)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasUnknownFlag, _ := gffClient.BoolVariation(unknownFlag, user, false)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 	assert.NotEqual(t, time.Time{}, gffClient.CacheRefreshDate())
@@ -220,9 +226,11 @@ func TestValidUseCaseMultilineQueryJson(t *testing.T) {
 	defer gffClient.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasTestFlag, _ := gffClient.BoolVariation(fixtures.FlagKeyTest, user, false)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasUnknownFlag, _ := gffClient.BoolVariation(unknownFlag, user, false)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 	assert.NotEqual(t, time.Time{}, gffClient.CacheRefreshDate())
@@ -252,10 +260,12 @@ func Test2ClientInstance(t *testing.T) {
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
 
 	// Client1 is supposed to have the flag at true
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasTestFlagClient1, _ := gffClient1.BoolVariation(fixtures.FlagKeyTest, user, false)
 	assert.True(t, hasTestFlagClient1, userShouldHaveTest)
 
 	// Client2 is supposed to have the flag at true
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasTestFlagClient2, _ := gffClient2.BoolVariation(fixtures.FlagKeyTest, user, false)
 	assert.False(t, hasTestFlagClient2, userShouldHaveTest)
 }
@@ -277,16 +287,20 @@ test-flag:
     variation: false_var`
 
 	synctest.Test(t, func(t *testing.T) {
-		flagFile, _ := os.CreateTemp(t.TempDir(), "")
-		_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600)
+		flagFile, err := os.CreateTemp(t.TempDir(), "")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600))
 
-		gffClient1, _ := semaphore.New(&semaphore.Config{
+		gffClient1, err := semaphore.New(&semaphore.Config{
 			PollingInterval: 1 * time.Second,
 			Retriever:       &fileretriever.Retriever{Path: flagFile.Name()},
 			LeveledLogger:   slog.Default(),
 		})
+		require.NoError(t, err)
+
 		defer gffClient1.Close()
 
+		//nolint:errcheck // test checks fallback value, details, or emitted events
 		flagValue, _ := gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
@@ -307,8 +321,9 @@ test-flag:
   defaultRule:
     variation: false_var`
 
-		_ = os.WriteFile(flagFile.Name(), []byte(updatedFileContent), 0o600)
+		require.NoError(t, os.WriteFile(flagFile.Name(), []byte(updatedFileContent), 0o600))
 
+		//nolint:errcheck // test checks fallback value, details, or emitted events
 		flagValue, _ = gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
@@ -362,6 +377,7 @@ test-flag:
 
 		defer gffClient1.Close()
 
+		//nolint:errcheck // test checks fallback value, details, or emitted events
 		flagValue, _ := gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
@@ -369,6 +385,7 @@ test-flag:
 		)
 		assert.True(t, flagValue)
 
+		//nolint:errcheck // test checks fallback value, details, or emitted events
 		flagValue, _ = gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
@@ -387,6 +404,7 @@ test-flag:
 		// the polls ran, and failed on the missing file
 		assert.GreaterOrEqual(t, counted.calls.Load(), readsBefore+2, "the polling did not read the missing file")
 
+		//nolint:errcheck // test checks fallback value, details, or emitted events
 		flagValue, _ = gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
@@ -426,6 +444,7 @@ test-flag:
 
 		defer gff.Close()
 
+		//nolint:errcheck // test checks fallback value, details, or emitted events
 		flagValue, _ := gff.StringVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
@@ -440,6 +459,7 @@ test-flag:
 		time.Sleep(time.Second)
 		synctest.Wait()
 
+		//nolint:errcheck // test checks fallback value, details, or emitted events
 		flagValue, _ = gff.StringVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
@@ -452,6 +472,7 @@ test-flag:
 		time.Sleep(3 * time.Second)
 		synctest.Wait()
 
+		//nolint:errcheck // test checks fallback value, details, or emitted events
 		flagValue, _ = gff.StringVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
@@ -556,9 +577,11 @@ func TestValidUseCaseBigFlagFile(t *testing.T) {
 	defer gff.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasTestFlag, _ := gff.BoolVariation("test-flag99", user, false)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasUnknownFlag, _ := gff.BoolVariation(unknownFlag, user, false)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 }
@@ -582,6 +605,7 @@ func TestInitializableRetrieverWithRetrieverReady(t *testing.T) {
 	require.NoError(t, err)
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasTestFlag, _ := gff.BoolVariation("flag-xxxx-123", user, false)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
@@ -612,6 +636,7 @@ func TestInitializableRetrieverWithRetrieverNotReady(t *testing.T) {
 	defer gff.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
+	//nolint:errcheck // test checks fallback value, details, or emitted events
 	hasTestFlag, _ := gff.BoolVariation("flag-xxxx-123", user, false)
 	assert.False(t, hasTestFlag, "Should resolve to default value if retriever is not ready")
 }
@@ -701,7 +726,9 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 		// t.Cleanup runs after the deferred Close() calls below, so no handle is still open on
 		// these files when Windows deletes them.
 		t.Cleanup(func() {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = os.Remove(configFile1.Name())
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = os.Remove(persistFile.Name())
 		})
 
@@ -752,6 +779,7 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 		// close the handle before removing: Windows cannot delete a file that is still open
 		require.NoError(t, configFile2.Close())
 		require.NoError(t, os.Remove(configFile2.Name()))
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = os.Remove(configFile2.Name()) })
 
 		gffClient2, err := semaphore.New(&semaphore.Config{
@@ -767,6 +795,7 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 
 		// 5. Checking that the flags have been loaded from the persistent file. The fallback is
 		// done synchronously by semaphore.New (retrievePersistentLocalDisk), nothing to wait for.
+		//nolint:errcheck // test checks fallback value, details, or emitted events
 		details, _ := gffClient2.BoolVariationDetails(
 			fooFlag,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),

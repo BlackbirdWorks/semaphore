@@ -71,6 +71,7 @@ func Test_ParseTemplate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			//nolint:errcheck // controlled template fixture in test
 			defaultT, _ := template.New(randomName).Parse(tt.args.defaultTemplate)
 
 			assert.NotPanics(
@@ -97,6 +98,7 @@ func Test_ParseTemplate(t *testing.T) {
 func TestComputeFilename(t *testing.T) {
 	t.Parallel()
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 
 	type args struct {
@@ -406,6 +408,7 @@ func TestDefaultTemplatesFor(t *testing.T) {
 func TestComputeFilename_Hostname(t *testing.T) {
 	t.Parallel()
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	machine, _ := os.Hostname()
 
 	tests := []struct {

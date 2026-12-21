@@ -79,6 +79,7 @@ func TestServer_IdleTimeout(t *testing.T) {
 				resp, err := client.Do(req)
 				require.NoError(t, err)
 
+				//nolint:errcheck // drains response body for connection reuse in test
 				_, _ = io.Copy(io.Discard, resp.Body)
 				require.NoError(t, resp.Body.Close())
 			}
@@ -127,13 +128,16 @@ func TestServer_ReadHeaderTimeout(t *testing.T) {
 
 			conn, err := dialer.DialContext(t.Context(), "tcp", parsed.Host)
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			// the headers are never finished: the server answers 408 and closes, or just closes
 			_, err = fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nX-Slow: ", healthPath, parsed.Host)
 			require.NoError(t, err)
+			//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 			require.NoError(t, conn.SetReadDeadline(time.Now().Add(25*time.Second)))
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			start := time.Now()
 			_, readErr := io.Copy(io.Discard, bufio.NewReader(conn))
 			elapsed := time.Since(start)

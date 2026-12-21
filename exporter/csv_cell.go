@@ -53,6 +53,7 @@ func prepareCSV(csvTemplate *template.Template) {
 	tree := csvTemplate.Tree.Copy()
 
 	if len(csvTemplate.Templates()) > 1 || !wrapActions(tree.Root.Nodes) {
+		//nolint:errcheck // parses a constant template literal
 		_, _ = csvTemplate.New(rowName).Parse("row")
 
 		return
@@ -65,6 +66,7 @@ func prepareCSV(csvTemplate *template.Template) {
 
 	_, err := csvTemplate.AddParseTree(safeName, tree)
 	if err != nil {
+		//nolint:errcheck // parses a constant template literal
 		_, _ = csvTemplate.New(rowName).Parse("row")
 	}
 }
