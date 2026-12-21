@@ -177,7 +177,16 @@ func TestE2E_NoMemberIDAndNoPasswordInAnyOutput(t *testing.T) {
 
 	evaluate("typed outage", "f-typed", `{"context":{"targetingKey":"x","user":{"id":"`+canaryOutage+`"}}}`)
 
-	_, _, config := do(t, http.MethodPost, rig.url+pathConfig, `{}`, keyHeader(tenantKey))
+	// the flag sets are built again with the held members after the pull, on the engine loop, a little after the
+	// evaluation sees them: the answer is read once it carries the member
+	var config []byte
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		_, _, config = do(t, http.MethodPost, rig.url+pathConfig, `{}`, keyHeader(tenantKey))
+
+		assert.Contains(collect, string(config), canarySnap)
+	}, eventually, poll, "the configuration answer carries the snapshot member")
+
 	bodies["flag configuration"] = string(config)
 
 	_, _, info := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
@@ -279,6 +288,17 @@ func TestE2E_InlinedMembersOnlyForInProcessAndKeyHolder(t *testing.T) {
 					assert.True(collect, isMember(got), "%+v", got)
 				}
 			}, eventually, poll, "the snapshot is loaded")
+
+			// the flag sets are built again with the held members a little after the evaluation sees them: wait until the
+			// rebuild has happened (the answer for the key holder carries the member) before any row asserts on the
+			// answer, so an absent member is never absent for being early. A route that is off has no answer to wait on.
+			if !tt.noInProcess {
+				require.EventuallyWithT(t, func(collect *assert.CollectT) {
+					_, _, held := do(t, http.MethodPost, rig.url+pathConfig, `{}`, keyHeader(tenantKey))
+
+					assert.Contains(collect, string(held), canarySnap)
+				}, eventually, poll, "the configuration answer carries the snapshot member")
+			}
 
 			status, _, config := do(t, http.MethodPost, rig.url+pathConfig, `{}`, tt.header)
 			assert.Equal(t, tt.wantStatus, status)
