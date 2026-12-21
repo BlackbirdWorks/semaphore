@@ -43,6 +43,8 @@ segment into the rules it hands to the provider, so the provider needs no store.
 query that uses a segment, is not written. The flag is then served disabled to the in-process provider with the reason
 in its metadata, and evaluates on the relay as before. See [endpoints](../relay-proxy/endpoints.md#in-process-providers).
 
+With `server.inProcessEvaluation` on, the segment members of every inlined (static or snapshot) segment are sent to every client that holds the API key of that flag set. Lookup segments are never sent: their members stay in the store.
+
 ## Limits
 
 - At most 100000 members for each segment. Duplicates are refused.

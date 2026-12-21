@@ -189,6 +189,8 @@ type v2Options struct {
 	cold        bool
 	noAdminKeys bool
 	noExporters bool
+	// noInProcess leaves server.inProcessEvaluation off: the flag configuration route is not served.
+	noInProcess bool
 	down        bool
 	raw         bool
 	bulkNames   bool
@@ -696,7 +698,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	srv, err := corehttp.New(rig.source, &corehttp.Config{
 		Settings: &api.Settings{
-			InProcessEvaluation: true,
+			InProcessEvaluation: !opts.noInProcess,
 			// the tests of the schedules send the date of the evaluation, the server with the setting off drops it
 			AllowContextDateTime: !opts.serverClock,
 			MonitoringPort:       opsPort,
