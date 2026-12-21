@@ -106,7 +106,8 @@ func differentialValues() map[string]any {
 
 func differentialMembers() []string {
 	return []string{
-		"42", inlFrac, inlFracZero, inlExpThree, inlCapE, "true", "TRUE", "x", "X", " x ", "é", "ünï ☃", "-0", "0.0", "1.5e1",
+		"42", inlFrac, inlFracZero, inlExpThree, inlCapE, "true", "TRUE", "x", "X", " x ", "é", "ünï ☃", "-0",
+		"0.0", "1.5e1",
 		"2020-01-01 00:00:00 +0000 UTC", "42ns", "x y", inlABC, "0", "-5", "1000", inlHuge,
 	}
 }
