@@ -17,6 +17,12 @@ const (
 	pathFlagSet   = pathInProcess + ".maxInlinedFlagSetBytes"
 )
 
+// bounds are the four bounds of the setting, zero for one that is not set.
+type bounds struct {
+	bytes, flag, flagSet int64
+	ids                  int
+}
+
 // server.inProcessEvaluation is a boolean, or an object with the bounds of the segments written into the rules.
 func TestParse_InProcessEvaluation(t *testing.T) {
 	t.Parallel()
@@ -139,35 +145,33 @@ func TestParse_InProcessEvaluation(t *testing.T) {
 			setting := cfg.Server.InProcessEvaluation
 			assert.Equal(t, tt.wantEnabled, setting.Enabled)
 
-			ids, bytes, flag, flagSet := boundsOf(setting)
-
-			assert.Equal(t, tt.wantIDs, ids)
-			assert.Equal(t, tt.wantBytes, bytes)
-			assert.Equal(t, tt.wantFlagSize, flag)
-			assert.Equal(t, tt.wantSetSize, flagSet)
+			want := bounds{ids: tt.wantIDs, bytes: tt.wantBytes, flag: tt.wantFlagSize, flagSet: tt.wantSetSize}
+			assert.Equal(t, want, boundsOf(setting))
 		})
 	}
 }
 
-// boundsOf reads the four bounds of the setting, zero for one that is not set.
-func boundsOf(setting bootstrap.InProcess) (ids int, bytes, flag, flagSet int64) {
+// boundsOf reads the four bounds of the setting.
+func boundsOf(setting bootstrap.InProcess) bounds {
+	var out bounds
+
 	if size := setting.MaxInlinedSegmentSize; size != nil {
 		if size.IDs != nil {
-			ids = *size.IDs
+			out.ids = *size.IDs
 		}
 
 		if size.Bytes != nil {
-			bytes = int64(*size.Bytes)
+			out.bytes = int64(*size.Bytes)
 		}
 	}
 
 	if setting.MaxInlinedFlagBytes != nil {
-		flag = int64(*setting.MaxInlinedFlagBytes)
+		out.flag = int64(*setting.MaxInlinedFlagBytes)
 	}
 
 	if setting.MaxInlinedFlagSetBytes != nil {
-		flagSet = int64(*setting.MaxInlinedFlagSetBytes)
+		out.flagSet = int64(*setting.MaxInlinedFlagSetBytes)
 	}
 
-	return ids, bytes, flag, flagSet
+	return out
 }
