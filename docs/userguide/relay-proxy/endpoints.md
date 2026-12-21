@@ -54,31 +54,67 @@ server:
 
 An in-process provider evaluates the flags itself, with the evaluator of GO Feature Flag.
 
-| Feature | Works in-process |
-|---|---|
-| Boolean, string, number and object flags | yes |
-| Targeting by query | yes |
-| Percentage, progressive and scheduled rollouts | yes |
-| Integers inside the 32-bit range (-2147483648 to 2147483647), and floats with a fraction | yes |
-| An integer outside the 32-bit range, as a variation value or as a number in a query | no (served disabled, reason in metadata) |
-| Static segments (`segment(...)` in a rule) within the bounds below | yes (the members are written into the rules) |
-| Static segments above a bound, dynamic (`lookup`, `snapshot`) or unresolved segments | no (served disabled, reason in metadata) |
-| Segment named only in a disabled rule | same as any other rule (a scheduled step can enable the rule) |
+| Feature | Works in-process | Reason or note |
+|---|---|---|
+| Boolean, string, number and object flags | yes | Served unchanged |
+| Targeting by query | yes | Served unchanged |
+| Default rule after targeting rules | yes | Same value; reason is `DEFAULT` in-process and `TARGETING_MATCH` on the relay |
+| Percentage, progressive and scheduled rollouts | yes | Same percentage buckets on 32-bit and 64-bit clients |
+| Experimentation windows | yes | Running, ended and pending windows match the relay |
+| Integers in the 32-bit range (`-2147483648` to `2147483647`), floats with a fraction, and numbers in object or array variations | yes | On a 32-bit client build, comparing a rule literal against a wide context attribute (such as `n gt 2147483647` with `n = 2147483648`) can still miss |
+| Integers outside the 32-bit range (variation value or rule literal) | no | `DISABLED`; `metadata.semaphore_in_process_refused` starts with `the flag holds an integer outside the 32-bit range (-2147483648 to 2147483647), which an in-process client built for 32 bits reads wrongly; evaluate it on the relay; the number is in: ...` |
+| Static and `snapshot` segments within bounds, on a keyed flag set | yes | Members are written into rules as `(attr in [...])`; snapshots follow refreshes |
+| Static or `snapshot` segments above a bound, or with ineligible members or rules | no | `DISABLED`; metadata starts with `the flag uses segments that an in-process provider cannot evaluate and that cannot be written into its rules: ...; evaluate it on the relay` |
+| Unserved `snapshot` segment (not loaded yet or ineligible) | no | `DISABLED`; metadata is the inline refusal above (when not loaded yet) or `the flag uses a snapshot segment, which an in-process provider cannot evaluate; evaluate it on the relay` |
+| `lookup` segments | no | `DISABLED`; metadata is `the flag uses a lookup segment, which needs remote evaluation (an in-process provider cannot ask the store); evaluate it on the relay` |
+| Unresolved segments | no | `DISABLED`; metadata is `the flag uses segments, which an in-process provider cannot evaluate; evaluate it on the relay` |
+| Segments in a public flag set (no API keys) | no | `DISABLED`; metadata is `the flag uses segments and is in a public flag set (a flag set without an API key): the segment members are never written into its rules; evaluate it on the relay` |
+| Segment named only in a disabled rule | same as an active rule | A scheduled step can enable the rule later |
 
-- A flag that uses only static or snapshot segments is served with the members written into its rules: each `segment("name")` term becomes a test of the same attribute against the list of ids, such as `targetingKey in ["alice","bob"]`. This covers the rules of the flag and of its scheduled steps. The in-process provider needs no store and no `segment` function, and answers as the relay does. With `server.inProcessEvaluation` on, the segment members of every inlined (static or snapshot) segment are sent only to the clients that hold the API key of that flag set. A flag set without API keys is public and never gets members inlined: its flags that use segments are served in the refused form below. Lookup segments are never sent: their members stay in the store. **Privacy:** every holder of a key of the flag set receives the member list of each eligible static or snapshot segment in the answer, and a client can ask for it at any time. Keep the flag set's key as private as the data of its segments, and leave `server.inProcessEvaluation` off if those members must not leave the relay (a flag set without keys is not affected: its members are never inlined, but it also cannot use in-process providers for flags with segments). The flag keeps `segments` (the names) and `requiresServerEvaluation: false`, and its tag follows the members, so a change of a member is a change of the flag. OFREP and the other evaluation endpoints are not affected.
-- A snapshot segment is written with the members that the relay holds now:
-  - When a refresh brings other members, the flag sets that use the segment are built again, the tag changes and the websocket change notice goes out, as for any change of a flag. A refresh with the same members changes nothing.
-  - With `server.inProcessEvaluation` on, `/readyz` also waits for the snapshot segments that the flags of the served flag sets need inlined: the relay is ready once each has completed its first pull and the flag sets are built with its members, so the first configuration answer after ready already carries them. It also holds with `segments.waitForStores: false`: that setting only skips the wait for the first dial of the segment stores, the snapshot segments are part of the flags when in-process evaluation is on. The wait ends at `startTimeout`, and does not apply to a segment whose store failed its first dial or whose flags are refused for another reason (a public flag set, a lookup segment). A connection with `startup: wait` fails the start at `startTimeout` as before, and one with `startup: skip` (the default) does not hold the relay. A flag set that is loaded later and uses a snapshot segment that is not loaded yet does not make a ready relay unready: readiness is about the start.
-  - Before the first pull the flag is served in its refused form, never with an empty segment. After a pull, a store that is down leaves the held members in place, as on the relay.
-  - A snapshot segment is not written when its `onError` is not `notMember`, when the relay normalizes its ids (`segments.resolver.default.normalize: trimLower`), or when a member is longer than `segments.resolver.maxIdBytes`.
-- The members are written only within bounds, which are the settings `maxInlinedSegmentSize` (default at most 1000 ids and 64 KiB of ids for each segment), `maxInlinedFlagBytes` (default at most 256 KiB written into the rules of one flag) and `maxInlinedFlagSetBytes` (default at most 8 MiB written into the rules of all the flags of one flag set), shown above. Past the last bound, the flags that come later in the order of their keys are served in the refused form.
-- A flag is served in the refused form below, not inlined, when a segment is above a bound; a member holds a quote, a backslash, a line break or another control character, or text that is not valid UTF-8; a member is spelled as a number (`42`, `42.5`, `1e3`: the relay and the query language read the numbers of a context differently); a segment test is on a nested attribute such as `user.id` (the relay reads the typed objects of a context through their JSON form, the query language reads maps only); the rule is a JSON Logic query; or the rewritten rule is over a limit of the query language. The reason in the metadata says which and never names a member. The refusal is always safe: the flag evaluates on the relay as before.
-- A flag that uses a lookup segment, a snapshot segment that cannot be written, or a segment that no source defines, or is in a public flag set, or is refused as above, is served disabled, without rules, with `metadata.semaphore_in_process_refused` set to the reason. The reason says what the flag needs: for a lookup segment, that it needs remote evaluation ("the flag uses a lookup segment, which needs remote evaluation (an in-process provider cannot ask the store); evaluate it on the relay"); for a snapshot segment, "the flag uses a snapshot segment, which an in-process provider cannot evaluate; evaluate it on the relay"; for a static set that cannot be written into the rules, "the flag uses segments that an in-process provider cannot evaluate and that cannot be written into its rules: the cause; evaluate it on the relay". The application gets its code default with the reason `DISABLED`. Every other flag of the flag set is served as usual.
-- A flag that holds an integer outside the 32-bit range is served disabled in the same way, and the reason names where the number is, not the number (for example `the flag holds an integer outside the 32-bit range (-2147483648 to 2147483647), which an in-process client built for 32 bits reads wrongly; evaluate it on the relay; the number is in: variation "big"`; a query says `rule 0` or `the default rule` in its place). The in-process module is built for a 32-bit target: it reads an integer variation above 2147483647 or below -2147483648 wrongly (2147483648 becomes -2147483648), and a comparison with such a number in a query can miss. The route cannot tell the width of the client, so it refuses the flag for every in-process client. The check covers the value of every variation, the numbers in the queries of the rules, the default rule and the scheduled steps (`gt`, `ge`, `lt`, `le`, `eq`, `ne`, `in`; the digits of an attribute name such as `sku-3000000000`, and the parts of a version literal such as `1.2.3000000000`, are no numbers: every client reads a version part as a 64-bit number), and happens when the flags are loaded. A number with a fraction is read the same on both sides and is served. A number with no fraction (`1.5e10`, `15000000000.0` and `1e10` alike) cannot be told from an integer in the answer, so it counts as one. A number inside an object or an array variation does not count: every client reads it as a float, and the integration tests check it on a 32-bit build. The change notices of the websocket stream show such a flag in the same refused form as this route. The flag evaluates as before over OFREP and the other endpoints.
-- A refused flag keeps `segments` (the names) and `requiresServerEvaluation` (`true` when a segment is dynamic or unresolved, or the flag set is public), which say why.
-- The relay logs one warning for each applied load with the number of such flags in the flag sets that load rebuilt. OFREP and the other evaluation endpoints are not affected: the flag evaluates there as before.
-- With `server.inProcessEvaluation` on, the websocket change notice carries the flag definitions. A flag whose rules name a segment has the same form there as on the configuration route: the members written into the rules, or, for a flag that cannot be inlined, the refused form (disabled, without rules, with the reason in `metadata.semaphore_in_process_refused`), on both sides of an update; the other flags keep their full body. A flag that gains or loses a segment rule is an update.
-- Evaluate flags that use dynamic segments, or static segments above a bound, with a remote provider.
+- **Segment inlining:** static and `snapshot` segments are rewritten into the rules sent to in-process providers.
+  - Each `segment("name")` term becomes a list check on the same attribute, such as `targetingKey in ["alice","bob"]`.
+  - Scheduled steps are rewritten too, so the provider needs no store and no `segment` function.
+  - Inlined flags keep `segments` and `requiresServerEvaluation: false`; their tag follows the members.
+  - **Privacy:** every holder of the flag set's API key receives the members of every inlined static or snapshot segment.
+  - Public flag sets (no API keys) never get members inlined, and `lookup` segments are never sent.
+  - Leave `server.inProcessEvaluation` off if segment members must not leave the relay.
+- **Snapshot segments:** a snapshot is written with the members the relay holds now.
+  - A refresh with new members rebuilds the flag sets, updates the ETag, and sends a WebSocket change notice.
+  - A refresh with the same members changes nothing.
+  - Before the first pull, the flag is refused rather than served with an empty segment.
+  - After a pull, a failing store keeps the held members in place, matching the relay.
+  - On start, `/readyz` waits for needed snapshot pulls up to `startTimeout`, even with `segments.waitForStores: false`.
+  - That wait skips stores that failed their first dial and flags refused for another reason (public set, lookup segment).
+  - Connections with `startup: wait` fail the start at `startTimeout`; `startup: skip` (the default) does not hold the relay.
+  - A flag set loaded after the relay is ready does not make `/readyz` unready again.
+  - A snapshot is not inlined when `onError` is not `notMember`, `segments.resolver.default.normalize` is `trimLower`, or a member exceeds `segments.resolver.maxIdBytes`.
+- **Inlining bounds:** members are written only within the configured limits.
+  - `maxInlinedSegmentSize`: defaults `1000` ids and `64KiB` of ids per segment.
+  - `maxInlinedFlagBytes`: default `256KiB` written into the rules of one flag.
+  - `maxInlinedFlagSetBytes`: default `8MiB` written across one flag set; later flags in key order are refused.
+- **Ineligible members and rules:** a flag is refused instead of inlined when any check fails.
+  - A member contains a quote, backslash, control character, or invalid UTF-8.
+  - A member is spelled as a number (`42`, `42.5`, `1e3`), because the relay and query language read numbers differently.
+  - A segment test targets a nested attribute (such as `user.id`), because the query language reads maps only.
+  - The rule uses JSON Logic, or the rewritten rule exceeds query-language limits.
+  - The refusal reason says why and never names a member.
+- **32-bit number boundary:** the route refuses integers outside `-2147483648` to `2147483647`.
+  - Why: 32-bit in-process builds (including the WebAssembly module) wrap integer variations (`2147483648` becomes `-2147483648`) and can miss comparisons.
+  - Even for a 32-bit literal, a 32-bit build can miss a comparison against a wide context attribute (for example `n gt 2147483647` with `n = 2147483648`).
+  - Because the route cannot tell the client's width, it refuses affected flags for every in-process client.
+  - The check runs at load time over variations, rules, the default rule, and scheduled steps (`gt`, `ge`, `lt`, `le`, `eq`, `ne`, `in`).
+  - It names where the number sits (for example `variation "big"`, `rule 0`, or `the default rule`), never the number itself.
+  - Digits in attribute names (`sku-3000000000`) and version literals (`1.2.3000000000`) are ignored.
+  - Fractional floats are served; whole-number floats (`1.5e10`, `15000000000.0`, `1e10`) count as integers because the wire form cannot tell them apart.
+  - Numbers inside object or array variations are served because every client reads them as floats.
+- **Refused flag shape and updates:** refusals apply per flag and leave other flags usable.
+  - Refused flags are served with `disable: true`, no rules, and `metadata.semaphore_in_process_refused` set to the reason.
+  - They keep `segments` and `requiresServerEvaluation` (`true` for uninlined dynamic segments, unresolved segments, or public sets).
+  - The application receives its code default with the reason `DISABLED`.
+  - The relay logs one warning per applied load with the count of refused flags in the reloaded flag sets.
+  - With `server.inProcessEvaluation` on, WebSocket change notices carry the same inlined or refused form on both sides of an update.
+  - A flag that gains or loses a segment rule is reported as an update.
+  - OFREP and the other remote evaluation endpoints are unaffected; evaluate refused flags there.
 
 An evaluation body is at most 64 KiB by default (`server.evaluation.maxBodySize`). A larger body gets `413` on the relay proxy API and `400` on OFREP.
 
