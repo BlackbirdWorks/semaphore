@@ -19,6 +19,12 @@ import (
 
 // The members of the rows, as constants (the same text is used in many rows).
 const (
+	inlFrac      = "42.5"
+	inlFracZero  = "42.0"
+	inlCapE      = "1E3"
+	inlExpThree  = "1e3"
+	inlHuge      = "123456789012345678901234567890"
+	inlNested    = "nested attribute"
 	inlSayHi     = "say hi"
 	inlUnicode   = "ünï ☃"
 	inlLineFeed  = "a\nb"
@@ -162,7 +168,7 @@ func TestInlinableMember_Table(t *testing.T) {
 		member string
 		want   bool
 	}{
-		"plain":           {"alice", true},
+		"plain":           {keyAlice, true},
 		"space":           {inlSayHi, true},
 		"unicode":         {inlUnicode, true},
 		"emoji":           {"a😀b", true},
@@ -180,14 +186,14 @@ func TestInlinableMember_Table(t *testing.T) {
 		"whole number":    {"42", false},
 		"negative number": {"-5", false},
 		"zero":            {"0", false},
-		"huge number":     {"123456789012345678901234567890", false},
+		"huge number":     {inlHuge, false},
 		"leading zero":    {"007", true},
 		"plus":            {"+5", true},
 		"exponent":        {inlExp, false},
-		"fraction":        {"42.5", false},
-		"fraction zero":   {"42.0", false},
+		"fraction":        {inlFrac, false},
+		"fraction zero":   {inlFracZero, false},
 		"minus zero":      {"-0", false},
-		"capital E":       {"1E3", false},
+		"capital E":       {inlCapE, false},
 		"dot only":        {"1.", true},
 		"bare exponent":   {"1e", true},
 		"sign only":       {"-", true},
@@ -262,7 +268,7 @@ func FuzzInlineSegmentMember(f *testing.F) {
 	for _, seed := range []string{
 		inlLineFeed, "ab", inlSpaced, "\n", "1\n", "42", "007", "-0", "a\rb", "a\tb", "a\x00b", "a\u0085b", "a b", "a b",
 		"\ufeff", `a"b`, inlBackslash, inlBadUTF8, inlBracket, "a,b", "or", "in", "//", "/*", "--", "#", "(", ")",
-		inlUnicode, "1e3",
+		inlUnicode, inlExpThree,
 		"1.2.3", "2024-01-02", "0x2a", "+5", "x]",
 	} {
 		f.Add(seed)

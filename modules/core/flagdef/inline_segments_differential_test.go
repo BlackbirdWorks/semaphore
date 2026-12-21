@@ -15,26 +15,26 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// textStringer is a type with a String method that is no number: the relay reads it as no identifier.
+// textStringer is a type with a String method that is no number: the query language reads it as its text.
 type textStringer string
-
-func (s textStringer) String() string { return string(s) }
 
 // panickingID has a String method that panics: the relay and the query language both read it as no member.
 type panickingID struct{}
-
-func (panickingID) String() string { panic("no text") }
 
 // typedUser is a typed parent object of a nested attribute: the relay reads its JSON form.
 type typedUser struct {
 	ID string `json:"id"`
 }
 
+func (s textStringer) String() string { return string(s) }
+
+func (panickingID) String() string { panic("no text") }
+
 // differentialValues holds an attribute value of every type that a context can hold, with the spellings that the
 // member lists below can collide with.
 func differentialValues() map[string]any {
 	values := map[string]any{
-		"string 42": "42", "string 42.5": "42.5", "string 42.0": "42.0", "string 1e3": "1e3", "string 1E3": "1E3",
+		"string 42": "42", "string 42.5": inlFrac, "string 42.0": inlFracZero, "string 1e3": inlExpThree, "string 1E3": inlCapE,
 		"string true": "true", "string TRUE": "TRUE", "string x": "x", "string X": "X", "string x padded": " x ",
 		"string x tab padded": "\tx\t", "string empty": "", "string é NFC": "é", "string é NFD": "é",
 		"string unicode": "ünï ☃", "string UNICODE": "ÜNÏ ☃", "string time": "2020-01-01 00:00:00 +0000 UTC",
@@ -46,13 +46,13 @@ func differentialValues() map[string]any {
 		"float32 42": float32(42), "float64 42": float64(42), "float64 42.5": 42.5, "float32 42.5": float32(42.5),
 		"float64 1e3": 1e3, "float64 1e21": 1e21, "float64 2^53": float64(1 << 53), "float64 -0": math.Copysign(0, -1),
 		"float64 NaN": math.NaN(), "float64 +Inf": math.Inf(1),
-		"number 42": jsonkit.Number("42"), "number 42.5": jsonkit.Number("42.5"), "number 42.0": jsonkit.Number("42.0"),
-		"number 1e3": jsonkit.Number("1e3"), "number 1E3": jsonkit.Number("1E3"), "number -0": jsonkit.Number("-0"),
+		"number 42": jsonkit.Number("42"), "number 42.5": jsonkit.Number(inlFrac), "number 42.0": jsonkit.Number(inlFracZero),
+		"number 1e3": jsonkit.Number(inlExpThree), "number 1E3": jsonkit.Number(inlCapE), "number -0": jsonkit.Number("-0"),
 		"number 0.0": jsonkit.Number("0.0"), "number 1.5e1": jsonkit.Number("1.5e1"),
-		"number large": jsonkit.Number("123456789012345678901234567890"),
-		"bool true":    true, "bool false": false, "nil": nil,
-		"list": []any{"x"}, "string list": []string{"x"}, "object": map[string]any{"id": "x"}, "bytes": []byte("x"),
-		"stringer x": textStringer("x"), "stringer 42.5": textStringer("42.5"), "stringer 42": textStringer("42"),
+		"number large": jsonkit.Number(inlHuge),
+		"bool true":    true, "bool false": false, "absent": nil,
+		"any list": []any{"x"}, "string list": []string{"x"}, "map object": map[string]any{"id": "x"}, "bytes": []byte("x"),
+		"stringer x": textStringer("x"), "stringer 42.5": textStringer(inlFrac), "stringer 42": textStringer("42"),
 		"time":     time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
 		"duration": 42 * time.Nanosecond,
 	}
@@ -62,15 +62,15 @@ func differentialValues() map[string]any {
 
 func differentialMembers() []string {
 	return []string{
-		"42", "42.5", "42.0", "1e3", "1E3", "true", "TRUE", "x", "X", " x ", "é", "ünï ☃", "-0", "0.0", "1.5e1",
-		"2020-01-01 00:00:00 +0000 UTC", "42ns", "x y", "abc", "0", "-5", "1000", "123456789012345678901234567890",
+		"42", inlFrac, inlFracZero, inlExpThree, inlCapE, "true", "TRUE", "x", "X", " x ", "é", "ünï ☃", "-0", "0.0", "1.5e1",
+		"2020-01-01 00:00:00 +0000 UTC", "42ns", "x y", inlABC, "0", "-5", "1000", inlHuge,
 	}
 }
 
 // An in-process client and the relay answer the same: for every attribute type and every member, the flag with the
 // segment (relay) and the inlined flag (the rewritten rule through the rule engine) give the same variant, or the flag
-// is refused as a whole and the client never gets it. A String method that panics is tried in the plain test only: under
-// "not" the query language drops the whole rule where the relay drops the one term.
+// is refused as a whole and the client never gets it. A String method that panics is tried in the plain test only:
+// under "not" the query language drops the whole rule where the relay drops the one term.
 func TestInternalFlag_InlineSegments_DifferentialAttributeTypes(t *testing.T) {
 	t.Parallel()
 
@@ -87,7 +87,8 @@ func TestInternalFlag_InlineSegments_DifferentialAttributeTypes(t *testing.T) {
 				require.NoError(t, original.IsValid(svc))
 
 				catalog, err := segment.NewCatalogWithSets(
-					map[string]*segment.MemberSet{"s": segment.NewMemberSet([]string{member})}, segment.Definition{Name: "s"},
+					map[string]*segment.MemberSet{"s": segment.NewMemberSet([]string{member})},
+					segment.Definition{Name: "s"},
 				)
 				require.NoError(t, err)
 
@@ -134,11 +135,11 @@ func TestInternalFlag_InlineSegments_DifferentialTypedParent(t *testing.T) {
 	t.Parallel()
 
 	parents := map[string]any{
-		"map any": map[string]any{"id": "alice"}, "map string": map[string]string{"id": "alice"},
-		"struct": typedUser{ID: "alice"}, "struct pointer": &typedUser{ID: "alice"}, "string": "alice", "nil": nil,
+		"map any": map[string]any{"id": keyAlice}, "map string": map[string]string{"id": keyAlice},
+		"struct": typedUser{ID: keyAlice}, "struct pointer": &typedUser{ID: keyAlice}, "text": keyAlice, "absent": nil,
 	}
 
-	for _, member := range []string{"alice", "bob", "x y"} {
+	for _, member := range []string{keyAlice, "bob", "x y"} {
 		for _, query := range []string{`user.id in segment("s")`, `not (user.id in segment("s"))`} {
 			t.Run(member+"/"+query, func(t *testing.T) {
 				t.Parallel()

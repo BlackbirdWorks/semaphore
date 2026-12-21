@@ -213,15 +213,15 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 			wantErr:  flagdef.ErrInlineBudget,
 			wantMsg:  "more than 13 bytes of ids",
 		},
-		"nested attribute": {
+		inlNested: {
 			flag:    onOffFlag(queryRule("r", `user.id in segment("beta")`)),
 			lookup:  lookupInline,
 			wantErr: flagdef.ErrNotInlinable,
-			wantMsg: "nested attribute",
+			wantMsg: inlNested,
 		},
 		"fraction": {
 			flag:    onOffFlag(queryRule("r", `uid in segment("beta")`)),
-			lookup:  func(string) ([]string, error) { return []string{"42.5"}, nil },
+			lookup:  func(string) ([]string, error) { return []string{inlFrac}, nil },
 			wantErr: flagdef.ErrNotInlinable,
 		},
 		"json logic": {

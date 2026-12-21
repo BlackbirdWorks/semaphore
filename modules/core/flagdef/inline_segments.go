@@ -15,6 +15,12 @@ import (
 const InlineRefusalPrefix = "the flag uses segments that an in-process provider cannot evaluate and that cannot " +
 	"be written into its rules: "
 
+// wrapBytes is what the parser adds around each replacement: the two parentheses that keep it in its place.
+const wrapBytes = len("()")
+
+// maxExponentSign is the longest text between the "e" and the digits of an exponent: one sign.
+const maxExponentSign = 1
+
 // firstGraphicAbove is the first rune above the C1 controls (U+0080 to U+009F).
 const firstGraphicAbove = 0xA0
 
@@ -38,9 +44,6 @@ type MemberListLookup func(name string) (*MemberList, error)
 type inlineBudget struct {
 	left, limit int
 }
-
-// wrapBytes is what the parser adds around each replacement: the two parentheses that keep it in its place.
-const wrapBytes = len("()")
 
 // MemberList is the text of the members of one segment, ready to be written into rules: sorted, quoted and joined once,
 // shared by every rule of every flag that uses the segment. It is immutable.
@@ -108,7 +111,8 @@ func emptyMembership(attribute string) string {
 //
 // A flag is refused (the error wraps [ErrNotInlinable]) when it could be answered differently in process than on the
 // relay: a JSON Logic query that uses a segment, a member that the query language cannot carry as it is (see
-// [InlinableMember]), a segment of a nested attribute ("user.id"), a member that is spelled as a number (see [InlinableMember]), a rewritten rule that does not
+// [InlinableMember]), a segment of a nested attribute ("user.id"), a member that is spelled as a number (see
+// [InlinableMember]), a rewritten rule that does not
 // pass the limits of the query language, or more than maxBytes bytes written into the rules of the flag. A refusal is
 // always safe, a wrong value is not. The flag it is called on is not changed, and the copy shares what it does not
 // rewrite.
@@ -193,23 +197,7 @@ func inlineRules(rules []Rule, members MemberListLookup, budget *inlineBudget) (
 		}
 
 		query, err := parser.InlineSegments(*rule.Query, func(name, attribute string) (string, error) {
-			if strings.Contains(attribute, ".") {
-				return "", fmt.Errorf("%w: a segment of a nested attribute (the relay reads the parent object of a "+
-					"typed context through its JSON form, a rule of the query language reads a map only)", ErrNotInlinable)
-			}
-
-			list, lookupErr := members(name)
-			if lookupErr != nil {
-				return "", lookupErr
-			}
-
-			// the bytes are taken before the text is made: a flag over its bound costs nothing more
-			takeErr := budget.take(list.size(attribute))
-			if takeErr != nil {
-				return "", takeErr
-			}
-
-			return list.query(attribute), nil
+			return inlineTerm(name, attribute, members, budget)
 		})
 		if err != nil {
 			return nil, fmt.Errorf("rewriting the rule: %w", err)
@@ -232,6 +220,27 @@ func inlineRules(rules []Rule, members MemberListLookup, budget *inlineBudget) (
 	}
 
 	return out, nil
+}
+
+// inlineTerm is the text that replaces one segment term: the membership test of the attribute against the list.
+func inlineTerm(name, attribute string, members MemberListLookup, budget *inlineBudget) (string, error) {
+	if strings.Contains(attribute, ".") {
+		return "", fmt.Errorf("%w: a segment of a nested attribute (the relay reads the parent object of a typed "+
+			"context through its JSON form, a rule of the query language reads a map only)", ErrNotInlinable)
+	}
+
+	list, err := members(name)
+	if err != nil {
+		return "", err
+	}
+
+	// the bytes are taken before the text is made: a flag over its bound costs nothing more
+	err = budget.take(list.size(attribute))
+	if err != nil {
+		return "", err
+	}
+
+	return list.query(attribute), nil
 }
 
 // InlinableMember tells whether a segment member can be written into a rule so that an in-process evaluator answers
@@ -304,9 +313,9 @@ func isNumberText(id string) bool {
 		rest = trimmed
 	}
 
-	if len(rest) > 0 && (rest[0] == 'e' || rest[0] == 'E') {
+	if rest != "" && (rest[0] == 'e' || rest[0] == 'E') {
 		exponent := strings.TrimPrefix(strings.TrimPrefix(rest[1:], "+"), "-")
-		if len(rest)-len(exponent) > 2 {
+		if len(rest[1:])-len(exponent) > maxExponentSign {
 			return false
 		}
 
