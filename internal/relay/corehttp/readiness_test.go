@@ -1159,11 +1159,10 @@ func TestReadiness_WaitsForTheSnapshotSegments(t *testing.T) {
 
 	tests := []struct {
 		name     string
+		wantBody string
 		awaited  int
 		wantCode int
-		wantBody string
-		// later is the number awaited after the first answer.
-		later int
+		later    int
 	}{
 		{name: "a segment waits", awaited: 2, wantCode: http.StatusServiceUnavailable,
 			wantBody: `{"ready":false,"reason":"waiting-for-snapshot-segments"}`},

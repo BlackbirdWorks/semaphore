@@ -15,14 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-var errStoreDown = errors.New("the store is down")
-
-// downKind is a kind of segment store whose dial always fails.
-type downKind struct{ memoryKind }
-
-func (downKind) Plan(_ *bootstrap.Connection, _ *segmentstore.Env) segmentstore.Plan {
-	return segmentstore.Plan{Dial: func(context.Context) (segmentstore.Handle, error) { return nil, errStoreDown }}
-}
+var errAwaitDown = errors.New("the store is down")
 
 // awaitRow is one start of a relay with a snapshot segment that a flag uses.
 type awaitRow struct {
@@ -31,6 +24,13 @@ type awaitRow struct {
 	inProcess, public, down bool
 	// want is the number of snapshot segments the readiness waits for while the store holds the first pull back.
 	want int
+}
+
+// downKind is a kind of segment store whose dial always fails.
+type downKind struct{ memoryKind }
+
+func (downKind) Plan(_ *bootstrap.Connection, _ *segmentstore.Env) segmentstore.Plan {
+	return segmentstore.Plan{Dial: func(context.Context) (segmentstore.Handle, error) { return nil, errAwaitDown }}
 }
 
 // The readiness of a relay waits, with in-process evaluation on, for the snapshot segments that its inlined flags use:

@@ -117,7 +117,7 @@ func (c *Core) awaitedSnapshots(served *flagruntime.Runtime, stores []segmentsto
 
 	var total int
 
-	for _, conn := range c.rawAwaited(served) {
+	for _, conn := range rawAwaited(served) {
 		// a connection whose first dial failed is not waited for: a connection that says startup: wait fails the start
 		// by itself, and the others serve the flag from the relay until the snapshot arrives
 		if i := slices.IndexFunc(stores, func(s segmentstore.ConnectionState) bool { return s.Name == conn }); i >= 0 &&
@@ -133,7 +133,7 @@ func (c *Core) awaitedSnapshots(served *flagruntime.Runtime, stores []segmentsto
 
 // rawAwaited is the connection of each snapshot segment that a served flag set waits for, one entry for each segment
 // of each flag set.
-func (c *Core) rawAwaited(served *flagruntime.Runtime) []string {
+func rawAwaited(served *flagruntime.Runtime) []string {
 	var out []string
 
 	for _, set := range served.FlagSets {

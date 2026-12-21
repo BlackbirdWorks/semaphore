@@ -486,7 +486,7 @@ func (c *Core) logAwaitedSnapshots(ctx context.Context, runtime *flagruntime.Run
 		return
 	}
 
-	count := len(c.rawAwaited(runtime))
+	count := len(rawAwaited(runtime))
 	if count == 0 || !c.awaitLogged.CompareAndSwap(false, true) {
 		return
 	}

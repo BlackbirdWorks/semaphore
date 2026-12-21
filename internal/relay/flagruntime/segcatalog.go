@@ -19,6 +19,9 @@ import (
 // MaxUnresolvedNames bounds the unresolved names that /info and the log list.
 const MaxUnresolvedNames = 5
 
+// snapshotNotLoaded is the reason of a snapshot segment that has not completed its first pull.
+const snapshotNotLoaded = "the segment is not loaded yet"
+
 // PublicSetRefusal is the reason of a flag, served to in-process clients, that uses segments in a flag set without an
 // API key: the members of a segment go only to the holders of the key of the flag set, and a public flag set has none.
 const PublicSetRefusal = "the flag uses segments and is in a public flag set (a flag set without an API key): the " +
@@ -78,17 +81,20 @@ type SegmentCounts struct {
 // segUse is what the rules of one flag use of the segments: the names, sorted, whether one is dynamic (its members are
 // in a store) and whether one cannot be resolved by the flag set (no source defines it).
 type segUse struct {
-	// wide is the reason that the flag holds an integer outside the 32-bit range (see
-	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is made once, when the flag set is
-	// built; a flag that uses no segment and holds no such number has no entry.
-	wide string
 	// inlined is the flag with the members of its segments written in its rules, for an in-process client: set when
 	// every segment it uses is static and within the bounds. refusal is the reason of the refused form of a flag that
 	// uses segments and is not inlined.
-	inlined    *flagdef.InternalFlag
-	refusal    string
-	names      []string
-	missing    []string
+	inlined *flagdef.InternalFlag
+	// wide is the reason that the flag holds an integer outside the 32-bit range (see
+	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is made once, when the flag set is
+	// built; a flag that uses no segment and holds no such number has no entry.
+	wide    string
+	refusal string
+	names   []string
+	missing []string
+	// awaits are the snapshot segments of the flag that have not completed their first pull, for a flag that would be
+	// written into the rules of an in-process client once they have: no other reason refuses it. Empty for any other.
+	awaits     []string
 	dynamic    bool
 	unresolved bool
 	// lookup is true when one dynamic segment is in lookup mode: its members are never in the relay. unserved is true
@@ -98,9 +104,6 @@ type segUse struct {
 	// its flags, so a client that evaluates them in process cannot, and the relay evaluates them.
 	public bool
 	kind   flagdef.SegmentKind
-	// awaits are the snapshot segments of the flag that have not completed their first pull, for a flag that would be
-	// written into the rules of an in-process client once they have: no other reason refuses it. Empty for any other.
-	awaits []string
 }
 
 // inlineBuild is what the inlining of the flags of one flag set shares: the bounds, whether the flag set is public, and
@@ -315,9 +318,6 @@ func (s *SetSegments) captureSnapshots(
 		}
 	}
 }
-
-// snapshotNotLoaded is the reason of a snapshot segment that has not completed its first pull.
-const snapshotNotLoaded = "the segment is not loaded yet"
 
 // snapshotWhy is the reason that a snapshot segment cannot be written into the rules whatever it holds, empty for one
 // that can: its failure policy answers something else than not a member, the relay normalizes its ids, or it holds no
