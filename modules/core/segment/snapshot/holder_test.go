@@ -746,12 +746,10 @@ func TestHolder_Held_IdenticalRefreshKeepsTheSet(t *testing.T) {
 		name        string
 		unversioned bool
 		missing     bool
-		samePulls   int
-		wantSame    bool
 	}{
-		{name: "same members, new version token", samePulls: 3, wantSame: true},
-		{name: "store without versions", unversioned: true, samePulls: 3, wantSame: true},
-		{name: "segment missing, polled repeatedly", missing: true, samePulls: 3, wantSame: true},
+		{name: "same members, new version token"},
+		{name: "store without versions", unversioned: true},
+		{name: "segment missing, polled repeatedly", missing: true},
 	}
 
 	for _, tt := range tests {
@@ -778,7 +776,7 @@ func TestHolder_Held_IdenticalRefreshKeepsTheSet(t *testing.T) {
 			first, _ := holder.Held()
 			require.NotNil(t, first)
 
-			for range tt.samePulls {
+			for range 3 {
 				if !tt.missing {
 					inner.Set(segAlpha, []string{"b", "a"})
 				}

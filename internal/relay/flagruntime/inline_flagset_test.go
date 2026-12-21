@@ -226,7 +226,8 @@ func TestEngine_SnapshotChanged_MissingSegmentStoresOnce(t *testing.T) {
 	stored := harness.holder.Load().Snapshot
 
 	for step := 2; step < 8; step++ {
-		_ = harness.holder.Load().FlagSets["a"].Segments.View.RefreshVersions(t.Context(), time.Unix(int64(step)*100, 0))
+		view := harness.holder.Load().FlagSets["a"].Segments.View
+		_ = view.RefreshVersions(t.Context(), time.Unix(int64(step)*100, 0))
 
 		harness.eng.SnapshotChanged()
 	}

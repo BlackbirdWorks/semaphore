@@ -140,7 +140,9 @@ type stage struct {
 	segByOrigin map[uint64]*segState
 	// stamps are the modification times that the store reported, by object name: the date of a flag set is the newest
 	// of the objects it is made of, so it is the same on every replica.
-	stamps  map[string]time.Time
+	stamps map[string]time.Time
+	// frags are the lists of members that this build made for the rules: one for each member set.
+	frags   memberFragments
 	built   *Built
 	indexed *flagspec.Document
 	changed []string // names of objects (any kind) whose state changed or that were removed
@@ -150,8 +152,6 @@ type stage struct {
 	cloneO  bool
 	cloneD  bool
 	cloneS  bool
-	// frags are the lists of members that this build made for the rules: one for each member set.
-	frags   memberFragments
 	segGood bool // a segments object became resolvable or stopped being so
 	docsChg bool
 }

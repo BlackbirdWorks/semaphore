@@ -42,11 +42,40 @@ func applyRules(root *jsonschema.Schema) {
 		applyRulesOf(root, typ, seen)
 	}
 
+	describeInProcessBounds(root)
+
 	// the tag stays short: the default of the lowest TLS version is set here
 	for _, name := range []string{"HTTPTLS", "MongoDBTLS", "TLS"} {
 		if prop, ok := root.Definitions[name].Properties.Get("minVersion"); ok {
 			prop.Default = TLSVersion12
 		}
+	}
+}
+
+// describeInProcessBounds sets the description of the bounds of server.inProcessEvaluation and the range of
+// the ids of a segment; the tags of these fields stay short.
+func describeInProcessBounds(root *jsonschema.Schema) {
+	describe := func(def, name, text string) *jsonschema.Schema {
+		prop, _ := root.Definitions[def].Properties.Get(name)
+		if prop != nil {
+			prop.Description = text
+		}
+
+		return prop
+	}
+
+	describe(inProcessObjectDef, "maxInlinedFlagBytes",
+		"The most bytes that the segments of one flag write into its rules. From one byte up to 4MiB; default 256KiB.")
+	describe(inProcessObjectDef, "maxInlinedFlagSetBytes",
+		"The most bytes that the segments of all the flags of one flag set write into their rules. "+
+			"From one byte up to 64MiB; default 8MiB.")
+	describe("SegmentSize", "bytes",
+		"The most bytes of the ids of one segment. From one byte up to 1MiB; default 64KiB.")
+
+	if ids := describe("SegmentSize", "ids", ""); ids != nil {
+		ids.Description = ""
+		setText(&ids.Minimum, "1")
+		setText(&ids.Maximum, strconv.Itoa(MaxInlinedSegmentIDsCeiling))
 	}
 }
 

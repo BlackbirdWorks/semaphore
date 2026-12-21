@@ -19,6 +19,11 @@ import (
 // MaxUnresolvedNames bounds the unresolved names that /info and the log list.
 const MaxUnresolvedNames = 5
 
+// PublicSetRefusal is the reason of a flag, served to in-process clients, that uses segments in a flag set without an
+// API key: the members of a segment go only to the holders of the key of the flag set, and a public flag set has none.
+const PublicSetRefusal = "the flag uses segments and is in a public flag set (a flag set without an API key): the " +
+	"segment members are never written into its rules; evaluate it on the relay"
+
 // SetSegments is what the rules of a flag set can use as segments: the catalog of the generation, with the members
 // of the static segments in memory. It is built when the flag set is built and never changed; an unchanged flag set
 // keeps the same one, and the member sets are shared with the segments objects that hold them.
@@ -92,6 +97,27 @@ type segUse struct {
 	public bool
 	kind   flagdef.SegmentKind
 }
+
+// inlineBuild is what the inlining of the flags of one flag set shares: the bounds, whether the flag set is public, and
+// the lists of members that the build has made.
+type inlineBuild struct {
+	frags  *memberFragments
+	limits InlineLimits
+	public bool
+}
+
+// memberFragment is a member set written once for the rules: the list of its members and what the bounds ask of it.
+type memberFragment struct {
+	list *flagdef.MemberList
+	err  error
+	// size is the bytes of the ids, longest the longest id.
+	size, longest int
+}
+
+// memberFragments are the lists of the member sets of one build. A set is sorted and written once, however many flags
+// of however many flag sets use it, so the work of a build is proportional to the members of the segments, not to the
+// flags that use them. It is made for a build and dropped with it.
+type memberFragments map[*segment.MemberSet]*memberFragment
 
 // unresolvedSegments returns the sorted, distinct segment names that the flags use and the flag set cannot resolve.
 func unresolvedSegments(uses map[string]segUse) []string {
@@ -447,11 +473,6 @@ func (use *segUse) classify(segments *SetSegments) {
 	}
 }
 
-// PublicSetRefusal is the reason of a flag, served to in-process clients, that uses segments in a flag set without an
-// API key: the members of a segment go only to the holders of the key of the flag set, and a public flag set has none.
-const PublicSetRefusal = "the flag uses segments and is in a public flag set (a flag set without an API key): the " +
-	"segment members are never written into its rules; evaluate it on the relay"
-
 // flagUses is, for each flag that uses segments, the segments it uses. A client cannot hold the answer of a flag that
 // uses a dynamic segment (its members live in a store), nor of one that uses a name that the flag set cannot resolve,
 // nor of one in a public flag set. Flags that use no segment have none. The flags are taken in the order of their keys,
@@ -659,27 +680,6 @@ func dynamicTerms(
 
 	return out
 }
-
-// inlineBuild is what the inlining of the flags of one flag set shares: the bounds, whether the flag set is public, and
-// the lists of members that the build has made.
-type inlineBuild struct {
-	frags  *memberFragments
-	limits InlineLimits
-	public bool
-}
-
-// memberFragment is a member set written once for the rules: the list of its members and what the bounds ask of it.
-type memberFragment struct {
-	list *flagdef.MemberList
-	err  error
-	// size is the bytes of the ids, longest the longest id.
-	size, longest int
-}
-
-// memberFragments are the lists of the member sets of one build. A set is sorted and written once, however many flags
-// of however many flag sets use it, so the work of a build is proportional to the members of the segments, not to the
-// flags that use them. It is made for a build and dropped with it.
-type memberFragments map[*segment.MemberSet]*memberFragment
 
 func (fragments *memberFragments) of(set *segment.MemberSet) *memberFragment {
 	if *fragments == nil {

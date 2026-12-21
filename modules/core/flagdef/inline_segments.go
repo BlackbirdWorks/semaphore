@@ -22,13 +22,22 @@ const firstGraphicAbove = 0xA0
 // being handed to an in-process client with the members of its segments written in the rules.
 var ErrNotInlinable = errors.New("a segment cannot be written into the rules")
 
+// ErrInlineBudget is wrapped (with [ErrNotInlinable]) by the error of a flag whose segments would take more bytes
+// in its rules than the bytes it was given.
+var ErrInlineBudget = errors.New("the members would take more bytes than the flag may hold")
+
 // MemberLookup gives the members of a segment to write into a rule: the ids, or an error (wrapping [ErrNotInlinable])
 // that says why the segment cannot be inlined.
 type MemberLookup func(name string) ([]string, error)
 
-// ErrInlineBudget is wrapped (with [ErrNotInlinable]) by the error of a flag whose segments would take more bytes in its
-// rules than the bytes it was given.
-var ErrInlineBudget = errors.New("the members would take more bytes than the flag may hold")
+// MemberListLookup gives the list of members of a segment, or an error (wrapping [ErrNotInlinable]) that says why the
+// segment cannot be inlined.
+type MemberListLookup func(name string) (*MemberList, error)
+
+// inlineBudget counts the bytes written into the rules of one flag.
+type inlineBudget struct {
+	left, limit int
+}
 
 // MemberList is the text of the members of one segment, ready to be written into rules: sorted, quoted and joined once,
 // shared by every rule of every flag that uses the segment. It is immutable.
@@ -38,8 +47,8 @@ type MemberList struct {
 }
 
 // NewMemberList writes the ids as the list of a membership test: sorted, in the quoted form of the query language. The
-// empty id is skipped (the relay never reads an empty attribute as an identifier). An id that cannot be written as it is
-// refuses the list (the error wraps [ErrNotInlinable]). The slice is not changed.
+// empty id is skipped (the relay never reads an empty attribute as an identifier). An id that cannot be written as
+// it is refuses the list (the error wraps [ErrNotInlinable]). The slice is not changed.
 func NewMemberList(ids []string) (*MemberList, error) {
 	sorted := slices.Clone(ids)
 	slices.Sort(sorted)
@@ -87,15 +96,6 @@ func (l *MemberList) query(attribute string) string {
 
 func emptyMembership(attribute string) string {
 	return attribute + " pr and not (" + attribute + " pr)"
-}
-
-// MemberListLookup gives the list of members of a segment, or an error (wrapping [ErrNotInlinable]) that says why the
-// segment cannot be inlined.
-type MemberListLookup func(name string) (*MemberList, error)
-
-// inlineBudget counts the bytes written into the rules of one flag.
-type inlineBudget struct {
-	left, limit int
 }
 
 // InlineSegments returns the flag with every segment("name") term of its rules (and of the rules of its scheduled

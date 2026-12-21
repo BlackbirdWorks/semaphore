@@ -139,34 +139,35 @@ func TestParse_InProcessEvaluation(t *testing.T) {
 			setting := cfg.Server.InProcessEvaluation
 			assert.Equal(t, tt.wantEnabled, setting.Enabled)
 
-			var ids int
-
-			var bytes, flag int64
-
-			if size := setting.MaxInlinedSegmentSize; size != nil {
-				if size.IDs != nil {
-					ids = *size.IDs
-				}
-
-				if size.Bytes != nil {
-					bytes = int64(*size.Bytes)
-				}
-			}
-
-			if setting.MaxInlinedFlagBytes != nil {
-				flag = int64(*setting.MaxInlinedFlagBytes)
-			}
+			ids, bytes, flag, flagSet := boundsOf(setting)
 
 			assert.Equal(t, tt.wantIDs, ids)
 			assert.Equal(t, tt.wantBytes, bytes)
 			assert.Equal(t, tt.wantFlagSize, flag)
-
-			var flagSet int64
-			if setting.MaxInlinedFlagSetBytes != nil {
-				flagSet = int64(*setting.MaxInlinedFlagSetBytes)
-			}
-
 			assert.Equal(t, tt.wantSetSize, flagSet)
 		})
 	}
+}
+
+// boundsOf reads the four bounds of the setting, zero for one that is not set.
+func boundsOf(setting bootstrap.InProcess) (ids int, bytes, flag, flagSet int64) {
+	if size := setting.MaxInlinedSegmentSize; size != nil {
+		if size.IDs != nil {
+			ids = *size.IDs
+		}
+
+		if size.Bytes != nil {
+			bytes = int64(*size.Bytes)
+		}
+	}
+
+	if setting.MaxInlinedFlagBytes != nil {
+		flag = int64(*setting.MaxInlinedFlagBytes)
+	}
+
+	if setting.MaxInlinedFlagSetBytes != nil {
+		flagSet = int64(*setting.MaxInlinedFlagSetBytes)
+	}
+
+	return ids, bytes, flag, flagSet
 }

@@ -550,7 +550,7 @@ func TestSchemaByteSizeKnownLimitations(t *testing.T) {
 
 	pattern := regexp.MustCompile(doc.Defs["ByteSize"].Pattern)
 
-	assert.Contains(t, doc.Defs["ByteSize"].Description, "at least one byte, or exactly zero")
+	assert.Contains(t, doc.Defs["ByteSize"].Description, "at least one byte; exactly zero is allowed only where")
 
 	for _, value := range []string{"0.0001KiB", "0.0000001MiB"} {
 		t.Run(value, func(t *testing.T) {
