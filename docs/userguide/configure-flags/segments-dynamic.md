@@ -605,6 +605,26 @@ Not tested on real infrastructure:
 
 Try these in a test environment before you rely on them.
 
+## In-process providers
+
+In-process providers evaluate flags locally from `POST /v1/flag/configuration`, without calling the segment store.
+
+- **Snapshot segments:** eligible snapshots are written into the flag's rules for keyed flag sets within the size bounds.
+  - Refreshes that change members rebuild the flag set, change the configuration ETag, and send a WebSocket notice.
+  - Before the first pull, the flag is refused rather than served with an empty segment.
+  - If the store fails after a pull, the last held members stay in place.
+  - With `server.inProcessEvaluation` on, `/readyz` waits for needed snapshot pulls up to `startTimeout`, even when `segments.waitForStores` is `false`.
+  - A snapshot is refused instead of inlined when `onError` is not `notMember`, `segments.resolver.default.normalize` is `trimLower`, or a member exceeds `segments.resolver.maxIdBytes`.
+  - Segments over a bound, ineligible member spellings, nested attribute tests, JSON Logic rules, and public flag sets are also refused.
+- **Lookup segments:** never inlined; their members stay in the store.
+  - Flags that use a `lookup` segment are served disabled with `metadata.semaphore_in_process_refused` naming remote evaluation.
+  - Other flags in the same flag set remain served.
+  - Evaluate `lookup` flags over OFREP or another remote endpoint.
+- **Privacy:** every holder of a flag set's API key receives the members of every inlined `snapshot` segment.
+  - Keep the key as private as the segment data, or leave `server.inProcessEvaluation` off.
+
+See [endpoints](../relay-proxy/endpoints.md#in-process-providers) for the configuration bounds, refusal reasons, and full compatibility table.
+
 ## Limits
 
 - A definition whose connection is missing or cannot serve segments is rejected alone. The other segments and the flags

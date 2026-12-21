@@ -67,18 +67,31 @@ func writeOFREPStore(t *testing.T, flagsYAML string) string {
 	return dir
 }
 
-// freeLoopbackPort is a loopback port that nothing listens on.
-func freeLoopbackPort(t *testing.T) int {
+// freeLoopbackPortPair returns two distinct loopback ports that nothing listened on when probed.
+// Both listeners stay open together before either closes so the two calls cannot return the same port.
+func freeLoopbackPortPair(t *testing.T) (int, int) {
 	t.Helper()
 
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	ln1, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	addr, ok := listener.Addr().(*net.TCPAddr)
-	require.True(t, ok)
-	require.NoError(t, listener.Close())
+	ln2, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = ln1.Close()
 
-	return addr.Port
+		require.NoError(t, err)
+	}
+
+	addr1, ok := ln1.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+
+	addr2, ok := ln2.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+
+	require.NoError(t, ln1.Close())
+	require.NoError(t, ln2.Close())
+
+	return addr1.Port, addr2.Port
 }
 
 // startOFREPRelay starts the relay binary on a free loopback port, serving flagsYAML, and returns its base URL.
@@ -93,7 +106,7 @@ func startOFREPRelay(t *testing.T, flagsYAML string) string {
 	var lastErr error
 
 	for range ofrepStartTries {
-		port, opsPort := freeLoopbackPort(t), freeLoopbackPort(t)
+		port, opsPort := freeLoopbackPortPair(t)
 
 		cfg := strings.NewReplacer(
 			`address: ":1031"`, fmt.Sprintf(`address: "127.0.0.1:%d"`, port),

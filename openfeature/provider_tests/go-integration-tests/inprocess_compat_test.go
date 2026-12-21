@@ -31,6 +31,7 @@ const (
 	refusedReason = openfeature.DisabledReason
 
 	tierVIP     = "vip"
+	valueOff    = "off"
 	codeDefault = "code-default"
 	memberKey   = "alice"
 )

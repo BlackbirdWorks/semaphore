@@ -193,12 +193,12 @@ work, the other dynamic ones too), and the flag set is served, on the first load
   - Why: its members live in a store and change without a new flag.
   - The bulk endpoints never send the cacheable keys of an evaluation.
   - A flag with static segments only, and a flag with none, answer as before.
-- `POST /v1/flag/configuration` writes the members of static segments into the rules of a flag (see endpoints). It serves a flag whose rules use a dynamic or unresolved segment, or a static segment it cannot write, disabled, without rules, with the reason in its metadata under `semaphore_in_process_refused` (an in-process provider has no `segment` function, so it would answer the default for a member; see endpoints), and adds two fields to it:
-  - `segments`: the sorted names, also when the flag set cannot resolve a name.
-  - `requiresServerEvaluation`: `true` when one of them is dynamic or cannot be resolved by the flag set (a client that
-    evaluates the flag itself cannot answer it).
+- `POST /v1/flag/configuration` writes the members of eligible static and `snapshot` segments into the rules of a flag for keyed flag sets (see [endpoints](../relay-proxy/endpoints.md#in-process-providers)).
+  - Flags that use a `lookup`, unresolved, or ineligible segment, or belong to a public flag set, are served disabled without rules and with `metadata.semaphore_in_process_refused` set to the reason.
+  - `segments`: the sorted segment names, including names the flag set cannot resolve.
+  - `requiresServerEvaluation`: `true` when a dynamic segment is not inlined, a segment is unresolved, or the flag set is public.
   - A flag that uses no segment has neither field.
-  - The members, keys and key patterns of a dynamic segment are never listed. The members of a static or snapshot segment that the relay writes into the rules of a flag are (see endpoints), and only for the holders of the key of the flag set.
+  - Keys, key patterns, and `lookup` members are never listed. Inlined static and `snapshot` members are sent only to holders of the flag set's API key (see [endpoints](../relay-proxy/endpoints.md#in-process-providers)).
 
 ## Which type to choose
 
