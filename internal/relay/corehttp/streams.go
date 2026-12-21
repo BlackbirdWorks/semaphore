@@ -88,6 +88,7 @@ type lane struct {
 	onPanic func(string)
 	order   []string
 	dropped atomic.Uint64
+	sent    atomic.Uint64
 	mu      sync.Mutex
 	closed  bool
 }
@@ -321,6 +322,23 @@ func (s *Streams) WebsocketStats() stream.WebsocketStats {
 	return s.ws.Stats()
 }
 
+// Sent returns the number of flag set changes that the lane of the transport handed to its service, whatever the
+// clients did with them. A change that was broadcast is merged with the next one of its flag set until the lane takes
+// it, so a caller that must not have two changes merged waits for this count to reach the change before it
+// publishes the next.
+func (s *Streams) Sent(transport stream.Transport) uint64 {
+	idx := 0 // lane[0] is the websocket lane, lane[1] the SSE lane
+	if transport == stream.TransportSSE {
+		idx = 1
+	}
+
+	if l := s.lane[idx]; l != nil {
+		return l.sent.Load()
+	}
+
+	return 0
+}
+
 // Dropped returns the number of flag set changes that a service lost because its send panicked. The queues never drop
 // a change for being full: a flag set waits as one merged entry.
 func (s *Streams) Dropped() DropCounts {
@@ -542,6 +560,8 @@ func (l *lane) run(ctx context.Context) {
 					})
 				}
 			}
+
+			l.sent.Add(1)
 		}
 	}
 }

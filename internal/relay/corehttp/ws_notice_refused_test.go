@@ -245,11 +245,18 @@ func assertNoticeMatchesConfiguration(t *testing.T, rig *v2, key string, notice 
 
 // dialNotice opens the websocket of the flag set and returns what it receives, frame by frame. It returns when the
 // relay has registered the client (the handler registers it after the handshake): a change that is published before
-// is not told to it. The rig has no other client.
+// is not told to it. It starts when the websocket lane has handed the change of the first generation to the service:
+// a change that still waits in the engine or in the lane when the next generation comes is merged with it, and the
+// client gets one frame that adds the flags with the new content, not the frame of the first generation and the frame
+// of the update. The rig has no other client.
 func dialNotice(t *testing.T, rig *v2) <-chan []byte {
 	t.Helper()
 
 	target := "ws" + strings.TrimPrefix(rig.url, "http") + "/stream/v1/ws/flag/change?apiKey=" + tenantKey
+
+	require.Eventually(t, func() bool {
+		return rig.streams.Sent(stream.TransportWebsocket) == 1
+	}, noticeWait, time.Millisecond, "the websocket lane hands the change of the first generation to the service")
 
 	conn, resp, err := (&websocket.Dialer{}).DialContext(t.Context(), target, nil)
 	require.NoError(t, err)
