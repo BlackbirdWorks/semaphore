@@ -295,12 +295,22 @@ func BenchmarkRuleEvaluate_Percentage(b *testing.B) {
 	ctx := ffcontext.NewEvaluationContext(member)
 
 	for _, tt := range tests {
-		rule := flagdef.Rule{Percentages: &tt.percentages}
+		variations := make(map[string]*any, len(tt.percentages))
+		for k := range tt.percentages {
+			variations[k] = new(any(k))
+		}
+
+		flg := &flagdef.InternalFlag{
+			Variations:  &variations,
+			DefaultRule: &flagdef.Rule{Percentages: &tt.percentages},
+		}
+		require.NoError(b, flg.IsValid(svc))
+
 		b.Run(tt.name, func(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = rule.Evaluate(svc, member, ctx, fixtures.FlagKeyMy, true)
+				_, _ = flg.DefaultRule.Evaluate(svc, member, ctx, fixtures.FlagKeyMy, true)
 			}
 		})
 	}
@@ -647,10 +657,12 @@ func benchReload(b *testing.B, ids int) {
 			require.NoError(b, f.IsValid(svc))
 		}
 
+		runtime.KeepAlive(previous)
+
 		previous = next
 	}
 
-	_ = previous
+	runtime.KeepAlive(previous)
 }
 
 func BenchmarkInternalFlagIsValid_Reload100FlagsSharingLargeIn(b *testing.B) { benchReload(b, 300000) }

@@ -21,7 +21,7 @@ func baseDefinition() *flagdef.InternalFlag {
 	step := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	return &flagdef.InternalFlag{
-		Variations:   &map[string]*any{"on": new(any(true)), "off": new(any(false))},
+		Variations:   &map[string]*any{"on": new(any(true)), variantOff: new(any(false))},
 		BucketingKey: new("user"),
 		Rules: &[]flagdef.Rule{
 			{

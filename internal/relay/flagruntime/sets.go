@@ -25,31 +25,31 @@ type inputSummary struct {
 type mergedFlags struct {
 	flags map[string]*flagdef.InternalFlag
 	refs  map[string][]string
+	wide  map[string]string
 	enc   encodings
 	hash  uint64
 }
 
-// addSegmentUsers adds to affected the flag sets that list a changed segments object as a source. With no changed
-// segments object no flag set is looked at.
+// addSegmentUsers adds to affected the flag sets that list a changed segments object as a source or whose captured
+// snapshot segment holds another member set than before.
 func (st *stage) addSegmentUsers(affected map[string]struct{}) {
+	for _, setName := range st.prev.snapSets {
+		held := st.prev.sets[setName]
+		if held != nil && !held.frozen && held.fs != nil && held.fs.Segments.snapshotsMoved() {
+			affected[setName] = struct{}{}
+		}
+	}
+
+	if len(st.chSegs) == 0 {
+		return
+	}
+
 	for setName, held := range st.prev.sets {
 		if held.frozen || held.fs == nil {
 			continue
 		}
 
-		// a snapshot segment that holds another member set than the one the flag set was built with: the flag set is
-		// built again, from the flags it has and the members held now
-		if held.fs.Segments.snapshotsMoved() {
-			affected[setName] = struct{}{}
-
-			continue
-		}
-
 		for _, source := range held.spec.segSources {
-			if len(st.chSegs) == 0 {
-				break
-			}
-
 			if slices.Contains(st.chSegs, source) {
 				affected[setName] = struct{}{}
 
@@ -108,7 +108,28 @@ func (st *stage) incrementalPass(ctx context.Context) (*state, error) {
 		st.built.Rebuilt = append(st.built.Rebuilt, Rebuilt{Name: name, Old: old.fs, New: set.fs})
 	}
 
+	if len(st.chSegs) > 0 {
+		next.snapSets = collectSnapSets(next.sets)
+	}
+
 	return &next, nil
+}
+
+// collectSnapSets returns the names of non-frozen, non-placeholder flag sets that hold captured snapshot members.
+func collectSnapSets(sets map[string]*setState) []string {
+	var snapSets []string
+
+	for setName, held := range sets {
+		if held.frozen || held.placeholder || held.fs == nil || held.fs.Segments == nil {
+			continue
+		}
+
+		if len(held.fs.Segments.snaps) > 0 {
+			snapSets = append(snapSets, setName)
+		}
+	}
+
+	return snapSets
 }
 
 // rebuiltSet is the flag set that replaces a running one in an incremental pass: a placeholder stays a placeholder (it
@@ -164,7 +185,9 @@ func mergeFlags(sum *inputSummary, inputs []*objState) mergedFlags {
 	case 0:
 		return mergedFlags{}
 	case 1:
-		return mergedFlags{flags: sum.last.flags, refs: sum.last.refs, enc: sum.last.enc, hash: sum.last.content}
+		return mergedFlags{
+			flags: sum.last.flags, refs: sum.last.refs, wide: sum.last.wide, enc: sum.last.enc, hash: sum.last.content,
+		}
 	}
 
 	total := 0
@@ -180,6 +203,8 @@ func mergeFlags(sum *inputSummary, inputs []*objState) mergedFlags {
 	refs := map[string][]string{}
 	enc := encodings{}
 
+	var wide map[string]string
+
 	for _, held := range inputs {
 		if held == nil {
 			continue
@@ -193,11 +218,25 @@ func mergeFlags(sum *inputSummary, inputs []*objState) mergedFlags {
 			delete(enc, key)
 		}
 
+		if len(wide) > 0 {
+			for key := range held.flags {
+				delete(wide, key) // the winning flag is the one whose wide-number refusal counts
+			}
+		}
+
 		maps.Copy(refs, held.refs)
 		maps.Copy(enc, held.enc)
+
+		if len(held.wide) > 0 {
+			if wide == nil {
+				wide = make(map[string]string, len(held.wide))
+			}
+
+			maps.Copy(wide, held.wide)
+		}
 	}
 
-	return mergedFlags{flags: flags, refs: refs, enc: enc, hash: tableHash(hashes)}
+	return mergedFlags{flags: flags, refs: refs, wide: wide, enc: enc, hash: tableHash(hashes)}
 }
 
 // buildSet builds a flag set from its definition and the objects of the stage.
@@ -223,22 +262,28 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 		phase = StateDegraded
 	}
 
+	inProcess := !st.b.opts.DisableInProcess
+	uses, pendingInline := flagUses(refs, merged.wide, segments, len(spec.declKeys) == 0, inProcess)
+
+	var limits InlineLimits
+	if inProcess {
+		limits = st.inlineLimits()
+	}
+
 	fset := &FlagSet{
-		Flags:    flags,
-		Name:     spec.name,
-		State:    phase,
-		Hash:     hash,
-		APIKeys:  len(spec.keys),
-		Rejected: sum.rejected,
-		ModifiedAt: st.dateOf(
-			spec,
-		),
-		Segments: segments,
-		flagSigs: sigs,
-		uses: flagUses(refs, segments, flags, &inlineBuild{
-			frags: &st.frags, limits: st.inlineLimits(), public: len(spec.declKeys) == 0,
-		}),
-		enc: merged.enc,
+		Flags:            flags,
+		Name:             spec.name,
+		State:            phase,
+		Hash:             hash,
+		APIKeys:          len(spec.keys),
+		Rejected:         sum.rejected,
+		ModifiedAt:       st.dateOf(spec),
+		Segments:         segments,
+		flagSigs:         sigs,
+		uses:             uses,
+		inlineLimits:     limits,
+		hasPendingInline: pendingInline,
+		enc:              merged.enc,
 	}
 	fset.dynTerms = dynamicTerms(st.b.svc, flags, fset.uses, segments)
 
@@ -257,18 +302,20 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 func frozenSet(old *setState, spec *setSpec, notes []Problem, now time.Time) *setState {
 	// the fields are copied one by one: a FlagSet holds a memo that must not be copied
 	fset := &FlagSet{
-		Flags:      old.fs.Flags,
-		Segments:   old.fs.Segments,
-		flagSigs:   old.fs.flagSigs,
-		enc:        old.fs.enc,
-		uses:       old.fs.uses,
-		dynTerms:   old.fs.dynTerms,
-		Name:       old.fs.Name,
-		State:      old.fs.State,
-		Hash:       old.fs.Hash,
-		APIKeys:    len(spec.keys),
-		Rejected:   old.fs.Rejected,
-		ModifiedAt: now,
+		Flags:            old.fs.Flags,
+		Segments:         old.fs.Segments,
+		flagSigs:         old.fs.flagSigs,
+		enc:              old.fs.enc,
+		uses:             old.fs.uses,
+		inlineLimits:     old.fs.inlineLimits,
+		hasPendingInline: old.fs.hasPendingInline,
+		dynTerms:         old.fs.dynTerms,
+		Name:             old.fs.Name,
+		State:            old.fs.State,
+		Hash:             old.fs.Hash,
+		APIKeys:          len(spec.keys),
+		Rejected:         old.fs.Rejected,
+		ModifiedAt:       now,
 	}
 
 	if fset.State == StateServing {

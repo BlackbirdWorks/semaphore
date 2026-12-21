@@ -25,7 +25,7 @@ type reloadStats struct {
 }
 
 // tally adds one rebuilt flag set, with the diff that [Engine.enqueue] computed for it, to the counts of the round.
-func (stats *reloadStats) tally(item *Rebuilt, diff *notifier.DiffCache) {
+func (stats *reloadStats) tally(item *Rebuilt, diff *notifier.DiffCache, countRefused bool) {
 	switch {
 	case item.New.State == StateWithdrawn:
 		stats.setsDeleted++
@@ -35,7 +35,7 @@ func (stats *reloadStats) tally(item *Rebuilt, diff *notifier.DiffCache) {
 		stats.setsUpdated++
 	}
 
-	if item.New.State != StateWithdrawn {
+	if countRefused && item.New.State != StateWithdrawn {
 		stats.inProcessRefused += item.New.inProcessRefusedCount()
 	}
 

@@ -966,3 +966,114 @@ func TestKeyAuth_HumaEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestKeyAuth_MalformedLongHeaders(t *testing.T) {
+	t.Parallel()
+
+	longWithTab := strings.Repeat("x", 64) + "\tx"
+	longWithCtrl := strings.Repeat("x", 64) + "\x01"
+	longSpaces := strings.Repeat(" ", 64)
+
+	tests := []struct {
+		headers        map[string][]string
+		name           string
+		wantBody       string
+		wantSeen       []string
+		wantStatus     int
+		allowAnonymous bool
+	}{
+		{
+			name: "long x-api-key with tab falls back to valid bearer",
+			headers: map[string][]string{
+				headerUpper:                  {longWithTab},
+				protocol.HeaderAuthorization: {bearerGood()},
+			},
+			wantStatus: http.StatusOK,
+			wantSeen:   []string{good},
+		},
+		{
+			name: "long x-api-key with control byte falls back to valid bearer",
+			headers: map[string][]string{
+				headerUpper:                  {longWithCtrl},
+				protocol.HeaderAuthorization: {bearerGood()},
+			},
+			wantStatus: http.StatusOK,
+			wantSeen:   []string{good},
+		},
+		{
+			name:       "long spaces-only bearer returns invalid value refusal",
+			headers:    map[string][]string{protocol.HeaderAuthorization: {bearerOf(longSpaces)}},
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   `{"message":"invalid value in request header"}` + "\n",
+		},
+		{
+			name:       "long spaces-only x-api-key returns missing value refusal",
+			headers:    map[string][]string{headerUpper: {longSpaces}},
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   `{"message":"missing value in request header"}` + "\n",
+		},
+		{
+			name:           "long spaces-only x-api-key allows anonymous",
+			headers:        map[string][]string{headerUpper: {longSpaces}},
+			allowAnonymous: true,
+			wantStatus:     http.StatusOK,
+			wantSeen:       []string{""},
+		},
+		{
+			name: "malformed long bearer falls back to second valid bearer",
+			headers: map[string][]string{
+				protocol.HeaderAuthorization: {bearerOf(longWithTab), bearerGood()},
+			},
+			wantStatus: http.StatusOK,
+			wantSeen:   []string{good},
+		},
+	}
+
+	for _, entry := range []string{fixtures.KindHTTP, humaName} {
+		for _, tt := range tests {
+			t.Run(entry+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				var seen []string
+
+				auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+					Resolve: nil,
+					Validator: func(ctx context.Context, k string) (context.Context, bool) {
+						seen = append(seen, k)
+
+						return ctx, k == good || (tt.allowAnonymous && k == "")
+					},
+					Skipper:        nil,
+					AllowAnonymous: tt.allowAnonymous,
+				})
+
+				var handler http.Handler
+				if entry == humaName {
+					handler = humaHandler(okDocument, auth.Huma())
+				} else {
+					handler = auth.HTTP()(newOK())
+				}
+
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil)
+				addHeaders(req, tt.headers)
+
+				rec := serve(handler, req)
+
+				assert.Equal(t, tt.wantStatus, rec.Code)
+				assert.Equal(t, tt.wantSeen, seen)
+
+				if tt.wantBody != "" {
+					assert.Equal(t, tt.wantBody, rec.Body.String())
+				}
+			})
+		}
+	}
+}
+
+func addHeaders(req *http.Request, headers map[string][]string) {
+	for k, values := range headers {
+		for _, v := range values {
+			req.Header.Add(k, v)
+		}
+	}
+}

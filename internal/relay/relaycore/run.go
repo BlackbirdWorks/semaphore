@@ -86,9 +86,14 @@ func (c *Core) Run(ctx context.Context) error {
 	loops.Go(func() {
 		views := func() []*segmentruntime.View { return c.holder.Load().SegmentViews() }
 
+		var onSnapshot func()
+		if c.inProcess {
+			onSnapshot = c.engine.SnapshotChanged
+		}
+
 		segmentruntime.RunVersions(runCtx, views, &segmentruntime.Poll{
 			Wait: c.segWait, Tick: segmentVersionTick, Jitter: c.segJitter, Logger: c.log,
-			Settling: c.segs.Settling, OnSnapshot: c.engine.SnapshotChanged,
+			Settling: c.segs.Settling, OnSnapshot: onSnapshot,
 		})
 	})
 	loops.Go(func() {

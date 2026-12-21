@@ -46,7 +46,7 @@ func sampleMemory() memorySample {
 // nothing, and the heap in use, the stack in use and the goroutines are counted for each, after a garbage collection.
 // Both ends of every connection live in the test process, so the figures are the sum of the client and the server
 // (the same on both sides of a comparison). It reports; there is no assertion on the numbers. Run it with
-// -benchtime 1x: one iteration is one measurement.
+// -benchtime 1x to take a single sample; without it, the timer includes the measurement so benchtime completes.
 func BenchmarkIdleStreams(b *testing.B) {
 	b.Run("websocket", func(b *testing.B) { benchIdle(b, idleWebsocketRun) })
 	b.Run("sse", func(b *testing.B) { benchIdle(b, idleSSERun) })
@@ -60,8 +60,6 @@ func benchIdle(b *testing.B, run func(b *testing.B) (int, func())) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		b.StopTimer()
-
 		before := sampleMemory()
 		held, closeAll := run(b)
 		after := sampleMemory()
@@ -72,7 +70,6 @@ func benchIdle(b *testing.B, run func(b *testing.B) (int, func())) {
 		b.ReportMetric(float64(after.goroutines-before.goroutines)/idleClients, "goroutines/client")
 
 		closeAll()
-		b.StartTimer()
 	}
 }
 

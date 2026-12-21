@@ -60,7 +60,7 @@ type ResolvingKeyAuth struct {
 	KeyAuth
 }
 
-// resolution is the outcome of [KeyAuth.resolve]: the flag set of an accepted key, or the body of the refusal.
+// resolution is the outcome of [ResolvingKeyAuth.resolveParsed]: the flag set of an accepted key, or the refusal body.
 type resolution struct {
 	flagset service.FlagSet
 	refusal string
@@ -95,8 +95,12 @@ func (k KeyAuth) HTTP() Func {
 
 			// the headers are read from the map by their canonical names (the constants are canonical), as
 			// [http.Header.Get] and [http.Header.Values] do after canonicalising the name.
-			ctx, refusal := k.authenticate(r.Context(), firstValue(r.Header[helper.XAPIKeyHeader]),
-				r.Header[protocol.HeaderAuthorization])
+			key, source, hasAuth := parseCredentials(
+				firstValue(r.Header[helper.XAPIKeyHeader]),
+				r.Header[protocol.HeaderAuthorization],
+			)
+
+			ctx, refusal := k.authenticateParsed(r.Context(), key, source, hasAuth)
 			if refusal != "" {
 				helper.WriteRefusal(w, r, http.StatusUnauthorized, refusal)
 
@@ -121,7 +125,12 @@ func (k ResolvingKeyAuth) Resolved(
 		var auth resolution
 
 		if !k.skipped() {
-			auth = k.resolve(firstValue(r.Header[helper.XAPIKeyHeader]), r.Header[protocol.HeaderAuthorization])
+			key, source, hasAuth := parseCredentials(
+				firstValue(r.Header[helper.XAPIKeyHeader]),
+				r.Header[protocol.HeaderAuthorization],
+			)
+
+			auth = k.resolveParsed(key, source, hasAuth)
 			if auth.refusal != "" {
 				helper.WriteRefusal(w, r, http.StatusUnauthorized, auth.refusal)
 
@@ -174,11 +183,9 @@ func (k ResolvingKeyAuth) keyOnly(
 			return
 		}
 
-		var first [1]string
+		key, source, hasAuth := humaParseCredentials(hctx)
 
-		xAPIKey, authorization := humaCredentials(hctx, &first)
-
-		if refusal := k.resolve(xAPIKey, authorization).refusal; refusal != "" {
+		if refusal := k.resolveParsed(key, source, hasAuth).refusal; refusal != "" {
 			refuseHuma(hctx, refusal)
 
 			return
@@ -188,9 +195,8 @@ func (k ResolvingKeyAuth) keyOnly(
 	}
 }
 
-// resolve is authenticate for [ResolvingKeyAuth.Resolved].
-func (k ResolvingKeyAuth) resolve(xAPIKey string, authorization []string) resolution {
-	key, source := helper.ParseAPIKey(xAPIKey, authorization)
+// resolveParsed is authenticateParsed for [ResolvingKeyAuth.Resolved].
+func (k ResolvingKeyAuth) resolveParsed(key string, source helper.KeySource, hasAuth bool) resolution {
 	// the X-API-Key header takes precedence: a key that is refused is not tried again as a bearer token.
 	if source == helper.KeyFromXAPIKey {
 		if out, ok := k.cfg.Resolve(key); ok {
@@ -201,7 +207,7 @@ func (k ResolvingKeyAuth) resolve(xAPIKey string, authorization []string) resolu
 	}
 
 	if source != helper.KeyFromBearer {
-		refusal := noBearerRefusal(authorization)
+		refusal := missingOrInvalid(hasAuth)
 		if k.cfg.AllowAnonymous && refusal == refusedMissing {
 			if out, ok := k.cfg.Resolve(""); ok {
 				return resolution{flagset: out}
@@ -241,11 +247,9 @@ func (k KeyAuth) chain(
 			return
 		}
 
-		var first [1]string
+		key, source, hasAuth := humaParseCredentials(hctx)
 
-		xAPIKey, authorization := humaCredentials(hctx, &first)
-
-		ctx, refusal := k.authenticate(hctx.Context(), xAPIKey, authorization)
+		ctx, refusal := k.authenticateParsed(hctx.Context(), key, source, hasAuth)
 		if refusal != "" {
 			refuseHuma(hctx, refusal)
 
@@ -256,22 +260,43 @@ func (k KeyAuth) chain(
 	}
 }
 
-// humaCredentials reads the key of a huma request: the X-API-Key header when it is a key, else (a request without
-// one, or with a value that is no key) the Authorization headers. The first one holds the bearer token of nearly
-// every request: it is the answer, and the others are collected only when it is not.
-// first is the room of the one value, on the stack of the caller.
-func humaCredentials(hctx huma.Context, first *[1]string) (string, []string) {
+// parseCredentials extracts a valid X-API-Key or Bearer token in one pass.
+func parseCredentials(xAPIKey string, authorization []string) (string, helper.KeySource, bool) {
+	if xAPIKey != "" && helper.IsKey(xAPIKey) {
+		return xAPIKey, helper.KeyFromXAPIKey, len(authorization) > 0
+	}
+
+	for _, value := range authorization {
+		if helper.HasBearerPrefix(value) {
+			token := value[len(protocol.BearerPrefix):]
+			if helper.IsKey(token) {
+				return token, helper.KeyFromBearer, true
+			}
+		}
+	}
+
+	return "", helper.KeyNone, len(authorization) > 0
+}
+
+// humaParseCredentials reads the key of a huma request once: X-API-Key first, then the first Authorization header,
+// and only scans all headers via EachHeader when neither matched.
+func humaParseCredentials(hctx huma.Context) (string, helper.KeySource, bool) {
 	xAPIKey := hctx.Header(helper.XAPIKeyHeader)
-	if helper.IsKey(xAPIKey) {
-		return xAPIKey, nil
+	if xAPIKey != "" && helper.IsKey(xAPIKey) {
+		return xAPIKey, helper.KeyFromXAPIKey, false
 	}
 
-	first[0] = hctx.Header(protocol.HeaderAuthorization)
-	if _, ok := helper.BearerToken(first[0]); ok {
-		return xAPIKey, first[:]
+	first := hctx.Header(protocol.HeaderAuthorization)
+	if helper.HasBearerPrefix(first) {
+		token := first[len(protocol.BearerPrefix):]
+		if helper.IsKey(token) {
+			return token, helper.KeyFromBearer, true
+		}
 	}
 
-	return xAPIKey, headerValues(hctx, protocol.HeaderAuthorization)
+	authorization := headerValues(hctx, protocol.HeaderAuthorization)
+
+	return parseCredentials("", authorization)
 }
 
 // refuseHuma answers a huma request with the refusal. The request is refused before huma reads its parameters or its
@@ -300,13 +325,11 @@ func headerValues(hctx huma.Context, name string) []string {
 	return out
 }
 
-// authenticate returns the context to give to the handler, or the body of the refusal (empty when the request is
-// accepted). xAPIKey is the value of the X-API-Key header, authorization all the values of the Authorization header
-// (not needed when xAPIKey is not empty).
-func (k KeyAuth) authenticate(
-	ctx context.Context, xAPIKey string, authorization []string,
+// authenticateParsed returns the context to give to the handler, or the body of the refusal (empty when the request is
+// accepted).
+func (k KeyAuth) authenticateParsed(
+	ctx context.Context, key string, source helper.KeySource, hasAuth bool,
 ) (context.Context, string) {
-	key, source := helper.ParseAPIKey(xAPIKey, authorization)
 	// the X-API-Key header takes precedence: a key that is refused is not tried again as a bearer token.
 	if source == helper.KeyFromXAPIKey {
 		if out, ok := k.cfg.Validator(ctx, key); ok {
@@ -317,7 +340,7 @@ func (k KeyAuth) authenticate(
 	}
 
 	if source != helper.KeyFromBearer {
-		refusal := noBearerRefusal(authorization)
+		refusal := missingOrInvalid(hasAuth)
 		if k.cfg.AllowAnonymous && refusal == refusedMissing {
 			if out, ok := k.cfg.Validator(ctx, ""); ok {
 				return out, ""
@@ -335,11 +358,9 @@ func (k KeyAuth) authenticate(
 	return out, ""
 }
 
-// noBearerRefusal is the refusal of a request whose key [helper.ParseAPIKey] did not read as an X-API-Key or a bearer
-// token: a request without any Authorization header is missing its key, one with a value of another kind (a key without
-// a scheme included: the authentication takes the Bearer scheme only) holds an invalid one.
-func noBearerRefusal(authorization []string) string {
-	if len(authorization) == 0 {
+// missingOrInvalid returns the refusal for a request that carried neither an X-API-Key nor a bearer token.
+func missingOrInvalid(hasAuth bool) string {
+	if !hasAuth {
 		return refusedMissing
 	}
 

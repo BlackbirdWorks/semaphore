@@ -81,22 +81,17 @@ type SegmentCounts struct {
 // segUse is what the rules of one flag use of the segments: the names, sorted, whether one is dynamic (its members are
 // in a store) and whether one cannot be resolved by the flag set (no source defines it).
 type segUse struct {
-	// inlined is the flag with the members of its segments written in its rules, for an in-process client: set when
-	// every segment it uses is static and within the bounds. refusal is the reason of the refused form of a flag that
-	// uses segments and is not inlined.
-	inlined *flagdef.InternalFlag
 	// wide is the reason that the flag holds an integer outside the 32-bit range (see
-	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is made once, when the flag set is
-	// built; a flag that uses no segment and holds no such number has no entry.
-	wide    string
-	refusal string
-	names   []string
-	missing []string
-	// awaits are the snapshot segments of the flag that have not completed their first pull, for a flag that would be
-	// written into the rules of an in-process client once they have: no other reason refuses it. Empty for any other.
-	awaits     []string
-	dynamic    bool
-	unresolved bool
+	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is copied from the parsed flag
+	// cache; a flag that uses no segment and holds no such number has no entry.
+	wide string
+	// staticRefusal is the refusal reason known without inlining: lookup, unserved, unresolved, or public. Empty for
+	// keyed flags whose segments may be written into the rules lazily.
+	staticRefusal string
+	names         []string
+	missing       []string
+	dynamic       bool
+	unresolved    bool
 	// lookup is true when one dynamic segment is in lookup mode: its members are never in the relay. unserved is true
 	// when a snapshot segment is not served by this relay (no binding): it holds no members at all.
 	lookup, unserved bool
@@ -106,12 +101,22 @@ type segUse struct {
 	kind   flagdef.SegmentKind
 }
 
-// inlineBuild is what the inlining of the flags of one flag set shares: the bounds, whether the flag set is public, and
-// the lists of members that the build has made.
+// inlineOutcome is the lazily computed result of writing the members of a flag's segments into its rules.
+type inlineOutcome struct {
+	// inlined is the flag with the members of its segments written in its rules, for an in-process client: set when
+	// every segment it uses is static or a loaded snapshot and within the bounds. refusal is the reason otherwise.
+	inlined *flagdef.InternalFlag
+	refusal string
+	// awaits are the snapshot segments of the flag that have not completed their first pull, for a flag that would be
+	// written into the rules of an in-process client once they have: no other reason refuses it. Empty for any other.
+	awaits []string
+}
+
+// inlineBuild is what the inlining of the flags of one flag set shares: the bounds and the lists of members that the
+// build has made.
 type inlineBuild struct {
 	frags  *memberFragments
 	limits InlineLimits
-	public bool
 }
 
 // memberFragment is a member set written once for the rules: the list of its members and what the bounds ask of it.
@@ -267,7 +272,9 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 
 	out.Catalog, out.View, out.members = catalog, view, sets
 
-	out.captureSnapshots(defs, rejected, st.inlineLimits())
+	if !st.b.opts.DisableInProcess {
+		out.captureSnapshots(defs, rejected, st.inlineLimits())
+	}
 
 	return inputs, out, problems
 }
@@ -489,9 +496,11 @@ func (use *segUse) classify(segments *SetSegments) {
 
 // awaitedSnapshots are the snapshot segments of a flag that wait for their first pull, when nothing else refuses the
 // flag: the flag set has bytes left, and the flag holds no number that a 32-bit client reads wrongly.
-func awaitedSnapshots(flag *flagdef.InternalFlag, use *segUse, segments *SetSegments, left int) []string {
-	if flag == nil || left <= 0 || use.inlined != nil || use.public || use.lookup || use.unresolved ||
-		flag.WideNumberRefusal() != "" {
+func awaitedSnapshots(
+	flag *flagdef.InternalFlag, use *segUse, inlined *flagdef.InternalFlag, segments *SetSegments, left int,
+) []string {
+	if flag == nil || left <= 0 || inlined != nil || use.public || use.lookup || use.unresolved ||
+		use.wide != "" {
 		return nil
 	}
 
@@ -507,61 +516,58 @@ func awaitedSnapshots(flag *flagdef.InternalFlag, use *segUse, segments *SetSegm
 	return out
 }
 
-// flagUses is, for each flag that uses segments, the segments it uses. A client cannot hold the answer of a flag that
-// uses a dynamic segment (its members live in a store), nor of one that uses a name that the flag set cannot resolve,
-// nor of one in a public flag set. Flags that use no segment have none. The flags are taken in the order of their keys,
-// so that the flags that stay within the bound of the flag set are the same on every build and every replica.
+// flagUses is, for each flag that uses segments or holds an integer outside the 32-bit range, the segments it uses and
+// its cached wide-number refusal. Segment inlining is deferred until a caller asks for an in-process form; the returned
+// bool reports whether any flag needs that lazy pass (either to inline its segments or to list awaited snapshots).
+// When inProcess is false, only the classification fields needed for remote evaluation are filled.
 func flagUses(
-	refs map[string][]string, segments *SetSegments, flags map[string]*flagdef.InternalFlag, build *inlineBuild,
-) map[string]segUse {
-	uses := make(map[string]segUse, len(refs))
-	left := build.limits.FlagSetBytes
+	refs map[string][]string, wide map[string]string, segments *SetSegments, public, inProcess bool,
+) (map[string]segUse, bool) {
+	if len(refs) == 0 && (!inProcess || len(wide) == 0) {
+		return nil, false
+	}
 
-	for _, flag := range slices.Sorted(maps.Keys(refs)) {
-		use := segUse{names: refs[flag], public: build.public}
+	size := len(refs)
+	if inProcess {
+		size += len(wide)
+	}
+
+	uses := make(map[string]segUse, size)
+	pendingInline := false
+
+	for flag, names := range refs {
+		use := segUse{names: names, public: public}
 		use.classify(segments)
-		use.refusal = use.kind.Refusal()
 
-		switch {
-		case use.lookup || use.unserved || use.unresolved:
-		case build.public:
-			use.refusal = PublicSetRefusal
-		default:
-			inlined, used, reason := inlineFlag(flags[flag], segments, build, left)
-			left -= used
-
-			if inlined != nil {
-				use.inlined = inlined
-			} else {
-				use.refusal = reason
-			}
+		if inProcess && applyInProcessUse(&use, public) {
+			pendingInline = true
 		}
-
-		// a snapshot segment that has no binding yet (its store is not dialled) or no members yet: the flag waits for the
-		// first pull, unless something else refuses it
-		use.awaits = awaitedSnapshots(flags[flag], &use, segments, left)
 
 		uses[flag] = use
 	}
 
-	// the numbers a 32-bit client reads wrongly: the full walk of each flag is made here, once per build
-	for key, flag := range flags {
-		if inlined := uses[key].inlined; inlined != nil {
-			flag = inlined
-		}
-
-		if reason := flag.WideNumberRefusal(); reason != "" {
+	if inProcess {
+		for key, reason := range wide {
 			use := uses[key]
 			use.wide = reason
 			uses[key] = use
 		}
 	}
 
-	if len(uses) == 0 {
-		return nil
+	return uses, pendingInline
+}
+
+// applyInProcessUse populates staticRefusal and reports whether the flag needs the lazy inlining pass.
+func applyInProcessUse(use *segUse, public bool) bool {
+	switch {
+	case use.lookup || use.unserved || use.unresolved:
+		use.staticRefusal = use.kind.Refusal()
+	case public:
+		use.staticRefusal = PublicSetRefusal
 	}
 
-	return uses
+	// Keyed flags that are neither lookup nor unresolved run the lazy pass for inlining and/or awaited snapshots.
+	return !use.public && !use.lookup && !use.unresolved
 }
 
 // dynamicKind is the kind of segment that a dynamic segment of the mode is.

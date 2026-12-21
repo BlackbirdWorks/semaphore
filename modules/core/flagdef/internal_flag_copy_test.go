@@ -338,7 +338,7 @@ func TestInternalFlag_Value_MetadataBelongsToTheCaller(t *testing.T) {
 				return &flagdef.InternalFlag{
 					Variations: variations(),
 					DefaultRule: &flagdef.Rule{
-						Percentages: &map[string]float64{"on": 50, "off": 50},
+						Percentages: &map[string]float64{"on": 50, variantOff: 50},
 					},
 					Metadata: new(ownedMetadata()),
 				}

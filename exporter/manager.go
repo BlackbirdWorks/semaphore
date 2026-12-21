@@ -17,7 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
-	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // DefaultExporterCleanQueueInterval is the interval at which the exporter queues are cleaned.
@@ -100,7 +99,7 @@ type exportManager[T ExportableEvent] struct {
 	// dropSignal wakes up reportDrops, which writes the warning outside of the callers.
 	dropSignal chan struct{}
 	stopCh     chan struct{}
-	eventStore EventStore[T]
+	eventStore *memoryEventStore[T]
 	flushEnded chan struct{}
 	logger     *slog.Logger
 	// handoff is the wait of the block policy; nil keeps the flush wait budget.
@@ -124,6 +123,7 @@ type exportManager[T ExportableEvent] struct {
 // atomics: it is reached by its index in the manager, never copied.
 type consumerSlot[T ExportableEvent] struct {
 	exporter *DataExporter[T]
+	consumer *consumer
 	clock    func() time.Time
 	// clockBase is the first reading of the clock: the pause is kept as the time elapsed since it, which Go measures
 	// with the monotonic clock when the reading has one, so a step of the wall clock does not shorten or stretch the
@@ -235,7 +235,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 		maxQueued = max(maxQueued, limit)
 	}
 
-	evStore := NewEventStoreWithByteLimit[T](
+	evStore := newMemoryEventStore[T](
 		exporterCleanQueueInterval, maxQueued, queuedBytesLimit(exporters), mgr.onDrop,
 	)
 
@@ -247,7 +247,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 		slot.flushThreshold = min(slot.exporter.GetMaxEventInMemory(), limits[index])
 		slot.maxBytes = max(exporter.MaxBytes, 0)
 
-		evStore.AddConsumer(consumerID)
+		slot.consumer = evStore.registerConsumer(consumerID)
 		// the store is sized for the most demanding consumer: the others keep their own limit.
 		evStore.SetConsumerLimit(consumerID, limits[index])
 	}
@@ -403,7 +403,7 @@ func (m *exportManager[T]) addEvents(events []T, async bool) {
 	m.triggerFlushes(store, async)
 }
 
-func (*exportManager[T]) addAll(store EventStore[T], events []T) {
+func (*exportManager[T]) addAll(store *memoryEventStore[T], events []T) {
 	store.AddAll(events)
 }
 
@@ -413,7 +413,7 @@ func (*exportManager[T]) addAll(store EventStore[T], events []T) {
 // stuck) for the room it will make, instead of dropping events an idle exporter could have taken.
 // Only what still does not fit is added with the drop policy of the store.
 func (m *exportManager[T]) addEventsWaiting(
-	store EventStore[T], events []T,
+	store *memoryEventStore[T], events []T,
 ) {
 	// the wait budget is measured on the monotonic clock of the program
 	started := clock.Start()
@@ -454,7 +454,7 @@ func (m *exportManager[T]) addEventsWaiting(
 // its own deadline. When the owner or the manager stops, what is left is offered to the store with its drop policy.
 //
 // The slice of the events is reordered in place (the events that are given up are taken out of it).
-func (m *exportManager[T]) addEventsUntilBudget(store EventStore[T], events []T) {
+func (m *exportManager[T]) addEventsUntilBudget(store *memoryEventStore[T], events []T) {
 	budget := m.handoff.Begin()
 	if len(budget.Deadlines) != len(events) {
 		// no deadlines to keep: nothing is waited for beyond the flush wait budget
@@ -562,7 +562,7 @@ func (m *exportManager[T]) giveUpExpired(rest []T, deadlines []time.Time, now ti
 // waitForRoom waits for the end of the running flush of the consumer with the most pending events.
 // It returns false when there is nothing worth waiting for (no flush running, the consumer is
 // backing off or stalled, the manager is stopping) or when the wait budget is used.
-func (m *exportManager[T]) waitForRoom(store EventStore[T], started clock.Mark) bool {
+func (m *exportManager[T]) waitForRoom(store *memoryEventStore[T], started clock.Mark) bool {
 	m.flushEndedMu.Lock()
 	ended := m.flushEnded
 	m.flushEndedMu.Unlock()
@@ -602,7 +602,7 @@ func (m *exportManager[T]) waitForRoom(store EventStore[T], started clock.Mark) 
 
 // consumersToWaitFor returns the indexes of the consumers that hold the most pending events and are flushing
 // without being stalled or backing off: the room is made by them.
-func (m *exportManager[T]) consumersToWaitFor(store EventStore[T]) []int {
+func (m *exportManager[T]) consumersToWaitFor(store *memoryEventStore[T]) []int {
 	counts := make([]int64, len(m.slots))
 	most := int64(-1)
 
@@ -638,7 +638,7 @@ func (m *exportManager[T]) signalFlushEnded(i int) {
 }
 
 // triggerFlushes flushes the consumers that have reached their flush condition.
-func (m *exportManager[T]) triggerFlushes(store EventStore[T], async bool) {
+func (m *exportManager[T]) triggerFlushes(store *memoryEventStore[T], async bool) {
 	for i := range m.slots {
 		consumer := m.slots[i].exporter
 		if !consumer.IsBulk() {
@@ -651,31 +651,11 @@ func (m *exportManager[T]) triggerFlushes(store EventStore[T], async bool) {
 			continue
 		}
 
-		count, err := store.GetPendingEventCount(consumer.GetConsumerID())
-		if err != nil {
-			m.logger.LogAttrs(
-				context.Background(),
-				slog.LevelError,
-				"error while fetching pending events",
-				slogkit.Err(err),
-			)
-
-			continue
-		}
-
-		if count >= m.slots[i].flushThreshold || m.bytesReached(store, i, consumer.GetConsumerID()) {
+		count, pendingBytes := store.consumerPending(m.slots[i].consumer)
+		if count >= m.slots[i].flushThreshold || (m.slots[i].maxBytes > 0 && pendingBytes >= m.slots[i].maxBytes) {
 			m.flush(i, async, true)
 		}
 	}
-}
-
-// bytesReached says whether the events pending for the consumer reached its byte limit.
-func (m *exportManager[T]) bytesReached(store EventStore[T], i int, consumerID string) bool {
-	if m.slots[i].maxBytes <= 0 {
-		return false
-	}
-
-	return store.PendingBytes(consumerID) >= m.slots[i].maxBytes
 }
 
 // flush flushes the consumer, now or (async) in the background goroutine of the consumer.

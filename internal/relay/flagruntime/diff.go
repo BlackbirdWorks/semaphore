@@ -58,10 +58,11 @@ type flagState struct {
 type reevaluated struct {
 	flagdef.Flag
 
-	// form is what the configuration route serves an in-process client for the flag: the refused form, the form with
-	// the members of its segments written in its rules, or neither for a flag that is shown as it is.
-	form inProcessForm
-	sig  uint64
+	// set and key resolve the in-process form lazily when InProcessForm is called, so computing a diff never triggers
+	// segment inlining on an HTTP-only relay.
+	set *FlagSet
+	key string
+	sig uint64
 }
 
 // flagIdentity is a flag and the signature of its segments: what two sides of a change have to share to be the same.
@@ -124,13 +125,12 @@ func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
 // the reason of the refusal. A flag set with no segment source has no signature (zero), but a flag that names a segment
 // there is still one that uses segments: the configuration route refuses it, so the notice does as well. A flag
 // refused for a number has signature zero: its definition is all that decides it.
-func (f *FlagSet) refusedSignature(key string) (uint64, inProcessForm, bool) {
-	form := f.inProcessFormOf(key)
-	if !form.active() {
-		return 0, inProcessForm{}, false
+func (f *FlagSet) refusedSignature(key string) (uint64, bool) {
+	if !f.hasInProcessForm(key) {
+		return 0, false
 	}
 
-	return f.flagSigs[key], form, true
+	return f.flagSigs[key], true
 }
 
 // setUpdated records the update of a flag: a side that uses segments carries the signature of its segments, so that it
@@ -141,12 +141,12 @@ func setUpdated(
 ) {
 	update := notifier.DiffUpdated{Before: before, After: after}
 
-	if sig, form, ok := sets[0].refusedSignature(key); ok {
-		update.Before = reevaluated{Flag: before, sig: sig, form: form}
+	if sig, ok := sets[0].refusedSignature(key); ok {
+		update.Before = reevaluated{Flag: before, sig: sig, set: sets[0], key: key}
 	}
 
-	if sig, form, ok := sets[1].refusedSignature(key); ok {
-		update.After = reevaluated{Flag: after, sig: sig, form: form}
+	if sig, ok := sets[1].refusedSignature(key); ok {
+		update.After = reevaluated{Flag: after, sig: sig, set: sets[1], key: key}
 	}
 
 	into[key] = update
@@ -156,8 +156,8 @@ func setUpdated(
 // of its segments, so that a flag that is removed and restored with the same segments composes to no change. A flag
 // that uses no segment is the flag itself.
 func addSigned(into map[string]flagdef.Flag, key string, flag *flagdef.InternalFlag, set *FlagSet) {
-	if sig, form, ok := set.refusedSignature(key); ok {
-		into[key] = reevaluated{Flag: flag, sig: sig, form: form}
+	if sig, ok := set.refusedSignature(key); ok {
+		into[key] = reevaluated{Flag: flag, sig: sig, set: set, key: key}
 
 		return
 	}
@@ -187,8 +187,8 @@ func updateReevaluated(
 		}
 
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: reevaluated{Flag: before, sig: oldSigs[key], form: oldSet.inProcessFormOf(key)},
-			After:  reevaluated{Flag: before, sig: newSigs[key], form: newSet.inProcessFormOf(key)},
+			Before: reevaluated{Flag: before, sig: oldSigs[key], set: oldSet, key: key},
+			After:  reevaluated{Flag: before, sig: newSigs[key], set: newSet, key: key},
 		}
 	}
 
@@ -215,11 +215,16 @@ func (r reevaluated) Internal() *flagdef.InternalFlag {
 // wrongly.
 func (r reevaluated) InProcessForm() (*flagdef.InternalFlag, bool) {
 	internal := r.Internal()
-	if internal == nil || !r.form.active() {
+	if internal == nil {
 		return nil, false
 	}
 
-	return r.form.served(internal), true
+	form := r.set.inProcessFormOf(r.key)
+	if !form.active() {
+		return nil, false
+	}
+
+	return form.served(internal), true
 }
 
 // MarshalJSON encodes the flag.

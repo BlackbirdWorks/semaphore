@@ -14,8 +14,9 @@ import (
 // a literal can miss. Floats that are not integers agree with the relay. The route cannot tell the width of the
 // client, so a flag with such a number is not served to any in-process client (see [InternalFlag.WideNumberRefusal]).
 const (
-	minInt32 = math.MinInt32
-	maxInt32 = math.MaxInt32
+	minInt32      = math.MinInt32
+	maxInt32      = math.MaxInt32
+	minWideDigits = 10 // math.MinInt32 and math.MaxInt32 have 10 digits
 )
 
 // WideNumberRefusalPrefix starts the reason of a flag that is refused for a number outside the 32-bit range.
@@ -70,21 +71,22 @@ func wideVariation(flag *InternalFlag, where string) string {
 		return ""
 	}
 
-	names := make([]string, 0, len(*flag.Variations))
-	for name := range *flag.Variations {
-		names = append(names, name)
-	}
+	var (
+		first string
+		found bool
+	)
 
-	slices.Sort(names)
-
-	for _, name := range names {
-		value := (*flag.Variations)[name]
-		if value != nil && wideValue(*value) {
-			return fmt.Sprintf("%s%svariation %q", WideNumberRefusalPrefix, where, name)
+	for name, value := range *flag.Variations {
+		if value != nil && wideValue(*value) && (!found || name < first) {
+			first, found = name, true
 		}
 	}
 
-	return ""
+	if !found {
+		return ""
+	}
+
+	return fmt.Sprintf("%s%svariation %q", WideNumberRefusalPrefix, where, first)
 }
 
 // wideValue tells whether the value of a variation is an integer outside the 32-bit range.
@@ -141,11 +143,49 @@ func wideNumberText(text string) bool {
 // the rule grammar ([parser.NumberLiterals]), so that the digits of an attribute name or of a version literal are no
 // number: a version part is read as a 64-bit number by every client, whatever its build.
 func wideLiteral(query string) bool {
+	if query == "" || !mightHaveWideLiteral(query) {
+		return false
+	}
+
 	if queryFormatOf(query) == NikunjyQueryFormat {
 		return slices.ContainsFunc(parser.NumberLiterals(query), wideNumberText)
 	}
 
 	return wideJSONLogicLiteral(query)
+}
+
+// mightHaveWideLiteral reports whether query can possibly contain an integer literal outside the 32-bit range:
+// at least minWideDigits consecutive ASCII digits, or an exponent literal (a digit followed by e/E, an optional sign
+// and a digit). It is a zero-allocation pre-check that avoids lexing queries that hold only small numbers or strings.
+func mightHaveWideLiteral(query string) bool {
+	digits := 0
+
+	for i := range len(query) {
+		char := query[i]
+		if isDigit(char) {
+			digits++
+			if digits >= minWideDigits {
+				return true
+			}
+
+			continue
+		}
+
+		if digits > 0 && (char == 'e' || char == 'E') {
+			next := i + 1
+			if next < len(query) && (query[next] == '+' || query[next] == '-') {
+				next++
+			}
+
+			if next < len(query) && isDigit(query[next]) {
+				return true
+			}
+		}
+
+		digits = 0
+	}
+
+	return false
 }
 
 // wideJSONLogicLiteral tells whether a JSON Logic query holds a number literal outside the 32-bit range; the text

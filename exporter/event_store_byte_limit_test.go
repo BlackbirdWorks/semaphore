@@ -194,3 +194,89 @@ func TestEventStoreWithByteLimit_RefusalLosesNothing(t *testing.T) {
 		assert.Equal(t, int64(1), store.DroppedEvents(), "only the refused event is lost")
 	})
 }
+
+func TestEventStore_PendingBytes_TracksOffsets(t *testing.T) {
+	t.Parallel()
+
+	sized := func(t *testing.T, maxEvents, maxBytes int64) exporter.EventStore[*exporter.FeatureEvent] {
+		t.Helper()
+
+		store := exporter.NewEventStoreWithByteLimit[*exporter.FeatureEvent](time.Hour, maxEvents, maxBytes, nil)
+		t.Cleanup(store.Stop)
+		store.SetSizer(func(event *exporter.FeatureEvent) int { return len(event.Key) })
+
+		return store
+	}
+
+	t.Run("partial batch flush then full flush", func(t *testing.T) {
+		t.Parallel()
+
+		store := sized(t, 0, 0)
+		store.AddConsumer("c")
+		store.Add(bytesEvent("aa"))
+		store.Add(bytesEvent("bbb"))
+		store.Add(bytesEvent("cccc"))
+
+		assert.Equal(t, int64(9), store.PendingBytes("c"))
+
+		stopAfterFirst := false
+
+		err := store.ProcessPendingBatches(context.Background(), "c", 2,
+			func(context.Context, []*exporter.FeatureEvent) error {
+				if stopAfterFirst {
+					return assert.AnError
+				}
+
+				stopAfterFirst = true
+
+				return nil
+			})
+		require.ErrorIs(t, err, assert.AnError)
+		assert.Equal(t, int64(7), store.PendingBytes("c"))
+
+		require.NoError(t, store.ProcessPendingEvents(context.Background(), "c",
+			func(context.Context, []*exporter.FeatureEvent) error { return nil }))
+		assert.Equal(t, int64(0), store.PendingBytes("c"))
+
+		store.CleanQueue()
+		assert.Equal(t, int64(0), store.PendingBytes("c"))
+	})
+
+	t.Run("laggard eviction and consumer limit skip", func(t *testing.T) {
+		t.Parallel()
+
+		store := sized(t, 3, 0)
+		store.AddConsumer("fast")
+		store.AddConsumer("slow")
+		store.AddConsumer("capped")
+		store.SetConsumerLimit("capped", 2)
+
+		store.Add(bytesEvent("1"))
+		store.Add(bytesEvent("22"))
+		store.Add(bytesEvent("333"))
+
+		assert.Equal(t, int64(6), store.PendingBytes("slow"))
+		assert.Equal(t, int64(5), store.PendingBytes("capped"), "oldest event skipped by consumer limit")
+
+		require.NoError(t, store.ProcessPendingEvents(context.Background(), "fast",
+			func(context.Context, []*exporter.FeatureEvent) error { return nil }))
+		assert.Equal(t, int64(0), store.PendingBytes("fast"))
+
+		store.Add(bytesEvent("4444"))
+		assert.Equal(t, int64(9), store.PendingBytes("slow"), "oldest event evicted from slow laggard")
+		assert.Equal(t, int64(7), store.PendingBytes("capped"), "capped keeps newest two events")
+		assert.Equal(t, int64(4), store.PendingBytes("fast"))
+	})
+
+	t.Run("duplicate consumer resets pending bytes", func(t *testing.T) {
+		t.Parallel()
+
+		store := sized(t, 0, 0)
+		store.AddConsumer("c")
+		store.Add(bytesEvent("12345"))
+		assert.Equal(t, int64(5), store.PendingBytes("c"))
+
+		store.AddConsumer("c")
+		assert.Equal(t, int64(0), store.PendingBytes("c"))
+	})
+}
