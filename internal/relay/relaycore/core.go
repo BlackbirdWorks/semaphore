@@ -188,7 +188,11 @@ type Core struct {
 	// startDeadline is the one deadline of the start, shared by every flag source and segment store: each applies it to
 	// its first request, and nothing holds it after the start. Zero is none.
 	startDeadline time.Time
-	hooks         cachestate.Hooks
+	// inProcess is server.inProcessEvaluation: the readiness waits for the snapshot segments that inlined flags use.
+	inProcess bool
+	// awaitLogged is true once the start line about the snapshot segments was written.
+	awaitLogged atomic.Bool
+	hooks       cachestate.Hooks
 	// src is the change source; poll is the same source as the polling implementation, for what only it can do
 	// (set its sources on a reload).
 	src         flagsource.Source

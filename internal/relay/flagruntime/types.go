@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -305,6 +307,36 @@ func (f *FlagSet) WideNumberRefusal(flagKey string) string {
 	}
 
 	return f.uses[flagKey].wide
+}
+
+// AwaitedSnapshots returns the connection of each snapshot segment that a flag of the flag set is waiting for before it
+// can be written into the rules of an in-process client: the segment has not completed its first pull, and nothing
+// else refuses the flag. A segment is listed once, however many flags use it. It is empty once the flag set is built
+// with the members.
+func (f *FlagSet) AwaitedSnapshots() []string {
+	if f == nil {
+		return nil
+	}
+
+	names := map[string]struct{}{}
+
+	for _, use := range f.uses {
+		for _, name := range use.awaits {
+			names[name] = struct{}{}
+		}
+	}
+
+	if len(names) == 0 {
+		return nil
+	}
+
+	out := make([]string, 0, len(names))
+
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		out = append(out, f.Segments.snapConn[name])
+	}
+
+	return out
 }
 
 // InProcess returns what the configuration route serves an in-process client for a flag that uses segments: the flag

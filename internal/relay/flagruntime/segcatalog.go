@@ -41,6 +41,8 @@ type SetSegments struct {
 	snaps map[string]*segment.MemberSet
 	// snapWhy is, for a snapshot segment that cannot be written into the rules whatever it holds, the reason.
 	snapWhy map[string]string
+	// snapConn is the connection of each snapshot segment of snaps.
+	snapConn map[string]string
 	// View binds the served dynamic definitions of the catalog to the providers of the process, nil when none is
 	// served. It is built with the catalog and carried over with it.
 	View *segmentruntime.View
@@ -96,6 +98,9 @@ type segUse struct {
 	// its flags, so a client that evaluates them in process cannot, and the relay evaluates them.
 	public bool
 	kind   flagdef.SegmentKind
+	// awaits are the snapshot segments of the flag that have not completed their first pull, for a flag that would be
+	// written into the rules of an in-process client once they have: no other reason refuses it. Empty for any other.
+	awaits []string
 }
 
 // inlineBuild is what the inlining of the flags of one flag set shares: the bounds, whether the flag set is public, and
@@ -289,6 +294,7 @@ func (s *SetSegments) captureSnapshots(
 		if s.snaps == nil {
 			s.snaps = map[string]*segment.MemberSet{}
 			s.snapWhy = map[string]string{}
+			s.snapConn = map[string]string{}
 			s.members = maps.Clone(s.members)
 
 			if s.members == nil {
@@ -297,6 +303,7 @@ func (s *SetSegments) captureSnapshots(
 		}
 
 		s.snaps[name] = held.Set
+		s.snapConn[name] = def.Connection
 		s.snapMaxID = held.MaxID
 
 		s.hashes[name] = mixUint(s.hashes[name], membersHash(held.Set, limits.IDs))
@@ -309,6 +316,9 @@ func (s *SetSegments) captureSnapshots(
 	}
 }
 
+// snapshotNotLoaded is the reason of a snapshot segment that has not completed its first pull.
+const snapshotNotLoaded = "the segment is not loaded yet"
+
 // snapshotWhy is the reason that a snapshot segment cannot be written into the rules whatever it holds, empty for one
 // that can: its failure policy answers something else than not a member, the relay normalizes its ids, or it holds no
 // set yet.
@@ -319,7 +329,7 @@ func snapshotWhy(def *flagspec.SegmentDefinition, held *segmentruntime.SnapshotM
 	case !held.Identity:
 		return "the relay normalizes the ids of the segment"
 	case held.Set == nil:
-		return "the segment is not loaded yet"
+		return snapshotNotLoaded
 	}
 
 	return ""
@@ -473,6 +483,24 @@ func (use *segUse) classify(segments *SetSegments) {
 	}
 }
 
+// awaitedSnapshots are the snapshot segments of a flag that wait for their first pull, when nothing else refuses the
+// flag: the flag set has bytes left, and the flag holds no number that a 32-bit client reads wrongly.
+func awaitedSnapshots(flag *flagdef.InternalFlag, use *segUse, segments *SetSegments, left int) []string {
+	if flag == nil || left <= 0 || flag.WideNumberRefusal() != "" {
+		return nil
+	}
+
+	var out []string
+
+	for _, name := range use.names {
+		if segments.snapWhy[name] == snapshotNotLoaded {
+			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
 // flagUses is, for each flag that uses segments, the segments it uses. A client cannot hold the answer of a flag that
 // uses a dynamic segment (its members live in a store), nor of one that uses a name that the flag set cannot resolve,
 // nor of one in a public flag set. Flags that use no segment have none. The flags are taken in the order of their keys,
@@ -500,6 +528,7 @@ func flagUses(
 				use.inlined = inlined
 			} else {
 				use.refusal = reason
+				use.awaits = awaitedSnapshots(flags[flag], &use, segments, left)
 			}
 		}
 

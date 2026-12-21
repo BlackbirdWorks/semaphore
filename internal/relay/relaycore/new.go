@@ -104,6 +104,7 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		holder:      flagruntime.NewHolder(),
 		// the start deadline runs from here, once, for every component that must come up
 		startDeadline: time.Now().Add(startTimeoutOf(cfg)),
+		inProcess:     cfg.Server.InProcessEvaluation.Enabled,
 		registry:      deps.Registerer,
 		runDone:       make(chan struct{}),
 		finished:      make(chan struct{}),
@@ -475,6 +476,24 @@ func (c *Core) noteLiveSegments(ctx context.Context, res *flagruntime.RoundResul
 	c.segObs.SetLive(runtime.DynamicSegmentNames())
 	c.warnUnresolved(ctx, runtime)
 	c.warnUnusedAccelerators(ctx, runtime)
+	c.logAwaitedSnapshots(ctx, runtime)
+}
+
+// logAwaitedSnapshots writes, once, how many snapshot segments the readiness waits for in the first runtime that has
+// some. It never names a segment.
+func (c *Core) logAwaitedSnapshots(ctx context.Context, runtime *flagruntime.Runtime) {
+	if !c.inProcess || c.awaitLogged.Load() {
+		return
+	}
+
+	count := len(c.rawAwaited(runtime))
+	if count == 0 || !c.awaitLogged.CompareAndSwap(false, true) {
+		return
+	}
+
+	c.log.LogAttrs(ctx, slog.LevelInfo,
+		"the relay is not ready until the snapshot segments that in-process clients are served are loaded",
+		slog.Int("snapshotSegments", count))
 }
 
 // acceleratorStates is the state of the DAX client of each connection that has one, by name.

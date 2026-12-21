@@ -384,6 +384,7 @@ func TestReadiness_ClosedLists(t *testing.T) {
 			"waiting-for-flag-sets",
 			"flag-source-unread",
 			"waiting-for-segment-stores",
+			"waiting-for-snapshot-segments",
 			"waiting-for-connections",
 			"shutting-down",
 		},
@@ -1146,6 +1147,56 @@ func TestReadiness_StartWaiting(t *testing.T) {
 
 			liveCode, _ = corehttp.NewReadiness(src).Live()
 			assert.Equal(t, http.StatusOK, liveCode)
+		})
+	}
+}
+
+// With in-process evaluation on, the first pull is not complete for the readiness while a snapshot segment that an
+// inlined flag uses waits (Segments.AwaitedSnapshots, zero when the setting is off, the start deadline passed, or the
+// store failed its first dial); a flag set that is loaded after the relay was ready does not take the readiness back.
+func TestReadiness_WaitsForTheSnapshotSegments(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		awaited  int
+		wantCode int
+		wantBody string
+		// later is the number awaited after the first answer.
+		later int
+	}{
+		{name: "a segment waits", awaited: 2, wantCode: http.StatusServiceUnavailable,
+			wantBody: `{"ready":false,"reason":"waiting-for-snapshot-segments"}`},
+		{name: "none waits", wantCode: http.StatusOK, wantBody: bodyServing},
+		{name: "one waits for a flag set loaded later", wantCode: http.StatusOK, wantBody: bodyServing, later: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := &fakeStatus{}
+			status := runtimeStatus(2, 1, serving(), nil)
+			status.Segments.AwaitedSnapshots = tt.awaited
+			src.set(status)
+
+			ready := corehttp.NewReadiness(src)
+
+			code, body := ready.Ready()
+			got, err := jsonv2.Marshal(body, jsonkit.Wire())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCode, code)
+			assert.JSONEq(t, tt.wantBody, string(got))
+
+			startCode, _ := ready.Started()
+			assert.Equal(t, http.StatusOK, startCode, "the start probe does not wait for the snapshot segments")
+
+			later := runtimeStatus(2, 1, serving(), nil)
+			later.Segments.AwaitedSnapshots = tt.later
+			src.set(later)
+
+			again, _ := ready.Ready()
+			assert.Equal(t, http.StatusOK, again, "ready once the segments are loaded, and ready it stays")
 		})
 	}
 }
