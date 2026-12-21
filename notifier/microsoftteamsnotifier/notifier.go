@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/atc0005/go-teams-notify/v2"
+	goteamsnotify "github.com/atc0005/go-teams-notify/v2"
 	"github.com/atc0005/go-teams-notify/v2/adaptivecard"
 
 	"github.com/blackbirdworks/semaphore/notifier"

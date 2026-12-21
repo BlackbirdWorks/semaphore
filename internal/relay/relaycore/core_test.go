@@ -844,7 +844,16 @@ func TestNewErrors(t *testing.T) {
 			build: func(t *testing.T) *bootstrap.Config {
 				t.Helper()
 
-				return parse(t, "version: 2\n", bootstrap.LoadOptions{SkipRelayChecks: true, LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false})
+				return parse(
+					t,
+					"version: 2\n",
+					bootstrap.LoadOptions{
+						SkipRelayChecks:    true,
+						LookupEnv:          nil,
+						ReadFile:           nil,
+						AllowInlineSecrets: false,
+					},
+				)
 			},
 			wantErr:  relaycore.ErrNoFlagSets,
 			wantPath: "flagSets",

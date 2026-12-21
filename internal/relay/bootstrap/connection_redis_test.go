@@ -125,7 +125,11 @@ func TestRedisConnection_FlagSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+			_, err := bootstrap.Parse(
+				[]byte(tt.doc),
+				nil,
+				bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+			)
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)

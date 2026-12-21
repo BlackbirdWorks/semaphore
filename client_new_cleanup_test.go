@@ -74,13 +74,36 @@ func TestNew_FailedStartShutsTheRetrieversDown(t *testing.T) {
 			first := &lifecycleRetriever{}
 			second := &lifecycleRetriever{failInit: tt.failInit, failRead: tt.failRead}
 
-			client, err := semaphore.New(&semaphore.Config{Retrievers: []retriever.Retriever{first, second}, Retriever: nil, LeveledLogger: nil, Name: nil, EvaluationContextEnrichment: nil, Segments: nil, SegmentProvider: nil, PersistentFlagConfigurationFile: "", FileFormat: "", Environment: "", Notifiers: nil, DataExporters: nil, DataExporter: semaphore.DataExporter{
-				Exporter:          nil,
-				ExporterEventType: "",
-				FlushInterval:     0,
-				MaxEventInMemory:  0,
-				MaxQueuedEvents:   0,
-			}, PollingInterval: 0, EventQueueSize: 0, ExporterCleanQueueInterval: 0, StartWithRetrieverError: false, Offline: false, DisableNotifierOnInit: false, EnablePollingJitter: false})
+			client, err := semaphore.New(
+				&semaphore.Config{
+					Retrievers:                      []retriever.Retriever{first, second},
+					Retriever:                       nil,
+					LeveledLogger:                   nil,
+					Name:                            nil,
+					EvaluationContextEnrichment:     nil,
+					Segments:                        nil,
+					SegmentProvider:                 nil,
+					PersistentFlagConfigurationFile: "",
+					FileFormat:                      "",
+					Environment:                     "",
+					Notifiers:                       nil,
+					DataExporters:                   nil,
+					DataExporter: semaphore.DataExporter{
+						Exporter:          nil,
+						ExporterEventType: "",
+						FlushInterval:     0,
+						MaxEventInMemory:  0,
+						MaxQueuedEvents:   0,
+					},
+					PollingInterval:            0,
+					EventQueueSize:             0,
+					ExporterCleanQueueInterval: 0,
+					StartWithRetrieverError:    false,
+					Offline:                    false,
+					DisableNotifierOnInit:      false,
+					EnablePollingJitter:        false,
+				},
+			)
 
 			require.Error(t, err)
 			assert.Nil(t, client)
@@ -152,13 +175,36 @@ func TestNew_LeavesTheNotifiersOfTheCaller(t *testing.T) {
 func TestClientOfflineIsRaceFree(t *testing.T) {
 	t.Parallel()
 
-	client, err := semaphore.New(&semaphore.Config{Retriever: &lifecycleRetriever{}, LeveledLogger: nil, Name: nil, EvaluationContextEnrichment: nil, Segments: nil, SegmentProvider: nil, PersistentFlagConfigurationFile: "", FileFormat: "", Environment: "", Notifiers: nil, DataExporters: nil, Retrievers: nil, DataExporter: semaphore.DataExporter{
-		Exporter:          nil,
-		ExporterEventType: "",
-		FlushInterval:     0,
-		MaxEventInMemory:  0,
-		MaxQueuedEvents:   0,
-	}, PollingInterval: 0, EventQueueSize: 0, ExporterCleanQueueInterval: 0, StartWithRetrieverError: false, Offline: false, DisableNotifierOnInit: false, EnablePollingJitter: false})
+	client, err := semaphore.New(
+		&semaphore.Config{
+			Retriever:                       &lifecycleRetriever{},
+			LeveledLogger:                   nil,
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			PersistentFlagConfigurationFile: "",
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter: semaphore.DataExporter{
+				Exporter:          nil,
+				ExporterEventType: "",
+				FlushInterval:     0,
+				MaxEventInMemory:  0,
+				MaxQueuedEvents:   0,
+			},
+			PollingInterval:            0,
+			EventQueueSize:             0,
+			ExporterCleanQueueInterval: 0,
+			StartWithRetrieverError:    false,
+			Offline:                    false,
+			DisableNotifierOnInit:      false,
+			EnablePollingJitter:        false,
+		},
+	)
 	require.NoError(t, err)
 
 	defer client.Close()

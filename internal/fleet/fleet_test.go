@@ -271,7 +271,11 @@ func TestBootstrap(t *testing.T) {
 	assert.Equal(t, want, got)
 
 	// the loader of the relay reads it
-	cfg, err := bootstrap.Parse([]byte(strings.Replace(got, "/x", t.TempDir(), 1)), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+	cfg, err := bootstrap.Parse(
+		[]byte(strings.Replace(got, "/x", t.TempDir(), 1)),
+		nil,
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+	)
 	require.NoError(t, err)
 	require.Len(t, cfg.FlagSets.Sources, 1)
 	assert.Equal(t, fleet.FlagSetsPrefix, cfg.FlagSets.Sources[0].Prefix)

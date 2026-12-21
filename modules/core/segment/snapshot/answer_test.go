@@ -24,7 +24,11 @@ type answeredError string
 func neverLoaded(t *testing.T) *snapshot.Holder {
 	t.Helper()
 
-	holder, err := snapshot.New(segAlpha, segmenttest.NewMemorySource(nil), snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
+	holder, err := snapshot.New(
+		segAlpha,
+		segmenttest.NewMemorySource(nil),
+		snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0},
+	)
 	require.NoError(t, err)
 
 	return holder
@@ -90,7 +94,11 @@ func missingUnknownThenFails(t *testing.T) *snapshot.Holder {
 
 	src := segmenttest.NewMemorySource(nil)
 
-	holder, err := snapshot.New(segAlpha, src, snapshot.Options{Missing: segment.MissingUnknown, MaxMembers: 0, MaxBytes: 0})
+	holder, err := snapshot.New(
+		segAlpha,
+		src,
+		snapshot.Options{Missing: segment.MissingUnknown, MaxMembers: 0, MaxBytes: 0},
+	)
 	require.NoError(t, err)
 	require.Error(t, holder.Refresh(context.Background()))
 

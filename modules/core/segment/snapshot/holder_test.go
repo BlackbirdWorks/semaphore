@@ -125,7 +125,11 @@ func TestContainsAnswersItsOwnSegmentOnly(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, holder.Contains(ctx, lookups), context.Canceled)
 
-	empty, err := snapshot.New(segAlpha, segmenttest.NewMemorySource(nil), snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
+	empty, err := snapshot.New(
+		segAlpha,
+		segmenttest.NewMemorySource(nil),
+		snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0},
+	)
 	require.NoError(t, err)
 
 	fresh := []segment.Lookup{{Segment: segAlpha, ID: "a"}}
@@ -274,14 +278,26 @@ func TestTheGuardCountsDistinctMembersOfTheStream(t *testing.T) {
 		opts        snapshot.Options
 		wantMembers int
 	}{
-		{name: "two distinct members, limit two", opts: snapshot.Options{MaxMembers: 2, Missing: "", MaxBytes: 0}, wantMembers: 2},
+		{
+			name:        "two distinct members, limit two",
+			opts:        snapshot.Options{MaxMembers: 2, Missing: "", MaxBytes: 0},
+			wantMembers: 2,
+		},
 		{
 			name:    "two distinct members, limit one",
 			opts:    snapshot.Options{MaxMembers: 1, Missing: "", MaxBytes: 0},
 			wantErr: segment.ErrTooManyMembers,
 		},
-		{name: "two bytes, limit two bytes", opts: snapshot.Options{MaxBytes: 2, Missing: "", MaxMembers: 0}, wantMembers: 2},
-		{name: "two bytes, limit one byte", opts: snapshot.Options{MaxBytes: 1, Missing: "", MaxMembers: 0}, wantErr: segment.ErrMembersTooLarge},
+		{
+			name:        "two bytes, limit two bytes",
+			opts:        snapshot.Options{MaxBytes: 2, Missing: "", MaxMembers: 0},
+			wantMembers: 2,
+		},
+		{
+			name:    "two bytes, limit one byte",
+			opts:    snapshot.Options{MaxBytes: 1, Missing: "", MaxMembers: 0},
+			wantErr: segment.ErrMembersTooLarge,
+		},
 	}
 
 	for _, tt := range tests {
@@ -323,7 +339,11 @@ func TestASourceThatIgnoresItsContextIsNotTrusted(t *testing.T) {
 	t.Parallel()
 
 	ctx, cancel := context.WithCancel(t.Context())
-	holder, err := snapshot.New(segAlpha, deaf{cancel: cancel}, snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
+	holder, err := snapshot.New(
+		segAlpha,
+		deaf{cancel: cancel},
+		snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0},
+	)
 	require.NoError(t, err)
 
 	require.ErrorIs(t, holder.Refresh(ctx), context.Canceled)
@@ -394,7 +414,11 @@ func TestAVersionThatReportsMissingIsAnAnswer(t *testing.T) {
 			gone := &atomic.Bool{}
 			src := reportsMissing{inner: segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}}), gone: gone}
 
-			holder, err := snapshot.New(segAlpha, src, snapshot.Options{Missing: tt.missing, MaxMembers: 0, MaxBytes: 0})
+			holder, err := snapshot.New(
+				segAlpha,
+				src,
+				snapshot.Options{Missing: tt.missing, MaxMembers: 0, MaxBytes: 0},
+			)
 			require.NoError(t, err)
 
 			gone.Store(tt.startGone)
@@ -493,7 +517,11 @@ func TestASegmentThatComesBackUnderTheSameTokenIsPulled(t *testing.T) {
 			src := reportsMissing{inner: inner, gone: gone}
 			gone.Store(tt.learnedBy == byVersion)
 
-			holder, err := snapshot.New(segAlpha, src, snapshot.Options{Missing: tt.missing, MaxMembers: 0, MaxBytes: 0})
+			holder, err := snapshot.New(
+				segAlpha,
+				src,
+				snapshot.Options{Missing: tt.missing, MaxMembers: 0, MaxBytes: 0},
+			)
 			require.NoError(t, err)
 
 			require.ErrorIs(t, holder.Refresh(ctx), segment.ErrSegmentMissing, "learnt as missing")
@@ -551,7 +579,11 @@ func TestWithoutAVersionEveryRefreshPulls(t *testing.T) {
 			ctx := context.Background()
 			inner := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}})
 
-			holder, err := snapshot.New(segAlpha, unversioned{inner: inner}, snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
+			holder, err := snapshot.New(
+				segAlpha,
+				unversioned{inner: inner},
+				snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0},
+			)
 			require.NoError(t, err)
 
 			for range tt.refreshes {

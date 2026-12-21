@@ -97,9 +97,14 @@ func TestSecretResolve(t *testing.T) {
 			wantErr: bootstrap.ErrSecretUnresolved,
 		},
 		{
-			name:    "no environment",
-			doc:     "{fromEnv: TOKEN}",
-			opts:    bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+			name: "no environment",
+			doc:  "{fromEnv: TOKEN}",
+			opts: bootstrap.LoadOptions{
+				LookupEnv:          nil,
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			},
 			wantErr: bootstrap.ErrSecretUnresolved,
 		},
 		{
@@ -109,9 +114,14 @@ func TestSecretResolve(t *testing.T) {
 			wantErr: bootstrap.ErrSecretUnresolved,
 		},
 		{
-			name:    noReader,
-			doc:     "{fromFile: /run/token}",
-			opts:    bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+			name: noReader,
+			doc:  "{fromFile: /run/token}",
+			opts: bootstrap.LoadOptions{
+				LookupEnv:          nil,
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			},
 			wantErr: bootstrap.ErrNoReader,
 		},
 		{name: "unset", doc: "null", opts: options(env, files, false), wantErr: bootstrap.ErrSecretUnresolved},
@@ -240,7 +250,10 @@ func TestSecretResolveFromEnvB64(t *testing.T) {
 	t.Run("no environment", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := secretOf(t, "{fromEnvB64: NOPE}").Resolve(bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+		_, err := secretOf(
+			t,
+			"{fromEnvB64: NOPE}",
+		).Resolve(bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 		require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
 	})
 }

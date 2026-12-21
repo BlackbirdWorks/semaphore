@@ -3,7 +3,6 @@ package valkeysegment_test
 import (
 	"context"
 	"fmt"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"math/rand/v2"
 	"testing"
 
@@ -12,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (

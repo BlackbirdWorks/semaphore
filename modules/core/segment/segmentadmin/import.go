@@ -201,7 +201,17 @@ func (opts *ImportOptions) fill() error {
 //
 // The order is: fill, swap, bump the version key, remove the old set without blocking.
 func Import(ctx context.Context, store Store, target *Target, src Source, opts *ImportOptions) (*Report, error) {
-	own := ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}
+	own := ImportOptions{
+		AfterLock:   nil,
+		Token:       "",
+		Fingerprint: "",
+		BatchSize:   0,
+		TempTTL:     0,
+		LockTTL:     0,
+		AllowEmpty:  false,
+		Held:        false,
+		DryRun:      false,
+	}
 	if opts != nil {
 		own = *opts // the run fills its own copy: the caller's options stay as they were
 	}

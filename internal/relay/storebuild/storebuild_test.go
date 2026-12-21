@@ -76,7 +76,12 @@ func (f fileMap) read(name string) ([]byte, error) {
 }
 
 func options(env envMap, files fileMap) bootstrap.LoadOptions {
-	return bootstrap.LoadOptions{LookupEnv: env.lookup, ReadFile: files.read, AllowInlineSecrets: false, SkipRelayChecks: false}
+	return bootstrap.LoadOptions{
+		LookupEnv:          env.lookup,
+		ReadFile:           files.read,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 }
 
 // assertStoreRefused checks that the build of a store was refused: no store, an error that says wantContain and holds
@@ -177,8 +182,15 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
-			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken()}.lookup, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
-			wantErr: bootstrap.ErrNoReader, wantContain: caBundleKey,
+			name: "no file reader",
+			opts: bootstrap.LoadOptions{
+				LookupEnv:          envMap{envToken: canaryToken()}.lookup,
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			},
+			wantErr:     bootstrap.ErrNoReader,
+			wantContain: caBundleKey,
 		},
 	}
 

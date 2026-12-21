@@ -40,7 +40,11 @@ func TestTracing_TrustedCaller(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+			cfg, err := bootstrap.Parse(
+				[]byte(tt.doc),
+				nil,
+				bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+			)
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
 
@@ -85,7 +89,11 @@ func TestTracing_SkipPaths(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+			cfg, err := bootstrap.Parse(
+				[]byte(tt.doc),
+				nil,
+				bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+			)
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
 

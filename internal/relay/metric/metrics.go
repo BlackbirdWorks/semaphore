@@ -12,7 +12,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	versioncollector "github.com/prometheus/client_golang/prometheus/collectors/version"
-	"github.com/prometheus/client_model/go"
+	io_prometheus_client "github.com/prometheus/client_model/go"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -575,7 +575,10 @@ func (g MetricsGatherer) Gather() ([]*io_prometheus_client.MetricFamily, error) 
 		out = append(out, clone)
 	}
 	// the exposition format wants the families sorted by name, as prom.Gatherers does.
-	slices.SortFunc(out, func(a, b *io_prometheus_client.MetricFamily) int { return cmp.Compare(a.GetName(), b.GetName()) })
+	slices.SortFunc(
+		out,
+		func(a, b *io_prometheus_client.MetricFamily) int { return cmp.Compare(a.GetName(), b.GetName()) },
+	)
 
 	if err != nil {
 		// the families that were gathered before the failure are still returned, as prom.Gatherers does.

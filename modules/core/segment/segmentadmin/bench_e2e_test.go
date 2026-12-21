@@ -29,8 +29,23 @@ func TestImportLarge(t *testing.T) {
 	target := e2eTarget(segSwap, redissegment.LayoutSet)
 
 	begin := time.Now()
-	_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixOld, n: benchIDs}),
-		&segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+	_, err := segmentadmin.Import(
+		ctx,
+		back.store,
+		target,
+		newReader(t, &idSource{prefix: prefixOld, n: benchIDs}),
+		&segmentadmin.ImportOptions{
+			AfterLock:   nil,
+			Token:       "",
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 	require.NoError(t, err)
 	t.Logf("first import of %d ids: %s", benchIDs, time.Since(begin).Round(time.Millisecond))
 
@@ -68,8 +83,23 @@ func TestImportLarge(t *testing.T) {
 	})
 
 	begin = time.Now()
-	rep, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixNew, n: benchIDs}),
-		&segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+	rep, err := segmentadmin.Import(
+		ctx,
+		back.store,
+		target,
+		newReader(t, &idSource{prefix: prefixNew, n: benchIDs}),
+		&segmentadmin.ImportOptions{
+			AfterLock:   nil,
+			Token:       "",
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 	took := time.Since(begin)
 
 	close(stop)

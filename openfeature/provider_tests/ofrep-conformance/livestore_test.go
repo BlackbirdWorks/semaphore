@@ -125,7 +125,12 @@ func startLiveRelay(t *testing.T, store *liveStore, opts relayOptions) string {
 			append(raw, []byte("auth:\n  adminKeys: ["+strings.Join(opts.AdminKeys, ", ")+"]\n")...), storeFileMode))
 	}
 
-	load := bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: noEnv, AllowInlineSecrets: false, SkipRelayChecks: false}
+	load := bootstrap.LoadOptions{
+		ReadFile:           os.ReadFile,
+		LookupEnv:          noEnv,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: cfgPath}, load)
 	require.NoError(t, err)

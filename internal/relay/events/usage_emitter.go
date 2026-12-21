@@ -177,13 +177,24 @@ func (e *UsageEmitter) date() time.Time {
 func (e *UsageEmitter) run(ctx context.Context, done chan<- struct{}) {
 	defer close(done)
 
-	cfg := &poller.Config{Ticks: e.ticks, Interval: time.Duration(e.window.Load()), Wake: nil, Wait: nil, Rand: nil, Backoff: poller.Backoff{
-		Rand:   nil,
-		Base:   0,
-		Factor: 0,
-		Max:    0,
-		Floor:  0,
-	}, Spread: 0, MinWait: 0, StartSpread: 0, Immediate: false}
+	cfg := &poller.Config{
+		Ticks:    e.ticks,
+		Interval: time.Duration(e.window.Load()),
+		Wake:     nil,
+		Wait:     nil,
+		Rand:     nil,
+		Backoff: poller.Backoff{
+			Rand:   nil,
+			Base:   0,
+			Factor: 0,
+			Max:    0,
+			Floor:  0,
+		},
+		Spread:      0,
+		MinWait:     0,
+		StartSpread: 0,
+		Immediate:   false,
+	}
 	if cfg.Interval <= 0 {
 		cfg.Interval = DefaultUsageWindow
 	}

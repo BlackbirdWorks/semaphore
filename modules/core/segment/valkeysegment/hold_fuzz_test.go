@@ -3,7 +3,6 @@ package valkeysegment_test
 import (
 	"context"
 	"crypto/tls"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"math"
 	"net"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // slotsReply writes the reply of CLUSTER SLOTS for the ranges: each range is its first and last slot, the host and

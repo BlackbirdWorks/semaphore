@@ -23,7 +23,11 @@ func TestCustom(t *testing.T) {
 		{name: "several spaces", src: "//go:build   docker && bench\n\npackage a\n", want: []string{"docker", "bench"}},
 		{name: "leading space before slashes", src: "  //go:build docker\n\npackage a\n", want: []string{"docker"}},
 		{name: "release tag", src: "//go:build go1.23\n\npackage a\n", want: nil},
-		{name: "automatic tags", src: "//go:build linux && (amd64 || arm64) && cgo && unix && !race\n\npackage a\n", want: nil},
+		{
+			name: "automatic tags",
+			src:  "//go:build linux && (amd64 || arm64) && cgo && unix && !race\n\npackage a\n",
+			want: nil,
+		},
 		{name: "ignore", src: "//go:build ignore\n\npackage main\n", want: nil},
 		{name: "mixed", src: "//go:build !windows && go1.21 && pgo\n\npackage a\n", want: []string{"pgo"}},
 		{name: "negated custom", src: "//go:build !docker\n\npackage a\n", want: []string{"docker"}},
@@ -39,7 +43,11 @@ func TestCustom(t *testing.T) {
 			src:  "// package fake\n//go:build docker\n\npackage a\n",
 			want: []string{"docker"},
 		},
-		{name: "build line inside a block comment is ignored", src: "/*\n//go:build docker\n*/\n\npackage a\n", want: nil},
+		{
+			name: "build line inside a block comment is ignored",
+			src:  "/*\n//go:build docker\n*/\n\npackage a\n",
+			want: nil,
+		},
 	}
 
 	for _, tt := range tests {

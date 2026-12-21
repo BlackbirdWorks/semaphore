@@ -2,7 +2,6 @@ package segmenttest_test
 
 import (
 	"context"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"

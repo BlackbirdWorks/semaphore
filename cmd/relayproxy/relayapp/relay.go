@@ -195,7 +195,12 @@ func Main(
 		Stdout: stdout,
 		Stderr: stderr,
 		Build:  build,
-		Load:   bootstrap.LoadOptions{LookupEnv: lookupEnv, ReadFile: os.ReadFile, AllowInlineSecrets: false, SkipRelayChecks: false},
+		Load: bootstrap.LoadOptions{
+			LookupEnv:          lookupEnv,
+			ReadFile:           os.ReadFile,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 		Reload: reload,
 	}
 	for _, change := range changes {

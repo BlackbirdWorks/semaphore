@@ -1,8 +1,6 @@
 package postgresstore_test
 
 import (
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"maps"
 	"reflect"
 	"slices"
@@ -16,8 +14,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (

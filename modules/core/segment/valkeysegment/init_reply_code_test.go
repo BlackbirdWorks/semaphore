@@ -2,13 +2,13 @@ package valkeysegment_test
 
 import (
 	"context"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const nameSMIsMember = "SMISMEMBER"

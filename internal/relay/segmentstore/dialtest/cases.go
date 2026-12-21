@@ -32,7 +32,13 @@ func plan(
 	t.Helper()
 
 	return suite.Kind.Plan(conn, &segmentstore.Env{
-		Tracing: providers, Secrets: bootstrap.LoadOptions{LookupEnv: SecretEnv, ReadFile: CABundles(t), AllowInlineSecrets: false, SkipRelayChecks: false},
+		Tracing: providers,
+		Secrets: bootstrap.LoadOptions{
+			LookupEnv:          SecretEnv,
+			ReadFile:           CABundles(t),
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 	})
 }
 

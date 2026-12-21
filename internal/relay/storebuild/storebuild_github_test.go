@@ -87,8 +87,15 @@ func TestGitHub_StoreFailures(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
-			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken()}.lookup, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
-			wantErr: bootstrap.ErrNoReader, wantContain: caBundleKey,
+			name: "no file reader",
+			opts: bootstrap.LoadOptions{
+				LookupEnv:          envMap{envToken: canaryToken()}.lookup,
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			},
+			wantErr:     bootstrap.ErrNoReader,
+			wantContain: caBundleKey,
 		},
 		{
 			name: "a slug the store refuses", opts: options(envMap{envToken: canaryToken()}, fileMap{caPath: pemText}),

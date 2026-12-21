@@ -48,7 +48,12 @@ type namedDoc struct {
 // from the connection, the normalization and the longest id from the resolver settings of the bootstrap file, as the
 // relay reads them.
 func resolve(_ context.Context, com *Common, deps *Deps) (*resolved, error) {
-	secrets := bootstrap.LoadOptions{LookupEnv: deps.LookupEnv, ReadFile: deps.ReadFile, SkipRelayChecks: true, AllowInlineSecrets: false}
+	secrets := bootstrap.LoadOptions{
+		LookupEnv:          deps.LookupEnv,
+		ReadFile:           deps.ReadFile,
+		SkipRelayChecks:    true,
+		AllowInlineSecrets: false,
+	}
 
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: com.Config}, secrets)
 	if err != nil {

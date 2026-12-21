@@ -104,7 +104,11 @@ func TestOptions_ClientSectionRefused(t *testing.T) {
 			t.Parallel()
 
 			opts, err := redisdial.Options(
-				redisConn(t, `addresses: ["a:1"], client: {`+tt.client+`}`).Redis, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+				redisConn(
+					t,
+					`addresses: ["a:1"], client: {`+tt.client+`}`,
+				).Redis,
+				bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
 			)
 			require.ErrorIs(t, err, optyaml.ErrSetting)
 			require.ErrorContains(t, err, tt.wantErr)
@@ -136,13 +140,22 @@ connections:
 `), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
-	one, err := redisdial.Options(cfg.Connections["a"].Redis, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+	one, err := redisdial.Options(
+		cfg.Connections["a"].Redis,
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+	)
 	require.NoError(t, err)
 
-	two, err := redisdial.Options(cfg.Connections["b"].Redis, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+	two, err := redisdial.Options(
+		cfg.Connections["b"].Redis,
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+	)
 	require.NoError(t, err)
 
-	none, err := redisdial.Options(cfg.Connections["c"].Redis, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+	none, err := redisdial.Options(
+		cfg.Connections["c"].Redis,
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+	)
 	require.NoError(t, err)
 
 	assert.Equal(t, []int{2, 7, 0}, []int{one.MinIdleConns, two.MinIdleConns, none.MinIdleConns})
@@ -155,7 +168,11 @@ func TestNewClient_ClientSectionError(t *testing.T) {
 
 	conn := redisConn(t, `addresses: ["secret-host:1"], client: {bogus: 1}`)
 
-	_, err := redisdial.NewClient(conn.Redis, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false}, tracing.Providers{})
+	_, err := redisdial.NewClient(
+		conn.Redis,
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+		tracing.Providers{},
+	)
 	require.ErrorIs(t, err, optyaml.ErrSetting)
 	require.ErrorContains(t, err, "client.bogus")
 

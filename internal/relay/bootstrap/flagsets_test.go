@@ -216,7 +216,11 @@ func TestFlagSetsBounds(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tcase.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+			cfg, err := bootstrap.Parse(
+				[]byte(tcase.doc),
+				nil,
+				bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+			)
 			if tcase.wantErr == nil {
 				require.NoError(t, err)
 

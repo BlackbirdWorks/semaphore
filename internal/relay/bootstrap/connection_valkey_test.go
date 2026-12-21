@@ -74,7 +74,11 @@ func TestValkeyConnection_FlagSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+			cfg, err := bootstrap.Parse(
+				[]byte(tt.doc),
+				nil,
+				bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+			)
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)
@@ -97,7 +101,11 @@ func TestValkeyConnection_FlagSource(t *testing.T) {
 func TestConnection_MaxRequestsPerSecond_Valkey(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := bootstrap.Parse([]byte(valkeyDocHead+"    maxRequestsPerSecond: 7\n"), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+	cfg, err := bootstrap.Parse(
+		[]byte(valkeyDocHead+"    maxRequestsPerSecond: 7\n"),
+		nil,
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+	)
 	require.NoError(t, err)
 
 	conn := cfg.Connections["v"]
@@ -256,7 +264,11 @@ func TestConnection_Retry(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+			cfg, err := bootstrap.Parse(
+				[]byte(tt.doc),
+				nil,
+				bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+			)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)

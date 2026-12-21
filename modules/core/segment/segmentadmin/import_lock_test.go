@@ -27,12 +27,35 @@ func TestImport_lockLife(t *testing.T) {
 		{name: "defaults", wantLock: time.Minute, wantTemp: time.Hour},
 		{
 			name: "long temp ttl does not hold the lock",
-			opts: segmentadmin.ImportOptions{TempTTL: 6 * time.Hour, AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}, wantLock: time.Minute, wantTemp: 6 * time.Hour,
+			opts: segmentadmin.ImportOptions{
+				TempTTL:     6 * time.Hour,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+			wantLock: time.Minute,
+			wantTemp: 6 * time.Hour,
 		},
 		{
-			name:     "own lock ttl",
-			opts:     segmentadmin.ImportOptions{LockTTL: 20 * time.Second, TempTTL: 2 * time.Hour, AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, AllowEmpty: false, Held: false, DryRun: false},
-			wantLock: 20 * time.Second, wantTemp: 2 * time.Hour,
+			name: "own lock ttl",
+			opts: segmentadmin.ImportOptions{
+				LockTTL:     20 * time.Second,
+				TempTTL:     2 * time.Hour,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+			wantLock: 20 * time.Second,
+			wantTemp: 2 * time.Hour,
 		},
 	}
 
@@ -88,7 +111,23 @@ func TestImport_deadRunLockEnds(t *testing.T) {
 	reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &segmentadmin.ImportOptions{Token: runToken, AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+	_, err = segmentadmin.Import(
+		t.Context(),
+		store,
+		vipTarget(),
+		reader,
+		&segmentadmin.ImportOptions{
+			Token:       runToken,
+			AfterLock:   nil,
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning, "refused while the lock lives")
 
 	store.Delete(lockKey) // the minute has passed: the server removed the key
@@ -96,7 +135,23 @@ func TestImport_deadRunLockEnds(t *testing.T) {
 	reader, err = segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &segmentadmin.ImportOptions{Token: runToken, AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+	_, err = segmentadmin.Import(
+		t.Context(),
+		store,
+		vipTarget(),
+		reader,
+		&segmentadmin.ImportOptions{
+			Token:       runToken,
+			AfterLock:   nil,
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a"}, store.Members(liveKey))
 }
@@ -121,8 +176,23 @@ func TestImport_renewFindsLockGone(t *testing.T) {
 		reader, err := segmentadmin.NewReader(src, segmentadmin.ReaderOptions{})
 		require.NoError(t, err)
 
-		_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader,
-			&segmentadmin.ImportOptions{Token: runToken, BatchSize: 2, AfterLock: nil, Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+		_, err = segmentadmin.Import(
+			t.Context(),
+			store,
+			vipTarget(),
+			reader,
+			&segmentadmin.ImportOptions{
+				Token:       runToken,
+				BatchSize:   2,
+				AfterLock:   nil,
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+		)
 		require.ErrorIs(t, err, segmentadmin.ErrLockLost)
 		assert.Empty(t, store.Members(liveKey))
 	})
@@ -147,7 +217,17 @@ func TestImport_readOnly(t *testing.T) {
 		store,
 		vipTarget(),
 		reader,
-		&segmentadmin.ImportOptions{Token: runToken, AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false},
+		&segmentadmin.ImportOptions{
+			Token:       runToken,
+			AfterLock:   nil,
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
 	)
 	require.ErrorIs(t, err, segmentadmin.ErrReadOnly)
 	require.ErrorIs(t, err, segmentadmin.ErrStore)

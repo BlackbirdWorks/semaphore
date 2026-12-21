@@ -219,7 +219,16 @@ func TestCanaryInResolveErrors(t *testing.T) {
 	}{
 		{name: "unset variable", doc: "{fromEnv: MISSING}", opts: failing},
 		{name: "unreadable file with content", doc: "{fromFile: /run/missing}", opts: failing},
-		{name: noReader, doc: "{fromFile: /run/x}", opts: bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false}},
+		{
+			name: noReader,
+			doc:  "{fromFile: /run/x}",
+			opts: bootstrap.LoadOptions{
+				LookupEnv:          nil,
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			},
+		},
 		{name: "unset secret", doc: "null", opts: failing},
 	}
 

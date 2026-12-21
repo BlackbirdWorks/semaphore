@@ -401,7 +401,11 @@ func (storeHandle) Close() error { return nil }
 func newStoreRig(t *testing.T, opts ...corehttp.ReadinessOption) *storeRig {
 	t.Helper()
 
-	cfg, err := bootstrap.Parse([]byte(storesDoc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+	cfg, err := bootstrap.Parse(
+		[]byte(storesDoc),
+		nil,
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+	)
 	require.NoError(t, err)
 
 	rig := &storeRig{

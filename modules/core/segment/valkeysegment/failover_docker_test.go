@@ -5,7 +5,6 @@ package valkeysegment_test
 import (
 	"context"
 	"crypto/tls"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"net"
 	"testing"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testproxy"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // An endpoint that moves to another server (a Global Datastore or ElastiCache failover: the address stays, the primary

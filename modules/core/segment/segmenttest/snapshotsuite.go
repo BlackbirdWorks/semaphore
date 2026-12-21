@@ -525,7 +525,11 @@ func snapMemoryGuard(t caseT, fix SnapshotFixture) {
 	assert.Equal(t, segment.Member, byCount.Lookup("m1"), "the set under the limit is kept")
 	assert.Equal(t, segment.NotMember, byCount.Lookup("n1"))
 
-	byBytes := newHolder(t, fix.Source, fix.options(snapshot.Options{MaxBytes: snapByteLimit, Missing: "", MaxMembers: 0}))
+	byBytes := newHolder(
+		t,
+		fix.Source,
+		fix.options(snapshot.Options{MaxBytes: snapByteLimit, Missing: "", MaxMembers: 0}),
+	)
 	require.ErrorIs(t, byBytes.Refresh(ctx), segment.ErrMembersTooLarge, "11 ids of 2 or 3 bytes are over 20 bytes")
 	assert.Equal(t, segment.Unknown, byBytes.Lookup("n1"), "a refused first pull holds nothing")
 	assert.False(t, byBytes.Status().Loaded)
