@@ -506,22 +506,29 @@ func (s *session) writer(batch int) (*segments.Writer, error) {
 func Run(ctx context.Context, args []string, streams *helper.Streams, deps *Deps) error {
 	var runner struct {
 		Cmd
+
+		Help helper.HelpFlag `help:"Show context-sensitive help." name:"help" short:"h"`
 	}
 
 	parser, err := kong.New(&runner,
 		kong.Name("segment"),
-		kong.Exit(func(int) {}),
+		kong.NoDefaultHelp(),
 		kong.KindMapper(reflect.String, kong.MapperFunc(helper.DecodeString)),
 		kong.Writers(streams.Stdout, streams.Stderr),
+		kong.ConfigureHelp(kong.HelpOptions{WrapUpperBound: helper.HelpWidth}),
 		HelpVars(),
 	)
 	if err != nil {
 		return fmt.Errorf("build segment parser: %w", err)
 	}
 
-	kctx, err := parser.Parse(args)
+	kctx, exited, err := helper.Parse(parser, args)
 	if err != nil {
 		return fmt.Errorf("%w: %w", helper.ErrUsage, err)
+	}
+
+	if exited {
+		return nil
 	}
 
 	kctx.BindTo(ctx, (*context.Context)(nil))

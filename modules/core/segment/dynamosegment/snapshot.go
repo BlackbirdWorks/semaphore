@@ -199,6 +199,15 @@ func (p *Provider) queryItem(ctx context.Context, name string, yield func(string
 // item of the segment (0 for a segment with no item). The keys layout is never held, as on Valkey: its size is
 // reported as larger than any cache, which says "too large to hold" without a call.
 func (p *Provider) Size(ctx context.Context, name string) (int, error) {
+	if p.closed.Load() {
+		return 0, ErrClosed
+	}
+
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
+		return 0, fmt.Errorf("segment size: %w", ctxErr)
+	}
+
 	cfg, err := p.segmentConfigOf(name)
 	if err != nil {
 		return 0, err
@@ -210,7 +219,12 @@ func (p *Provider) Size(ctx context.Context, name string) (int, error) {
 
 	p.metaMu.Lock()
 	entry := p.meta[name]
+	failure := p.failed[name]
 	p.metaMu.Unlock()
+
+	if failure != nil {
+		return 0, failure
+	}
 
 	if entry.found && entry.meta.HasMembers {
 		return int(entry.meta.Members), nil

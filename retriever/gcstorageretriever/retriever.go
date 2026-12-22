@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/googleapi"
@@ -33,6 +34,8 @@ type Retriever struct {
 	cache []byte
 	// generation is the generation of the object that cache holds; zero when nothing is held.
 	generation int64
+	// clientGen increments on Shutdown so a racing client build closes its client instead of installing it.
+	clientGen uint64
 	// mu guards the fields above; it is never held across a call to the storage service.
 	mu sync.Mutex
 }
@@ -51,6 +54,7 @@ func (*Retriever) Status() retriever.Status { return retriever.RetrieverReady }
 // Shutdown closes the storage client; the next Retrieve opens a new one.
 func (r *Retriever) Shutdown(_ context.Context) error {
 	r.mu.Lock()
+	r.clientGen++
 	client := r.client
 	r.client, r.obj = nil, nil
 	r.mu.Unlock()
@@ -127,27 +131,63 @@ func isNotModified(err error) bool {
 	return ok && apiErr.Code == http.StatusNotModified
 }
 
-// handle returns the object handle, creating the client on first use.
+// defaultConstructionBound limits client construction when the caller context has no deadline.
+const defaultConstructionBound = 30 * time.Second
+
+// handle returns the object handle, creating the client on first use outside r.mu.
 func (r *Retriever) handle(ctx context.Context) (*storage.ObjectHandle, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	if r.obj != nil {
-		return r.obj, nil
+		obj := r.obj
+		r.mu.Unlock()
+
+		return obj, nil
 	}
 
-	// Create GC Storage Client. The client outlives this call and the token source it builds keeps the context it
-	// is given, so the client gets one that the end of this call does not cancel.
-	client, err := storage.NewClient(context.WithoutCancel(ctx), r.Options...)
+	gen := r.clientGen
+	opts := r.Options
+	bucket := r.Bucket
+	object := r.Object
+	r.mu.Unlock()
+
+	bound := defaultConstructionBound
+	if deadline, ok := ctx.Deadline(); ok {
+		bound = max(time.Until(deadline), 0)
+	}
+
+	buildCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
+	defer cancel()
+
+	// Create GC Storage Client outside r.mu so Shutdown and concurrent Retrieve calls are not blocked.
+	client, err := storage.NewClient(buildCtx, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("create GCS client: %w", err)
 	}
 
-	r.client = client
-	// Construct Object.
-	r.obj = client.Bucket(r.Bucket).Object(r.Object)
+	r.mu.Lock()
+	if r.obj != nil {
+		obj := r.obj
+		r.mu.Unlock()
 
-	return r.obj, nil
+		_ = client.Close()
+
+		return obj, nil
+	}
+
+	if r.clientGen != gen {
+		r.mu.Unlock()
+
+		_ = client.Close()
+
+		return nil, fmt.Errorf("create GCS client: %w", context.Canceled)
+	}
+
+	r.client = client
+	r.obj = client.Bucket(bucket).Object(object)
+	obj := r.obj
+	r.mu.Unlock()
+
+	return obj, nil
 }
 
 var _ retriever.InitializableRetriever = (*Retriever)(nil)

@@ -46,13 +46,19 @@ func (e *Exporter) Export(
 		return initErr
 	}
 
-	results := make([]*pubsub.PublishResult, 0, len(events))
+	// Marshal every event before publishing so a failure on a later event does not leave earlier events in flight.
+	payloads := make([][]byte, 0, len(events))
 	for _, event := range events {
 		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
 		if err != nil {
 			return fmt.Errorf("marshal pubsub event: %w", err)
 		}
 
+		payloads = append(payloads, messageBody)
+	}
+
+	results := make([]*pubsub.PublishResult, 0, len(payloads))
+	for _, messageBody := range payloads {
 		res := publisher.Publish(ctx, &pubsub.Message{
 			Data:       messageBody,
 			Attributes: map[string]string{"emitter": "GO Feature Flag"},

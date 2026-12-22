@@ -78,17 +78,13 @@ func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// client is subscribed
 	r = r.WithContext(stream.ContextWithState(r.Context(), h.state(apiKey)))
 
-	if apiKey == "" {
-		h.sseService.ServeHTTP(w, r)
-
-		return nil
-	}
-
-	h.sseService.ServeKeyed(w, r, apiKey, func() bool {
+	stillValid := func() bool {
 		current, nameErr := h.flagsetManager.FlagSetName(apiKey)
 
 		return nameErr == nil && current == flagsetName
-	})
+	}
+
+	h.sseService.ServeKeyed(w, r, apiKey, stillValid)
 
 	return nil
 }

@@ -96,20 +96,29 @@ func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 		sets[i] = pipe.SetNX(ctx, key, "1", 0)
 	}
 
-	_, err := pipe.Exec(ctx)
-	if err != nil {
-		return 0, storeErr("SET", err)
-	}
+	_, _ = pipe.Exec(ctx)
 
-	var created int64
+	var (
+		created  int64
+		firstErr error
+	)
 
 	for _, one := range sets {
-		if one.Val() {
+		ok, err := one.Result()
+		if err != nil {
+			if firstErr == nil {
+				firstErr = storeErr("SET", err)
+			}
+
+			continue
+		}
+
+		if ok {
 			created++
 		}
 	}
 
-	return created, nil
+	return created, firstErr
 }
 
 // Lock implements [segmentadmin.Store].

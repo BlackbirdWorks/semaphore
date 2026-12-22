@@ -245,18 +245,24 @@ func (s *session) recordHint(err error) error {
 	return err
 }
 
+// unmarkTimeout bounds the detached cleanup that clears a pending mark after a cancelled swap attempt.
+const unmarkTimeout = 10 * time.Second
+
 // unmark takes the mark of an import that changed nothing away. The error of the import stays the main error; a
 // cleanup that failed is added to it with the state and the next step, and is the error itself when the import had
 // none.
 func (s *session) unmark(ctx context.Context, writer *segments.Writer, mark segmentpending.Mark, main error) error {
-	err := segmentpending.Unmark(ctx, writer, s.target.Name, mark)
+	cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), unmarkTimeout)
+	defer cancel()
+
+	err := segmentpending.Unmark(cleanCtx, writer, s.target.Name, mark)
 	if err == nil {
 		return main
 	}
 
 	again := "next: run the same command again, it announces the mark"
 	bump := s.bumpCommand()
-	allowed := s.bumpAllowed(ctx) == nil // bump is named only where it will run: it refuses some states
+	allowed := s.bumpAllowed(cleanCtx) == nil // bump is named only where it will run: it refuses some states
 
 	switch {
 	case errors.Is(main, segmentadmin.ErrEmptyInput) && allowed:

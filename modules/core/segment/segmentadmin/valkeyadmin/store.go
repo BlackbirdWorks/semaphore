@@ -90,12 +90,19 @@ func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 		cmds[i] = s.client.B().Set().Key(key).Value("1").Nx().Build()
 	}
 
-	var created int64
+	var (
+		created  int64
+		firstErr error
+	)
 
 	for _, one := range s.client.DoMulti(ctx, cmds...) {
 		msg, err := one.ToMessage()
 		if err != nil && !valkey.IsValkeyNil(err) {
-			return created, storeErr("SET", err)
+			if firstErr == nil {
+				firstErr = storeErr("SET", err)
+			}
+
+			continue
 		}
 
 		if err == nil && !msg.IsNil() {
@@ -103,7 +110,7 @@ func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 		}
 	}
 
-	return created, nil
+	return created, firstErr
 }
 
 // Lock implements [segmentadmin.Store].

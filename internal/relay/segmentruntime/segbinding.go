@@ -369,7 +369,7 @@ func (e *Env) bindObject(
 
 		// a set layout that has a cache may be held whole once the store can count and list it; that is decided after
 		// the binding is known
-		if holdable(def, opts.NoCache) {
+		if holdable(def, opts.NoCache, binding.LookupLayout) {
 			out.holds = append(out.holds, def.Name)
 		}
 
@@ -461,10 +461,13 @@ func (b *segBinding) followMeta(
 
 // holdable reports whether a lookup definition may hold its set whole: the set layout (the keys layout has no cheap
 // count), a cache, and the cache setting that turns it on.
-func holdable(def *flagspec.SegmentDefinition, noCache bool) bool {
+func holdable(def *flagspec.SegmentDefinition, noCache bool, defaultLayout segment.Layout) bool {
 	layout := segment.Layout(def.Layout)
+	if layout == "" {
+		layout = cmp.Or(defaultLayout, segment.LayoutSet)
+	}
 
-	return (layout == "" || layout == segment.LayoutSet) && !noCache && !def.LRU.HoldOff()
+	return layout == segment.LayoutSet && !noCache && !def.LRU.HoldOff()
 }
 
 // arm turns on the holding of the sets that may be held when the store can count and list them: the others are

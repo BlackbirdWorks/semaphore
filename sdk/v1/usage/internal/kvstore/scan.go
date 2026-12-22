@@ -200,15 +200,15 @@ func (r *Store) readFrom(
 		return nil, false, nil // the first entry does not sort after the cursor: the ranks moved
 	}
 
-	var out []store.KeyLastUsed
+	cut := len(members)
 
-	for _, entry := range members {
+	for i, entry := range members {
 		if entry.Score >= end {
+			cut = i
+
 			break
 		}
-
-		out = append(out, toEntries([]Member{entry})[0])
 	}
 
-	return out, true, nil
+	return toEntries(members[:cut]), true, nil
 }

@@ -159,7 +159,8 @@ func (d *FlagDocument) Add(key string, value []byte) error {
 
 	d.flags++
 
-	if int64(d.doc.Len()) > d.limit {
+	// Account for the closing '}' appended by Bytes.
+	if int64(d.doc.Len())+1 > d.limit {
 		return objectstore.ErrTooLarge
 	}
 

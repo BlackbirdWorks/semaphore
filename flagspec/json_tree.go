@@ -175,7 +175,7 @@ func decodeMappingChunks(root *yaml.Node, out any) error {
 		end := min(start+keyPair*decodeChunk, len(root.Content))
 		chunk := yaml.Node{Kind: yaml.MappingNode, Tag: tagMap, Content: root.Content[start:end]}
 
-		decErr := chunk.Decode(out)
+		decErr := guardYAML(func() error { return chunk.Decode(out) })
 		if decErr != nil {
 			return &libraryError{err: decErr}
 		}
@@ -270,7 +270,7 @@ func (t *FlagsTree) checkJSONEntry(entry *FlagEntry) (FlagCheck, error) {
 
 	var flag Flag
 
-	err = root.Content[1].Decode(&flag)
+	err = guardYAML(func() error { return root.Content[1].Decode(&flag) })
 	if err != nil {
 		return FlagCheck{}, &DecodeError{Reason: reasonNoMatch, Line: root.Content[1].Line}
 	}

@@ -89,7 +89,7 @@ func ParseFlagsTree(data []byte, opts ...ReadOption) (*FlagsTree, error) {
 
 	var doc yaml.Node
 
-	err := dec.Decode(&doc)
+	err := guardYAML(func() error { return dec.Decode(&doc) })
 	if errors.Is(err, io.EOF) {
 		return &FlagsTree{maxSteps: limit}, nil
 	}
@@ -102,7 +102,7 @@ func ParseFlagsTree(data []byte, opts ...ReadOption) (*FlagsTree, error) {
 
 	var extra yaml.Node
 
-	err = dec.Decode(&extra)
+	err = guardYAML(func() error { return dec.Decode(&extra) })
 	if !errors.Is(err, io.EOF) {
 		tree.second = &DecodeError{Reason: "only one YAML document is allowed", Line: extra.Line}
 	}
@@ -129,7 +129,7 @@ func (t *FlagsTree) Decode(out any) error {
 			return err
 		}
 
-		err = root.Decode(out)
+		err = guardYAML(func() error { return root.Decode(out) })
 		if err != nil {
 			return &libraryError{err: err}
 		}
@@ -141,7 +141,7 @@ func (t *FlagsTree) Decode(out any) error {
 		return nil
 	}
 
-	err := t.doc.Decode(out)
+	err := guardYAML(func() error { return t.doc.Decode(out) })
 	if err != nil {
 		return &libraryError{err: err}
 	}
@@ -242,7 +242,7 @@ func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error {
 
 		chunk := yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: content}
 
-		err := chunk.Decode(out)
+		err := guardYAML(func() error { return chunk.Decode(out) })
 		if err != nil {
 			return &libraryError{err: err}
 		}
@@ -345,7 +345,7 @@ func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
 
 	var flag Flag
 
-	err = entry.value.Decode(&flag)
+	err = guardYAML(func() error { return entry.value.Decode(&flag) })
 	if err != nil {
 		// The text of the library error can hold a value; keep only that decoding failed.
 		return FlagCheck{}, &DecodeError{Reason: reasonNoMatch, Line: entry.value.Line}

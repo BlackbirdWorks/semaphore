@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 )
 
@@ -90,7 +91,7 @@ func (d *dynamoPlain) Fingerprint(ctx context.Context, segment string) (string, 
 		TableName: aws.String(d.table), Key: fingerprintKey(segment), ConsistentRead: aws.Bool(true),
 	})
 	if err != nil {
-		return "", false, fmt.Errorf("read the fingerprint: %w", err)
+		return "", false, fmt.Errorf("read the fingerprint: %w: %w", segmentadmin.ErrStore, err)
 	}
 
 	attr, is := out.Item[dynamoproto.AttrFingerprint].(*types.AttributeValueMemberS)
@@ -109,7 +110,7 @@ func (d *dynamoPlain) SetFingerprint(ctx context.Context, segment, stamp string)
 		ExpressionAttributeValues: map[string]types.AttributeValue{":f": &types.AttributeValueMemberS{Value: stamp}},
 	})
 	if err != nil {
-		return fmt.Errorf("store the fingerprint: %w", err)
+		return fmt.Errorf("store the fingerprint: %w: %w", segmentadmin.ErrStore, err)
 	}
 
 	return nil
@@ -127,7 +128,7 @@ func (d *dynamoPlain) ForgetFingerprint(ctx context.Context, segment string) err
 			return nil // there was none
 		}
 
-		return fmt.Errorf("forget the fingerprint: %w", err)
+		return fmt.Errorf("forget the fingerprint: %w: %w", segmentadmin.ErrStore, err)
 	}
 
 	return nil

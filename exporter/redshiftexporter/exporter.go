@@ -194,6 +194,7 @@ type Exporter struct {
 	// WorkgroupName is the name or ARN of a Redshift Serverless workgroup.
 	// Set either ClusterIdentifier or WorkgroupName.
 	WorkgroupName string
+	migrated      map[string]struct{}
 	// RedshiftOptions is a list of functional options to configure the Redshift Data API client (for example its
 	// tracer provider).
 	RedshiftOptions []func(*redshiftdata.Options)
@@ -209,11 +210,10 @@ type Exporter struct {
 	CancelTimeout time.Duration
 	// initMu guards the initialisation, which is retried by the next call until it has succeeded.
 	initMu       sync.Mutex
-	initDone     bool
 	migrateMutex sync.Mutex
+	initDone     bool
 	// AutoMigrate creates the table with the expected schema if it does not exist.
 	AutoMigrate bool
-	migrated    bool
 }
 
 // row is a row ready to be inserted, values are in the order of the table columns.
@@ -295,6 +295,9 @@ func (e *Exporter) Export(
 	for _, b := range buildBatches(table, columns, rows) {
 		runErr := e.run(ctx, b.sqls, b.params)
 		if runErr != nil {
+			// The table may have been dropped externally; allow AutoMigrate to recreate it on the next export.
+			e.forgetTable(table)
+
 			return runErr
 		}
 	}
@@ -364,17 +367,18 @@ func (e *Exporter) initClient(ctx context.Context) error {
 	return nil
 }
 
-// migrate creates the table if AutoMigrate is enabled. It runs once per exporter
-// instance and is retried on the next export if it fails.
+// migrate creates table if AutoMigrate is enabled. It tracks each table independently and releases migrateMutex
+// while Redshift executes DDL so concurrent flushes do not stall on a long-running statement poll.
 func (e *Exporter) migrate(ctx context.Context, table string, columns []column) error {
 	if !e.AutoMigrate {
 		return nil
 	}
 
 	e.migrateMutex.Lock()
-	defer e.migrateMutex.Unlock()
+	_, done := e.migrated[table]
+	e.migrateMutex.Unlock()
 
-	if e.migrated {
+	if done {
 		return nil
 	}
 
@@ -390,9 +394,21 @@ func (e *Exporter) migrate(ctx context.Context, table string, columns []column) 
 		return err
 	}
 
-	e.migrated = true
+	e.migrateMutex.Lock()
+	if e.migrated == nil {
+		e.migrated = make(map[string]struct{})
+	}
+
+	e.migrated[table] = struct{}{}
+	e.migrateMutex.Unlock()
 
 	return nil
+}
+
+func (e *Exporter) forgetTable(table string) {
+	e.migrateMutex.Lock()
+	delete(e.migrated, table)
+	e.migrateMutex.Unlock()
 }
 
 // run executes the statements in a single transaction and waits for their completion,

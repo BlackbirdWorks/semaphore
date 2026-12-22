@@ -138,9 +138,10 @@ type WebsocketConnections interface {
 	// RegisterAnonymous is Register for a connection that has no API key: the flag set is the public flag set of
 	// the relay, and [WebsocketService.DisconnectAnonymous] closes the connection when it is not anymore.
 	RegisterAnonymous(c WebsocketConnector, flagsetName string)
-	// DisconnectAnonymous closes the connections without a key whose flag set is not keep; an empty keep closes all
-	// of them. A connection with a key is never touched.
-	DisconnectAnonymous(keep string)
+	// DisconnectAnonymous removes the connections without a key whose flag set is not keep (an empty keep removes all
+	// of them) and returns their closers so callers do not block on close frames. A connection with a key is never
+	// touched.
+	DisconnectAnonymous(keep string) []func()
 	// DisconnectFlagSet removes every open connection of flagSet and returns their closers so clients reconnect and
 	// fetch fresh state.
 	DisconnectFlagSet(flagSet string) []func()
@@ -579,17 +580,21 @@ func closeConn(conn WebsocketConnector) {
 	_ = conn.Close()
 }
 
-// DisconnectAnonymous closes the connections without a key whose flag set is not keep. They are out of the list
-// before it returns, so no change reaches them anymore.
-func (w *WebsocketBroker) DisconnectAnonymous(keep string) {
+// DisconnectAnonymous removes the connections without a key whose flag set is not keep and returns their closers.
+// They are out of the list before it returns, so no change reaches them anymore.
+func (w *WebsocketBroker) DisconnectAnonymous(keep string) []func() {
 	w.mutex.Lock()
 
-	var revoked []*wsClient
+	var (
+		closers []func()
+		revoked []*wsClient
+	)
 
 	for conn := range w.anonymous {
 		client := w.clients[conn]
 		if client.flagset != keep || keep == "" {
 			revoked = append(revoked, client)
+			closers = append(closers, func() { _ = client.conn.Close() })
 
 			w.removeLocked(client)
 			delete(w.anonymous, conn)
@@ -600,9 +605,9 @@ func (w *WebsocketBroker) DisconnectAnonymous(keep string) {
 
 	for _, client := range revoked {
 		w.retire(client)
-
-		_ = client.conn.Close()
 	}
+
+	return closers
 }
 
 // DisconnectFlagSet removes every connection of flagSet and returns their closers so clients reconnect and fetch fresh

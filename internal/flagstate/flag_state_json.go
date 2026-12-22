@@ -64,9 +64,14 @@ func encodeState(enc *jsontext.Encoder, key string, state *FlagState) error {
 	w.Key("reason")
 	w.String(state.Reason)
 
-	if len(state.Metadata) > 0 {
+	metadata := state.Metadata
+	if state.SegmentStatus.Reported() {
+		metadata = state.MetadataWithStatus()
+	}
+
+	if len(metadata) > 0 {
 		w.Key("metadata")
-		w.Map(state.Metadata)
+		w.Map(metadata)
 	}
 
 	err := w.End()

@@ -389,11 +389,16 @@ func (a answerCap) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("kubernetes request: %w", err)
 	}
 
-	if resp.StatusCode < http.StatusMultipleChoices {
+	if resp.StatusCode < http.StatusMultipleChoices && !isWatchRequest(req) {
 		resp.Body = limited{Reader: io.LimitReader(resp.Body, maxAnswerBytes), Closer: resp.Body}
 	}
 
 	return resp, nil
+}
+
+// isWatchRequest reports whether req opens a long-lived Kubernetes watch stream.
+func isWatchRequest(req *http.Request) bool {
+	return req != nil && req.URL != nil && req.URL.Query().Get("watch") == "true"
 }
 
 type limited struct {

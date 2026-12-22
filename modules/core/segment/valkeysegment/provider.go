@@ -385,10 +385,10 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 		err = p.lookup(ctx, lookups, &obs, bound)
 	}
 
-	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable {
+	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable || obs.Failure == ClassTimeout {
 		p.record(
 			obs.Failure,
-		) // a call that reached no store operation says nothing of the store (but a client panic does)
+		) // a call that reached no store operation says nothing of the store (but a client panic or reconnect timeout does)
 	}
 
 	obs.Duration = clock.Since(started)
@@ -515,10 +515,22 @@ func (p *Provider) lookup(
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
 		obs.Unknown = len(lookups)
-		obs.Failure = ClassCanceled
 
-		return &LookupError{Class: obs.Failure, CallerDeadline: segmentcall.CallerDeadline(ctxErr),
-			Failed: len(lookups), Total: len(lookups)}
+		callerErr := segmentcall.CallerErr(ctx)
+		if callerErr != nil {
+			obs.Failure = ClassCanceled
+
+			return &LookupError{
+				Class:          obs.Failure,
+				CallerDeadline: segmentcall.CallerDeadline(callerErr),
+				Failed:         len(lookups),
+				Total:          len(lookups),
+			}
+		}
+
+		obs.Failure = ClassTimeout
+
+		return &LookupError{Class: obs.Failure, Failed: len(lookups), Total: len(lookups)}
 	}
 
 	cmds := p.commands(lookups, steps)

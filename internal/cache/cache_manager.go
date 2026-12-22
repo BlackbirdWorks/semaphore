@@ -151,6 +151,38 @@ func (c *Manager) UpdateCache(
 	}
 }
 
+// sameFlags compares two flag maps using InternalFlag.SameDefinition when both entries are *flagdef.InternalFlag,
+// falling back to cmp.Equal for any other implementation.
+func sameFlags(left, right map[string]flagdef.Flag) bool {
+	if len(left) != len(right) {
+		return false
+	}
+
+	for key, before := range left {
+		after, ok := right[key]
+		if !ok {
+			return false
+		}
+
+		leftInternal, okLeft := before.(*flagdef.InternalFlag)
+		rightInternal, okRight := after.(*flagdef.InternalFlag)
+
+		if okLeft && okRight {
+			if !leftInternal.SameDefinition(rightInternal) {
+				return false
+			}
+
+			continue
+		}
+
+		if !cmp.Equal(before, after) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // changedFlags returns, as deep copies, the flags that the reload deleted, added or changed: the old and the new flags
 // that differ in their definition, the old flags that went away and the new flags that came. A flag of both caches with
 // the same definition is in neither map. The old cache can be nil.
@@ -325,7 +357,7 @@ func (c *Manager) persist(ctx context.Context, seq uint64, newCache map[string]f
 	}
 
 	_, statErr := os.Stat(c.persistentFlagConfigurationFile)
-	if !errors.Is(statErr, os.ErrNotExist) && cmp.Equal(written, newCache) {
+	if !errors.Is(statErr, os.ErrNotExist) && sameFlags(written, newCache) {
 		logger.LogAttrs(ctx, slog.LevelDebug, "No change in the cache, skipping the persist")
 
 		return

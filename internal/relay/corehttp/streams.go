@@ -205,7 +205,7 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 
 	if s.ws != nil {
 		_ = panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {
-			s.ws.DisconnectAnonymous(keep)
+			s.reaper.offer(s.ws.DisconnectAnonymous(keep))
 		})
 	}
 

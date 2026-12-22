@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/option"
@@ -125,6 +126,9 @@ func (f *Exporter) isClosed() bool {
 	return f.closed
 }
 
+// defaultConstructionBound limits client construction when the flush context has no deadline.
+const defaultConstructionBound = 30 * time.Second
+
 // storageClient returns the kept client; a failed build is not kept, so the next flush tries again.
 func (f *Exporter) storageClient(ctx context.Context) (*storage.Client, error) {
 	f.mu.Lock()
@@ -138,8 +142,17 @@ func (f *Exporter) storageClient(ctx context.Context) (*storage.Client, error) {
 		return f.client, nil
 	}
 
-	// The client lives as long as the exporter, not as long as the flush that built it.
-	client, err := storage.NewClient(context.WithoutCancel(ctx), f.Options...)
+	bound := defaultConstructionBound
+	if deadline, ok := ctx.Deadline(); ok {
+		bound = max(time.Until(deadline), 0)
+	}
+
+	// The client lives as long as the exporter, not as long as the flush that built it; only construction is bounded
+	// so a stalling dial or metadata request cannot hold f.mu indefinitely.
+	buildCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
+	defer cancel()
+
+	client, err := storage.NewClient(buildCtx, f.Options...)
 	if err != nil {
 		return nil, fmt.Errorf("create GCS client: %w", err)
 	}

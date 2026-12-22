@@ -448,12 +448,19 @@ func (p *Provider) Exists(ctx context.Context, names []string) ([]segment.State,
 
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
-		return out, &LookupError{
-			Class:          ClassCanceled,
-			CallerDeadline: segmentcall.CallerDeadline(ctxErr),
-			Failed:         asked,
-			Total:          len(names),
+		callerErr := segmentcall.CallerErr(ctx)
+		if callerErr != nil {
+			return out, &LookupError{
+				Class:          ClassCanceled,
+				CallerDeadline: segmentcall.CallerDeadline(callerErr),
+				Failed:         asked,
+				Total:          len(names),
+			}
 		}
+
+		p.record(ClassTimeout)
+
+		return out, &LookupError{Class: ClassTimeout, Failed: asked, Total: len(names)}
 	}
 
 	err := p.askExists(ctx, names, asked, out)
@@ -590,6 +597,28 @@ func (p *Provider) admit() bool {
 	return true
 }
 
+// preCallErr classifies a context that is already done before issuing the store call.
+func (p *Provider) preCallErr(ctx context.Context, total int, obs *Observation) error {
+	obs.Unknown = total
+
+	callerErr := segmentcall.CallerErr(ctx)
+	if callerErr != nil {
+		obs.Failure = ClassCanceled
+
+		return &LookupError{
+			Class:          obs.Failure,
+			CallerDeadline: segmentcall.CallerDeadline(callerErr),
+			Failed:         total,
+			Total:          total,
+		}
+	}
+
+	obs.Failure = ClassTimeout
+	p.record(ClassTimeout)
+
+	return &LookupError{Class: obs.Failure, Failed: total, Total: total}
+}
+
 // callContext returns the context of one store call: the context of the caller under the timeout of the provider,
 // and ended too when Shutdown gives up waiting.
 func (p *Provider) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -625,13 +654,8 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 		return nil
 	}
 
-	ctxErr := ctx.Err()
-	if ctxErr != nil {
-		obs.Unknown = len(lookups)
-		obs.Failure = ClassCanceled
-
-		return &LookupError{Class: obs.Failure, CallerDeadline: segmentcall.CallerDeadline(ctxErr),
-			Failed: len(lookups), Total: len(lookups)}
+	if ctx.Err() != nil {
+		return p.preCallErr(ctx, len(lookups), obs)
 	}
 
 	callCtx, cancel := p.callContext(ctx)

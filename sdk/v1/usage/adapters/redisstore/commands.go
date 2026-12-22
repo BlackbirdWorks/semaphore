@@ -42,12 +42,14 @@ func (c commands) HMGet(ctx context.Context, keys, flags []string) ([]map[string
 	pipe := c.client.Pipeline()
 	cmds := make([]*redis.SliceCmd, 0, (len(flags)/kvstore.FieldChunk+1)*len(keys))
 	owner := make([]int, 0, cap(cmds))
+	chunkLens := make([]int, 0, cap(cmds))
 
 	for i, key := range keys {
 		for from := 0; from < len(flags); from += kvstore.FieldChunk {
 			chunk := flags[from:min(from+kvstore.FieldChunk, len(flags))]
 			cmds = append(cmds, pipe.HMGet(ctx, key, chunk...))
 			owner = append(owner, i)
+			chunkLens = append(chunkLens, len(chunk))
 		}
 	}
 
@@ -67,6 +69,11 @@ func (c commands) HMGet(ctx context.Context, keys, flags []string) ([]map[string
 		arr, cmdErr := cmd.Result()
 		if cmdErr != nil {
 			return nil, reduce(ctx, cmdErr)
+		}
+
+		if len(arr) != chunkLens[seq] {
+			return nil, fmt.Errorf("%w: HMGET returned %d items for %d fields",
+				store.ErrUnexpectedReply, len(arr), chunkLens[seq])
 		}
 
 		i := owner[seq]
@@ -217,6 +224,7 @@ func mergePairs(into map[string]int64, elems []string) error {
 func (c commands) ZMScore(ctx context.Context, key string, members []string, visit func(string, int64)) error {
 	pipe := c.client.Pipeline()
 	cmds := make([]*redis.Cmd, 0, len(members)/kvstore.FieldChunk+1)
+	chunkLens := make([]int, 0, cap(cmds))
 
 	for from := 0; from < len(members); from += kvstore.FieldChunk {
 		chunk := members[from:min(from+kvstore.FieldChunk, len(members))]
@@ -229,6 +237,7 @@ func (c commands) ZMScore(ctx context.Context, key string, members []string, vis
 		}
 
 		cmds = append(cmds, pipe.Do(ctx, args...))
+		chunkLens = append(chunkLens, len(chunk))
 	}
 
 	err := exec(ctx, pipe)
@@ -238,10 +247,15 @@ func (c commands) ZMScore(ctx context.Context, key string, members []string, vis
 
 	offset := 0
 
-	for _, cmd := range cmds {
+	for seq, cmd := range cmds {
 		arr, cmdErr := cmd.Slice()
 		if cmdErr != nil {
 			return reduce(ctx, cmdErr)
+		}
+
+		if len(arr) != chunkLens[seq] {
+			return fmt.Errorf("%w: ZMSCORE returned %d items for %d members",
+				store.ErrUnexpectedReply, len(arr), chunkLens[seq])
 		}
 
 		for pos, item := range arr {

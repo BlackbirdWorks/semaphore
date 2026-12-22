@@ -45,6 +45,12 @@ const (
 	// 10MB) per request, so we chunk well below that ceiling. The relay proxy's
 	// default MaxEventInMemory (100,000) can exceed the limit in a single flush.
 	maxRowsPerInsert = 10000
+	// maxBytesPerInsert stays under BigQuery's 10 MiB per-request streaming insert limit after JSON encoding.
+	maxBytesPerInsert = 8 * 1024 * 1024
+	// rowBaseOverhead covers JSON framing and insertId wrapper per row.
+	rowBaseOverhead = 64
+	// fieldOverhead covers quotes, colon, comma, and escaping slack per column.
+	fieldOverhead = 16
 
 	// Column names shared between the row builders and the table schemas.
 	colKind              = "kind"
@@ -76,8 +82,29 @@ type bigQueryClient interface {
 }
 
 type rowSaver struct {
-	values   map[string]bigquery.Value
-	insertID string
+	values    map[string]bigquery.Value
+	insertID  string
+	wireBytes int
+}
+
+// estimateRowBytes computes a conservative upper bound on the encoded JSON size of one streaming insert row.
+func estimateRowBytes(values map[string]bigquery.Value, insertID string) int {
+	total := rowBaseOverhead + len(insertID)
+	for key, val := range values {
+		total += len(key) + fieldOverhead
+
+		switch typed := val.(type) {
+		case string:
+			// Multiply by jsonEscapeFactor to allow for JSON escaping when pre-encoded JSON strings are embedded.
+			const jsonEscapeFactor = 2
+
+			total += len(typed) * jsonEscapeFactor
+		default:
+			total += fieldOverhead
+		}
+	}
+
+	return total
 }
 
 func (r rowSaver) Save() (map[string]bigquery.Value, string, error) {
@@ -363,20 +390,61 @@ func (e *Exporter) exportRows(
 		}
 	}
 
-	// Chunk rows to stay under BigQuery's per-request streaming-insert limits.
-	for start := 0; start < len(rows); start += maxRowsPerInsert {
-		end := min(start+maxRowsPerInsert, len(rows))
+	// Chunk rows to stay under BigQuery's per-request row and byte streaming-insert limits.
+	start := 0
+	skipped := 0
+
+	for start < len(rows) {
+		if rows[start].wireBytes > maxBytesPerInsert {
+			skipped++
+			start++
+
+			continue
+		}
+
+		end := nextInsertEnd(rows, start)
 
 		err := e.put(ctx, client, table, rows[start:end])
 		if err != nil {
 			// the table may be gone: the next flush makes sure of it again
 			e.forgetTable(table)
 
+			if skipped > 0 {
+				exporter.ReportSkipped(ctx, skipped)
+			}
+
 			return fmt.Errorf("insert rows into BigQuery: %w", err)
 		}
+
+		start = end
+	}
+
+	if skipped > 0 {
+		exporter.ReportSkipped(ctx, skipped)
 	}
 
 	return nil
+}
+
+func nextInsertEnd(rows []rowSaver, start int) int {
+	end := start
+	bytesUsed := 0
+
+	for end < len(rows) && end-start < maxRowsPerInsert {
+		size := rows[end].wireBytes
+		if size > maxBytesPerInsert {
+			break
+		}
+
+		if end > start && bytesUsed+size > maxBytesPerInsert {
+			break
+		}
+
+		bytesUsed += size
+		end++
+	}
+
+	return end
 }
 
 // evaluationKey is what the id of a row is made of besides the exporter: the flag, the user and the date.
@@ -462,22 +530,22 @@ func featureEventRow(event *exporter.FeatureEvent, place rowPlace) (rowSaver, er
 		return rowSaver{}, err
 	}
 
-	return rowSaver{
-		values: map[string]bigquery.Value{
-			colKind:         event.Kind,
-			colContextKind:  event.ContextKind,
-			colUserKey:      event.UserKey,
-			colCreationDate: event.CreationDate,
-			colKey:          event.Key,
-			colVariation:    event.Variation,
-			colValue:        value,
-			colDefault:      event.Default,
-			colVersion:      event.Version,
-			colSource:       event.Source,
-			colMetadata:     metadata,
-		},
-		insertID: insertID(event, place),
-	}, nil
+	values := map[string]bigquery.Value{
+		colKind:         event.Kind,
+		colContextKind:  event.ContextKind,
+		colUserKey:      event.UserKey,
+		colCreationDate: event.CreationDate,
+		colKey:          event.Key,
+		colVariation:    event.Variation,
+		colValue:        value,
+		colDefault:      event.Default,
+		colVersion:      event.Version,
+		colSource:       event.Source,
+		colMetadata:     metadata,
+	}
+	id := insertID(event, place)
+
+	return rowSaver{values: values, insertID: id, wireBytes: estimateRowBytes(values, id)}, nil
 }
 
 func trackingEventRow(event *exporter.TrackingEvent, place rowPlace) (rowSaver, error) {
@@ -491,35 +559,35 @@ func trackingEventRow(event *exporter.TrackingEvent, place rowPlace) (rowSaver, 
 		return rowSaver{}, err
 	}
 
-	return rowSaver{
-		values: map[string]bigquery.Value{
-			colKind:              event.Kind,
-			colContextKind:       event.ContextKind,
-			colUserKey:           event.UserKey,
-			colCreationDate:      event.CreationDate,
-			colKey:               event.Key,
-			colTrackingDetails:   trackingDetails,
-			colEvaluationContext: evaluationContext,
-		},
-		insertID: insertID(event, place),
-	}, nil
+	values := map[string]bigquery.Value{
+		colKind:              event.Kind,
+		colContextKind:       event.ContextKind,
+		colUserKey:           event.UserKey,
+		colCreationDate:      event.CreationDate,
+		colKey:               event.Key,
+		colTrackingDetails:   trackingDetails,
+		colEvaluationContext: evaluationContext,
+	}
+	id := insertID(event, place)
+
+	return rowSaver{values: values, insertID: id, wireBytes: estimateRowBytes(values, id)}, nil
 }
 
 // usageEventRow is the row of a usage record: the instants are TIMESTAMP values in UTC.
 func usageEventRow(event *exporter.UsageEvent, instance string) rowSaver {
-	return rowSaver{
-		values: map[string]bigquery.Value{
-			colKind:         event.Kind,
-			colFlagSet:      event.FlagSet,
-			colKey:          event.Key,
-			colCount:        event.Count,
-			colLastUsed:     event.LastUsed,
-			colWindowStart:  event.WindowStart,
-			colWindowEnd:    event.WindowEnd,
-			colCreationDate: event.CreationDate,
-		},
-		insertID: usageInsertID(event, instance),
+	values := map[string]bigquery.Value{
+		colKind:         event.Kind,
+		colFlagSet:      event.FlagSet,
+		colKey:          event.Key,
+		colCount:        event.Count,
+		colLastUsed:     event.LastUsed,
+		colWindowStart:  event.WindowStart,
+		colWindowEnd:    event.WindowEnd,
+		colCreationDate: event.CreationDate,
 	}
+	id := usageInsertID(event, instance)
+
+	return rowSaver{values: values, insertID: id, wireBytes: estimateRowBytes(values, id)}
 }
 
 func jsonString(value any) (string, error) {

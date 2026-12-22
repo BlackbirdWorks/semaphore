@@ -652,17 +652,15 @@ func (r *Resolver) register(
 func (r *Resolver) skip(pnd *pending, now time.Time, obs *CallObservation, acc *segAcc) (bool, error) {
 	sst := pnd.sst
 
-	if sst.cache != nil {
-		state, ok := sst.cache.Get(pnd.key, now)
-		if ok {
-			sst.mu.Unlock()
+	state, ok := sst.answer(pnd.key, now)
+	if ok {
+		sst.mu.Unlock()
 
-			pnd.hit, pnd.state = true, state
-			obs.Hits++
-			acc.hits++
+		pnd.hit, pnd.state = true, state
+		obs.Hits++
+		acc.hits++
 
-			return true, nil
-		}
+		return true, nil
 	}
 
 	if now.Before(sst.notLoadedUntil) {

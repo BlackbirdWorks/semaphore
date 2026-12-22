@@ -285,11 +285,25 @@ func (e *Evaluator) ConfigTag(set *FlagSet, keys []string) (uint64, bool) {
 		return sum, true
 	}
 
+	if !isStrictlyAscending(keys) {
+		keys = sortedUnique(keys)
+	}
+
 	for _, key := range keys {
 		sum = set.mixConfigFlag(sum, memo, key)
 	}
 
 	return sum, true
+}
+
+func isStrictlyAscending(keys []string) bool {
+	for i := 1; i < len(keys); i++ {
+		if keys[i-1] >= keys[i] {
+			return false
+		}
+	}
+
+	return true
 }
 
 // configTagScheme is part of every configuration tag: a change of what the body looks like for the same flags must

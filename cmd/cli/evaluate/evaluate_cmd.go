@@ -312,18 +312,14 @@ func runCheck(streams *helper.Streams, retrieverConf *retrieverconf.RetrieverCon
 func parseHTTPHeaders(headers []string) map[string][]string {
 	result := make(map[string][]string)
 
-	for _, h := range headers {
-		parts := strings.SplitN(h, ":", keyValueParts)
-		if len(parts) != keyValueParts {
-			parts = strings.SplitN(h, "=", keyValueParts)
-		}
-
-		if len(parts) != keyValueParts {
+	for _, header := range headers {
+		idx := strings.IndexAny(header, ":=")
+		if idx <= 0 {
 			continue
 		}
 
-		key := strings.TrimSpace(parts[0])
-		val := strings.TrimSpace(parts[1])
+		key := strings.TrimSpace(header[:idx])
+		val := strings.TrimSpace(header[idx+1:])
 		result[key] = append(result[key], val)
 	}
 

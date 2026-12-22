@@ -105,52 +105,96 @@ func wrapTOML(data []byte, err error) error {
 	return err
 }
 
+// tomlFlagAt is the key of the flag that holds the line of a TOML file.
+func tomlFlagAt(data []byte, row int) (string, bool) {
+	var scanner tomlLineScanner
+	scanner.parser.Reset(data)
+
+	return scanner.flagAt(row)
+}
+
 // tomlDateFlag is the flag that holds the value that is written as raw, when one flag does: the library gives no
 // position for the value, so the text is looked for in the file (in tables, inline tables and arrays alike). Two flags
 // that write the same text make the place unknown, and no flag is named rather than a wrong one.
 func tomlDateFlag(data []byte, raw string) (string, bool) {
-	var flags []string
+	if raw == "" {
+		return "", false
+	}
+
+	needle := []byte(raw)
+	cursor := tomlLineScanner{}
+	cursor.parser.Reset(data)
+
+	var (
+		first string
+		prev  int
+		line  = 1
+	)
 
 	for from := 0; from < len(data); {
-		found := bytes.Index(data[from:], []byte(raw))
+		found := bytes.Index(data[from:], needle)
 		if found < 0 {
 			break
 		}
 
 		start := from + found
 		from = start + len(raw)
+		line += bytes.Count(data[prev:start], []byte("\n"))
+		prev = start
 
-		flag, ok := tomlFlagAt(data, bytes.Count(data[:start], []byte("\n"))+1)
+		flag, ok := cursor.flagAt(line)
 		if !ok {
 			return "", false
 		}
 
-		if !slices.Contains(flags, flag) {
-			flags = append(flags, flag)
+		if first == "" {
+			first = flag
+
+			continue
+		}
+
+		if flag != first {
+			return "", false
 		}
 	}
 
-	if len(flags) != 1 {
+	if first == "" {
 		return "", false
 	}
 
-	return flags[0], true
+	return first, true
 }
 
-// tomlFlagAt is the key of the flag that holds the line of a TOML file: the first part of the table that the line is
-// in, or of its own key when no table comes before it.
-func tomlFlagAt(data []byte, row int) (string, bool) {
-	var (
-		parser unstable.Parser
-		isIn   bool
-		flag   string
-		found  bool
-	)
+// tomlLineScanner tracks the flag owning each monotonically increasing line number in a single pass.
+type tomlLineScanner struct {
+	flag      string
+	nextFlag  string
+	parser    unstable.Parser
+	nextLine  int
+	isIn      bool
+	found     bool
+	nextValid bool
+	done      bool
+}
 
-	parser.Reset(data)
+func (s *tomlLineScanner) flagAt(row int) (string, bool) {
+	for !s.done {
+		if s.nextValid {
+			if s.nextLine > row {
+				break
+			}
 
-	for parser.NextExpression() {
-		expr := parser.Expression()
+			s.flag, s.found = s.nextFlag, true
+			s.nextValid = false
+		}
+
+		if !s.parser.NextExpression() {
+			s.done = true
+
+			break
+		}
+
+		expr := s.parser.Expression()
 		keys := expr.Key()
 
 		if !keys.Next() {
@@ -158,19 +202,30 @@ func tomlFlagAt(data []byte, row int) (string, bool) {
 		}
 
 		first := keys.Node()
-		if parser.Shape(first.Raw).Start.Line > row {
+		exprLine := s.parser.Shape(first.Raw).Start.Line
+
+		var candidate string
+
+		switch {
+		case expr.Kind == unstable.Table || expr.Kind == unstable.ArrayTable:
+			s.isIn = true
+			candidate = string(first.Data)
+		case expr.Kind == unstable.KeyValue && !s.isIn:
+			candidate = string(first.Data)
+		default:
+			continue
+		}
+
+		if exprLine > row {
+			s.nextLine, s.nextFlag, s.nextValid = exprLine, candidate, true
+
 			break
 		}
 
-		if expr.Kind == unstable.Table || expr.Kind == unstable.ArrayTable {
-			isIn = true
-			flag, found = string(first.Data), true
-		} else if expr.Kind == unstable.KeyValue && !isIn {
-			flag, found = string(first.Data), true
-		}
+		s.flag, s.found = candidate, true
 	}
 
-	return flag, found
+	return s.flag, s.found
 }
 
 // UnknownSpanKeys lists the keys of the spanAttributes block of a flag in a TOML flag file that the block does not

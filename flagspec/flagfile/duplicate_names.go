@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
+	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
 
 // maxFlag is the longest flag name, in characters, that a message repeats.
@@ -182,7 +183,7 @@ func jsonDuplicate(data []byte) []FlagError {
 func yamlDuplicates(data []byte) []FlagError {
 	var doc yaml.Node
 
-	err := yaml.Unmarshal(data, &doc)
+	err := yamlsafe.Unmarshal(data, &doc)
 	if err != nil || len(doc.Content) == 0 {
 		return nil
 	}

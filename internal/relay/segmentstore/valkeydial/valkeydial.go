@@ -12,6 +12,7 @@ import (
 	"math"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -80,10 +81,13 @@ type valkeyHandle struct {
 	logger     *slog.Logger
 	atomic     *bool
 	prefix     string
+	providers  []*valkeysegment.Provider
+	mu         sync.Mutex
 	timeout    time.Duration
 	// connect is timeouts.connect: the bound of the reconnect that the provider starts when lookups cannot open a lost
 	// connection under their own, shorter timeout.
 	connect time.Duration
+	closed  bool
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
@@ -536,12 +540,35 @@ func (h *valkeyHandle) Bind(
 		return nil, fmt.Errorf("valkey provider: %w", err)
 	}
 
+	h.mu.Lock()
+
+	alreadyClosed := h.closed
+	if !alreadyClosed {
+		h.providers = append(h.providers, prov)
+	}
+
+	h.mu.Unlock()
+
+	if alreadyClosed {
+		_ = prov.Shutdown(context.Background())
+	}
+
 	return &segmentruntime.Binding{Provider: prov, Versioner: prov, Source: prov, Sizer: prov, Meta: prov}, nil
 }
 
 // Close implements [segmentstore.Handle].
 func (h *valkeyHandle) Close() error {
+	h.mu.Lock()
+	h.closed = true
+	providers := h.providers
+	h.providers = nil
+	h.mu.Unlock()
+
 	h.client.Close()
+
+	for _, prov := range providers {
+		_ = prov.Shutdown(context.Background())
+	}
 
 	return nil
 }

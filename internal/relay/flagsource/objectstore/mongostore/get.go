@@ -81,11 +81,30 @@ func (s *Store) Retain(keys []string) {
 	s.group.Retain(files)
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	for file := range s.files {
 		if !slices.Contains(files, file) {
 			delete(s.files, file)
+		}
+	}
+
+	shrunk := false
+
+	for file := range s.served {
+		if !slices.Contains(files, file) {
+			delete(s.served, file)
+
+			shrunk = true
+		}
+	}
+
+	s.mu.Unlock()
+
+	if shrunk {
+		// Restart active change streams so dropped collections stop matching and nudging.
+		select {
+		case s.grown <- struct{}{}:
+		default:
 		}
 	}
 }
@@ -364,7 +383,12 @@ func (s *Store) find(ctx context.Context, collection string, limit int64, strip 
 		return nil, classify(ctx, err)
 	}
 
-	defer func() { _ = cursor.Close(ctx) }()
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+		defer closeCancel()
+
+		_ = cursor.Close(closeCtx)
+	}()
 
 	got := newHarvest(strip)
 

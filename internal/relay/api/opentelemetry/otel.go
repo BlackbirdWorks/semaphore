@@ -38,6 +38,7 @@ import (
 type OtelService struct {
 	otelTraceProvider *sdktrace.TracerProvider
 	otelExporter      sdktrace.SpanExporter
+	closeSampler      func()
 	meterProvider     *sdkmetric.MeterProvider
 	// metricReader replaces the reader built from the OTEL_* environment, see WithMetricReader.
 	metricReader sdkmetric.Reader
@@ -232,16 +233,29 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 
 	sampler, err := initSampler(s.env(), serviceName, cfg)
 	if err != nil {
+		if s.spanExporter == nil {
+			_ = exporter.Shutdown(ctx)
+		}
+
 		return fmt.Errorf("initializing OTel sampler: %w", err)
 	}
 
 	res, err := initResource(ctx, cfg)
 	if err != nil {
+		if sampler.close != nil {
+			sampler.close()
+		}
+
+		if s.spanExporter == nil {
+			_ = exporter.Shutdown(ctx)
+		}
+
 		return fmt.Errorf("initializing OTel resources: %w", err)
 	}
 
 	exporter = withExportState(logctx.From(ctx), exporter)
 	s.otelExporter = exporter
+	s.closeSampler = sampler.close
 
 	tpOpts := []sdktrace.TracerProviderOption{
 		sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(sdktrace.NewBatchSpanProcessor(exporter))),
@@ -412,6 +426,7 @@ func initResource(ctx context.Context, cfg *Settings) (*resource.Resource, error
 // traceSampler holds an optional [sdktrace.Sampler] selected at startup.
 type traceSampler struct {
 	sampler sdktrace.Sampler
+	close   func()
 }
 
 // initSampler determines which sampling strategy to use. The sampler of the bootstrap file wins over
@@ -439,14 +454,17 @@ func initSampler(getenv func(string) string, serviceName string, conf *Settings)
 		return traceSampler{}, err
 	}
 
+	remoteSampler := jaegerremote.New(
+		serviceName,
+		jaegerremote.WithSamplingServerURL(samplerOpts.url),
+		jaegerremote.WithSamplingRefreshInterval(samplerOpts.refreshInterval),
+		jaegerremote.WithMaxOperations(samplerOpts.maxOperations),
+		jaegerremote.WithInitialSampler(sdktrace.AlwaysSample()),
+	)
+
 	return traceSampler{
-		sampler: jaegerremote.New(
-			serviceName,
-			jaegerremote.WithSamplingServerURL(samplerOpts.url),
-			jaegerremote.WithSamplingRefreshInterval(samplerOpts.refreshInterval),
-			jaegerremote.WithMaxOperations(samplerOpts.maxOperations),
-			jaegerremote.WithInitialSampler(sdktrace.AlwaysSample()),
-		),
+		sampler: remoteSampler,
+		close:   remoteSampler.Close,
 	}, nil
 }
 
@@ -505,6 +523,11 @@ func (s *OtelService) Stop(ctx context.Context) error {
 
 	if s.otelExporter != nil {
 		errs = append(errs, s.otelExporter.Shutdown(ctx))
+	}
+
+	if s.closeSampler != nil {
+		s.closeSampler()
+		s.closeSampler = nil
 	}
 
 	// Shutdown flushes the metrics that were not exported yet.

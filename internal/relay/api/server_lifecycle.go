@@ -107,6 +107,17 @@ func (s *Server) StartWithContext(ctx context.Context) {
 	}
 }
 
+// closeInjectedListeners closes caller-injected listeners once.
+func (s *Server) closeInjectedListeners() {
+	s.shutdown.closeListeners.Do(func() {
+		for _, listener := range []net.Listener{s.listener, s.monitoringListener} {
+			if listener != nil {
+				_ = listener.Close()
+			}
+		}
+	})
+}
+
 // stopWasRequested reports whether Stop or Shutdown ran; the listeners that the server was given are closed then,
 // nothing will serve on them.
 func (s *Server) stopWasRequested() bool {
@@ -114,11 +125,7 @@ func (s *Server) stopWasRequested() bool {
 		return false
 	}
 
-	for _, l := range []net.Listener{s.listener, s.monitoringListener} {
-		if l != nil {
-			_ = l.Close()
-		}
-	}
+	s.closeInjectedListeners()
 
 	return true
 }
@@ -589,6 +596,8 @@ func (s *Server) drain(ctx context.Context) error {
 	// before it looks at started: whichever comes second sees the other. A server that never started has nothing to
 	// wait for, and a start that comes later returns at once because stopCtx is closed.
 	if !s.shutdown.started.Load() {
+		s.closeInjectedListeners()
+
 		return nil
 	}
 

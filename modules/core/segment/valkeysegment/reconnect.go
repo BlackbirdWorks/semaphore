@@ -2,11 +2,14 @@ package valkeysegment
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -210,6 +213,10 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 		inTx := p.tx.Load()
 
 		replies, _ := p.do(reconnectCtx, cmds, p.loneFor(steps, inTx), inTx)
+		if anyClosing(replies) {
+			return false
+		}
+
 		if !connectionFailed(replies) {
 			return true
 		}
@@ -222,6 +229,17 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 			return false
 		}
 	}
+}
+
+// anyClosing reports whether any reply failed because the underlying client is closing or closed.
+func anyClosing(replies []reply) bool {
+	for _, rep := range replies {
+		if errors.Is(rep.err, valkey.ErrClosing) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ReconnectStats counts the background reconnects of the providers that share it. The zero value is ready.

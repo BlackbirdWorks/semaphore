@@ -96,70 +96,83 @@ func (w *walker) size(value any, depth, level int) int {
 	case string:
 		return len(typed)
 	case map[string]any:
-		if depth <= 0 {
-			w.cut = true
-
-			return entryOverhead
-		}
-
-		leave, cyclic := w.enter(reflect.ValueOf(typed).Pointer(), level)
-		if cyclic {
-			return entryOverhead
-		}
-
-		defer leave()
-
-		size := 0
-
-		for key, item := range typed {
-			size += entryOverhead + len(key) + w.size(item, depth-1, level+1)
-		}
-
-		return size
+		return w.mapWalk(typed, depth, level)
 	case []any:
-		if depth <= 0 {
-			w.cut = true
-
-			return entryOverhead
-		}
-
-		if len(typed) > 0 {
-			leave, cyclic := w.enter(reflect.ValueOf(typed).Pointer(), level)
-			if cyclic {
-				return entryOverhead
-			}
-
-			defer leave()
-		}
-
-		size := 0
-
-		for _, item := range typed {
-			size += entryOverhead + w.size(item, depth-1, level+1)
-		}
-
-		return size
+		return w.sliceWalk(typed, depth, level)
 	default:
 		return entryOverhead
 	}
 }
 
-// enter notes that the walk goes into the map or list at that address, and says whether it is inside of it already.
-// Below cycleCheckLevel nothing is kept.
-func (w *walker) enter(address uintptr, level int) (func(), bool) {
-	if level < cycleCheckLevel {
-		return func() {}, false
+func (w *walker) mapWalk(typed map[string]any, depth, level int) int {
+	if depth <= 0 {
+		w.cut = true
+
+		return entryOverhead
 	}
 
+	var addr uintptr
+	if level >= cycleCheckLevel {
+		addr = reflect.ValueOf(typed).Pointer()
+		if w.enter(addr) {
+			return entryOverhead
+		}
+	}
+
+	size := 0
+
+	for key, item := range typed {
+		size += entryOverhead + len(key) + w.size(item, depth-1, level+1)
+	}
+
+	if level >= cycleCheckLevel {
+		delete(w.inside, addr)
+	}
+
+	return size
+}
+
+func (w *walker) sliceWalk(typed []any, depth, level int) int {
+	if depth <= 0 {
+		w.cut = true
+
+		return entryOverhead
+	}
+
+	var addr uintptr
+
+	checking := level >= cycleCheckLevel && len(typed) > 0
+	if checking {
+		addr = reflect.ValueOf(typed).Pointer()
+		if w.enter(addr) {
+			return entryOverhead
+		}
+	}
+
+	size := 0
+
+	for _, item := range typed {
+		size += entryOverhead + w.size(item, depth-1, level+1)
+	}
+
+	if checking {
+		delete(w.inside, addr)
+	}
+
+	return size
+}
+
+// enter notes that the walk goes into the map or list at that address, and reports whether it is inside of it already.
+func (w *walker) enter(address uintptr) bool {
 	if w.inside == nil {
 		w.inside = make(map[uintptr]struct{})
 	}
 
 	if _, again := w.inside[address]; again {
-		return nil, true
+		return true
 	}
 
 	w.inside[address] = struct{}{}
 
-	return func() { delete(w.inside, address) }, false
+	return false
 }

@@ -252,7 +252,12 @@ func (s *Store) snapshot(ctx context.Context, collection string, limit int64, si
 		return nil, err
 	}
 
-	defer func() { _ = cursor.Close(ctx) }()
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+		defer closeCancel()
+
+		_ = cursor.Close(closeCtx)
+	}()
 
 	got := newHarvest(true)
 

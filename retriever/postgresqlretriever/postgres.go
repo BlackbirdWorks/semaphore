@@ -115,6 +115,19 @@ func (p *PoolRegistry) ReleasePool(_ context.Context, uri string) {
 
 // open creates the pool for the call that owns the opening and wakes the calls that wait for it.
 func (p *PoolRegistry) open(ctx context.Context, uri string, opening *poolOpening) (*pgxpool.Pool, error) {
+	completed := false
+
+	defer func() {
+		if completed {
+			return
+		}
+
+		p.mu.Lock()
+		delete(p.creating, uri)
+		p.mu.Unlock()
+		close(opening.done)
+	}()
+
 	pool, err := openPool(ctx, uri)
 
 	p.mu.Lock()
@@ -125,6 +138,9 @@ func (p *PoolRegistry) open(ctx context.Context, uri string, opening *poolOpenin
 	}
 
 	p.mu.Unlock()
+
+	completed = true
+
 	close(opening.done)
 
 	return pool, err

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -15,6 +16,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
+
+const closeTimeout = 10 * time.Second
 
 var (
 	errDatabaseConnectionIsNot = errors.New("database connection is not initialized")
@@ -117,7 +120,12 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("find MongoDB documents: %w", err)
 	}
-	defer func() { _ = cursor.Close(ctx) }()
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+		defer closeCancel()
+
+		_ = cursor.Close(closeCtx)
+	}()
 
 	ffDocs := make(map[string]bson.M)
 

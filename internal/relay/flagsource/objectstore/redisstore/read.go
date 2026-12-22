@@ -128,7 +128,15 @@ func (s *Store) lengths(ctx context.Context, keys []string) ([]int64, error) {
 
 // countOf is how many of the sizes are n.
 func countOf(sizes []int64, n int64) int {
-	return len(sizes) - len(slices.DeleteFunc(slices.Clone(sizes), func(size int64) bool { return size == n }))
+	count := 0
+
+	for _, size := range sizes {
+		if size == n {
+			count++
+		}
+	}
+
+	return count
 }
 
 // pending is a key, its planned length and the command that reads it.

@@ -660,16 +660,20 @@ func (r *Reader) answer(
 
 func (r *Reader) file(file string, set *deltaset.Set, changed bool, limit int64) ([]byte, string, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
 	held, ok := r.cache[file]
+	r.mu.Unlock()
+
 	if ok && !changed && held.owner == set {
 		return held.body, held.etag, nil
 	}
 
 	body, err := document(set.Live(), limit)
 	if err != nil {
-		delete(r.cache, file)
+		r.mu.Lock()
+		if r.group.Current(file) == set {
+			delete(r.cache, file)
+		}
+		r.mu.Unlock()
 
 		if errors.Is(err, objectstore.ErrTooLarge) {
 			return nil, "", objectstore.ErrTooLarge
@@ -679,7 +683,12 @@ func (r *Reader) file(file string, set *deltaset.Set, changed bool, limit int64)
 	}
 
 	held = assembled{owner: set, body: body, etag: storekit.ValueHash(body)}
-	r.cache[file] = held
+
+	r.mu.Lock()
+	if r.group.Current(file) == set {
+		r.cache[file] = held
+	}
+	r.mu.Unlock()
 
 	return held.body, held.etag, nil
 }

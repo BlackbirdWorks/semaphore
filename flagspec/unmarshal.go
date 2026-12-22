@@ -178,7 +178,7 @@ func decodeNode(root *yaml.Node, out any, limit int) (DecodeInfo, error) {
 		return DecodeInfo{}, err
 	}
 
-	err = root.Decode(out)
+	err = guardYAML(func() error { return root.Decode(out) })
 	if err != nil {
 		// The text of the library error can hold a value; keep only that decoding failed.
 		return DecodeInfo{}, &DecodeError{Reason: reasonNoMatch, Line: root.Line}
@@ -209,7 +209,7 @@ func parse(data []byte, requireJSON bool) (*yaml.Node, error) {
 
 	var doc yaml.Node
 
-	err := dec.Decode(&doc)
+	err := guardYAML(func() error { return dec.Decode(&doc) })
 	if errors.Is(err, io.EOF) {
 		return nil, nil //nolint:nilnil // a nil root is an empty document
 	}
@@ -220,7 +220,7 @@ func parse(data []byte, requireJSON bool) (*yaml.Node, error) {
 
 	var extra yaml.Node
 
-	err = dec.Decode(&extra)
+	err = guardYAML(func() error { return dec.Decode(&extra) })
 	if !errors.Is(err, io.EOF) {
 		return nil, &DecodeError{Reason: "only one YAML document is allowed", Line: extra.Line}
 	}

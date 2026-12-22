@@ -296,6 +296,10 @@ func (s breakingSSE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.SSEBroker.ServeHTTP(breakingWriter{ResponseWriter: w, writes: &atomic.Int32{}}, r)
 }
 
+func (s breakingSSE) ServeKeyed(w http.ResponseWriter, r *http.Request, apiKey string, stillValid func() bool) {
+	s.SSEBroker.ServeKeyed(breakingWriter{ResponseWriter: w, writes: &atomic.Int32{}}, r, apiKey, stillValid)
+}
+
 // TestServer_SSEPanicMidStream: an event stream whose handler panics after it had sent its first bytes ends for the
 // client as a broken stream (an unexpected end, not the clean end of a closed stream), the panic is logged and counted
 // once, and the client does not stay on the stream.
@@ -521,6 +525,10 @@ type streamFunc struct {
 }
 
 func (s streamFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.fn(w, r) }
+
+func (s streamFunc) ServeKeyed(w http.ResponseWriter, r *http.Request, _ string, _ func() bool) {
+	s.fn(w, r)
+}
 
 // flushText sends text and puts it on the wire.
 func flushText(w http.ResponseWriter, text string) {

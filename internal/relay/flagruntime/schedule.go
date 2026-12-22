@@ -157,6 +157,19 @@ func (e *Engine) ScheduleTick(now time.Time) int {
 		}})
 	}
 
+	if cur.Public != nil && cur.Public.dueIn(from, now) {
+		if diff, ok := e.datedDiff(cur.Public, from, now); ok {
+			found = append(found, dated{set: cur.Public, from: from, to: now, change: Change{
+				FlagSet: PublicName, Diff: diff, Generation: cur.Generation, Snapshot: cur.Snapshot,
+				Config: &ConfigIdentity{
+					ModifiedAt: cur.Public.ModifiedAt,
+					ETag:       cur.Public.ConfigETag(),
+					Stamp:      cur.Public.Stamp(now),
+				},
+			}})
+		}
+	}
+
 	if len(found) == 0 {
 		return 0
 	}
@@ -226,7 +239,7 @@ func (e *Engine) takeScheduled(ctx context.Context) {
 func (e *Engine) takeOne(item *dated) {
 	name := item.change.FlagSet
 
-	set, present := e.cur.FlagSets[name]
+	set, present := e.cur.FlagSetByName(name)
 	if !present {
 		return
 	}

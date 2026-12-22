@@ -34,6 +34,10 @@ func (headerSettingStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	panic("boom")
 }
 
+func (s headerSettingStream) ServeKeyed(w http.ResponseWriter, r *http.Request, _ string, _ func() bool) {
+	s.ServeHTTP(w, r)
+}
+
 // TestServer_PanicAnswerHeaders: the 500 of a recovered panic carries the headers that the middleware outside the
 // recovery set (CORS, the version, nosniff, the request id) and the ones of the recovery itself, and none of the
 // handler (huma-middleware v0.6.0 keeps only the headers that were on the response when the request entered the
