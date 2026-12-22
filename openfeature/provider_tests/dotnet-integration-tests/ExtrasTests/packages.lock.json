@@ -41,9 +41,9 @@
       },
       "OpenFeature.Providers.GOFeatureFlag": {
         "type": "Direct",
-        "requested": "[1.4.0, )",
-        "resolved": "1.4.0",
-        "contentHash": "D54Q4NKI79gfehZaULrnPUuYZAtp3BKM9/K6bHh5tTWjZnm2Smk4GB2eGPRwKel5RGgA8rB7NMBAyKAnyUeVSA==",
+        "requested": "[1.5.0, )",
+        "resolved": "1.5.0",
+        "contentHash": "QE2JS40DP/zNPxm+rMVExswBDdbh3u618hGts21alCFnn1eeEsCNI3f3uBCpGvk4EQUXLwFPNVkxgS34KLqnUw==",
         "dependencies": {
           "OpenFeature": "2.7.0",
           "OpenFeature.Providers.Ofrep": "0.1.1",
