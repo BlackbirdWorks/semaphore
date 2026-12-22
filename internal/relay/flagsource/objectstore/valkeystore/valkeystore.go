@@ -110,7 +110,11 @@ func New(cfg *Config) (*Store, error) {
 
 	store := &Store{dial: cfg.Dial, virtual: virtual, timeout: timeout, retries: retries, backoff: cfg.Backoff}
 
-	store.reader, err = keysync.NewReader("valkey", source{store: store}, cfg.Timing)
+	store.reader, err = keysync.NewReader("valkey", keysync.SourceFunc{
+		ProbeFunc:  store.probe,
+		ScanFunc:   store.scan,
+		ValuesFunc: store.values,
+	}, cfg.Timing)
 	if err != nil {
 		return nil, fmt.Errorf("check valkey setting: %w", err)
 	}

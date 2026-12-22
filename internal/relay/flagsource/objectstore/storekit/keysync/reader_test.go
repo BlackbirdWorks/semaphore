@@ -23,14 +23,15 @@ import (
 )
 
 const (
-	fileJSON = "f.json"
-	bodyA    = `{"a":{"v":1}}`
-	ghostVal = `{"v":9}`
-	valB     = `{"v":2}`
-	valOne   = `{"v":1}`
-	keyA     = "p:a"
-	keyB     = "p:b"
-	bodyAB   = `{"a":{"v":1},"b":{"v":2}}`
+	fileJSON      = "f.json"
+	bodyA         = `{"a":{"v":1}}`
+	ghostVal      = `{"v":9}`
+	valB          = `{"v":2}`
+	valOne        = `{"v":1}`
+	keyA          = "p:a"
+	keyB          = "p:b"
+	bodyAB        = `{"a":{"v":1},"b":{"v":2}}`
+	otherFileJSON = "other.json"
 )
 
 const (
@@ -291,7 +292,7 @@ func TestReader_Retain(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, reader.Stats(), 1)
 
-	reader.Retain([]string{"other.json"})
+	reader.Retain([]string{otherFileJSON})
 	assert.Empty(t, reader.Stats(), "the state of a file that left is dropped")
 
 	reader.Retain([]string{"f.json"})

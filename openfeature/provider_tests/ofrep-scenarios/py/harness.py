@@ -119,14 +119,20 @@ def _start_once():
 
 
 def _ready(url):
-    import urllib.error
-    import urllib.request
+    import http.client
+    from urllib.parse import urlsplit
 
-    try:
-        with urllib.request.urlopen(f"{url}/readyz", timeout=2) as res:
-            return res.status == 200
-    except (urllib.error.URLError, OSError):
+    parsed = urlsplit(url)
+    if parsed.scheme != "http" or not parsed.hostname:
         return False
+    conn = http.client.HTTPConnection(parsed.hostname, parsed.port or 80, timeout=2)
+    try:
+        conn.request("GET", "/readyz")
+        return conn.getresponse().status == 200
+    except (http.client.HTTPException, OSError):
+        return False
+    finally:
+        conn.close()
 
 
 def start_fixture_relay():

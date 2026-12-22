@@ -197,6 +197,38 @@ func (r *Reader) Get(ctx context.Context, req objectstore.GetRequest, prefix str
 	return obj, nil
 }
 
+// RetainMatching keeps only the state of keys present in virtual and drops every other file's state.
+func (r *Reader) RetainMatching(keys []string, virtual map[string]string) {
+	files := make([]string, 0, len(keys))
+
+	for _, key := range keys {
+		if _, ok := virtual[key]; ok {
+			files = append(files, key)
+		}
+	}
+
+	r.Retain(files)
+}
+
+// GetFlagFile reads one virtual flag file, classifying context cancellation or expiry via classifyCtx.
+func (r *Reader) GetFlagFile(
+	ctx context.Context,
+	req objectstore.GetRequest,
+	prefix string,
+	classifyCtx func(context.Context, error) error,
+) (objectstore.Object, error) {
+	obj, err := r.Get(ctx, req, prefix)
+	if err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return objectstore.Object{}, classifyCtx(ctx, err)
+		}
+
+		return objectstore.Object{}, fmt.Errorf("flag file: %w", err)
+	}
+
+	return obj, nil
+}
+
 // read does the read that the plan says and commits it. A delta that the set refuses (the count differs) is followed
 // by the full read in the same pass, and so is a delta whose sorted set is gone, refused or of another kind.
 func (r *Reader) read(

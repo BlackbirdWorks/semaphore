@@ -8,7 +8,6 @@ using Value = OpenFeature.Model.Value;
 
 namespace ProviderTests;
 
-
 public class ProviderTests
 {
     private GoFeatureFlagProvider goFeatureFlagProvider;
@@ -60,7 +59,6 @@ public class ProviderTests
             }));
         var got = await client.GetBooleanDetailsAsync(flagKey, false, defaultEvaluationContext);
         got.Should().BeEquivalentTo(want);
-
     }
     [Test]
     public async Task ShouldUseBooleanDefaultValueIfTheFlagIsDisabled()

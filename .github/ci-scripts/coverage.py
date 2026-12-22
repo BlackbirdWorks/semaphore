@@ -122,6 +122,44 @@ def read_profiles(paths, mods):
     return blocks
 
 
+def _skip_quoted(raw, start):
+    quote = raw[start]
+    i = start + 1
+    ln = len(raw)
+    while i < ln and raw[i] != quote:
+        i += 2 if raw[i] == "\\" else 1
+    return i + 1
+
+
+def _scan_code_line(raw, state):
+    code = state == "raw"
+    i, ln = 0, len(raw)
+    while i < ln:
+        if state == "block":
+            j = raw.find("*/", i)
+            if j < 0:
+                return code, state
+            state, i = None, j + 2
+        elif state == "raw":
+            j = raw.find("`", i)
+            if j < 0:
+                return code, state
+            state, i = None, j + 1
+        elif raw.startswith("//", i):
+            return code, state
+        elif raw.startswith("/*", i):
+            state, i = "block", i + 2
+        elif raw[i] == "`":
+            code, state, i = True, "raw", i + 1
+        elif raw[i] in "\"'":
+            code, i = True, _skip_quoted(raw, i)
+        else:
+            if not raw[i].isspace():
+                code = True
+            i += 1
+    return code, state
+
+
 def code_lines(path):
     """Set of line numbers holding code (not blank, not comment-only).
 
@@ -132,37 +170,8 @@ def code_lines(path):
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             for n, raw in enumerate(fh, 1):
-                code = state == "raw"
-                i, ln = 0, len(raw)
-                while i < ln:
-                    c = raw[i]
-                    if state == "block":
-                        j = raw.find("*/", i)
-                        if j < 0:
-                            break
-                        state, i = None, j + 2
-                    elif state == "raw":
-                        j = raw.find("`", i)
-                        if j < 0:
-                            break
-                        state, i = None, j + 1
-                    elif raw.startswith("//", i):
-                        break
-                    elif raw.startswith("/*", i):
-                        state, i = "block", i + 2
-                    elif c == "`":
-                        code, state, i = True, "raw", i + 1
-                    elif c in "\"'":
-                        code = True
-                        i += 1
-                        while i < ln and raw[i] != c:
-                            i += 2 if raw[i] == "\\" else 1
-                        i += 1
-                    else:
-                        if not c.isspace():
-                            code = True
-                        i += 1
-                if code:
+                has_code, state = _scan_code_line(raw, state)
+                if has_code:
                     ok.add(n)
     except FileNotFoundError:
         return None
@@ -217,7 +226,7 @@ def check_codecov(codecov, pats):
                  % (sorted(a - b), sorted(b - a)))
 
 
-def main(argv=None):
+def _parse_args(argv):
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser()
     ap.add_argument("profiles", nargs="+")
@@ -230,28 +239,18 @@ def main(argv=None):
     ap.add_argument("--min", type=float)
     ap.add_argument("--check-codecov")
     ap.add_argument("--no-exclude", action="store_true", help="measure without the exclusion list")
-    a = ap.parse_args(argv)
-    self_test()
+    return ap.parse_args(argv)
 
-    pats = load_patterns(a.exclude)
-    if a.check_codecov:
-        check_codecov(a.check_codecov, pats)
-    excl = [] if a.no_exclude else compile_patterns(pats)
-    mods = module_map(a.root)
-    blocks = read_profiles(a.profiles, mods)
 
-    files = collections.defaultdict(list)
-    for (f, sl, sc, el, ec, ns), cnt in blocks.items():
-        files[f].append((sl, sc, el, ec, ns, cnt))
-
+def _collect_file_stats(files, root, excl, no_exclude):
     excluded, missing, generated_unlisted = {}, [], []
-    stats = {}  # file -> dict
+    stats = {}
     for f in sorted(files):
-        full = os.path.join(a.root, f)
+        full = os.path.join(root, f)
         if any(r.match(f) for r in excl):
             excluded[f] = files[f]
             continue
-        if not a.no_exclude and is_generated(full):
+        if not no_exclude and is_generated(full):
             generated_unlisted.append(f)
         code = code_lines(full)
         if code is None:
@@ -259,77 +258,114 @@ def main(argv=None):
             continue
         hits = {}
         stm_t = stm_c = 0
-        for sl, sc, el, ec, ns, cnt in files[f]:
+        for sl, _sc, el, _ec, ns, cnt in files[f]:
             stm_t += ns
             if cnt > 0:
                 stm_c += ns
-            for l in range(sl, el + 1):
-                if l in code:
-                    hits[l] = hits.get(l, 0) + cnt
+            for line_no in range(sl, el + 1):
+                if line_no in code:
+                    hits[line_no] = hits.get(line_no, 0) + cnt
         stats[f] = {"hits": hits, "stm_t": stm_t, "stm_c": stm_c}
+    return stats, excluded, missing, generated_unlisted
 
-    if missing:
-        sys.exit("profile references files missing from the checkout: %s" % missing[:5])
 
-    if a.merged:
-        with open(a.merged, "w", encoding="utf-8") as fh:
-            fh.write("mode: atomic\n")
-            for (f, sl, sc, el, ec, ns), cnt in sorted(blocks.items()):
-                if f in stats:
-                    # "./" makes `go tool cover -func` resolve the file from the
-                    # repository root; bare names are read as import paths.
-                    fh.write("./%s:%d.%d,%d.%d %d %d\n" % (f, sl, sc, el, ec, ns, cnt))
+def _write_merged(path, blocks, stats):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("mode: atomic\n")
+        for (f, sl, sc, el, ec, ns), cnt in sorted(blocks.items()):
+            if f in stats:
+                # "./" makes `go tool cover -func` resolve the file from the
+                # repository root; bare names are read as import paths.
+                fh.write("./%s:%d.%d,%d.%d %d %d\n" % (f, sl, sc, el, ec, ns, cnt))
 
-    # Aggregate
-    def agg(keyf):
-        d = collections.defaultdict(lambda: [0, 0, 0, 0])
-        for f, s in stats.items():
-            k = keyf(f)
-            d[k][0] += len(s["hits"])
-            d[k][1] += sum(1 for h in s["hits"].values() if h > 0)
-            d[k][2] += s["stm_t"]
-            d[k][3] += s["stm_c"]
-        return d
 
-    total = [sum(v[i] for v in agg(lambda f: 0).values()) for i in range(4)]
+def _aggregate(stats, keyf):
+    d = collections.defaultdict(lambda: [0, 0, 0, 0])
+    for f, s in stats.items():
+        k = keyf(f)
+        d[k][0] += len(s["hits"])
+        d[k][1] += sum(1 for h in s["hits"].values() if h > 0)
+        d[k][2] += s["stm_t"]
+        d[k][3] += s["stm_c"]
+    return d
+
+
+def _format_table(title, d, top=0, first="Name"):
+    rows = sorted(d.items(), key=lambda kv: (-(kv[1][0] - kv[1][1]), kv[0]))
+    if top:
+        rows = rows[:top]
+    out = [
+        "### %s" % title,
+        "",
+        "| %s | lines | covered | line %% | uncovered | stmt %% |" % first,
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for k, v in rows:
+        out.append("| `%s` | %d | %d | %.1f | %d | %.1f |" % (
+            k, v[0], v[1], pct(v[1], v[0]), v[0] - v[1], pct(v[3], v[2]),
+        ))
+    return "\n".join(out) + "\n"
+
+
+def _build_summary(stats, excluded, generated_unlisted, args):
+    total = [sum(v[i] for v in _aggregate(stats, lambda _f: 0).values()) for i in range(4)]
     lines_t, lines_c, stm_t, stm_c = total
     line_pct, stm_pct = pct(lines_c, lines_t), pct(stm_c, stm_t)
     # Lines to cover to reach 90.0 % (documented target)
     need90 = max(0, -(-(90 * lines_t) // 100) - lines_c) if lines_t else 0
-
-    def table(title, d, top=0, first="Name"):
-        rows = sorted(d.items(), key=lambda kv: (-(kv[1][0] - kv[1][1]), kv[0]))
-        if top:
-            rows = rows[:top]
-        out = ["### %s" % title, "", "| %s | lines | covered | line %% | uncovered | stmt %% |" % first, "|---|---:|---:|---:|---:|---:|"]
-        for k, v in rows:
-            out.append("| `%s` | %d | %d | %.1f | %d | %.1f |" % (k, v[0], v[1], pct(v[1], v[0]), v[0] - v[1], pct(v[3], v[2])))
-        return "\n".join(out) + "\n"
-
-    pkg = lambda f: os.path.dirname(f) or "."
-    md = ["## Coverage", "",
-          "**Total line coverage: %.2f%%** (%d of %d lines) | statement coverage: %.2f%% (%d of %d)%s"
-          % (line_pct, lines_c, lines_t, stm_pct, stm_c, stm_t,
-             "" if a.no_exclude else " | %d files excluded (see `.github/ci-scripts/coverage-exclude.txt`)" % len(excluded)),
-          "", "Covered lines still needed for 90.0%%: **%d**" % need90, "",
-          table("Per package%s" % (" (top %d by uncovered lines)" % a.top if a.top else ""), agg(pkg), a.top, "Package")]
+    excl_note = "" if args.no_exclude else " | %d files excluded (see `.github/ci-scripts/coverage-exclude.txt`)" % len(excluded)
+    title = "Per package%s" % (" (top %d by uncovered lines)" % args.top if args.top else "")
+    pkg_agg = _aggregate(stats, lambda f: os.path.dirname(f) or ".")
+    md = [
+        "## Coverage",
+        "",
+        "**Total line coverage: %.2f%%** (%d of %d lines) | statement coverage: %.2f%% (%d of %d)%s"
+        % (line_pct, lines_c, lines_t, stm_pct, stm_c, stm_t, excl_note),
+        "",
+        "Covered lines still needed for 90.0%%: **%d**" % need90,
+        "",
+        _format_table(title, pkg_agg, args.top, "Package"),
+    ]
     text = "\n".join(md)
     if generated_unlisted:
         text += "\n**Generated files not in the exclusion list:** %s\n" % ", ".join("`%s`" % g for g in generated_unlisted)
-    if a.summary:
-        with open(a.summary, "w", encoding="utf-8") as fh:
+    return text, lines_c, lines_t, line_pct
+
+
+def main(argv=None):
+    args = _parse_args(argv)
+    self_test()
+
+    pats = load_patterns(args.exclude)
+    if args.check_codecov:
+        check_codecov(args.check_codecov, pats)
+    excl = [] if args.no_exclude else compile_patterns(pats)
+    blocks = read_profiles(args.profiles, module_map(args.root))
+
+    files = collections.defaultdict(list)
+    for (f, sl, sc, el, ec, ns), cnt in blocks.items():
+        files[f].append((sl, sc, el, ec, ns, cnt))
+
+    stats, excluded, missing, generated_unlisted = _collect_file_stats(files, args.root, excl, args.no_exclude)
+    if missing:
+        sys.exit("profile references files missing from the checkout: %s" % missing[:5])
+    if args.merged:
+        _write_merged(args.merged, blocks, stats)
+
+    text, lines_c, lines_t, line_pct = _build_summary(stats, excluded, generated_unlisted, args)
+    if args.summary:
+        with open(args.summary, "w", encoding="utf-8") as fh:
             fh.write(text)
     print(text)
-
-    if a.cobertura:
-        write_cobertura(a.cobertura, stats, lines_c, lines_t)
+    if args.cobertura:
+        write_cobertura(args.cobertura, stats, lines_c, lines_t)
 
     rc = 0
     if generated_unlisted:
         print("::error::generated files missing from coverage-exclude.txt: %s" % generated_unlisted, file=sys.stderr)
         rc = 1
-    if a.min is not None and line_pct < a.min:
-        print("::error::total line coverage %.2f%% is below the minimum %.2f%% (COVERAGE_MIN)" % (line_pct, a.min), file=sys.stderr)
+    if args.min is not None and line_pct < args.min:
+        print("::error::total line coverage %.2f%% is below the minimum %.2f%% (COVERAGE_MIN)" % (line_pct, args.min), file=sys.stderr)
         rc = 1
     print("TOTAL_LINE_COVERAGE=%.2f" % line_pct)
     return rc

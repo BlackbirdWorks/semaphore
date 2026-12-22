@@ -180,193 +180,229 @@ func runWallClock(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
+type nodeInfo struct {
+	direct  bool
+	callees []*types.Func
+	lits    []*ast.FuncLit
+}
+
+type goRequireAnalyzer struct {
+	pass     *analysis.Pass
+	allows   *allowTracker
+	byObj    map[*types.Func]*nodeInfo
+	byLit    map[*ast.FuncLit]*nodeInfo
+	localFn  map[*types.Var][]*ast.FuncLit
+	localObj map[*types.Var][]*types.Func
+	badObj   map[*types.Func]bool
+	badLit   map[*ast.FuncLit]bool
+}
+
 func runGoRequire(pass *analysis.Pass) (any, error) {
-	allows := newAllowTracker(pass, "gorequire")
-
-	type nodeInfo struct {
-		direct  bool
-		callees []*types.Func
-		lits    []*ast.FuncLit
+	a := &goRequireAnalyzer{
+		pass:     pass,
+		allows:   newAllowTracker(pass, "gorequire"),
+		byObj:    map[*types.Func]*nodeInfo{},
+		byLit:    map[*ast.FuncLit]*nodeInfo{},
+		localFn:  map[*types.Var][]*ast.FuncLit{},
+		localObj: map[*types.Var][]*types.Func{},
+		badObj:   map[*types.Func]bool{},
+		badLit:   map[*ast.FuncLit]bool{},
 	}
 
-	byObj := map[*types.Func]*nodeInfo{}
-	byLit := map[*ast.FuncLit]*nodeInfo{}
-	localFn := map[*types.Var][]*ast.FuncLit{}
-	localObj := map[*types.Var][]*types.Func{}
+	a.collectAssigns()
+	a.scanBodies()
+	a.propagateBad()
+	a.reportGoStmts()
+	a.allows.reportUnused(pass)
 
-	recordAssign := func(lhs ast.Expr, rhs ast.Expr) {
-		id, ok := lhs.(*ast.Ident)
-		if !ok {
-			return
-		}
-		v, ok := pass.TypesInfo.ObjectOf(id).(*types.Var)
-		if !ok {
-			return
-		}
-		switch r := rhs.(type) {
-		case *ast.FuncLit:
-			localFn[v] = append(localFn[v], r)
-		case *ast.Ident:
-			if fn, ok := pass.TypesInfo.Uses[r].(*types.Func); ok &&
-				(fn.Pkg() == pass.Pkg || isRequireOrFatalFunc(fn)) {
-				localObj[v] = append(localObj[v], fn)
-			}
-		case *ast.SelectorExpr:
-			if fn, ok := pass.TypesInfo.Uses[r.Sel].(*types.Func); ok &&
-				(fn.Pkg() == pass.Pkg || isRequireOrFatalFunc(fn)) {
-				localObj[v] = append(localObj[v], fn)
-			}
-		}
-	}
+	return nil, nil
+}
 
-	for _, f := range pass.Files {
-		if !isTestFileObj(pass, f) {
+func (a *goRequireAnalyzer) collectAssigns() {
+	for _, f := range a.pass.Files {
+		if !isTestFileObj(a.pass, f) {
 			continue
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.AssignStmt:
 				for i := 0; i < len(x.Lhs) && i < len(x.Rhs); i++ {
-					recordAssign(x.Lhs[i], x.Rhs[i])
+					a.recordAssign(x.Lhs[i], x.Rhs[i])
 				}
 			case *ast.ValueSpec:
 				for i := 0; i < len(x.Names) && i < len(x.Values); i++ {
-					recordAssign(x.Names[i], x.Values[i])
+					a.recordAssign(x.Names[i], x.Values[i])
 				}
 			}
+
 			return true
 		})
 	}
+}
 
-	scanBody := func(body *ast.BlockStmt) *nodeInfo {
-		ni := &nodeInfo{}
-		if body == nil {
-			return ni
-		}
-		ast.Inspect(body, func(n ast.Node) bool {
-			switch x := n.(type) {
-			case *ast.FuncLit:
-				// Nested FuncLit is scanned on its own (do not attribute a nested `go func()` call to the outer func).
-				return false
-			case *ast.GoStmt:
-				// Spawning another goroutine is checked at its own GoStmt.
-				return false
-			case *ast.CallExpr:
-				if isRequireOrFatalCall(pass, x) {
-					ni.direct = true
-				}
-				if lit, ok := x.Fun.(*ast.FuncLit); ok {
-					ni.lits = append(ni.lits, lit)
-				}
-				if fn := calledLocalFunc(pass, x); fn != nil {
-					ni.callees = append(ni.callees, fn)
-				}
-				if id, ok := x.Fun.(*ast.Ident); ok {
-					if v, ok := pass.TypesInfo.Uses[id].(*types.Var); ok {
-						ni.lits = append(ni.lits, localFn[v]...)
-						ni.callees = append(ni.callees, localObj[v]...)
-					}
-				}
-			}
-			return true
-		})
-		return ni
+func (a *goRequireAnalyzer) recordAssign(lhs, rhs ast.Expr) {
+	id, ok := lhs.(*ast.Ident)
+	if !ok {
+		return
 	}
+	v, ok := a.pass.TypesInfo.ObjectOf(id).(*types.Var)
+	if !ok {
+		return
+	}
+	switch r := rhs.(type) {
+	case *ast.FuncLit:
+		a.localFn[v] = append(a.localFn[v], r)
+	case *ast.Ident:
+		a.recordLocalFunc(v, r)
+	case *ast.SelectorExpr:
+		a.recordLocalFunc(v, r.Sel)
+	}
+}
 
-	for _, f := range pass.Files {
-		if !isTestFileObj(pass, f) {
+func (a *goRequireAnalyzer) recordLocalFunc(v *types.Var, id *ast.Ident) {
+	if fn, ok := a.pass.TypesInfo.Uses[id].(*types.Func); ok &&
+		(fn.Pkg() == a.pass.Pkg || isRequireOrFatalFunc(fn)) {
+		a.localObj[v] = append(a.localObj[v], fn)
+	}
+}
+
+func (a *goRequireAnalyzer) scanBodies() {
+	for _, f := range a.pass.Files {
+		if !isTestFileObj(a.pass, f) {
 			continue
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.FuncDecl:
-				if obj, ok := pass.TypesInfo.Defs[x.Name].(*types.Func); ok {
-					byObj[obj] = scanBody(x.Body)
+				if obj, ok := a.pass.TypesInfo.Defs[x.Name].(*types.Func); ok {
+					a.byObj[obj] = a.scanBody(x.Body)
 				}
 			case *ast.FuncLit:
-				byLit[x] = scanBody(x.Body)
+				a.byLit[x] = a.scanBody(x.Body)
 			}
+
 			return true
 		})
 	}
+}
 
-	badObj := map[*types.Func]bool{}
-	badLit := map[*ast.FuncLit]bool{}
-	for obj, ni := range byObj {
+func (a *goRequireAnalyzer) scanBody(body *ast.BlockStmt) *nodeInfo {
+	ni := &nodeInfo{}
+	if body == nil {
+		return ni
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit, *ast.GoStmt:
+			// Nested FuncLit and GoStmt are analyzed separately.
+			return false
+		case *ast.CallExpr:
+			a.recordBodyCall(ni, x)
+		}
+
+		return true
+	})
+
+	return ni
+}
+
+func (a *goRequireAnalyzer) recordBodyCall(ni *nodeInfo, x *ast.CallExpr) {
+	if isRequireOrFatalCall(a.pass, x) {
+		ni.direct = true
+	}
+	if lit, ok := x.Fun.(*ast.FuncLit); ok {
+		ni.lits = append(ni.lits, lit)
+	}
+	if fn := calledLocalFunc(a.pass, x); fn != nil {
+		ni.callees = append(ni.callees, fn)
+	}
+	if id, ok := x.Fun.(*ast.Ident); ok {
+		if v, ok := a.pass.TypesInfo.Uses[id].(*types.Var); ok {
+			ni.lits = append(ni.lits, a.localFn[v]...)
+			ni.callees = append(ni.callees, a.localObj[v]...)
+		}
+	}
+}
+
+func (a *goRequireAnalyzer) propagateBad() {
+	for obj, ni := range a.byObj {
 		if ni.direct {
-			badObj[obj] = true
+			a.badObj[obj] = true
 		}
 	}
-	for lit, ni := range byLit {
+	for lit, ni := range a.byLit {
 		if ni.direct {
-			badLit[lit] = true
+			a.badLit[lit] = true
+		}
+	}
+	for a.propagateBadStep() {
+	}
+}
+
+func (a *goRequireAnalyzer) propagateBadStep() bool {
+	changed := false
+	for obj, ni := range a.byObj {
+		if !a.badObj[obj] && reachesBad(ni.callees, ni.lits, a.badObj, a.badLit) {
+			a.badObj[obj] = true
+			changed = true
+		}
+	}
+	for lit, ni := range a.byLit {
+		if !a.badLit[lit] && reachesBad(ni.callees, ni.lits, a.badObj, a.badLit) {
+			a.badLit[lit] = true
+			changed = true
 		}
 	}
 
-	changed := true
-	for changed {
-		changed = false
-		for obj, ni := range byObj {
-			if badObj[obj] {
-				continue
-			}
-			if reachesBad(ni.callees, ni.lits, badObj, badLit) {
-				badObj[obj] = true
-				changed = true
-			}
-		}
-		for lit, ni := range byLit {
-			if badLit[lit] {
-				continue
-			}
-			if reachesBad(ni.callees, ni.lits, badObj, badLit) {
-				badLit[lit] = true
-				changed = true
-			}
-		}
-	}
+	return changed
+}
 
-	for _, f := range pass.Files {
-		if !isTestFileObj(pass, f) {
+func (a *goRequireAnalyzer) reportGoStmts() {
+	for _, f := range a.pass.Files {
+		if !isTestFileObj(a.pass, f) {
 			continue
 		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			goStmt, ok := n.(*ast.GoStmt)
-			if !ok {
-				return true
-			}
-			call := goStmt.Call
-			bad := isRequireOrFatalCall(pass, call)
-			if !bad {
-				switch fun := call.Fun.(type) {
-				case *ast.FuncLit:
-					bad = badLit[fun]
-				case *ast.Ident:
-					if fn, ok := pass.TypesInfo.Uses[fun].(*types.Func); ok && badObj[fn] {
-						bad = true
-					}
-					if v, ok := pass.TypesInfo.Uses[fun].(*types.Var); ok {
-						bad = reachesBad(localObj[v], localFn[v], badObj, badLit)
-					}
-				case *ast.SelectorExpr:
-					if fn, ok := pass.TypesInfo.Uses[fun.Sel].(*types.Func); ok && badObj[fn] {
-						bad = true
-					}
-				}
-			}
-			if bad && !allows.isAllowed(goStmt.Pos()) {
-				pass.Reportf(
-					goStmt.Pos(),
-					"goroutine calls testify require or testing fatal (directly or via helper); use assert or send the error to the test goroutine",
-				)
-			}
-			return true
-		})
+		ast.Inspect(f, a.inspectGoStmt)
+	}
+}
+
+func (a *goRequireAnalyzer) inspectGoStmt(n ast.Node) bool {
+	goStmt, ok := n.(*ast.GoStmt)
+	if !ok {
+		return true
+	}
+	if a.isBadGoCall(goStmt.Call) && !a.allows.isAllowed(goStmt.Pos()) {
+		a.pass.Reportf(
+			goStmt.Pos(),
+			"goroutine calls testify require or testing fatal (directly or via helper); "+
+				"use assert or send the error to the test goroutine",
+		)
 	}
 
-	allows.reportUnused(pass)
+	return true
+}
 
-	return nil, nil
+func (a *goRequireAnalyzer) isBadGoCall(call *ast.CallExpr) bool {
+	if isRequireOrFatalCall(a.pass, call) {
+		return true
+	}
+	switch fun := call.Fun.(type) {
+	case *ast.FuncLit:
+		return a.badLit[fun]
+	case *ast.Ident:
+		if fn, ok := a.pass.TypesInfo.Uses[fun].(*types.Func); ok && a.badObj[fn] {
+			return true
+		}
+		if v, ok := a.pass.TypesInfo.Uses[fun].(*types.Var); ok {
+			return reachesBad(a.localObj[v], a.localFn[v], a.badObj, a.badLit)
+		}
+	case *ast.SelectorExpr:
+		if fn, ok := a.pass.TypesInfo.Uses[fun.Sel].(*types.Func); ok && a.badObj[fn] {
+			return true
+		}
+	}
+
+	return false
 }
 
 func reachesBad(

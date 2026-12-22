@@ -191,22 +191,7 @@ function resolve(vars, text) {
   return value;
 }
 
-// assertState asserts what a request step expects of the provider bound to the step and of the full answer it holds,
-// as a number of assertions made; it throws until the provider holds it.
-function assertState(probe, step, vars) {
-  const want = step.expect;
-  const names = step.single ? [step.single] : [];
-  const answer = probe.answers.at(-1);
-  const items = Object.fromEntries(answer.body.flags.map((flag) => [flag.key, flag]));
-  let made = 0;
-  const count = (fn) => {
-    fn();
-    made += 1;
-  };
-
-  if (want.status === 200) {
-    count(() => expect(answer.status).toBe(200));
-  }
+function assertFlagChecks(probe, items, want, count) {
   for (const [flag, value] of Object.entries(want.values || {})) {
     count(() => {
       const got = probe.details(flag, value);
@@ -232,6 +217,9 @@ function assertState(probe, step, vars) {
       expect(items).not.toHaveProperty(flag);
     });
   }
+}
+
+function assertMetadataChecks(probe, answer, items, want, count) {
   for (const [flag, metadata] of Object.entries(want.flagMetadata || {})) {
     count(() => {
       expect(probe.details(flag).flagMetadata).toMatchObject(metadata);
@@ -244,6 +232,21 @@ function assertState(probe, step, vars) {
       expect(probe.details('no-such-flag-key').flagMetadata).toEqual({});
     });
   }
+}
+
+function assertEtagCheck(probe, wantEtag, vars, count) {
+  if (!wantEtag) {
+    return;
+  }
+  if (wantEtag === 'present') {
+    count(() => expect(probe.held).toMatch(/^"/));
+    return;
+  }
+  const [relation, name] = wantEtag.split(':');
+  count(() => (relation === 'same' ? expect(probe.held).toBe(vars[name]) : expect(probe.held).not.toBe(vars[name])));
+}
+
+function assertResponseExtras(probe, answer, items, want, names, vars, count) {
   if (want.errorCode) {
     // a single evaluation that answers 404 is, in the bulk answer, an item the answer does not have
     for (const flag of names) {
@@ -260,12 +263,28 @@ function assertState(probe, step, vars) {
       expect(answer.body.eventStreams[0]).not.toHaveProperty('endpoint');
     });
   }
-  if (want.etag === 'present') {
-    count(() => expect(probe.held).toMatch(/^"/));
-  } else if (want.etag) {
-    const [relation, name] = want.etag.split(':');
-    count(() => (relation === 'same' ? expect(probe.held).toBe(vars[name]) : expect(probe.held).not.toBe(vars[name])));
+  assertEtagCheck(probe, want.etag, vars, count);
+}
+
+// assertState asserts what a request step expects of the provider bound to the step and of the full answer it holds,
+// as a number of assertions made; it throws until the provider holds it.
+function assertState(probe, step, vars) {
+  const want = step.expect;
+  const names = step.single ? [step.single] : [];
+  const answer = probe.answers.at(-1);
+  const items = Object.fromEntries(answer.body.flags.map((flag) => [flag.key, flag]));
+  let made = 0;
+  const count = (fn) => {
+    fn();
+    made += 1;
+  };
+
+  if (want.status === 200) {
+    count(() => expect(answer.status).toBe(200));
   }
+  assertFlagChecks(probe, items, want, count);
+  assertMetadataChecks(probe, answer, items, want, count);
+  assertResponseExtras(probe, answer, items, want, names, vars, count);
   if (made === 0) {
     throw Object.assign(new Error(`nothing is asserted for ${JSON.stringify(step)}`), { fatal: true });
   }
@@ -298,10 +317,40 @@ describe('sequences', () => {
     expect([...used].sort()).toEqual(NOT_EXPRESSIBLE.map(([name, idx]) => `${name}|${idx}`).sort());
   });
 
+  async function setupSequenceRelays(store, specs, streamed, cleanups) {
+    const relays = {};
+    let balancer;
+    if (streamed) {
+      balancer = await startBalancer();
+      cleanups.push(balancer.stop);
+    }
+    for (const [name, opts] of specs) {
+      const relay = await startRelay(store, streamed ? { ...opts, streamBaseUrl: balancer.url } : opts);
+      cleanups.push(relay.stop);
+      relays[name] = relay.url;
+    }
+    if (streamed) {
+      const notifier = specs.find(([, opts]) => opts.stream)[0];
+      const replica = (specs.find(([, opts]) => !opts.stream) || [notifier])[0];
+      const [notifierUrl, replicaUrl] = [relays[notifier], relays[replica]];
+      balancer.route((path) => (path === STREAM_PATH ? notifierUrl : replicaUrl));
+      relays[replica] = balancer.url;
+    }
+    return { relays, balancer };
+  }
+
+  async function cleanupSequence(cleanups) {
+    const failures = [];
+    await OpenFeature.clearProviders().catch((err) => failures.push(err));
+    for (const cleanup of cleanups.reverse()) {
+      await Promise.resolve().then(cleanup).catch((err) => failures.push(err));
+    }
+    return failures.length > 0 ? failures[0] : null;
+  }
+
   test.each(sequenceFile.sequences.map((seq) => [seq.name, seq]))('%s', async (_name, seq) => {
     ran += 1;
     const cleanups = [];
-    const relays = {};
     const probes = new Map();
     const vars = {};
     const specs = Object.entries(seq.relays || { a: {} });
@@ -309,34 +358,36 @@ describe('sequences', () => {
     // sends the change stream to the relay that notifies and everything else to the replica, and the provider talks to
     // the balancer only. A relay that notifies alone is behind the balancer too, so what the stream said is recorded.
     const streamed = specs.some(([, opts]) => opts.stream);
-    let store;
+    let relays = {};
     let balancer;
     let published = false;
     let publishedMs = 0;
     let consumed = 0;
     let streamKey = null;
     let primary = null;
+    let cleanupError = null;
 
     try {
-      store = new LiveStore(sequenceFile.documents);
+      const store = new LiveStore(sequenceFile.documents);
       cleanups.push(() => store.close());
       store.publish(seq.store);
-      if (streamed) {
-        balancer = await startBalancer();
-        cleanups.push(balancer.stop);
+      ({ relays, balancer } = await setupSequenceRelays(store, specs, streamed, cleanups));
+      await runSteps(store);
+      for (const probe of probes.values()) {
+        await settle(probe, streamed);
       }
-      for (const [name, opts] of specs) {
-        const relay = await startRelay(store, streamed ? { ...opts, streamBaseUrl: balancer.url } : opts);
-        cleanups.push(relay.stop);
-        relays[name] = relay.url;
-      }
-      if (streamed) {
-        const notifier = specs.find(([, opts]) => opts.stream)[0];
-        const replica = (specs.find(([, opts]) => !opts.stream) || [notifier])[0];
-        const [notifierUrl, replicaUrl] = [relays[notifier], relays[replica]];
-        balancer.route((path) => (path === STREAM_PATH ? notifierUrl : replicaUrl));
-        relays[replica] = balancer.url;
-      }
+    } catch (err) {
+      primary = err;
+      throw err;
+    } finally {
+      cleanupError = await cleanupSequence(cleanups);
+    }
+
+    if (primary === null && cleanupError !== null) {
+      throw cleanupError;
+    }
+
+    async function runSteps(store) {
       for (const [idx, step] of seq.steps.entries()) {
         if (step.do === 'request' && isListed(seq.name, idx)) {
           used.add(`${seq.name}|${idx}`);
@@ -356,21 +407,6 @@ describe('sequences', () => {
         } else {
           await eventStep(step);
         }
-      }
-      for (const probe of probes.values()) {
-        await settle(probe, streamed);
-      }
-    } catch (err) {
-      primary = err;
-      throw err;
-    } finally {
-      const failures = [];
-      await OpenFeature.clearProviders().catch((err) => failures.push(err));
-      for (const cleanup of cleanups.reverse()) {
-        await Promise.resolve().then(cleanup).catch((err) => failures.push(err));
-      }
-      if (primary === null && failures.length > 0) {
-        throw failures[0];
       }
     }
 

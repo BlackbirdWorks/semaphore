@@ -109,7 +109,11 @@ func New(cfg *Config) (*Store, error) {
 		backoff: cfg.Backoff,
 	}
 
-	store.reader, err = keysync.NewReader("redis", source{store: store}, cfg.Timing)
+	store.reader, err = keysync.NewReader("redis", keysync.SourceFunc{
+		ProbeFunc:  store.probe,
+		ScanFunc:   store.scan,
+		ValuesFunc: store.values,
+	}, cfg.Timing)
 	if err != nil {
 		return nil, fmt.Errorf("check redis setting: %w", err)
 	}

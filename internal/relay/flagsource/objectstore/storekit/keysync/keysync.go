@@ -88,6 +88,7 @@ package keysync
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	"fmt"
 	"strings"
@@ -119,8 +120,32 @@ type Snapshot struct {
 	Primary bool
 }
 
+// SourceFunc adapts plain functions to [Source].
+type SourceFunc struct {
+	ProbeFunc  func(ctx context.Context, prefix string, since int64) (Snapshot, error)
+	ScanFunc   func(ctx context.Context, prefix string) ([]string, error)
+	ValuesFunc func(ctx context.Context, keys []string, limit int64, visit func(key string, value []byte) error) error
+}
+
 // SetKey is the key of the sorted set of the flag keys under a prefix.
 func SetKey(prefix string) string { return prefix + setSuffix }
+
+// Probe implements [Source].
+func (f SourceFunc) Probe(ctx context.Context, prefix string, since int64) (Snapshot, error) {
+	return f.ProbeFunc(ctx, prefix, since)
+}
+
+// Scan implements [Source].
+func (f SourceFunc) Scan(ctx context.Context, prefix string) ([]string, error) {
+	return f.ScanFunc(ctx, prefix)
+}
+
+// Values implements [Source].
+func (f SourceFunc) Values(
+	ctx context.Context, keys []string, limit int64, visit func(key string, value []byte) error,
+) error {
+	return f.ValuesFunc(ctx, keys, limit, visit)
+}
 
 // present tells whether the set exists: an absent set (and one that was emptied) is no opt-in.
 func (s Snapshot) present() bool { return s.Count > 0 }
