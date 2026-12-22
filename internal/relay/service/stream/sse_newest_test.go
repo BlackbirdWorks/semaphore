@@ -115,9 +115,27 @@ func (w *bubbleWriter) ids() []string {
 	return ids
 }
 
-// bubbleClient connects a client to a stream of the service and waits until it is subscribed and told of the state.
+// bubbleClient connects a client with a key to the stream of a flag set and waits until it is subscribed and told of
+// the state.
 func bubbleClient(
 	t *testing.T, svc *stream.SSEBroker, streamID string, state stream.State, lastID string,
+) *bubbleWriter {
+	t.Helper()
+
+	return bubbleConnect(t, svc, streamID, state, lastID, false)
+}
+
+// bubblePublicClient is bubbleClient for a client without a key: the anonymous stream of the flag set.
+func bubblePublicClient(
+	t *testing.T, svc *stream.SSEBroker, streamID string, state stream.State, lastID string,
+) *bubbleWriter {
+	t.Helper()
+
+	return bubbleConnect(t, svc, streamID, state, lastID, true)
+}
+
+func bubbleConnect(
+	t *testing.T, svc *stream.SSEBroker, streamID string, state stream.State, lastID string, anonymous bool,
 ) *bubbleWriter {
 	t.Helper()
 
@@ -138,7 +156,13 @@ func bubbleClient(
 	go func() {
 		defer close(done)
 
-		svc.ServeHTTP(writer, req)
+		if anonymous {
+			svc.ServeHTTP(writer, req)
+
+			return
+		}
+
+		svc.ServeKeyed(writer, req, keyOne, func() bool { return true })
 	}()
 
 	t.Cleanup(func() {
@@ -191,6 +215,7 @@ func TestSSEServiceNeverAnnouncesAStateOlderThanTheOneTheClientConnectedAt(t *te
 				limiter := stream.NewLimiter()
 				svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				// the relay serves the state of snapshot 6; the deliveries of 5 and 6 are still queued
@@ -222,10 +247,11 @@ func TestSSEServiceKeyedAndPublicStreamsKeepTheirOwnFloor(t *testing.T) {
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		keyed := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, 6), "")
-		public := bubbleClient(t, svc, stream.AnonymousStreamPrefix+resumeStream, atSnapshot(etagA, 5), "")
+		public := bubblePublicClient(t, svc, resumeStream, atSnapshot(etagA, 5), "")
 
 		// the public client is in the write of the event of its own state when the next one comes: it gets both, in order
 		release := public.holdWrites()
@@ -271,6 +297,7 @@ func TestSSEServiceALateClientEndsOnTheNewestState(t *testing.T) {
 				limiter := stream.NewLimiter()
 				svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				client := bubbleClient(t, svc, resumeStream, atSnapshot("s0", 0), "")
@@ -311,6 +338,7 @@ func TestSSEServiceAStalledClientDelaysNoOtherFlagSet(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		stalled := bubbleClient(t, svc, "one", atSnapshot("s0", 0), "")
@@ -340,6 +368,7 @@ func TestSSEServiceIsReadableByASpecReader(t *testing.T) {
 
 	svc := stream.NewSSEBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	events := openResume(t, svc, nil, "")
@@ -392,6 +421,7 @@ func TestSSEServiceAnEventWithNoOrderIsTheOldest(t *testing.T) {
 				limiter := stream.NewLimiter()
 				svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				client := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, tt.connected), etagB)
@@ -418,6 +448,7 @@ func TestSSEServiceAnEventWithNoOrderQueuedBeforeTheStateIsDropped(t *testing.T)
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		// the client is subscribed when it reads its state: the event comes in between

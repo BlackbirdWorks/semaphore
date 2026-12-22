@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"testing"
@@ -28,6 +28,19 @@ const (
 	envToken         = "TOKEN"
 	caPath           = "/etc/ca.pem"
 	pemText          = "PEM"
+)
+
+const (
+	gcsDocHead = "version: 2\nconnections:\n  g:\n    type: googleStorage\n    bucket: control\n"
+	azDocHead  = "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: acct\n" +
+		"    container: control\n"
+	pathBucket   = "connections.g.bucket"
+	pathPrefix   = "connections.g.prefix"
+	pathEnd      = "connections.g.endpoint"
+	pathTime     = "connections.g.timeouts.request"
+	keyCredsJSON = "credentialsJson"
+	kindYAML     = "yaml"
+	plane        = "flagSets: {sources: [{connection: g}]}\n"
 )
 
 func TestHTTPConnection_Validation(t *testing.T) {
@@ -220,7 +233,7 @@ func TestHTTPConnection_DumpsShowReferencesOnly(t *testing.T) {
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(cfg)
@@ -235,19 +248,6 @@ func TestHTTPConnection_DumpsShowReferencesOnly(t *testing.T) {
 
 	assert.Contains(t, string(asJSON), `"fromEnv":"TOKEN"`)
 }
-
-const (
-	gcsDocHead = "version: 2\nconnections:\n  g:\n    type: googleStorage\n    bucket: control\n"
-	azDocHead  = "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: acct\n" +
-		"    container: control\n"
-	pathBucket   = "connections.g.bucket"
-	pathPrefix   = "connections.g.prefix"
-	pathEnd      = "connections.g.endpoint"
-	pathTime     = "connections.g.timeouts.request"
-	keyCredsJSON = "credentialsJson"
-	kindYAML     = "yaml"
-	plane        = "flagSets: {sources: [{connection: g}]}\n"
-)
 
 func TestCloudConnection_Validation(t *testing.T) {
 	t.Parallel()
@@ -472,7 +472,7 @@ func TestCloudConnection_DumpsShowReferencesOnly(t *testing.T) {
 			cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 			require.NoError(t, err)
 
-			asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+			asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 			require.NoError(t, err)
 
 			asYAML, err := yaml.Marshal(cfg)

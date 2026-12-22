@@ -3,7 +3,7 @@ package flagdef_test
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"math"
 	"strings"
@@ -44,16 +44,16 @@ type normalizeStruct struct {
 
 type marshalerValue struct{ n int }
 
+type unmarshalableValue struct{}
+
 func (m marshalerValue) MarshalJSON() ([]byte, error) {
-	got, err := jsonv2.Marshal(map[string]int{"n": m.n}, jsonkit.Wire())
+	got, err := json.Marshal(map[string]int{"n": m.n}, jsonkit.Wire())
 	if err != nil {
 		return got, fmt.Errorf("marshal: %w", err)
 	}
 
 	return got, nil
 }
-
-type unmarshalableValue struct{}
 
 func (unmarshalableValue) MarshalJSON() ([]byte, error) { return nil, assert.AnError }
 
@@ -79,7 +79,7 @@ func matches(tb testing.TB, svc *flagdef.Service, query string, ctx ffcontext.Co
 func applyReference(tb testing.TB, query string, ctx ffcontext.Context) bool {
 	tb.Helper()
 
-	strCtx, err := jsonv2.Marshal(evalcore.ContextToMap(ctx), jsonkit.Wire())
+	strCtx, err := json.Marshal(evalcore.ContextToMap(ctx), jsonkit.Wire())
 	if err != nil {
 		return false
 	}
@@ -397,7 +397,7 @@ func FuzzRule_Evaluate_JSONLogic(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, query, ctxJSON string) {
 		var attributes map[string]any
-		if jsonv2.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
+		if json.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
 			return
 		}
 
@@ -426,11 +426,12 @@ func BenchmarkRule_Evaluate_JSONLogic(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			strCtx, marshalErr := jsonv2.Marshal(evalcore.ContextToMap(ctx), jsonkit.Wire())
+			strCtx, marshalErr := json.Marshal(evalcore.ContextToMap(ctx), jsonkit.Wire())
 			require.NoError(b, marshalErr)
 
 			var result bytes.Buffer
 
+			//nolint:errcheck // benchmark measures steady-state call
 			_ = jsonlogic.Apply(strings.NewReader(query), bytes.NewReader(strCtx), &result)
 		}
 	})
@@ -441,6 +442,7 @@ func BenchmarkRule_Evaluate_JSONLogic(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = rule.Evaluate(svc, "request-1", ctx, fixtures.FlagKeyBare, false)
 		}
 	})

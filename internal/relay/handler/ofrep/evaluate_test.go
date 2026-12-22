@@ -2,7 +2,7 @@ package ofrep_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -23,7 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -47,6 +47,47 @@ const (
 	testdataDir         = "../../testdata"
 	configFlagsLocation = testdataDir + "/semaphore/config_flags.yaml"
 )
+
+const (
+	ofrepBulkPath         = "/ofrep/v1/evaluate/flags"
+	errInvalidContextCode = "INVALID_CONTEXT"
+	tooLargeText          = "too large"
+	setKey                = "set-key"
+)
+
+const (
+	metaOwner             = "owner"
+	metaCacheable         = "semaphore_cacheable"
+	metaLegacyCacheable   = "gofeatureflag_cacheable"
+	metadataFlagsLocation = testdataDir + "/ofrep/metadata_flags.yaml"
+	raceWorkers           = 8
+	raceRounds            = 100
+)
+
+const (
+	arrayFlag    = "array-flag"
+	arrayVariant = "Default"
+	splicedValue = `["spliced"]`
+	ofrepContext = `{"context":{"targetingKey":"u"}}`
+)
+
+// unknownLengthReader hides the length of the body, like a chunked request does.
+type unknownLengthReader struct{ io.Reader }
+
+// A parsed OFREP success response, reduced to what the tests compare.
+type evaluateResponse struct {
+	Value    any            `json:"value"`
+	Metadata map[string]any `json:"metadata"`
+	Reason   string         `json:"reason"`
+}
+
+// encodedSet is a flag set that stores the encoding of one variation: a value that the handlers can only have taken
+// from the stored bytes (it is not what the flag holds).
+type encodedSet struct {
+	service.FlagSet
+
+	stored flagstate.EncodedValue
+}
 
 func Test_Bulk_Evaluation(t *testing.T) {
 	t.Parallel()
@@ -143,8 +184,8 @@ func Test_Bulk_Evaluation(t *testing.T) {
 			t.Parallel()
 
 			// Create flagset manager with configuration
-			cfg := mock.FileConfig(tt.args.configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(tt.args.configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -268,8 +309,8 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -295,7 +336,7 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 			assert.Equal(t, http.StatusOK, rec.Code)
 
 			var got model.OFREPBulkEvaluateSuccessResponse
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.want, got.EventStreams)
 		})
 	}
@@ -436,8 +477,8 @@ func Test_Evaluate(t *testing.T) {
 			t.Parallel()
 
 			// Create flagset manager with configuration
-			cfg := mock.FileConfig(tt.args.configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(tt.args.configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -528,8 +569,8 @@ func Test_Evaluate_FlagEvaluationMetric(t *testing.T) {
 				cancel()
 			}
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -575,8 +616,8 @@ func Test_Evaluate_CacheableMetadata(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -600,7 +641,7 @@ func Test_Evaluate_CacheableMetadata(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var resp evaluateResponse
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &resp, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp, jsonkit.Lenient()))
 			assert.Equal(t, true, resp.Metadata[ofrep.LegacyMetadataCacheable], "the legacy key is always sent")
 			assert.Equal(t, true, resp.Metadata["gofeatureflag_cacheable"])
 
@@ -651,8 +692,8 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				cfg := mock.FileConfig(configFlagsLocation)
-				flagsetManager := mock.NewDefault(t, &cfg)
+				cfg := relaymock.FileConfig(configFlagsLocation)
+				flagsetManager := relaymock.NewDefault(t, &cfg)
 
 				defer flagsetManager.Close()
 
@@ -677,7 +718,7 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 				require.Equal(t, http.StatusOK, rec.Code)
 
 				var parsed map[string]any
-				require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &parsed, jsonkit.Lenient()))
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &parsed, jsonkit.Lenient()))
 				assert.Equal(t, tt.flagKey, parsed["key"])
 				assert.Equal(t, tt.wantReason, parsed["reason"])
 
@@ -694,8 +735,8 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 	t.Run("bulk evaluation omits value for disabled flag", func(t *testing.T) {
 		t.Parallel()
 
-		cfg := mock.FileConfig(configFlagsLocation)
-		flagsetManager := mock.NewDefault(t, &cfg)
+		cfg := relaymock.FileConfig(configFlagsLocation)
+		flagsetManager := relaymock.NewDefault(t, &cfg)
 
 		defer flagsetManager.Close()
 
@@ -719,7 +760,7 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 		var payload struct {
 			Flags []map[string]any `json:"flags"`
 		}
-		require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &payload, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload, jsonkit.Lenient()))
 
 		var disabledEntry map[string]any
 
@@ -790,8 +831,8 @@ func Test_Evaluate_OFREPReasonMapping(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -812,7 +853,7 @@ func Test_Evaluate_OFREPReasonMapping(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var single evaluateResponse
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &single, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &single, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantReason, single.Reason, "single evaluation reason")
 
 			bulkReq := httptest.NewRequestWithContext(
@@ -828,7 +869,7 @@ func Test_Evaluate_OFREPReasonMapping(t *testing.T) {
 			require.Equal(t, http.StatusOK, bulkRec.Code)
 
 			var bulk model.OFREPBulkEvaluateSuccessResponse
-			require.NoError(t, jsonv2.Unmarshal(bulkRec.Body.Bytes(), &bulk, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(bulkRec.Body.Bytes(), &bulk, jsonkit.Lenient()))
 
 			var foundReason string
 
@@ -883,8 +924,8 @@ func Test_BulkEvaluate_AllFlagMetric(t *testing.T) {
 				cancel()
 			}
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -907,16 +948,6 @@ func Test_BulkEvaluate_AllFlagMetric(t *testing.T) {
 		})
 	}
 }
-
-const (
-	ofrepBulkPath         = "/ofrep/v1/evaluate/flags"
-	errInvalidContextCode = "INVALID_CONTEXT"
-	tooLargeText          = "too large"
-	setKey                = "set-key"
-)
-
-// unknownLengthReader hides the length of the body, like a chunked request does.
-type unknownLengthReader struct{ io.Reader }
 
 func TestEvaluate_BodyLimit(t *testing.T) {
 	t.Parallel()
@@ -997,8 +1028,8 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -1050,8 +1081,8 @@ func TestEvaluate_BodyLimitIsTheSameForEveryLength(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -1107,8 +1138,8 @@ func TestEvaluate_FlagSetFailureStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			manager := mock.NewNamed(t, mock.Named{
-				Name: "set", APIKeys: []string{setKey}, Config: mock.FileConfig(configFlagsLocation),
+			manager := relaymock.NewNamed(t, relaymock.Named{
+				Name: "set", APIKeys: []string{setKey}, Config: relaymock.FileConfig(configFlagsLocation),
 			}).WithAdminKeys(adminAPIKey)
 
 			defer manager.Close()
@@ -1132,22 +1163,6 @@ func TestEvaluate_FlagSetFailureStatus(t *testing.T) {
 			assert.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
 		})
 	}
-}
-
-const (
-	metaOwner             = "owner"
-	metaCacheable         = "semaphore_cacheable"
-	metaLegacyCacheable   = "gofeatureflag_cacheable"
-	metadataFlagsLocation = testdataDir + "/ofrep/metadata_flags.yaml"
-	raceWorkers           = 8
-	raceRounds            = 100
-)
-
-// A parsed OFREP success response, reduced to what the tests compare.
-type evaluateResponse struct {
-	Value    any            `json:"value"`
-	Metadata map[string]any `json:"metadata"`
-	Reason   string         `json:"reason"`
 }
 
 // requireRaceRunsClean checks that every worker ran every round, without an error, and that every evaluation was
@@ -1242,9 +1257,9 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(metadataFlagsLocation)
+			cfg := relaymock.FileConfig(metadataFlagsLocation)
 			cfg.FileFormat = protocol.FormatYAML
-			flagsetManager := mock.NewDefault(t, &cfg)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			evalCtrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, ofrep.EventStream{})
 			configCtrl := semaphore.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
@@ -1306,7 +1321,7 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var got evaluateResponse
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantValue, got.Value)
 			assert.Equal(t, tt.wantReason, got.Reason)
 			assert.Equal(t, tt.wantMetadata, got.Metadata)
@@ -1321,21 +1336,6 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 			assert.Equal(t, tt.wantCachedMetadata, out.Body.Flags[tt.flagKey].GetMetadata())
 		})
 	}
-}
-
-const (
-	arrayFlag    = "array-flag"
-	arrayVariant = "Default"
-	splicedValue = `["spliced"]`
-	ofrepContext = `{"context":{"targetingKey":"u"}}`
-)
-
-// encodedSet is a flag set that stores the encoding of one variation: a value that the handlers can only have taken
-// from the stored bytes (it is not what the flag holds).
-type encodedSet struct {
-	service.FlagSet
-
-	stored flagstate.EncodedValue
 }
 
 func (e encodedSet) EncodedValue(flagKey, variation string) flagstate.EncodedValue {
@@ -1367,14 +1367,14 @@ func TestEncodedValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			set, err := mock.NewDefault(t, &cfg).FlagSet("")
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			set, err := relaymock.NewDefault(t, &cfg).FlagSet("")
 			require.NoError(t, err)
 
 			stored, err := flagstate.EncodeValue([]any{"spliced"})
 			require.NoError(t, err)
 
-			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: encodedSet{FlagSet: set, stored: stored}},
+			ctrl := ofrep.NewOFREPEvaluate(&relaymock.Resolver{Set: encodedSet{FlagSet: set, stored: stored}},
 				&metric.Metrics{}, ofrep.EventStream{})
 
 			path := ofrepEvaluatePrefix + tt.flag

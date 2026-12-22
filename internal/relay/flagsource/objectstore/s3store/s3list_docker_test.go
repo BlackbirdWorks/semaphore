@@ -34,6 +34,47 @@ import (
 // The listing of an S3 prefix pages through the whole bucket, sorted, with the token of each page.
 const connControl = "control"
 
+// The keys and bodies the docker tests of the store use.
+const (
+	flagsFolder = "flags/"
+	flagsTop    = "top.yaml"
+	flagsB      = "flags/b.yaml"
+	flagsC      = "flags/sub/c.yaml"
+	flagsD      = "flags/sub/deep/d.yaml"
+)
+
+// bodyPassed is the part of a body a stalled read still gets.
+const bodyPassed = 1024
+
+var _ storetest.Backend = (*s3Backend)(nil)
+
+// faultTransport answers the faults of the suite itself (the emulator has no permissions and no failures) and
+// holds the requests of a key that hangs; every other request goes to the emulator.
+type faultTransport struct {
+	next      http.RoundTripper
+	faults    map[string]storetest.Fault
+	hangs     map[string]*storetest.Hang
+	bodyHangs map[string]*storetest.Hang
+	mu        sync.Mutex
+}
+
+// stallingBody lets the first bytes through and then holds the reader until its context ends.
+type stallingBody struct {
+	io.ReadCloser
+
+	ctx    context.Context //nolint:containedctx // io.Reader.Read has no context parameter: ends with the request
+	hang   *storetest.Hang
+	passed int
+}
+
+// s3Backend arranges objects in a bucket of the emulator.
+type s3Backend struct {
+	ctxTB     testing.TB
+	client    *s3.Client
+	transport *faultTransport
+	bucket    string
+}
+
 func TestS3Store_List(t *testing.T) {
 	t.Parallel()
 
@@ -200,37 +241,6 @@ func TestS3Store_MissingBucket(t *testing.T) {
 	assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
 }
 
-// The keys and bodies the docker tests of the store use.
-const (
-	flagsFolder = "flags/"
-	flagsTop    = "top.yaml"
-	flagsB      = "flags/b.yaml"
-	flagsC      = "flags/sub/c.yaml"
-	flagsD      = "flags/sub/deep/d.yaml"
-)
-
-// faultTransport answers the faults of the suite itself (the emulator has no permissions and no failures) and
-// holds the requests of a key that hangs; every other request goes to the emulator.
-type faultTransport struct {
-	next      http.RoundTripper
-	faults    map[string]storetest.Fault
-	hangs     map[string]*storetest.Hang
-	bodyHangs map[string]*storetest.Hang
-	mu        sync.Mutex
-}
-
-// bodyPassed is the part of a body a stalled read still gets.
-const bodyPassed = 1024
-
-// stallingBody lets the first bytes through and then holds the reader until its context ends.
-type stallingBody struct {
-	io.ReadCloser
-
-	ctx    context.Context //nolint:containedctx // the context of the request the body belongs to
-	hang   *storetest.Hang
-	passed int
-}
-
 func (b *stallingBody) Read(buf []byte) (int, error) {
 	if b.passed >= bodyPassed {
 		err := b.hang.Block(b.ctx)
@@ -308,16 +318,6 @@ func xmlAnswer(req *http.Request, status int, body string) *http.Response {
 		ContentLength: int64(len(body)), Request: req,
 	}
 }
-
-// s3Backend arranges objects in a bucket of the emulator.
-type s3Backend struct {
-	ctxTB     testing.TB
-	client    *s3.Client
-	transport *faultTransport
-	bucket    string
-}
-
-var _ storetest.Backend = (*s3Backend)(nil)
 
 func (b *s3Backend) Put(key string, content []byte) error {
 	_, err := b.client.PutObject(b.ctxTB.Context(), &s3.PutObjectInput{

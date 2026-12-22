@@ -19,8 +19,36 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
+
+// writeDeadline is the time the network gets to take a ping.
+const writeDeadline = 10 * time.Second
+
+// closeFrameDeadline is the time the network gets to take the close frame.
+const closeFrameDeadline = 500 * time.Millisecond
+
+// defaultPingInterval is how often a keep-alive ping is sent to the client.
+const defaultPingInterval = 1 * time.Second
+
+// maxReadBytes is the largest message a client may send: none is expected (the stream only writes), so the read of a
+// control frame (at most 125 bytes, RFC 6455) is all there is to bound. A larger frame closes the connection (1009)
+// before it is buffered.
+const maxReadBytes = 512
+
+// writeBufferBytes is the write buffer each websocket connection holds while it is open. The connection writes two
+// things only: a prepared message (a flag change), which the library sends as one frame without passing it through
+// the buffer, and a ping, whose payload is empty (a control frame is at most 125 bytes, RFC 6455). The default of 4096
+// bytes would sit idle for every connected client.
+const writeBufferBytes = 256
+
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
+
+var _ stream.WebsocketConnector = (*threadSafeConn)(nil)
 
 // threadSafeConn serializes all writes to a single websocket connection.
 // gorilla/websocket only supports one concurrent writer, and both the ping
@@ -33,12 +61,6 @@ type threadSafeConn struct {
 	turn chan struct{}
 }
 
-func newThreadSafeConn(conn writeConn) *threadSafeConn {
-	return &threadSafeConn{conn: conn, turn: make(chan struct{}, 1)}
-}
-
-var _ stream.WebsocketConnector = (*threadSafeConn)(nil)
-
 // writeConn is what the writers use of a websocket connection: *websocket.Conn implements it.
 type writeConn interface {
 	SetWriteDeadline(deadline time.Time) error
@@ -46,6 +68,24 @@ type writeConn interface {
 	WriteMessage(messageType int, data []byte) error
 	WriteControl(messageType int, data []byte, deadline time.Time) error
 	Close() error
+}
+
+// WSFlagChange is the implementation of the controller.
+type WSFlagChange struct {
+	websocketService stream.WebsocketService
+	flagsetManager   service.FlagSetResolver
+	upgrader         websocket.Upgrader
+	// allowedOrigins are the origins besides the one of the relay that may open the stream from a browser.
+	allowedOrigins []string
+	// pingInterval is the keep-alive ping period; defaults to defaultPingInterval.
+	pingInterval time.Duration
+}
+
+// WSOption configures a WSFlagChange.
+type WSOption func(*WSFlagChange)
+
+func newThreadSafeConn(conn writeConn) *threadSafeConn {
+	return &threadSafeConn{conn: conn, turn: make(chan struct{}, 1)}
 }
 
 // WritePrepared satisfies stream.WebsocketConnector (used by BroadcastFlagChanges): it sends the message that the
@@ -65,6 +105,7 @@ func (c *threadSafeConn) WritePrepared(msg *websocket.PreparedMessage, timeout t
 func (c *threadSafeConn) Close() error {
 	select {
 	case c.turn <- struct{}{}:
+		//nolint:forbidigo,errcheck // runtime poller clock; best-effort close frame
 		_ = c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""),
 			time.Now().Add(closeFrameDeadline))
 
@@ -98,6 +139,7 @@ func (c *threadSafeConn) write(timeout time.Duration, send func(writeConn) error
 	// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now (which a program
 	// may pin). The service closes a client that misses its own timeout, this deadline ends the write that the
 	// close would otherwise have to interrupt.
+	//nolint:forbidigo // network write deadline uses Go runtime poller clock
 	deadline := time.Now().Add(timeout)
 
 	select {
@@ -116,38 +158,11 @@ func (c *threadSafeConn) write(timeout time.Duration, send func(writeConn) error
 
 	defer func() { <-c.turn }()
 
+	//nolint:errcheck // best-effort socket deadline update
 	_ = c.conn.SetWriteDeadline(deadline)
 
 	return send(c.conn)
 }
-
-// writeDeadline is the time the network gets to take a ping.
-const writeDeadline = 10 * time.Second
-
-// closeFrameDeadline is the time the network gets to take the close frame.
-const closeFrameDeadline = 500 * time.Millisecond
-
-// defaultPingInterval is how often a keep-alive ping is sent to the client.
-const defaultPingInterval = 1 * time.Second
-
-// WSFlagChange is the implementation of the controller.
-type WSFlagChange struct {
-	websocketService stream.WebsocketService
-	flagsetManager   service.FlagSetResolver
-	upgrader         websocket.Upgrader
-	// allowedOrigins are the origins besides the one of the relay that may open the stream from a browser.
-	allowedOrigins []string
-	// pingInterval is the keep-alive ping period; defaults to defaultPingInterval.
-	pingInterval time.Duration
-}
-
-// maxReadBytes is the largest message a client may send: none is expected (the stream only writes), so the read of a
-// control frame (at most 125 bytes, RFC 6455) is all there is to bound. A larger frame closes the connection (1009)
-// before it is buffered.
-const maxReadBytes = 512
-
-// WSOption configures a WSFlagChange.
-type WSOption func(*WSFlagChange)
 
 // WithPingInterval sets the period of the keep-alive pings; zero or less keeps the default of one second. The relay
 // uses the default; the option is for an embedder whose proxies or load balancers drop a quiet connection sooner.
@@ -185,7 +200,7 @@ func NewWsFlagChange(
 		opt(handler)
 	}
 
-	handler.upgrader = websocket.Upgrader{CheckOrigin: handler.checkOrigin}
+	handler.upgrader = websocket.Upgrader{CheckOrigin: handler.checkOrigin, WriteBufferSize: writeBufferBytes}
 
 	return handler
 }
@@ -216,6 +231,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 
 		return nil
 	}
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = conn.Close() }()
 
 	conn.SetReadLimit(maxReadBytes)
@@ -262,6 +278,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	ctx, cancel := context.WithCancel(r.Context())
 
 	// the end of the request (the drain of the shutdown, a revocation) ends the read below
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
@@ -275,20 +292,24 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		pings.Wait()
 	}()
 
-	// a panic of the ping loop ends the keep-alive of this connection only: without pongs its read deadline closes it
+	// a panic of a ping is logged once and ends the keep-alive of this connection only (see ping): the connection is not
+	// closed then, it just gets no more pings, and its read deadline closes it when the client sends nothing for the
+	// read deadline (the same as before the loop ran on pkgs/poller)
 	pings.Go(func() {
-		_ = panicguard.Call(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) })
+		panicguard.Run(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) })
 	})
 
 	const readDeadline = 60 * time.Second
 
 	conn.SetPongHandler(func(string) error {
 		// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now.
+		//nolint:forbidigo,errcheck // runtime poller clock; best-effort deadline update
 		_ = conn.SetReadDeadline(time.Now().Add(readDeadline))
 
 		return nil
 	})
 
+	//nolint:forbidigo,errcheck // runtime poller clock; best-effort deadline update
 	_ = conn.SetReadDeadline(time.Now().Add(readDeadline))
 	for {
 		// ReadMessage is needed to process control messages like pongs and close messages.
@@ -331,11 +352,6 @@ func (f *WSFlagChange) checkOrigin(r *http.Request) bool {
 
 	return r.TLS == nil || parsed.Scheme == schemeHTTPS
 }
-
-const (
-	schemeHTTP  = "http"
-	schemeHTTPS = "https"
-)
 
 // normalizeOrigin lower-cases the scheme and the host of an origin and drops the port that is the default of the scheme
 // (a browser never sends it); anything that is not scheme://host[:port] is only lower-cased.
@@ -393,45 +409,54 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 	if pingInterval <= 0 {
 		pingInterval = defaultPingInterval
 	}
-	// Create a ticker to send pings at regular intervals
-	// Websocket ping must fire at exactly pingInterval and stop with the request context; pkgs/poller.Run adds jitter
-	// and failure backoff that would break the keepalive period.
-	ticker := time.NewTicker(pingInterval) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+	// Websocket ping fires every pingInterval (no jitter, no backoff, first ping after one interval) on the ticker of
+	// pkgs/poller and stops with the request context; a panicking ping is logged once and ends the loop.
+	ticks, stopTicks := poller.NewTicker(pingInterval)
+	defer stopTicks()
 
-	for {
-		select {
-		case <-ticker.C:
-			// a tick that is ready when the request ends must not win against the end of it: the stream is over
-			if ctx.Err() != nil {
-				requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
-
-				return
-			}
-
-			// Send a ping message to the client
-			err := conn.ping()
-			if errors.Is(err, websocket.ErrCloseSent) || (err != nil && ctx.Err() != nil) {
-				// the close handshake finished between the tick and the ping, or the end of the request closed the
-				// connection under the write (it cancels the context before it closes): a clean close, not a failed ping
-				requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
-
-				return
-			}
-
-			if err != nil {
-				requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug,
-					"closing websocket connection",
-					slogkit.Err(err),
-					slog.Any("connection", conn),
-				)
-
-				return
-			}
-		case <-ctx.Done():
-			requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
-
-			return
-		}
+	err := poller.Run(ctx, &poller.Config{Ticks: ticks}, func(ctx context.Context) error {
+		return f.ping(ctx, conn)
+	})
+	if err != nil {
+		requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
 	}
+}
+
+// ping sends one ping; it returns [poller.ErrStop] when the loop is over.
+func (*WSFlagChange) ping(ctx context.Context, conn *threadSafeConn) error {
+	// a tick that is ready when the request ends must not win against the end of it: the stream is over
+	if ctx.Err() != nil {
+		requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
+
+		return poller.ErrStop
+	}
+
+	// Send a ping message to the client. A panic is logged once (one record, not one per tick: pkgs/poller would go on
+	// at the ping interval, with no backoff on a ticker) and ends the loop, as the guard around the whole loop did.
+	var err error
+
+	panicErr := panicguard.Call(ctx, "websocket ping", func() { err = conn.ping() })
+	if panicErr != nil {
+		return poller.ErrStop
+	}
+
+	if errors.Is(err, websocket.ErrCloseSent) || (err != nil && ctx.Err() != nil) {
+		// the close handshake finished between the tick and the ping, or the end of the request closed the
+		// connection under the write (it cancels the context before it closes): a clean close, not a failed ping
+		requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
+
+		return poller.ErrStop
+	}
+
+	if err != nil {
+		requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug,
+			"closing websocket connection",
+			slogkit.Err(err),
+			slog.Any("connection", conn),
+		)
+
+		return poller.ErrStop
+	}
+
+	return nil
 }

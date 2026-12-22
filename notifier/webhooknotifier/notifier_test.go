@@ -1,7 +1,7 @@
 package webhooknotifier_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"os"
 	"strings"
@@ -154,7 +154,7 @@ func assertRequest(t *testing.T, tt *webhookNotifierCase, req httpsink.Request) 
 	if tt.expected.wantMeta {
 		var got map[string]any
 
-		require.NoError(t, jsonv2.Unmarshal([]byte(req.Body), &got, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal([]byte(req.Body), &got, jsonkit.Lenient()))
 		assert.NotEmpty(t, got["meta"])
 	}
 }

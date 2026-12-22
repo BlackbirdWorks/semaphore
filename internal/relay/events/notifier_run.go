@@ -28,6 +28,25 @@ type notifierName struct {
 	droppedCut  atomic.Uint64
 }
 
+// notifierRun is a running notifier instance: its queue and its goroutine.
+type notifierRun struct {
+	logger   *slog.Logger
+	queue    chan flagruntime.Change
+	finished chan struct{}
+	// abandon is closed when the drain deadline passed: the goroutine drops what is left in the queue, and the
+	// instance that follows it stops waiting for it.
+	abandon chan struct{}
+	// cancelCalls cancels the context of the calls: the call in progress ends when the drain deadline passed.
+	cancelCalls context.CancelFunc
+	// prev is the instance this one replaces: this one calls its notifier after prev delivered its queue.
+	prev        *notifierRun
+	name        *notifierName
+	def         NotifierDef
+	state       atomic.Int32
+	closeOnce   sync.Once
+	abandonOnce sync.Once
+}
+
 // status reads the counters in a fixed order, each later one never below the earlier ones it is compared with
 // (ended <= taken <= handed - droppedFull), so every snapshot has Handed = Delivered + Errors + Panics + Dropped +
 // Queued + InFlight with no negative part, and no total goes down.
@@ -58,25 +77,6 @@ func (e *notifierName) status() NotifierStatus {
 	}
 
 	return out
-}
-
-// notifierRun is a running notifier instance: its queue and its goroutine.
-type notifierRun struct {
-	logger   *slog.Logger
-	queue    chan flagruntime.Change
-	finished chan struct{}
-	// abandon is closed when the drain deadline passed: the goroutine drops what is left in the queue, and the
-	// instance that follows it stops waiting for it.
-	abandon chan struct{}
-	// cancelCalls cancels the context of the calls: the call in progress ends when the drain deadline passed.
-	cancelCalls context.CancelFunc
-	// prev is the instance this one replaces: this one calls its notifier after prev delivered its queue.
-	prev        *notifierRun
-	name        *notifierName
-	def         NotifierDef
-	state       atomic.Int32
-	closeOnce   sync.Once
-	abandonOnce sync.Once
 }
 
 func newNotifierRun(

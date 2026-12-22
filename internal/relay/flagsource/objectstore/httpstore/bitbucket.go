@@ -2,7 +2,7 @@ package httpstore
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"net/url"
 	"strings"
@@ -48,6 +48,11 @@ type BitbucketConfig struct {
 	MinTLSVersion uint16
 }
 
+// bitbucketEntry is one entry of the listing of a directory.
+type bitbucketEntry struct {
+	Type string `json:"type"`
+}
+
 // StoreConfig checks the setting and returns the [Config] of the [Store] that reads the source API of the repository
 // and the branch: GET <endpoint>/2.0/repositories/<workspace>/<repo>/src/<branch>/<path>. The branch is one path
 // segment (a "/" in it is %2F) and every element of the file path is one segment too. The ETag is the validator when
@@ -91,11 +96,6 @@ func (cfg *BitbucketConfig) StoreConfig() (*Config, error) {
 	}, nil
 }
 
-// bitbucketEntry is one entry of the listing of a directory.
-type bitbucketEntry struct {
-	Type string `json:"type"`
-}
-
 // isBitbucketListing reports the paginated listing that the source API documents for a directory: a JSON object with
 // a number pagelen and a list values of entries whose type is commit_file or commit_directory. A flag file is a map of
 // flag names to flag objects, and an entry of this kind has no flag shape, so no valid flag file matches.
@@ -109,7 +109,7 @@ func isBitbucketListing(body []byte) bool {
 		Values  *[]bitbucketEntry `json:"values"`
 	}
 
-	err := jsonv2.Unmarshal(body, &page, jsonkit.Lenient())
+	err := json.Unmarshal(body, &page, jsonkit.Lenient())
 	if err != nil || page.Pagelen == nil || page.Values == nil {
 		return false
 	}

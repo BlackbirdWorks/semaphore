@@ -34,6 +34,8 @@ flat-rule:
   metadata: {team: core, count: 3}
 `
 
+type metadataReader func(client *semaphore.Client, flag, key string) map[string]any
+
 // corrupt writes into everything a caller was handed, the objects and lists inside the metadata too.
 func corrupt(metadata map[string]any) {
 	if obj, isObj := metadata["obj"].(map[string]any); isObj {
@@ -57,16 +59,16 @@ func corrupt(metadata map[string]any) {
 	delete(metadata, "count")
 }
 
-type metadataReader func(client *semaphore.Client, flag, key string) map[string]any
-
 func readers() map[string]metadataReader {
 	return map[string]metadataReader{
 		"BoolVariationDetails": func(c *semaphore.Client, flag, key string) map[string]any {
+			//nolint:errcheck // test checks fallback value, details, or emitted events
 			res, _ := c.BoolVariationDetails(flag, ffcontext.NewEvaluationContext(key), false)
 
 			return res.Metadata
 		},
 		"RawVariation": func(c *semaphore.Client, flag, key string) map[string]any {
+			//nolint:errcheck // test checks fallback value, details, or emitted events
 			res, _ := c.RawVariation(flag, ffcontext.NewEvaluationContext(key), false)
 
 			return res.Metadata

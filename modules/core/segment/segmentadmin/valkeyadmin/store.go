@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 const (
@@ -22,6 +23,20 @@ const (
 	// stageArgs is how many arguments the stage script takes before the members.
 	stageArgs = 4
 )
+
+// pairLen is the length of the reply of the set-pending script: a status and the replaced id.
+const pairLen = 2
+
+// unlinkBatch is how many keys one UNLINK or DEL carries on a client that is not a cluster.
+const unlinkBatch = 1000
+
+var _ segmentadmin.Store = (*Store)(nil)
+
+// errBadReply is a reply that is not the shape of the script.
+var errBadReply = errors.New("unexpected reply")
+
+// errCounted stops the scan of CountKeys when its counter is full.
+var errCounted = errors.New("counted")
 
 // Store is a [segmentadmin.Store] over valkey-go: a single node, a sentinel set or a cluster.
 type Store struct {
@@ -39,7 +54,11 @@ type Store struct {
 	apply    *valkey.Lua
 }
 
-var _ segmentadmin.Store = (*Store)(nil)
+// masterNode is a master of the cluster, by the address that names it in an error.
+type masterNode struct {
+	client valkey.Client
+	name   string
+}
 
 // New returns a [segmentadmin.Store] over a valkey-go client. Close closes the client.
 func New(client valkey.Client) *Store {
@@ -59,15 +78,21 @@ func New(client valkey.Client) *Store {
 	}
 }
 
-// pairLen is the length of the reply of the set-pending script: a status and the replaced id.
-const pairLen = 2
-
-// errBadReply is a reply that is not the shape of the script.
-var errBadReply = errors.New("unexpected reply")
-
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
-	return fmt.Errorf("valkey admin: %w", segmentadmin.StoreErr(command, err))
+	return fmt.Errorf("valkey admin: %w", segmentadmin.StoreErr(command, err, ReplyText(err)))
+}
+
+// ReplyText is the text of the error reply of the store in err, found through any wrap of the step that failed, as
+// [segmentadmin.StoreErr] reads it. It is "" for an error that is no reply (a dial or a deadline failure), whatever its
+// text.
+func ReplyText(err error) string {
+	reply, replied := valkeyerr.Reply(err)
+	if !replied {
+		return ""
+	}
+
+	return reply.Error()
 }
 
 // Close implements [segmentadmin.Store].
@@ -97,7 +122,7 @@ func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 
 	for _, one := range s.client.DoMulti(ctx, cmds...) {
 		msg, err := one.ToMessage()
-		if err != nil && !valkey.IsValkeyNil(err) {
+		if err != nil && !valkeyerr.IsNil(err) {
 			if firstErr == nil {
 				firstErr = storeErr("SET", err)
 			}
@@ -228,9 +253,6 @@ func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error)
 	return removed, true, err
 }
 
-// unlinkBatch is how many keys one UNLINK or DEL carries on a client that is not a cluster.
-const unlinkBatch = 1000
-
 // deleteKeys removes the keys in one pipeline: on a single node many keys to a command, on a cluster one command for
 // each key (they lie in different slots), which the client sends to the nodes at once.
 func deleteKeys(ctx context.Context, client valkey.Client, keys []string, del bool) (int64, error) {
@@ -284,7 +306,7 @@ func (s *Store) SetValue(ctx context.Context, key, value string) error {
 // Value implements [segmentadmin.Store].
 func (s *Store) Value(ctx context.Context, key string) (string, bool, error) {
 	val, err := s.client.Do(ctx, s.client.B().Get().Key(key).Build()).ToString()
-	if valkey.IsValkeyNil(err) {
+	if valkeyerr.IsNil(err) {
 		return "", false, nil
 	}
 
@@ -334,9 +356,6 @@ func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, b
 
 	return counter.Count(), counter.More(), nil
 }
-
-// errCounted stops the scan of CountKeys when its counter is full.
-var errCounted = errors.New("counted")
 
 // EachKey implements [segmentadmin.Store]. The masters of a cluster are read at the same time (at most
 // [segmentadmin.MaxScanConcurrency] of them); visit is called by this goroutine only, one page after the other.
@@ -467,12 +486,6 @@ func guardedCall(ctx context.Context, name string, call func() error) error {
 	}
 
 	return callErr
-}
-
-// masterNode is a master of the cluster, by the address that names it in an error.
-type masterNode struct {
-	client valkey.Client
-	name   string
 }
 
 // scanNode reads the keys of one node.

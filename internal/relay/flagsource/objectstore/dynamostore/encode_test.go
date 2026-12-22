@@ -69,3 +69,16 @@ func TestStore_Get_Limit(t *testing.T) {
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: deltaKey, ETag: first.etag, Limit: bodyLimit})
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 }
+
+// The file is written with the wire option set, so markup characters keep the escapes that clients and GO Feature
+// Flag see (the bytes are what the ETag is made of).
+func TestStore_Get_WireEscapes(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	require.NoError(t, env.srv.Put(deltaTable, typedItem("a", `{"s":{"S":"x<y>&z"}}`)))
+
+	got, err := env.storeOn(t).Get(t.Context(), objectstore.GetRequest{Key: deltaKey, Limit: bodyLimit})
+	require.NoError(t, err)
+	assert.Contains(t, string(got.Bytes), `{"a":{"s":"x\u003cy\u003e\u0026z"}}`)
+}

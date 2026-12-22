@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"bufio"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -158,11 +158,32 @@ func TestServer_Events(t *testing.T) {
 
 	// an event that a client collects goes to the exporters of the core
 	event := `{"events":[{"kind":"feature","contextKind":"user","userKey":"client","creationDate":1680246000,` +
-		`"key":"client-flag","variation":"v","value":true,"default":false,"version":"1","source":"PROVIDER_CACHE"}]}`
+		`"key":"string-flag","variation":"v","value":true,"default":false,"version":"1","source":"PROVIDER_CACHE"}]}`
 	status, _, body := do(t, http.MethodPost, rig.url+pathCollector, event, keyHeader(tenantKey))
 	require.Equal(t, http.StatusOK, status)
 	assert.JSONEq(t, `{"ingestedContentCount":1}`, string(body))
-	assert.Equal(t, "client-flag", awaitEvent(t, rig).Key)
+	assert.Equal(t, "string-flag", awaitEvent(t, rig).Key)
+}
+
+// TestServer_CollectorHoldsEventsToTheFlagsOfTheKey: a caller exports events for the flags of its own flag set only: an
+// event for a flag that the flag set does not hold (the flag of another tenant) is dropped and not counted as ingested.
+func TestServer_CollectorHoldsEventsToTheFlagsOfTheKey(t *testing.T) {
+	t.Parallel()
+
+	rig := newV2(t)
+
+	event := func(key string) string {
+		return `{"kind":"feature","contextKind":"user","userKey":"client","creationDate":1680246000,` +
+			`"key":"` + key + `","variation":"v","value":true,"default":false,"version":"1","source":"PROVIDER_CACHE"}`
+	}
+
+	body := `{"events":[` + event("other-tenant-flag") + `,` + event("string-flag") + `]}`
+
+	status, _, answer := do(t, http.MethodPost, rig.url+pathCollector, body, keyHeader(tenantKey))
+	require.Equal(t, http.StatusOK, status)
+	assert.JSONEq(t, `{"ingestedContentCount":1}`, string(answer))
+	assert.Equal(t, "string-flag", awaitEvent(t, rig).Key)
+	assert.Empty(t, rig.events.got, "the event of the flag that is not the tenant's is not exported")
 }
 
 func awaitEvent(t *testing.T, rig *v2) *exporter.FeatureEvent {
@@ -194,7 +215,7 @@ func TestServer_Monitoring(t *testing.T) {
 		Flagsets map[string]string `json:"flagsets"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	assert.Contains(t, info.Flagsets, setName)
 }
 
@@ -241,7 +262,7 @@ func TestServer_HandlersDoNotChangeResults(t *testing.T) {
 	rig := newV2(t)
 	set := rig.core.Holder().Load().FlagSets[setName]
 
-	tableBefore, err := jsonv2.Marshal(set.Flags, jsonkit.Wire())
+	tableBefore, err := json.Marshal(set.Flags, jsonkit.Wire())
 	require.NoError(t, err)
 
 	cases := allCases()
@@ -257,7 +278,7 @@ func TestServer_HandlersDoNotChangeResults(t *testing.T) {
 		assert.Equal(t, string(first[idx]), string(again), tt.name)
 	}
 
-	tableAfter, err := jsonv2.Marshal(set.Flags, jsonkit.Wire())
+	tableAfter, err := json.Marshal(set.Flags, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.JSONEq(t, string(tableBefore), string(tableAfter), "the shared table is unchanged")
 	assert.Same(t, set, rig.core.Holder().Load().FlagSets[setName], "no new runtime was needed")
@@ -289,7 +310,7 @@ func TestE2E_ChangeAfterOnePoll(t *testing.T) {
 			Value string `json:"value"`
 		}
 
-		require.NoError(t, jsonv2.Unmarshal(body, &res, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(body, &res, jsonkit.Lenient()))
 
 		return res.Value
 	}
@@ -349,6 +370,7 @@ func released(runtimePtr weak.Pointer[flagruntime.Runtime]) bool {
 	const collections = 5
 
 	for range collections {
+		//nolint:revive // forces GC to assert weak pointer to old runtime is cleared
 		runtime.GC()
 
 		if runtimePtr.Value() == nil {

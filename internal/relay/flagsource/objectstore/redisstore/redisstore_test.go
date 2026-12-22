@@ -38,6 +38,7 @@ func TestNew(t *testing.T) {
 
 	client := clientOn("127.0.0.1:1", nil)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = client.Close() })
 
 	tests := []struct {

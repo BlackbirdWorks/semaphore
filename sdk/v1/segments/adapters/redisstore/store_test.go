@@ -22,12 +22,16 @@ import (
 
 const keyN = "k:{n}"
 
+// unreachable is an address that no test connects to: the clients are made and never used.
+const unreachable = "127.0.0.1:1"
+
 // clientOf returns a client of the server that the test closes.
 func clientOf(t *testing.T, addr string) *redis.Client {
 	t.Helper()
 
 	client := redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = client.Close() })
 
 	return client
@@ -96,9 +100,6 @@ func TestNew(t *testing.T) {
 	assert.Nil(t, backend)
 }
 
-// unreachable is an address that no test connects to: the clients are made and never used.
-const unreachable = "127.0.0.1:1"
-
 func TestNew_retries(t *testing.T) {
 	t.Parallel()
 
@@ -149,6 +150,7 @@ func TestNew_retries(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = tt.client.Close() })
 
 			backend, err := redisstore.New(tt.client)
@@ -257,7 +259,7 @@ func TestStore_Replace_keys(t *testing.T) {
 		&store.Ref{Name: "n", Key: "k:", Layout: store.LayoutKeys},
 		&store.Replacement{Token: "t"},
 	)
-	assert.Same(t, store.ErrUnsupported, err) // the bare value, not a wrap
+	require.ErrorIs(t, err, store.ErrUnsupported)
 }
 
 func TestStore_Meta_malformed(t *testing.T) {

@@ -4,13 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"runtime/pprof"
 	"slices"
 	"strings"
@@ -38,6 +37,35 @@ import (
 
 const labelKey = "corehttp_streams"
 
+const (
+	keyedSetA   = "set-a"
+	keyedSetB   = "set-b"
+	keyedBound  = 5 * time.Second
+	keyOld      = "key-old"
+	keyNew      = "key-new"
+	keyOther    = "key-other"
+	connOld     = "old"
+	connOther   = "other"
+	connWithout = "without"
+)
+
+const (
+	apiKeyHeader     = "X-Api-Key"
+	ssePath          = "/stream/v1/sse/flag/change"
+	wsPath           = "/stream/v1/ws/flag/change"
+	bodyStreamCap    = `{"message":"Too many open streams, retry later"}` + "\n"
+	bodyStreamUnauth = `{"message":"Unauthorized"}` + "\n"
+)
+
+const (
+	relayMarker    = "marker-flag-set"
+	relayMixedSet  = "mixed-flag-set"
+	relayOnlySet   = "relay-only-flag-set"
+	relaySecondKey = "second"
+)
+
+var errRefreshBoom = errors.New("boom")
+
 // delivery is what a stream service was asked to send.
 type delivery struct {
 	diff notifier.DiffCache
@@ -57,6 +85,87 @@ type fakeWebsocket struct {
 	once    sync.Once
 	// closeOnce makes Close idempotent, as the service is
 	closeOnce sync.Once
+}
+
+// fakeSSE records the deliveries at once.
+type fakeSSE struct {
+	stream.SSEService
+
+	gate    chan struct{}
+	entered chan string
+	got     chan delivery
+	closed  chan struct{}
+	once    sync.Once
+	// closeOnce makes Close idempotent, like the service.
+	closeOnce sync.Once
+}
+
+// capped is a source whose exporters accept a number of events and then refuse: a full queue.
+type capped struct {
+	*relaycore.Core
+
+	mu     sync.Mutex
+	budget int
+}
+
+// refreshSource is a source of the adapter whose refresh answers what the test says.
+type refreshSource struct {
+	corehttp.NoWork
+
+	err    error
+	holder *flagruntime.Holder
+	result relaycore.RefreshResult
+}
+
+// noopConn is a websocket connection that takes everything.
+type noopConn struct{ _ byte }
+
+// gatedWebsocket is a websocket service whose delivery waits for the test: it records the flag sets it was asked to
+// broadcast, the way a service does when its clients do not read.
+type gatedWebsocket struct {
+	stream.WebsocketService
+
+	entered chan string
+	release chan struct{}
+	sent    []string
+	mu      sync.Mutex
+}
+
+// closeSignal is a websocket connection that tells when it is closed, and can hold its close.
+type closeSignal struct {
+	closed chan struct{}
+	hold   chan struct{}
+}
+
+type panicStreamState struct {
+	wsCloserRan         chan struct{}
+	sseDisconnectedCh   chan struct{}
+	wsDisconnectedSet   string
+	sseDisconnectedSet  string
+	wsDeliveredFlagSet  []string
+	sseDeliveredFlagSet []string
+	wsAnonCalled        int
+	sseAnonCalled       int
+	sseRevokedCalled    int
+	wsRevokedCalled     int
+	mu                  sync.Mutex
+	panicOnWSAnon       bool
+	panicOnSSEAnon      bool
+	panicOnSSERevoked   bool
+	panicOnWSSend       bool
+	panicOnSSESend      bool
+}
+
+type panicWSBroker struct {
+	stream.WebsocketService
+
+	state *panicStreamState
+}
+
+type panicSSEBroker struct {
+	stream.SSEService
+
+	state *panicStreamState
 }
 
 func newFakeWebsocket(t *testing.T, gated bool) *fakeWebsocket {
@@ -93,19 +202,6 @@ func (f *fakeWebsocket) Close(context.Context) error {
 func (*fakeWebsocket) WaitIdle(context.Context) error { return nil }
 
 func (f *fakeWebsocket) open() { f.once.Do(func() { close(f.gate) }) }
-
-// fakeSSE records the deliveries at once.
-type fakeSSE struct {
-	stream.SSEService
-
-	gate    chan struct{}
-	entered chan string
-	got     chan delivery
-	closed  chan struct{}
-	once    sync.Once
-	// closeOnce makes Close idempotent, like the service.
-	closeOnce sync.Once
-}
 
 func newFakeSSE(t *testing.T, gated bool) *fakeSSE {
 	t.Helper()
@@ -163,7 +259,7 @@ func added(set, key string, flag flagdef.Flag) flagruntime.Change {
 	return flagruntime.Change{FlagSet: set, Diff: notifier.DiffCache{Added: map[string]flagdef.Flag{key: flag}}}
 }
 
-//nolint:ireturn // a generic receive helper of the tests
+//nolint:ireturn // the type parameter
 func recv[T any](t *testing.T, ch <-chan T, what string) T {
 	t.Helper()
 
@@ -179,42 +275,39 @@ func recv[T any](t *testing.T, ch <-chan T, what string) T {
 	return zero
 }
 
-// labelled returns the goroutines that carry the label value, settled: a worker that ended may need a few yields.
+// labelled returns the goroutines that carry the label value right now.
 func labelled(value string) []string {
 	var left []string
 
-	for range 500 {
-		left = left[:0]
+	var profile bytes.Buffer
 
-		var profile bytes.Buffer
+	//nolint:errcheck // in-memory buffer write never fails
+	_ = pprof.Lookup("goroutine").WriteTo(&profile, 1)
 
-		_ = pprof.Lookup("goroutine").WriteTo(&profile, 1)
-
-		for group := range strings.SplitSeq(profile.String(), "\n\n") {
-			for line := range strings.SplitSeq(group, "\n") {
-				raw, found := strings.CutPrefix(line, "# labels: ")
-				if !found {
-					continue
-				}
-
-				var labels map[string]string
-				if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil &&
-					strings.HasPrefix(labels[labelKey], value) {
-					left = append(left, group)
-				}
+	for group := range strings.SplitSeq(profile.String(), "\n\n") {
+		for line := range strings.SplitSeq(group, "\n") {
+			raw, found := strings.CutPrefix(line, "# labels: ")
+			if !found {
+				continue
 			}
-		}
 
-		if len(left) == 0 {
-			return nil
-		}
-
-		for range 200 {
-			runtime.Gosched()
+			var labels map[string]string
+			if json.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil &&
+				strings.HasPrefix(labels[labelKey], value) {
+				left = append(left, group)
+			}
 		}
 	}
 
 	return left
+}
+
+// assertNoLabelled waits, bounded, for the last goroutine of the label to end: a worker whose Close was cut short
+// ends a moment after the signal that the test waited for.
+func assertNoLabelled(t *testing.T, value, msg string) {
+	t.Helper()
+
+	assert.Eventually(t, func() bool { return len(labelled(value)) == 0 }, waitBound, time.Millisecond, msg)
 }
 
 func TestStreams_SlowWebsocketDoesNotBlock(t *testing.T) {
@@ -251,7 +344,7 @@ func TestStreams_SlowWebsocketDoesNotBlock(t *testing.T) {
 	socket.open()
 	recv(t, socket.closed, "the websocket service to be closed")
 	recv(t, sse.closed, "the SSE service to be closed")
-	assert.Empty(t, labelled(label), "no worker goroutine is left")
+	assertNoLabelled(t, label, "no worker goroutine is left")
 }
 
 func TestStreams_CloseWhenIdle(t *testing.T) {
@@ -392,14 +485,6 @@ func TestStreams_MergeKeepsTheNetEffect(t *testing.T) {
 	}
 }
 
-// capped is a source whose exporters accept a number of events and then refuse: a full queue.
-type capped struct {
-	*relaycore.Core
-
-	mu     sync.Mutex
-	budget int
-}
-
 func (c *capped) CollectClient(event events.Event) bool { return c.Collect(event) }
 
 func (c *capped) Collect(events.Event) bool {
@@ -433,7 +518,8 @@ func TestServer_CollectorCountsOnlyAcceptedEvents(t *testing.T) {
 	srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{}, Streams: rig.streams})
 	require.NoError(t, err)
 
-	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":"k","variation":"v",` +
+	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
+		`"key":"bool-flag","variation":"v",` +
 		`"value":true,"default":false,"version":"1","source":"PROVIDER_CACHE"}`
 	body := `{"events":[` + event + `,` + event + `,` + event + `]}`
 
@@ -502,7 +588,8 @@ func TestServer_CollectorCountsOnlyIngestedFeatureEvents(t *testing.T) {
 	srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{}, Streams: rig.streams})
 	require.NoError(t, err)
 
-	valid := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":"k","variation":"v",` +
+	valid := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
+		`"key":"bool-flag","variation":"v",` +
 		`"value":true,"default":false,"version":"1","source":"PROVIDER_CACHE"}`
 	broken := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":{"a":1}}`
 	body := `{"events":[` + valid + `,` + broken + `,` + valid + `]}`
@@ -513,23 +600,18 @@ func TestServer_CollectorCountsOnlyIngestedFeatureEvents(t *testing.T) {
 	assert.Zero(t, source.remaining())
 }
 
-var errRefreshBoom = errors.New("boom")
+func (s *refreshSource) Holder() *flagruntime.Holder { return s.holder }
 
-// refreshSource is a source of the adapter whose refresh answers what the test says.
-type refreshSource struct {
-	corehttp.NoWork
-
-	err    error
-	holder *flagruntime.Holder
-	result relaycore.RefreshResult
-}
-
-func (s *refreshSource) Holder() *flagruntime.Holder     { return s.holder }
 func (*refreshSource) Evaluator() *flagruntime.Evaluator { return nil }
-func (*refreshSource) Status() relaycore.Status          { return relaycore.Status{} }
-func (*refreshSource) Collect(events.Event) bool         { return false }
-func (*refreshSource) CollectClient(events.Event) bool   { return false }
-func (*refreshSource) DropNotPublic(int)                 {}
+
+func (*refreshSource) Status() relaycore.Status { return relaycore.Status{} }
+
+func (*refreshSource) Collect(events.Event) bool { return false }
+
+func (*refreshSource) CollectClient(events.Event) bool { return false }
+
+func (*refreshSource) DropNotPublic(int) {}
+
 func (s *refreshSource) Refresh(context.Context) (relaycore.RefreshResult, error) {
 	return s.result, s.err
 }
@@ -623,9 +705,12 @@ func TestStreams_Revalidate(t *testing.T) {
 		runtime       *flagruntime.Runtime
 		name          string
 		wantWebsocket int
+		cancelled     bool
 	}{
 		{name: "no public flags", runtime: publicRuntime(false), wantWebsocket: 1},
 		{name: "public flags", runtime: publicRuntime(true), wantWebsocket: 2},
+		{name: "no public flags, cancelled round", runtime: publicRuntime(false), cancelled: true, wantWebsocket: 1},
+		{name: "public flags, cancelled round", runtime: publicRuntime(true), cancelled: true, wantWebsocket: 2},
 	}
 
 	for _, tt := range tests {
@@ -637,6 +722,7 @@ func TestStreams_Revalidate(t *testing.T) {
 				&corehttp.StreamsConfig{Websocket: websockets, SSE: sse, Label: t.Name()},
 			)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = streams.Close(context.Background()) })
 
 			anonymous := &noopConn{}
@@ -646,29 +732,23 @@ func TestStreams_Revalidate(t *testing.T) {
 
 			require.Equal(t, corehttp.ClientCounts{Websocket: 2, SSE: 0}, streams.Connected())
 
-			streams.Revalidate(tt.runtime)
+			ctx, cancel := context.WithCancel(t.Context())
+			if tt.cancelled {
+				cancel()
+			}
+
+			defer cancel()
+
+			streams.Revalidate(ctx, tt.runtime)
 
 			assert.Equal(t, corehttp.ClientCounts{Websocket: tt.wantWebsocket, SSE: 0}, streams.Connected())
 		})
 	}
 }
 
-// noopConn is a websocket connection that takes everything.
-type noopConn struct{ _ byte }
-
 func (*noopConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error { return nil }
-func (*noopConn) Close() error                                                  { return nil }
 
-// gatedWebsocket is a websocket service whose delivery waits for the test: it records the flag sets it was asked to
-// broadcast, the way a service does when its clients do not read.
-type gatedWebsocket struct {
-	stream.WebsocketService
-
-	entered chan string
-	release chan struct{}
-	sent    []string
-	mu      sync.Mutex
-}
+func (*noopConn) Close() error { return nil }
 
 func (g *gatedWebsocket) BroadcastChange(flagset string, _ uint64, diff notifier.DiffCache) {
 	g.entered <- flagset
@@ -683,8 +763,10 @@ func (g *gatedWebsocket) BroadcastChange(flagset string, _ uint64, diff notifier
 func (*gatedWebsocket) DisconnectAnonymous(string) []func() { return nil }
 
 func (*gatedWebsocket) DisconnectRevoked(stream.KeyRoutes) []func() { return nil }
-func (*gatedWebsocket) DisconnectFlagSet(string) []func()           { return nil }
-func (*gatedWebsocket) Close(context.Context) error                 { return nil }
+
+func (*gatedWebsocket) DisconnectFlagSet(string) []func() { return nil }
+
+func (*gatedWebsocket) Close(context.Context) error { return nil }
 
 func (*gatedWebsocket) WaitIdle(context.Context) error { return nil }
 
@@ -716,6 +798,7 @@ func TestStreams_QueuedPublicChangesDieWithTheWithdrawal(t *testing.T) {
 	t.Cleanup(func() {
 		close(gated.release)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = streams.Close(context.Background())
 	})
 
@@ -731,11 +814,11 @@ func TestStreams_QueuedPublicChangesDieWithTheWithdrawal(t *testing.T) {
 	streams.Broadcast(publicChange(2, "old"))
 
 	// the public flags are withdrawn: the queued change goes, and so does the deletion that follows
-	streams.Revalidate(publicRuntime(false))
+	streams.Revalidate(t.Context(), publicRuntime(false))
 	streams.Broadcast(publicChange(3, "dropped"))
 
 	// they come back with another flag set: the new change is delivered, the old one never is
-	streams.Revalidate(publicRuntime(true))
+	streams.Revalidate(t.Context(), publicRuntime(true))
 	streams.Broadcast(publicChange(4, "new"))
 
 	gated.releaseOne(t) // the delivery of the other flag set ends
@@ -774,18 +857,6 @@ func (g *gatedWebsocket) releaseOne(t *testing.T) {
 	}
 }
 
-const (
-	keyedSetA   = "set-a"
-	keyedSetB   = "set-b"
-	keyedBound  = 5 * time.Second
-	keyOld      = "key-old"
-	keyNew      = "key-new"
-	keyOther    = "key-other"
-	connOld     = "old"
-	connOther   = "other"
-	connWithout = "without"
-)
-
 // keyedRuntime is a runtime that routes the keys to the flag sets (key to flag set name).
 func keyedRuntime(routes map[string]string) *flagruntime.Runtime {
 	built := &flagruntime.Runtime{Status: &flagruntime.Status{}, ByKey: map[string]*flagruntime.FlagSet{}}
@@ -804,12 +875,6 @@ func registerKeyed(t *testing.T, svc *stream.WebsocketBroker, conn stream.Websoc
 	svc.RegisterKeyed(conn, keyedSetA, key)
 	require.True(t, svc.Activate(conn))
 	svc.Baseline(conn, 0)
-}
-
-// closeSignal is a websocket connection that tells when it is closed, and can hold its close.
-type closeSignal struct {
-	closed chan struct{}
-	hold   chan struct{}
 }
 
 func (*closeSignal) WritePrepared(*websocket.PreparedMessage, time.Duration) error { return nil }
@@ -873,6 +938,7 @@ func TestStreams_RevalidateKeys(t *testing.T) {
 				Websocket: websockets, SSE: stream.NewSSEBroker(), Label: t.Name(),
 			})
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = streams.Close(context.Background()) })
 
 			conns := map[string]*closeSignal{
@@ -882,7 +948,7 @@ func TestStreams_RevalidateKeys(t *testing.T) {
 			registerKeyed(t, websockets, conns[connOther], keyOther)
 			websockets.Register(conns[connWithout], keyedSetA)
 
-			streams.Revalidate(keyedRuntime(tt.routes))
+			streams.Revalidate(t.Context(), keyedRuntime(tt.routes))
 
 			assert.Equal(t, 3-len(tt.wantRevoked), streams.Connected().Websocket, "out of the list when it returns")
 
@@ -893,10 +959,14 @@ func TestStreams_RevalidateKeys(t *testing.T) {
 					revoked = revoked || want == name
 				}
 
+				//idioms:allow loopwait: stopped timer duration varies per connection revocation state
+				timer := time.NewTimer(waitForClose(revoked))
+
 				select {
 				case <-conn.closed:
+					timer.Stop()
 					assert.True(t, revoked, "%s was closed but is still valid", name)
-				case <-time.After(waitForClose(revoked)):
+				case <-timer.C:
 					assert.False(t, revoked, "%s is revoked and was not closed", name)
 				}
 			}
@@ -943,7 +1013,7 @@ func TestStreams_RevalidateDoesNotWaitForTheClose(t *testing.T) {
 	done := make(chan struct{})
 
 	go func() {
-		streams.Revalidate(keyedRuntime(map[string]string{}))
+		streams.Revalidate(t.Context(), keyedRuntime(map[string]string{}))
 		close(done)
 	}()
 
@@ -969,14 +1039,6 @@ func TestStreams_RevalidateDoesNotWaitForTheClose(t *testing.T) {
 		assert.Fail(t, "the close did not run once it was released")
 	}
 }
-
-const (
-	apiKeyHeader     = "X-Api-Key"
-	ssePath          = "/stream/v1/sse/flag/change"
-	wsPath           = "/stream/v1/ws/flag/change"
-	bodyStreamCap    = `{"message":"Too many open streams, retry later"}` + "\n"
-	bodyStreamUnauth = `{"message":"Unauthorized"}` + "\n"
-)
 
 // openStream connects to the SSE endpoint with the key in a header and returns the open response once the server sent
 // its first bytes (the stream is registered then).
@@ -1034,6 +1096,7 @@ func simultaneousStreams(t *testing.T, base string, clients int) (int, int) {
 			}
 
 			// the streams that were served stay open until the test ends: they hold the slots
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = resp.Body.Close() })
 
 			answers <- answer{status: resp.StatusCode}
@@ -1093,7 +1156,7 @@ func TestStreams_Limiter(t *testing.T) {
 			wantRefused:    1,
 		},
 		{
-			name: "SSE over the cap with the key as a bearer token", path: ssePath, header: "Authorization",
+			name: "SSE over the cap with the key as a bearer token", path: ssePath, header: authzHeader,
 			max: 1, key: "Bearer " + tenantKey, wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "8",
 			wantBody: bodyStreamCap, wantRefused: 1,
 		},
@@ -1221,13 +1284,6 @@ func TestStreams_ServicesGetTheSnapshotOfTheChange(t *testing.T) {
 	assert.EqualValues(t, 42, recv(t, sse.got, "the SSE delivery").snapshot)
 }
 
-const (
-	relayMarker    = "marker-flag-set"
-	relayMixedSet  = "mixed-flag-set"
-	relayOnlySet   = "relay-only-flag-set"
-	relaySecondKey = "second"
-)
-
 // A flag that changed only in a setting of the relay that no client reads (its span attributes) is not told to the
 // streams, and a change that has such a flag next to one that did change tells only the latter.
 func TestStreams_RelayOnlyChangeIsNotTold(t *testing.T) {
@@ -1282,31 +1338,6 @@ func TestStreams_RelayOnlyChangeIsNotTold(t *testing.T) {
 	assert.Equal(t, []string{relaySecondKey}, left, "the flag of the relay only is left out")
 }
 
-type panicStreamState struct {
-	wsCloserRan         chan struct{}
-	sseDisconnectedCh   chan struct{}
-	wsDisconnectedSet   string
-	sseDisconnectedSet  string
-	wsDeliveredFlagSet  []string
-	sseDeliveredFlagSet []string
-	wsAnonCalled        int
-	sseAnonCalled       int
-	sseRevokedCalled    int
-	wsRevokedCalled     int
-	mu                  sync.Mutex
-	panicOnWSAnon       bool
-	panicOnSSEAnon      bool
-	panicOnSSERevoked   bool
-	panicOnWSSend       bool
-	panicOnSSESend      bool
-}
-
-type panicWSBroker struct {
-	stream.WebsocketService
-
-	state *panicStreamState
-}
-
 func (p *panicWSBroker) BroadcastChange(flagsetName string, _ uint64, _ notifier.DiffCache) {
 	if p.state.panicOnWSSend && flagsetName == "a" {
 		panic("send boom")
@@ -1348,14 +1379,9 @@ func (p *panicWSBroker) DisconnectFlagSet(flagSet string) []func() {
 	return []func(){func() { close(ch) }}
 }
 
-func (*panicWSBroker) Close(context.Context) error    { return nil }
+func (*panicWSBroker) Close(context.Context) error { return nil }
+
 func (*panicWSBroker) WaitIdle(context.Context) error { return nil }
-
-type panicSSEBroker struct {
-	stream.SSEService
-
-	state *panicStreamState
-}
 
 func (s *panicSSEBroker) BroadcastConfigChange(flagsetName string, _ stream.ConfigIdentity) error {
 	if s.state.panicOnSSESend && flagsetName == "a" {
@@ -1457,7 +1483,7 @@ func TestStreams_Revalidate_IsolatesPanics(t *testing.T) {
 
 			t.Cleanup(func() { closeStreams(t, streams) })
 
-			streams.Revalidate(&flagruntime.Runtime{
+			streams.Revalidate(t.Context(), &flagruntime.Runtime{
 				ByKey: map[string]*flagruntime.FlagSet{"k1": {Name: "a"}},
 			})
 
@@ -1599,4 +1625,9 @@ func TestStreams_PerKeyShare(t *testing.T) {
 
 	second := openStream(t, server.URL)
 	require.NoError(t, second.Body.Close())
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (s *refreshSource) RefreshFlagSet(ctx context.Context, _ string) (relaycore.RefreshResult, error) {
+	return s.Refresh(ctx)
 }

@@ -3,7 +3,7 @@ package redisretriever_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net"
 	"sync/atomic"
@@ -20,6 +20,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
+// goffPrefix is the prefix of the keys of the tests.
+const goffPrefix = "goff:"
+
 // countingDialer counts the connections that the client opens and closes, and the writes it makes.
 type countingDialer struct {
 	// beforeGet runs once, before the first write that holds a GET command, with the connection it goes to.
@@ -27,8 +30,12 @@ type countingDialer struct {
 	opened, closed, writes atomic.Int64
 }
 
-// goffPrefix is the prefix of the keys of the tests.
-const goffPrefix = "goff:"
+type countedConn struct {
+	net.Conn
+
+	dialer *countingDialer
+	once   atomic.Bool
+}
 
 func (d *countingDialer) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
@@ -39,13 +46,6 @@ func (d *countingDialer) dial(ctx context.Context, network, addr string) (net.Co
 	d.opened.Add(1)
 
 	return &countedConn{Conn: conn, dialer: d}, nil
-}
-
-type countedConn struct {
-	net.Conn
-
-	dialer *countingDialer
-	once   atomic.Bool
 }
 
 func (c *countedConn) Write(payload []byte) (int, error) {
@@ -109,6 +109,7 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 
 	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = seed.Close() })
 
 	for i := range flags {
@@ -125,6 +126,7 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 	}
 
 	require.NoError(t, r.Init(ctx, nil))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = r.Shutdown(ctx) })
 
 	// the first call may open more connections: measure the second
@@ -138,7 +140,7 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 
 	var decoded map[string]map[string]map[string]float64
 
-	require.NoError(t, jsonv2.Unmarshal(got, &decoded, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(got, &decoded, jsonkit.Lenient()))
 	assert.Len(t, decoded, flags, "only the keys of the prefix, named without it")
 	assert.InDelta(t, 7, decoded["flag07"]["variations"]["a"], 0)
 
@@ -155,10 +157,12 @@ func TestRetriever_KeyDeletedBetweenListingAndReading(t *testing.T) {
 	// the fake has no DEL: the key expires, by the clock of the fake, between the SCAN and the GET
 	var offset atomic.Int64
 
+	//idioms:allow wallclock: fake Valkey clock shifts relative to real time
 	store := valkeyfake.Start(t, func() time.Time { return time.Now().Add(time.Duration(offset.Load())) })
 	ctx := context.Background()
 	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = seed.Close() })
 	require.NoError(t, seed.Set(ctx, goffPrefix+"a", `{"x":1}`, 0).Err())
 	require.NoError(t, seed.Set(ctx, goffPrefix+"b", `{"x":2}`, time.Minute).Err())
@@ -169,6 +173,7 @@ func TestRetriever_KeyDeletedBetweenListingAndReading(t *testing.T) {
 	}
 
 	require.NoError(t, r.Init(ctx, nil))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = r.Shutdown(ctx) })
 
 	hook := func(net.Conn) { offset.Store(int64(time.Hour)) }
@@ -191,6 +196,7 @@ func TestRetriever_ConnectionClosedMidPipeline(t *testing.T) {
 	ctx := context.Background()
 	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = seed.Close() })
 	require.NoError(t, seed.Set(ctx, goffPrefix+"a", `{"x":1}`, 0).Err())
 
@@ -203,8 +209,10 @@ func TestRetriever_ConnectionClosedMidPipeline(t *testing.T) {
 	}
 
 	require.NoError(t, r.Init(ctx, nil))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = r.Shutdown(ctx) })
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	hook := func(conn net.Conn) { _ = conn.Close() }
 	dialer.beforeGet.Store(&hook)
 
@@ -232,6 +240,7 @@ func TestRetriever_ShutdownDuringRetrieve(t *testing.T) {
 		defer close(done)
 
 		for range 50 {
+			//nolint:errcheck // test checks concurrency or faults; return error not under test
 			_, _ = r.Retrieve(ctx)
 		}
 	}()

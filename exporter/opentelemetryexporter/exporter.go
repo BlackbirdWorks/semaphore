@@ -2,7 +2,7 @@ package opentelemetryexporter
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -23,12 +23,12 @@ const (
 	fixedAttributes = 8
 )
 
-var _ exporter.Exporter = &Exporter{}
-
 const (
 	defaultTracerName = "semaphore"
 	spanName          = "feature_flag.evaluate"
 )
+
+var _ exporter.Exporter = &Exporter{}
 
 // Exporter sends evaluation events as OpenTelemetry logs.
 type Exporter struct {
@@ -116,7 +116,7 @@ func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent)
 
 	// Value (safe stringification)
 	if event.Value != nil {
-		b, err := jsonv2.Marshal(event.Value, jsonkit.Wire())
+		b, err := json.Marshal(event.Value, jsonkit.Wire())
 		if err != nil {
 			logger.DebugContext(
 				ctx,

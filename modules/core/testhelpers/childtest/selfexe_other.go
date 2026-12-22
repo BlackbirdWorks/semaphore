@@ -2,7 +2,18 @@
 
 package childtest
 
-import "os"
+import (
+	"fmt"
+	"os"
+)
 
-// selfExe is this test binary: the system has no name for it that is always right, and go test starts it by its full path.
-var selfExe = os.Args[0]
+// selfPath is the path that starts this test binary: the system has no fixed name for it, so it asks for the path of
+// the running executable.
+func selfPath() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("path of the test binary: %w", err)
+	}
+
+	return exe, nil
+}

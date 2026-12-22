@@ -29,6 +29,29 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
+const (
+	hdrRetryAfter = "Retry-After"
+	hdrGeneration = "X-Goog-Generation"
+	tagOne        = `"0x1"`
+	jsonNoBucket  = `{"error":{"code":404,"message":"The specified bucket does not exist."}}`
+	xmlCode       = "x-ms-error-code"
+)
+
+const (
+	msgNoBucket   = "the bucket or container is required"
+	msgBadPrefix  = "the prefix is not a clean relative path"
+	msgBadTimeout = "the request timeout is out of bounds"
+)
+
+// closeFailureBound is how long a failing run waits for a connection that Close left open; a passing run does not wait.
+const closeFailureBound = 30 * time.Second
+
+// headerSink records the trace context headers of the requests a server received.
+type headerSink struct {
+	traceparent []string
+	mu          sync.Mutex
+}
+
 func azStoreOn(t *testing.T, handler http.Handler) *azurestore.Store {
 	t.Helper()
 
@@ -44,14 +67,6 @@ func azStoreOn(t *testing.T, handler http.Handler) *azurestore.Store {
 
 	return store
 }
-
-const (
-	hdrRetryAfter = "Retry-After"
-	hdrGeneration = "X-Goog-Generation"
-	tagOne        = `"0x1"`
-	jsonNoBucket  = `{"error":{"code":404,"message":"The specified bucket does not exist."}}`
-	xmlCode       = "x-ms-error-code"
-)
 
 func TestAzureBlobStore_Get(t *testing.T) {
 	t.Parallel()
@@ -228,6 +243,7 @@ func TestAzureBlobStore_NoAnswer(t *testing.T) {
 
 		conn, _, err := hijacker.Hijack()
 		if err == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})
@@ -237,12 +253,6 @@ func TestAzureBlobStore_NoAnswer(t *testing.T) {
 	storetest.AssertGet(t, &storetest.WantGet{Reason: objectstore.ReasonError, Retryable: true}, &obj, err)
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 }
-
-const (
-	msgNoBucket   = "the bucket or container is required"
-	msgBadPrefix  = "the prefix is not a clean relative path"
-	msgBadTimeout = "the request timeout is out of bounds"
-)
 
 func TestNewAzureBlobStore(t *testing.T) {
 	t.Parallel()
@@ -455,12 +465,6 @@ func TestAzureBlobStore_CloseIdleConnections(t *testing.T) {
 	requireClosed(t, closed)
 }
 
-// headerSink records the trace context headers of the requests a server received.
-type headerSink struct {
-	traceparent []string
-	mu          sync.Mutex
-}
-
 func (h *headerSink) record(r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -529,6 +533,7 @@ func TestAzureStore_Tracing(t *testing.T) {
 				headers.record(r)
 				w.Header().Set("ETag", tagOne)
 				w.WriteHeader(tt.status)
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(bodyABC))
 			}))
 			t.Cleanup(srv.Close)
@@ -582,9 +587,6 @@ func TestAzureStore_Tracing(t *testing.T) {
 	}
 }
 
-// closeFailureBound is how long a failing run waits for a connection that Close left open; a passing run does not wait.
-const closeFailureBound = 30 * time.Second
-
 // TestAzureBlobStore_ParallelGets: the answer a call reads is the answer of its own request.
 func TestAzureBlobStore_ParallelGets(t *testing.T) {
 	t.Parallel()
@@ -599,6 +601,7 @@ func TestAzureBlobStore_ParallelGets(t *testing.T) {
 		}
 
 		w.Header().Set("ETag", tagOne)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("ok"))
 	}))
 

@@ -67,6 +67,9 @@ const (
 	DisabledError = "error"
 )
 
+// componentStatedir is the value of the component attribute of the lines of the store.
+const componentStatedir = "statedir"
+
 // Config configures a [Store].
 type Config struct {
 	// FS is the file system; nil is the real one ([NewOSFS]).
@@ -193,6 +196,7 @@ func openRoot(fsys FS, dir string) (Root, error) { //nolint:ireturn // the FS se
 	for _, name := range []string{versionFile, lockFile, snapshotFile, legacyStateFile, objectsDir} {
 		info, statErr := root.Lstat(name)
 		if statErr == nil && info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = root.Close()
 
 			return nil, fmt.Errorf("%w: %s is a symbolic link", ErrUnsafe, name)
@@ -207,9 +211,6 @@ func openRoot(fsys FS, dir string) (Root, error) { //nolint:ireturn // the FS se
 func componentLogger(logger *slog.Logger) *slog.Logger {
 	return logctx.Component(nilguard.LoggerOrDiscard(logger), componentStatedir)
 }
-
-// componentStatedir is the value of the component attribute of the lines of the store.
-const componentStatedir = "statedir"
 
 // openOwned is the one way to open a cache directory, for [New] and for a reopen by the writer. Nothing is created in
 // a directory before it is known to be ours:
@@ -233,6 +234,7 @@ func openOwned( //nolint:ireturn // the FS seam returns an interface
 
 	_, err = inspect(root)
 	if err != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = root.Close()
 
 		return nil, err
@@ -240,6 +242,7 @@ func openOwned( //nolint:ireturn // the FS seam returns an interface
 
 	release, created, err := root.Lock()
 	if err != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = root.Close()
 
 		return nil, fmt.Errorf("statedir: lock: %w", err)
@@ -265,6 +268,7 @@ func refuseLocked(ctx context.Context, root Root, release func() error, created 
 		removeErr = root.Remove(lockFile)
 	}
 
+	//nolint:errcheck // best-effort lock release during teardown
 	_ = release()
 
 	if created && !unlinkHeld {
@@ -277,6 +281,7 @@ func refuseLocked(ctx context.Context, root Root, release func() error, created 
 				slog.String("reason", "lock-file"))
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	_ = root.Close()
 }
 

@@ -63,9 +63,11 @@ func TestInternalFlag_ScheduledStepsNotDue(t *testing.T) {
 				value, details := flg.Value("flag", ctx, flagCtx)
 				assert.Equal(t, tt.wantBase, details.Variant == variationBefore)
 
+				//nolint:errcheck // optional type assertion in test fake or helper
 				object, _ := value.(map[string]any)
 				require.NotNil(t, object)
 
+				//nolint:errcheck // optional type assertion in test fake or helper
 				list, _ := object["k"].([]any)
 				require.Len(t, list, 1)
 				list[0] = mutatedValue
@@ -118,9 +120,11 @@ func TestInternalFlag_ScheduledStepsNotDueIsNotCorruptedByTheCaller(t *testing.T
 	for range 3 {
 		value, details := flg.Value("flag", ctx, flagCtx)
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		object, _ := value.(map[string]any)
 		require.NotNil(t, object)
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		list, _ := object["k"].([]any)
 		require.Len(t, list, 1)
 		list[0] = mutatedValue
@@ -133,13 +137,16 @@ func TestInternalFlag_ScheduledStepsNotDueIsNotCorruptedByTheCaller(t *testing.T
 		owned[ownerKey] = mutatedValue
 		owned["added"] = true
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		tags, _ := owned[tagsName].([]any)
 		require.Len(t, tags, 2)
 		tags[0] = mutatedValue
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		links, _ := owned["links"].(map[string]any)
 		require.NotNil(t, links)
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		doc, _ := links["doc"].([]any)
 		require.Len(t, doc, 1)
 		doc[0] = mutatedValue

@@ -7,7 +7,7 @@ The single place to read before changing this repository (contributors and codin
 
 A self-hosted feature flag **relay proxy** plus the Go **engine** it is built on. Applications use the standard
 OpenFeature SDKs over HTTP (OFREP / the relay proxy API). It is an independent derivative of GO Feature Flag by Thomas
-Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergences, and `NOTICE` for attribution.
+Poignant (MIT); see `NOTICE` for attribution.
 
 ## Where things are
 
@@ -22,7 +22,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 - `retriever/`, `exporter/`, `notifier/`: integrations (flag sources, evaluation-data sinks, change notifications).
 - `testhelpers/` (fakes of external services, `mock`, `fixture`, `gopherstack` emulator helpers), `testdata/`: test helpers and fixtures.
 - `openfeature/provider_tests/`: compatibility tests of the relay proxy against real OpenFeature providers.
-- `.github/ci-scripts/`: CI helper scripts (test sharding, coverage, fuzz); `docs/`: Markdown documentation (`docs/README.md`) and inline VitePress site (`docs/.vitepress/`).
+- `.github/ci-scripts/`: CI helper scripts (test sharding, coverage, fuzz); `docs/`: the user guide (`docs/userguide/`, with its overview `docs/userguide/overview.md`), developer notes (`docs/dev/`) and the VitePress site config (`docs/.vitepress/`).
 - `.schema/flag-schema.json`: JSON schema of the flag file.
 - Entry points: `semaphore.New()`, `cmd/relayproxy/main.go`, `cmd/cli/main.go`; interfaces `Retriever`, `Exporter`, `Notifier`.
 
@@ -65,7 +65,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 - Background passes (a poll, a flush, a refresh) start a root span through `tracing.Background` (`pkgs/tracing`), never a child of a request; see [docs/dev/telemetry.md](docs/dev/telemetry.md).
 - A function that takes a context does not take a logger: it pulls it with `logctx.From(ctx)`, or with `requestlog.From(ctx)` in the code of `internal/relay` that serves a request (the request logger is built when first asked for) (not both parameters); a component that runs its own background work puts its `component=<type>` child into the context of that work, see [docs/dev/logging.md](docs/dev/logging.md). Request data (bytes, evaluation contexts, member ids) is plain memory for the garbage collector: non-test code uses `sync.Pool` only in `pkgs/slogkit`.
 - Use concrete types on the evaluation path.
-- Constructor options: a functional option (`WithX`) for each optional seam (a clock, a limiter, a hook, a transport) with a production default, so that the call site names what it changes. A config struct, passed by value or pointer, when a constructor needs three or more required values (not three positional parameters of one type). Never both for the same value. A new constructor follows this; do not convert an old one in an unrelated change. Today's outliers, to fix when the package is next changed: `events.NewExporterDef` (7 positional parameters) and `exporter.NewFeatureEvent` (8).
+- Constructor options: a functional option (`WithX`) for each optional seam (a clock, a limiter, a hook, a transport) with a production default, so that the call site names what it changes. A config struct, passed by value or pointer, when a constructor needs three or more required values (not three positional parameters of one type). Never both for the same value. A new constructor follows this; do not convert an old one in an unrelated change.
 - An optional behaviour of a port (a store, a retriever, an exporter) is a method of the port, never found by a type assertion. See [docs/dev/architecture.md](docs/dev/architecture.md). A wrapper forwards every method of the port; review checks that, also for a wrapper that embeds the no-op default.
 - Capabilities are stated by the port or by the constructor (a typed value such as `segment.StoreCapabilities`), never discovered by an assertion on `any`: a function that must know what a store can do takes that typed value, not `any`.
 - Packages import in one direction (`pkgs`, `domain`, `ports`, `core`, `adapters`, `app`), and adapters never import each other (`depguard` holds both, with closed rules for exporters, retrievers, notifiers and object stores: a new adapter there needs no edit, except one allow line for the private code of an adapter, which lives under `<adapter>/internal/...`; the checklist for other new packages is in [docs/dev/architecture.md](docs/dev/architecture.md)). Fix the import.
@@ -108,7 +108,7 @@ benchstat base.txt new.txt                           # alternate base and new ru
 
 The names below are client contracts. The Semaphore name is canonical, the legacy GO Feature Flag name is an alias
 that keeps working (one warning per owner (client, CLI command) and kind when it is used, `modules/core/legacy`). Do not remove an alias
-without a coordinated migration, see `docs/migration/rename-to-semaphore.md` for the full table. The relay reads one
+without a coordinated migration, see `docs/userguide/reference/rename-to-semaphore.md` for the full table. The relay reads one
 bootstrap file: its configuration file, folder and environment aliases are gone.
 
 - Evaluation-context key `semaphore` (and its sub-keys), legacy `gofeatureflag`; OFREP metadata `semaphore_cacheable` and `gofeatureflag_cacheable`; headers `X-SEMAPHORE-VERSION` and `X-GOFEATUREFLAG-VERSION`.
@@ -118,7 +118,7 @@ bootstrap file: its configuration file, folder and environment aliases are gone.
 
 ## Lint
 
-- `task lint` must be clean (golangci-lint plus `mulint` through `go vet -vettool`, the linter is built from `tools/lint/go.mod`, the one place that pins its version, and runs on every module; see `.golangci.yml`, every linter is enabled
+- `task lint` must be clean (golangci-lint plus `mulint` and `lint-idioms` through `go vet -vettool`, built from `tools/lint/go.mod`, the one place that pins their versions, and run on every module; see `.golangci.yml`, every linter is enabled
   or listed there with a reason). Run `task tidy-check` (tree stays clean) too.
 - No blanket or path-wide exclusions, with one exception decided by the owner: test files (`_test\.go` in `.golangci.yml`) are not checked by `funlen` and `gosec` (findings there have no honest fix, table tests are long by nature). `gocognit`, `dupl` and every other linter run on tests. A suppression is one line, `//nolint:<linter> // <specific reason>`, and unused ones
   are removed (`nolintlint`). Generated files are excluded by their `Code generated` header only.
@@ -144,7 +144,7 @@ task provider-tests
 
 - The project is an independent derivative: never push, open issues or pull requests, or comment on the upstream projects,
   and never publish to their registries. Write upstream names in backticks, without links or mentions.
-- Provenance lives in `UPSTREAM.md` and `NOTICE`; keep `NOTICE`, `LICENSE` and `rules/LICENSE` intact and do not alter licence headers.
+- Provenance lives in `NOTICE`; keep `NOTICE`, `LICENSE` and `rules/LICENSE` intact and do not alter licence headers.
 - Bugs found in this project are filed in this repository.
 
 ## Releases
@@ -155,12 +155,12 @@ Tags, releases and images are created only by the release workflow, run by hand 
 
 - The VitePress site at `https://semaphore.blackbirdworks.dev/` is built from `docs/userguide/` (auto-deployed on stable releases; run `task docs-dev` to preview, `task docs-deploy` to publish). The other pages under `docs/` are developer material and are not published.
 - **Style**: be concise and direct. Use simple, plain language, prefer bullet lists over long prose, and show quick code snippets for examples.
-- Keep `docs/**/*.md` valid plain Markdown (no VitePress frontmatter outside `docs/index.md`, relative `.md` links, no blank lines inside HTML `<table>` blocks).
-- When adding, removing, or renaming a page, update `docs/README.md` and the sidebar in `docs/.vitepress/config.mts`, then check with `task docs-build`.
+- Keep `docs/**/*.md` valid plain Markdown (no VitePress frontmatter outside `docs/userguide/index.md`, relative `.md` links, no blank lines inside HTML `<table>` blocks).
+- When adding, removing, or renaming a page, update `docs/userguide/overview.md` and the sidebar in `docs/.vitepress/config.mts`, then check with `task docs-build`.
 - **No machine specs**: keep benchmark/perf hardware vague (e.g. "commodity 4-core / 8-thread Linux machine"). Never include CPU models, exact RAM, hostnames, local paths, or kernel patch versions.
 - **Two audiences, two places.**
   - User docs (everything under `docs/` except `docs/dev/`) are for people who run the relay or embed the Go module. They are the site navigation.
-  - Developer docs live in `docs/dev/` (index: `docs/dev/README.md`). They are for people who work on Semaphore itself: releasing, PGO, the test fleet, performance and scale methods, and the internals of a feature. They are not in the site sidebar and no user page links to them, except the one "Contributing / internals" link of `docs/README.md` and the site menu.
+  - Developer docs live in `docs/dev/` (index: `docs/dev/README.md`). They are for people who work on Semaphore itself: releasing, PGO, the test fleet, performance and scale methods, and the internals of a feature. They are not in the site sidebar and no user page links to them, except the one "Contributing / internals" link of `docs/userguide/overview.md` and the site menu.
   - A new feature gets a user page. It gets a developer page only when a future developer needs something the code does not say (a method, a design reason, how to run a test). Keep the two apart: no internals in a user page, no usage guide in a developer page.
   - In user pages call the configuration "the configuration" or "the bootstrap file", never "config v2" or "version 2 configuration" (the file field `version: 2` and the error `version 2 required` are real identifiers and stay).
 - **Audience of user docs**: user pages are for users of the product (people who run or integrate it), not for its maintainers. Maintainer material lives in `docs/dev/`.
@@ -177,5 +177,5 @@ Tags, releases and images are created only by the release workflow, run by hand 
   - The reason ("why") is a separate short bullet or note that starts with `Why:`, apart from the rule it explains.
   - One short example for a rule where it helps, as a code span or a small block, next to the rule.
   - A table that is wider than the content column scrolls inside it (`docs/.vitepress/theme/custom.css`). Check a new wide table in the built site at 1280 px and 1920 px: nothing may cover it, including the "On this page" outline.
-  - A generated page (for example `docs/reference/schema.md`) is changed through its generator, then regenerated with its task (`task docs-schema`). Never edit it by hand.
+  - A generated page (for example `docs/userguide/reference/schema.md`) is changed through its generator, then regenerated with its task (`task docs-schema`). Never edit it by hand.
   - Rewriting a page for readability changes form only: every fact, number, default, limit, condition, key name, command and code block stays.

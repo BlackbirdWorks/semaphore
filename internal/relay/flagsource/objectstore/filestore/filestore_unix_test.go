@@ -18,6 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/filestore"
 )
 
+// wait is the bound of every wait of a test: a missing event fails the test instead of hanging it.
+const wait = 10 * time.Second
+
 // getBounded runs Get and fails the test when it does not return: a refused file must never block.
 func getBounded(t *testing.T, store *filestore.Store, key string, unblock func()) error {
 	t.Helper()
@@ -52,6 +55,7 @@ func TestFileStore_FIFOIsRefusedWithoutBlocking(t *testing.T) {
 		// a writer ends the wait of a blocked open
 		file, openErr := os.OpenFile(fifo, os.O_RDWR, 0)
 		if openErr == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = file.Close()
 		}
 	})
@@ -74,6 +78,7 @@ func TestFileStore_SocketIsRefused(t *testing.T) {
 	listener, err := lc.Listen(t.Context(), "unix", path)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = listener.Close() }()
 
 	err = getBounded(t, newFileStoreAt(t, dir), "sock", func() {})
@@ -97,6 +102,7 @@ func TestFileStore_FIFOInPlaceOfTheRootDoesNotBlock(t *testing.T) {
 	err := getBounded(t, store, fileA, func() {
 		file, openErr := os.OpenFile(root, os.O_RDWR, 0)
 		if openErr == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = file.Close()
 		}
 	})
@@ -140,6 +146,3 @@ func TestFileStore_Get_SocketOpenErrors(t *testing.T) {
 		})
 	}
 }
-
-// wait is the bound of every wait of a test: a missing event fails the test instead of hanging it.
-const wait = 10 * time.Second

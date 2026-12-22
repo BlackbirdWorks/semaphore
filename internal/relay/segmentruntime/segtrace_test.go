@@ -2,7 +2,7 @@ package segmentruntime_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"log/slog"
 	"strings"
@@ -24,6 +24,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
+
+// cutSource is a source whose version read stops the relay (calls stop) and fails: the failure is the cut.
+type cutSource struct {
+	*segmenttest.MemorySource
+
+	stop func()
+}
+
+// cutBinder binds the connection to a [cutSource].
+type cutBinder struct {
+	source *cutSource
+}
 
 // The refresh of a snapshot set is a root span of its own, apart from the requests that evaluate against the set; a
 // refresh that fails has the error status, and no span holds the name of a segment or a member.
@@ -137,7 +149,7 @@ func TestRunVersions_BackgroundSpans_LogLine(t *testing.T) {
 	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
 		var fields map[string]any
 
-		require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+		require.NoError(t, json.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
 
 		if fields["msg"] != "a segment could not be refreshed" {
 			continue
@@ -145,6 +157,7 @@ func TestRunVersions_BackgroundSpans_LogLine(t *testing.T) {
 
 		refreshLines++
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		traceID, _ := fields["trace_id"].(string)
 		assert.Equal(t, "segments", fields["component"], line)
 		assert.Equal(t, failed[traceID], fields["span_id"], "the line has the span of a pass that failed: %s", line)
@@ -166,7 +179,7 @@ func TestView_RefreshVersions_Failure(t *testing.T) {
 	views := viewsOf(rig.holder)()
 	require.NotEmpty(t, views)
 
-	err := views[0].RefreshVersions(t.Context(), time.Now().Add(time.Hour))
+	err := views[0].RefreshVersions(t.Context(), time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC))
 
 	require.ErrorIs(t, err, errStoreDown)
 	assert.Equal(t, "current segment source: memory source version: "+errStoreDown.Error(), err.Error())
@@ -174,24 +187,12 @@ func TestView_RefreshVersions_Failure(t *testing.T) {
 
 func attributeString(key, value string) attribute.KeyValue { return attribute.String(key, value) }
 
-// cutSource is a source whose version read stops the relay (calls stop) and fails: the failure is the cut.
-type cutSource struct {
-	*segmenttest.MemorySource
-
-	stop func()
-}
-
 func (c *cutSource) Version(context.Context, string) (string, error) {
 	if c.stop != nil {
 		c.stop()
 	}
 
 	return "", errStoreDown
-}
-
-// cutBinder binds the connection to a [cutSource].
-type cutBinder struct {
-	source *cutSource
 }
 
 func (b *cutBinder) Bind(

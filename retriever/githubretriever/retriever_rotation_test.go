@@ -32,6 +32,12 @@ type keyFS struct {
 	mu    sync.Mutex
 }
 
+// verifyingMock is a GitHub that checks the JWT of every mint against the public key it has now, as GitHub does.
+type verifyingMock struct {
+	pub   *rsa.PublicKey
+	inner appMockHTTP
+}
+
 func (k *keyFS) Open(name string) (fs.File, error) {
 	k.mu.Lock()
 	k.opens++
@@ -70,12 +76,6 @@ func (k *keyFS) replace(name string, data []byte, modTime time.Time) {
 	defer k.mu.Unlock()
 
 	k.files[name] = &fstest.MapFile{Data: data, ModTime: modTime}
-}
-
-// verifyingMock is a GitHub that checks the JWT of every mint against the public key it has now, as GitHub does.
-type verifyingMock struct {
-	pub   *rsa.PublicKey
-	inner appMockHTTP
 }
 
 // signedBy tells whether the JWT of the request verifies with pub.

@@ -2,7 +2,7 @@ package mongodbretriever
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"sync"
@@ -22,6 +22,8 @@ const closeTimeout = 10 * time.Second
 var (
 	errDatabaseConnectionIsNot = errors.New("database connection is not initialized")
 )
+
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
 
 // Retriever is a configuration struct for a MongoDB connection and Collection.
 type Retriever struct {
@@ -124,6 +126,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 		defer closeCancel()
 
+		//nolint:errcheck // best-effort cursor/stream close on return
 		_ = cursor.Close(closeCtx)
 	}()
 
@@ -157,7 +160,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("iterate MongoDB documents: %w", err)
 	}
 
-	flags, err := jsonv2.Marshal(ffDocs, jsonkit.Wire())
+	flags, err := json.Marshal(ffDocs, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal MongoDB flags: %w", err)
 	}
@@ -170,5 +173,3 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 func (*Retriever) OutputFormat() string {
 	return "json"
 }
-
-var _ retriever.InitializableRetriever = (*Retriever)(nil)

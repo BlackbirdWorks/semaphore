@@ -1,7 +1,7 @@
 package docstest_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -25,6 +25,20 @@ type guideKind struct {
 	kind    string
 	section string
 	file    string
+}
+
+type enumProperty struct {
+	Enum []string `json:"enum"`
+}
+
+type schemaDef struct {
+	Properties struct {
+		Type enumProperty `json:"type"`
+		Kind enumProperty `json:"kind"`
+	} `json:"properties"`
+	OneOf []struct {
+		Ref string `json:"$ref"`
+	} `json:"oneOf"`
 }
 
 // guidePages is the one table of kind to page. Every kind of the schema has exactly one row here.
@@ -72,20 +86,6 @@ func guidePages() []guideKind {
 	}
 }
 
-type enumProperty struct {
-	Enum []string `json:"enum"`
-}
-
-type schemaDef struct {
-	Properties struct {
-		Type enumProperty `json:"type"`
-		Kind enumProperty `json:"kind"`
-	} `json:"properties"`
-	OneOf []struct {
-		Ref string `json:"$ref"`
-	} `json:"oneOf"`
-}
-
 // schemaKinds reads the kinds of each section from the bootstrap schema: the `type` of every connection, the `kind`
 // of every exporter and the `kind` of every notifier.
 func schemaKinds(t *testing.T) map[string][]string {
@@ -98,7 +98,7 @@ func schemaKinds(t *testing.T) map[string][]string {
 		Defs map[string]schemaDef `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	conns := make([]string, 0, len(doc.Defs["Connection"].OneOf))
 

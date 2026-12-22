@@ -13,6 +13,15 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events/kafka"
 )
 
+const (
+	// budgetNumerator and budgetDenominator are the share of the flush deadline that one send may use: three quarters.
+	budgetNumerator   = 3
+	budgetDenominator = 4
+	// attemptParts is the number of quarters of an attempt (dial, write, produce, and two for the read: readParts).
+	attemptParts = 4
+	readParts    = 2
+)
+
 // kafkaSettings builds the settings of the kafka exporter. The settings are applied on the sarama defaults (a zero
 // value keeps the default) and the producer is made to return successes and errors, which the synchronous producer
 // needs. The bounds of one send that the block leaves unset are derived from the flush deadline of the exporter, see
@@ -40,15 +49,6 @@ func (b Builder) kafkaSettings(
 
 	return kafkaexporter.Settings{Config: cfg, Topic: spec.Topic, Addresses: slices.Clone(spec.Addresses)}, nil
 }
-
-const (
-	// budgetNumerator and budgetDenominator are the share of the flush deadline that one send may use: three quarters.
-	budgetNumerator   = 3
-	budgetDenominator = 4
-	// attemptParts is the number of quarters of an attempt (dial, write, produce, and two for the read: readParts).
-	attemptParts = 4
-	readParts    = 2
-)
 
 // deriveKafkaBounds sets the timeouts and the retries of one send from the flush deadline, so that the produce request
 // to a broker that does not answer ends with an error of sarama before the deadline instead of running past it
@@ -264,8 +264,12 @@ func (b Builder) applyKafkaSASL(id *identity, cfg *sarama.Config, spec *bootstra
 		sasl.SCRAMAuthzID = spec.SCRAMAuthzID
 	}
 
-	if spec.Version != 0 {
-		sasl.Version = int16(spec.Version) //nolint:gosec // a SASL version is 0 or 1
+	switch spec.Version {
+	case 0:
+	case int(sarama.SASLHandshakeV1):
+		sasl.Version = sarama.SASLHandshakeV1
+	default:
+		return settingsError("kafka.net.sasl.version", "must be 0 or 1")
 	}
 
 	password, err := b.secret(id, "kafka.net.sasl.password", spec.Password)

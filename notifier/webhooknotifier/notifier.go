@@ -3,7 +3,7 @@ package webhooknotifier
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -125,7 +125,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		Flags: diff,
 	}
 
-	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
+	payload, err := json.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("error: (Webhook Notifier) impossible to read differences; %w", err)
 	}
@@ -145,6 +145,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	defer func() {
 		httpclient.Drain(response.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = response.Body.Close()
 	}()
 
@@ -171,6 +172,7 @@ func (c *Notifier) setup() {
 	if _, ok := c.hostMeta[hostnameKey]; !ok {
 		hostname := c.Hostname
 		if hostname == "" {
+			//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 			hostname, _ = os.Hostname()
 		}
 

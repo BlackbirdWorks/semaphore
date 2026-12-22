@@ -29,6 +29,10 @@ const (
 	errorLiteral = "error"
 )
 
+// persistentFileFormat is the format of the persistent flag configuration file: the cache manager always writes
+// YAML, whatever the format of the retrievers.
+const persistentFileFormat = protocol.FormatYAML
+
 var errPersistentFile = errors.New("impossible to use the persistent flag configuration file")
 
 var (
@@ -74,6 +78,17 @@ type Manager struct {
 	// paused is true while the client is offline: a tick of the poll then reads no retriever. The ticker keeps
 	// running, so the polling goes on at the next tick once the manager is resumed.
 	paused atomic.Bool
+}
+
+// persistentFile is the retriever of the persistent flag configuration file: it reads the file the way the file
+// retriever does.
+type persistentFile struct{ path string }
+
+// retrieveResult is the result of one retriever of a call to all of them.
+type retrieveResult struct {
+	Error error
+	Value map[string]dto.DTO
+	Index int
 }
 
 // NewManager create a new Manager.
@@ -211,14 +226,21 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	m.StopPolling()
 
 	// the cache is closed whether or not a retriever shuts down: its notifications and its persistence end with it
-	defer m.cacheManager.Close()
+	defer func() {
+		closeErr := m.cacheManager.Close(ctx)
+		if closeErr != nil {
+			logctx.From(ctx).WarnContext(ctx, "closing the cache did not finish", slog.Any("error", closeErr))
+		}
+	}()
 
-	onErrorRetriever := make([]retriever.Retriever, 0)
+	// the retrievers that fail are named by their type: a retriever value can hold credentials, which a "%v" of it
+	// would print
+	onErrorRetriever := make([]string, 0)
 
 	for _, managed := range m.managed {
 		err := managed.Shutdown(ctx)
 		if err != nil {
-			onErrorRetriever = append(onErrorRetriever, managed.Source)
+			onErrorRetriever = append(onErrorRetriever, fmt.Sprintf("%T", managed.Source))
 		}
 	}
 
@@ -363,6 +385,7 @@ func (m *Manager) retryFailedInit(ctx context.Context) {
 	defer m.initMu.Unlock()
 
 	if failed := m.failedRetrievers(); len(failed) > 0 {
+		//nolint:errcheck // initRetrievers records per-retriever errors and retries later
 		_ = m.initRetrievers(ctx, adaptAll(failed))
 	}
 }
@@ -395,8 +418,9 @@ func (m *Manager) handleFirstRetrieverError(ctx context.Context, err error) erro
 	case m.config.PersistentFlagConfigurationFile != "":
 		errPersist := m.retrievePersistentLocalDisk(ctx)
 		if errPersist != nil && !m.config.StartWithRetrieverError {
-			//nolint:errorlint // %v on purpose: wrapping the retriever errors would let errors.As callers (the CLI) match them
-			return fmt.Errorf("%w: %v [original error: %v]", errPersistentFile, errPersist, err)
+			// The two errors are written as text, not wrapped: a wrapped retriever error would let errors.As callers
+			// (the CLI) match it.
+			return fmt.Errorf("%w: %s [original error: %s]", errPersistentFile, errPersist.Error(), err.Error())
 		}
 	case !m.config.StartWithRetrieverError:
 		return fmt.Errorf(
@@ -445,14 +469,6 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 
 	return errNoPersistentFlagAvailable
 }
-
-// persistentFileFormat is the format of the persistent flag configuration file: the cache manager always writes
-// YAML, whatever the format of the retrievers.
-const persistentFileFormat = protocol.FormatYAML
-
-// persistentFile is the retriever of the persistent flag configuration file: it reads the file the way the file
-// retriever does.
-type persistentFile struct{ path string }
 
 // Retrieve implements [retriever.Retriever].
 func (p persistentFile) Retrieve(context.Context) ([]byte, error) {
@@ -583,11 +599,4 @@ func readOne(
 	}
 
 	return retrieveResult{Error: err, Value: convertedFlag, Index: index}
-}
-
-// retrieveResult is the result of one retriever of a call to all of them.
-type retrieveResult struct {
-	Error error
-	Value map[string]dto.DTO
-	Index int
 }

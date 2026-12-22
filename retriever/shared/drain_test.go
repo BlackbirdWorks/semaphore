@@ -20,14 +20,14 @@ type closeTracker struct {
 	closed      bool
 }
 
+type trackerClient struct{ body *closeTracker }
+
 func (b *closeTracker) Close() error {
 	b.leftAtClose = b.Len()
 	b.closed = true
 
 	return nil
 }
-
-type trackerClient struct{ body *closeTracker }
 
 func (c trackerClient) Do(*http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusInternalServerError, Body: c.body}, nil

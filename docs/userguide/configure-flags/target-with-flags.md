@@ -72,6 +72,9 @@ user.country in ["FR", "DE"]
 - Version numbers like `0.4.0-beta.1` are compared as versions.
 - A query can run over several lines.
 - An attribute that is not in the context does not match.
+- A nested attribute whose parent is missing is missing too: `company.id` with no `company` in the context is treated like a missing `id`, whatever the conditions before it said. So `plan eq "pro" and org.tier eq "pro"` does not match a user that has `plan: "pro"` and no `org`.
+- `not (...)` turns that around, as it does for a missing top-level attribute: `not (org.tier eq "free")` matches a user that has no `org` at all. To require the attribute, add `pr`: `org.tier pr and not (org.tier eq "free")` matches only a user that has `org.tier` and where it is not `free`.
+- A parent that is present but is not an object, for example `org: "x"`, is an error and the rule does not match, also inside `not (...)`.
 
 ## JsonLogic
 

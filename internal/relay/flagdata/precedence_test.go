@@ -41,6 +41,15 @@ type flakyStore struct {
 	down   atomic.Bool
 }
 
+// twoBuckets is a change source on two buckets, in the order the bootstrap file lists them, and a consumer.
+type twoBuckets struct {
+	src    *polling.Source
+	cons   *flagdata.Consumer
+	rec    *recorder
+	stores map[string]*flakyStore
+	clk    *fakeClock
+}
+
 // Get fails for the keys that were made unreadable, as a store that has a bad moment.
 func (s *flakyStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	s.mu.Lock()
@@ -76,15 +85,6 @@ func (s *flakyStore) breakKey(key string, broken bool) {
 	}
 
 	s.broken[key] = broken
-}
-
-// twoBuckets is a change source on two buckets, in the order the bootstrap file lists them, and a consumer.
-type twoBuckets struct {
-	src    *polling.Source
-	cons   *flagdata.Consumer
-	rec    *recorder
-	stores map[string]*flakyStore
-	clk    *fakeClock
 }
 
 func newTwoBuckets(
@@ -126,6 +126,7 @@ func (b *twoBuckets) pass(t *testing.T) {
 	t.Helper()
 
 	out := make(chan flagsource.Event, 1000)
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	_ = b.src.Poll(t.Context(), out)
 
 	close(out)
@@ -566,6 +567,7 @@ func TestConsumer_SourcePrecedence_AnUnreadableEarlierFileOfOneSourceDoesNotHold
 
 	setEvents := func() map[told]int {
 		out := make(chan flagsource.Event, 1000)
+		//nolint:errcheck // test checks concurrency or faults; return error not under test
 		_ = rig.src.Poll(t.Context(), out)
 
 		close(out)

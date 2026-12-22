@@ -71,6 +71,13 @@ type notifyState struct {
 	retired []*notifierRun
 }
 
+// notifierSwap is what a swap leaves for the end of a reload, as [exporterSwap] does for the exporters.
+type notifierSwap struct {
+	cancel  context.CancelFunc
+	leaving []*notifierRun
+	set     ReloadSet
+}
+
 // NewNotifications returns a worker with no notifier.
 func NewNotifications(config *NotificationsConfig) *Notifications {
 	cfg := *config
@@ -116,7 +123,11 @@ func (n *Notifications) Start(ctx context.Context, changes <-chan flagruntime.Ch
 		drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), n.cfg.DrainTimeout)
 		defer cancel()
 
-		_ = n.Shutdown(drain)
+		err := n.Shutdown(drain)
+		if err != nil {
+			n.cfg.Logger.LogAttrs(drain, slog.LevelWarn,
+				"The notifications did not shut down cleanly after the end of the context", slogkit.Err(err))
+		}
 	})
 
 	return nil
@@ -249,7 +260,7 @@ func (n *Notifications) consume(ctx context.Context, changes <-chan flagruntime.
 			}
 
 			// a panic of the broadcast hook or of a notifier setup is logged; the next change is still handled
-			_ = panicguard.Call(ctx, "notifications dispatch", func() { n.dispatch(ctx, change) })
+			panicguard.Run(ctx, "notifications dispatch", func() { n.dispatch(ctx, change) })
 		case <-ctx.Done():
 			return
 		case <-n.stop:
@@ -285,7 +296,7 @@ func (n *Notifications) dispatch(ctx context.Context, change flagruntime.Change)
 func (n *Notifications) broadcast(ctx context.Context, change flagruntime.Change) {
 	guarded := logctx.With(ctx, n.cfg.Logger)
 
-	_ = panicguard.Call(guarded, "notification broadcast hook", func() { n.cfg.Broadcast(change) })
+	panicguard.Run(guarded, "notification broadcast hook", func() { n.cfg.Broadcast(change) })
 }
 
 // swapSet publishes the new set, closes the instances that left and makes the context that bounds their drain, all
@@ -302,13 +313,6 @@ func (n *Notifications) swapSet(ctx context.Context, defs []NotifierDef) (*notif
 	drainCtx, cancel := n.newDrainContext(ctx)
 
 	return &notifierSwap{set: set, leaving: leaving, cancel: cancel}, drainCtx, nil
-}
-
-// notifierSwap is what a swap leaves for the end of a reload, as [exporterSwap] does for the exporters.
-type notifierSwap struct {
-	cancel  context.CancelFunc
-	leaving []*notifierRun
-	set     ReloadSet
 }
 
 // swapSetLocked publishes the new set and closes the instances that left. The caller holds the lifecycle lock and

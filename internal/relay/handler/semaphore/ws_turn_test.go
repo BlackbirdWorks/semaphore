@@ -21,6 +21,15 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+// heldFlagsetMgr holds the handler in its read of the baseline: FlagSet blocks until release is closed.
+type heldFlagsetMgr struct {
+	*mockFlagsetManagerSSE
+
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
 // wsFleet connects clients websocket clients that read and count every message to a relay handler.
 func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.WebsocketBroker, *atomic.Int64) {
 	tb.Helper()
@@ -60,12 +69,15 @@ func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.We
 
 	tb.Cleanup(func() {
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 
 		readers.Wait()
 		server.Close()
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = broker.Close(context.Background())
+		//nolint:errcheck // error ignored; test checks side effects or faults
 		_ = broker.WaitForCleanup(cleanupContext(tb))
 	})
 
@@ -110,16 +122,7 @@ func TestWSFlagChange_BroadcastersShareConnections(t *testing.T) {
 	require.Positive(t, received.Load(), "the clients read messages")
 }
 
-// heldFlagsetMgr holds the handler in its read of the baseline: FlagSet blocks until release is closed.
-type heldFlagsetMgr struct {
-	*mockFlagsetManagerSSE
-
-	entered chan struct{}
-	release chan struct{}
-	once    sync.Once
-}
-
-//nolint:ireturn // the seam of the HTTP layer: the mocks are implementations
+//nolint:ireturn // implements service.FlagSetResolver
 func (m *heldFlagsetMgr) FlagSet(key string) (service.FlagSet, error) {
 	m.once.Do(func() { close(m.entered) })
 	<-m.release
@@ -147,6 +150,7 @@ func TestWSFlagChange_HeldClientOverflowIsClosed(t *testing.T) {
 
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = broker.Close(context.Background()) })
 
 	url := "ws" + strings.TrimPrefix(server.URL, fixtures.KindHTTP) + fixtures.WebsocketFlagChangePath
@@ -155,6 +159,7 @@ func TestWSFlagChange_HeldClientOverflowIsClosed(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	<-mgr.entered

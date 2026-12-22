@@ -57,6 +57,7 @@ func TestProvider_Lookups_RecoverWhenTheSilentServerAnswersAgain(t *testing.T) {
 
 			srv.Release()
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			begun := time.Now()
 			deadline := begun.Add(bound)
 
@@ -64,6 +65,7 @@ func TestProvider_Lookups_RecoverWhenTheSilentServerAnswersAgain(t *testing.T) {
 
 			attempts := 0
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			for time.Now().Before(deadline) {
 				lookups := []segment.Lookup{lk(segBeta, idAlice), lk(segBeta, "nobody")}
 
@@ -163,6 +165,7 @@ func TestProvider_Lookups_RepeatedSilenceLeavesNoGoroutines(t *testing.T) {
 
 		answered := false
 
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		for deadline := time.Now().Add(bound); time.Now().Before(deadline) && !answered; {
 			answered = prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) == nil
 		}
@@ -170,7 +173,9 @@ func TestProvider_Lookups_RepeatedSilenceLeavesNoGoroutines(t *testing.T) {
 		require.True(t, answered, "the provider answers again after the silence")
 	}
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	for deadline := time.Now().Add(bound); labelled(t, label) > baseline; runtime.Gosched() {
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		if !time.Now().Before(deadline) {
 			now := labelled(t, label)
 			require.Fail(t, "goroutines did not return to the baseline", "%d now, %d before", now, baseline)
@@ -248,11 +253,13 @@ func TestProvider_Lookups_AfterOneStalledCommand(t *testing.T) {
 				return
 			}
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			begun := time.Now()
 			attempts := 0
 
 			var last error
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			for time.Now().Before(begun.Add(bound)) {
 				second := []segment.Lookup{lk(segBeta, idAlice)}
 

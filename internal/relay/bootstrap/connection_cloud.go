@@ -34,6 +34,60 @@ type CloudConnection struct {
 	Dynamo *DynamoDBConnection
 }
 
+// GoogleStorageConnection is a connection of type googleStorage: the flag set objects are objects of one
+// Google Cloud Storage bucket, read with generation preconditions.
+type GoogleStorageConnection struct {
+	RequestLimit `yaml:",inline"`
+
+	// Client sets the plain options of the HTTP transport of this connection (maxIdleConns, maxIdleConnsPerHost,
+	// maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout,
+	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
+	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
+	// docs/userguide/reference/connection-client-settings.md.
+	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
+
+	Timeouts *CloudTimeouts `json:"timeouts,omitzero" validate:"omitempty" yaml:"timeouts,omitempty"`
+
+	Type string `json:"type" jsonschema:"enum=googleStorage" validate:"-" yaml:"type"`
+
+	Bucket string `json:"bucket,omitempty" validate:"notblank" yaml:"bucket,omitempty"`
+	// Prefix is put before every key, with a slash between. Empty means none.
+	Prefix string `json:"prefix,omitempty" validate:"cloudpath" yaml:"prefix,omitempty"`
+	// Endpoint overrides the JSON API address, for an emulator: https, or http for a loopback host.
+	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
+	// CredentialsJSON is the key file of a service account, as a secret reference. Without it the ambient credentials
+	// of the environment are used (application default credentials), or none when endpoint is set.
+	CredentialsJSON Secret `json:"credentialsJson,omitzero" yaml:"credentialsJson,omitempty"`
+}
+
+// AzureBlobStorageConnection is a connection of type azureBlobStorage: the flag set objects are blobs of
+// one container, read with If-None-Match.
+type AzureBlobStorageConnection struct {
+	RequestLimit `yaml:",inline"`
+
+	// Client sets the plain options of the HTTP transport of this connection (maxIdleConns, maxIdleConnsPerHost,
+	// maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout,
+	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
+	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
+	// docs/userguide/reference/connection-client-settings.md.
+	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
+
+	Timeouts *CloudTimeouts `json:"timeouts,omitzero" validate:"omitempty" yaml:"timeouts,omitempty"`
+
+	Type string `json:"type" jsonschema:"enum=azureBlobStorage" validate:"-" yaml:"type"`
+
+	AccountName string `json:"accountName,omitempty" validate:"notblank" yaml:"accountName,omitempty"`
+	Container   string `json:"container,omitempty"   validate:"notblank" yaml:"container,omitempty"`
+	// Prefix is put before every key, with a slash between. Empty means none.
+	Prefix string `json:"prefix,omitempty" validate:"cloudpath" yaml:"prefix,omitempty"`
+	// Endpoint overrides the address of the blob service, for an emulator or a private endpoint: https, or http for a
+	// loopback host. Default https://<accountName>.blob.core.windows.net.
+	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
+	// AccountKey is the shared key of the account, as a secret reference. Without it the default Azure credential chain
+	// of the environment is used.
+	AccountKey Secret `json:"accountKey,omitzero" yaml:"accountKey,omitempty"`
+}
+
 // DynamoDB returns the dynamodb member, or nil: it is safe on a nil receiver.
 func (c *CloudConnection) DynamoDB() *DynamoDBConnection {
 	if c == nil {
@@ -182,60 +236,6 @@ func (c *CloudConnection) member() any {
 	}
 
 	return nil
-}
-
-// GoogleStorageConnection is a connection of type googleStorage: the flag set objects are objects of one
-// Google Cloud Storage bucket, read with generation preconditions.
-type GoogleStorageConnection struct {
-	RequestLimit `yaml:",inline"`
-
-	// Client sets the plain options of the HTTP transport of this connection (maxIdleConns, maxIdleConnsPerHost,
-	// maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout,
-	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
-	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
-	// docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
-
-	Timeouts *CloudTimeouts `json:"timeouts,omitzero" validate:"omitempty" yaml:"timeouts,omitempty"`
-
-	Type string `json:"type" jsonschema:"enum=googleStorage" validate:"-" yaml:"type"`
-
-	Bucket string `json:"bucket,omitempty" validate:"notblank" yaml:"bucket,omitempty"`
-	// Prefix is put before every key, with a slash between. Empty means none.
-	Prefix string `json:"prefix,omitempty" validate:"cloudpath" yaml:"prefix,omitempty"`
-	// Endpoint overrides the JSON API address, for an emulator: https, or http for a loopback host.
-	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
-	// CredentialsJSON is the key file of a service account, as a secret reference. Without it the ambient credentials
-	// of the environment are used (application default credentials), or none when endpoint is set.
-	CredentialsJSON Secret `json:"credentialsJson,omitzero" yaml:"credentialsJson,omitempty"`
-}
-
-// AzureBlobStorageConnection is a connection of type azureBlobStorage: the flag set objects are blobs of
-// one container, read with If-None-Match.
-type AzureBlobStorageConnection struct {
-	RequestLimit `yaml:",inline"`
-
-	// Client sets the plain options of the HTTP transport of this connection (maxIdleConns, maxIdleConnsPerHost,
-	// maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout,
-	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
-	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
-	// docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
-
-	Timeouts *CloudTimeouts `json:"timeouts,omitzero" validate:"omitempty" yaml:"timeouts,omitempty"`
-
-	Type string `json:"type" jsonschema:"enum=azureBlobStorage" validate:"-" yaml:"type"`
-
-	AccountName string `json:"accountName,omitempty" validate:"notblank" yaml:"accountName,omitempty"`
-	Container   string `json:"container,omitempty"   validate:"notblank" yaml:"container,omitempty"`
-	// Prefix is put before every key, with a slash between. Empty means none.
-	Prefix string `json:"prefix,omitempty" validate:"cloudpath" yaml:"prefix,omitempty"`
-	// Endpoint overrides the address of the blob service, for an emulator or a private endpoint: https, or http for a
-	// loopback host. Default https://<accountName>.blob.core.windows.net.
-	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
-	// AccountKey is the shared key of the account, as a secret reference. Without it the default Azure credential chain
-	// of the environment is used.
-	AccountKey Secret `json:"accountKey,omitzero" yaml:"accountKey,omitempty"`
 }
 
 func (t *CloudTimeouts) applyDefaults() *CloudTimeouts {

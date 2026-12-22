@@ -1,7 +1,7 @@
 package flagruntime
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -9,6 +9,15 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+const (
+	emptyObjectLen = len("{}")
+	flagsOpen      = `{"flags":{`
+	enrichmentKey  = `,"evaluationContextEnrichment":`
+)
+
+// errNotAnObject is the failure of a flag that does not encode as a JSON object, so it cannot take segments.
+var errNotAnObject = errors.New("the flag is not encoded as a JSON object")
 
 // fullConfigTag is the configuration tag of the answer that lists every flag of a flag set, and the hash of the
 // shown enrichment it was made for.
@@ -39,15 +48,6 @@ type segmentsSuffix struct {
 	RequiresServerEvaluation bool     `json:"requiresServerEvaluation"`
 }
 
-// errNotAnObject is the failure of a flag that does not encode as a JSON object, so it cannot take segments.
-var errNotAnObject = errors.New("the flag is not encoded as a JSON object")
-
-const (
-	emptyObjectLen = len("{}")
-	flagsOpen      = `{"flags":{`
-	enrichmentKey  = `,"evaluationContextEnrichment":`
-)
-
 // configEncoding returns the encoding of the flags of the flag set, made by the first call: each flag is encoded
 // once, and every configuration answer of the flag set is assembled from the pieces.
 func (f *FlagSet) configEncoding() *configEncoding {
@@ -74,26 +74,26 @@ func (f *FlagSet) encodeConfig() *configEncoding {
 // encodeConfigMember encodes one flag as the configuration answer shows it: a flag that does not say whether it tracks
 // events tracks them, and a flag that uses segments names them and says whether it needs the server.
 func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]byte, error) {
-	shown := flag
-	if flag.TrackEvents == nil {
-		tracked := *flag
-		tracked.TrackEvents = new(true)
-		shown = &tracked
+	shown := flag.WithDefaultTracking()
+
+	names, requires := f.SegmentUse(key)
+
+	if form := f.inProcessFormOf(key); form.active() {
+		shown = form.served(flag)
 	}
 
-	keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())
+	keyJSON, err := json.Marshal(key, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag key %q: %w", key, err)
 	}
 
-	data, err := jsonv2.Marshal(shown, jsonkit.Wire())
+	data, err := json.Marshal(shown, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag %q: %w", key, err)
 	}
 
-	names, requires := f.SegmentUse(key)
 	if len(names) > 0 {
-		extra, extraErr := jsonv2.Marshal(
+		extra, extraErr := json.Marshal(
 			segmentsSuffix{Segments: names, RequiresServerEvaluation: requires},
 			jsonkit.Wire(),
 		)

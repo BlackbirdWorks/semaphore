@@ -2,7 +2,7 @@ package api_test
 
 import (
 	"bufio"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -41,6 +41,50 @@ const (
 	versionNineNineNine = "v9.9.9"
 )
 
+// swaggerDocument is what the tests read of the OpenAPI document.
+type swaggerDocument struct {
+	OpenAPI    string                    `json:"openapi" yaml:"openapi"`
+	Paths      map[string]map[string]any `json:"paths"   yaml:"paths"`
+	Components struct {
+		Schemas map[string]any `json:"schemas" yaml:"schemas"`
+	} `json:"components" yaml:"components"`
+	Info struct {
+		Version string `json:"version" yaml:"version"`
+	} `json:"info"    yaml:"info"`
+	Servers []any `json:"servers" yaml:"servers"`
+}
+
+// watchedListener hands out connections and keeps the first read deadline the server sets on the first of them:
+// before it reads the request, so before any handler (and huma) could set one. It is the read timeout of the server
+// itself, the zero time (no deadline) when the server has none.
+type watchedListener struct {
+	net.Listener
+
+	first      time.Time
+	mu         sync.Mutex
+	accepted   bool
+	firstIsSet bool
+}
+
+type watchedConn struct {
+	net.Conn
+
+	listener *watchedListener
+}
+
+// deadlineRecorder is a response writer that records the read deadlines that are set on the connection (huma sets
+// them through the writer, following Unwrap): it shows what the registered routes ask of the server.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+
+	// err is returned by SetReadDeadline: nil when the connection accepts the deadline.
+	err       error
+	deadlines []time.Time
+}
+
+// byteCounter counts the bytes that are written to it.
+type byteCounter struct{ n int }
+
 // newDocsServer builds a server with the Swagger UI enabled and returns the handlers of its main and ops listeners
 // (the ops one is nil without an ops port).
 func newDocsServer(t *testing.T, monitoringPort int) (http.Handler, http.Handler) {
@@ -55,19 +99,6 @@ func newDocsServer(t *testing.T, monitoringPort int) (http.Handler, http.Handler
 	srv := newTestServer(t, conf, &service.Services{}, newTestLogger(t).Slog)
 
 	return srv.Handler(), srv.OpsHandler()
-}
-
-// swaggerDocument is what the tests read of the OpenAPI document.
-type swaggerDocument struct {
-	OpenAPI    string                    `json:"openapi" yaml:"openapi"`
-	Paths      map[string]map[string]any `json:"paths"   yaml:"paths"`
-	Components struct {
-		Schemas map[string]any `json:"schemas" yaml:"schemas"`
-	} `json:"components" yaml:"components"`
-	Info struct {
-		Version string `json:"version" yaml:"version"`
-	} `json:"info"    yaml:"info"`
-	Servers []any `json:"servers" yaml:"servers"`
 }
 
 // Test_Swagger checks the documents that the Swagger UI displays. The ops listener serves them, the main listener
@@ -189,7 +220,7 @@ func assertConcurrentDocuments(t *testing.T, handler http.Handler, concurrent in
 		// has the operations
 		var doc swaggerDocument
 		if strings.HasSuffix(path, ".json") {
-			require.NoError(t, jsonv2.Unmarshal([]byte(bodies[path][0]), &doc, jsonkit.Lenient()), path)
+			require.NoError(t, json.Unmarshal([]byte(bodies[path][0]), &doc, jsonkit.Lenient()), path)
 		} else {
 			require.NoError(t, yaml.Unmarshal([]byte(bodies[path][0]), &doc), path)
 		}
@@ -216,7 +247,7 @@ func assertSwaggerDocument(t *testing.T, handler http.Handler, wantPaths []strin
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	var doc swaggerDocument
-	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
 	assert.Equal(t, versionNineNineNine, doc.Info.Version)
 	assert.Equal(t, openAPIVersion, doc.OpenAPI)
 	assert.Empty(t, doc.Servers)
@@ -230,18 +261,6 @@ func assertSwaggerDocument(t *testing.T, handler http.Handler, wantPaths []strin
 	// the schemas of the error model of huma are not used by any operation
 	assert.NotContains(t, doc.Components.Schemas, "ErrorModel")
 	assert.NotContains(t, doc.Components.Schemas, "ErrorDetail")
-}
-
-// watchedListener hands out connections and keeps the first read deadline the server sets on the first of them:
-// before it reads the request, so before any handler (and huma) could set one. It is the read timeout of the server
-// itself, the zero time (no deadline) when the server has none.
-type watchedListener struct {
-	net.Listener
-
-	first      time.Time
-	mu         sync.Mutex
-	accepted   bool
-	firstIsSet bool
 }
 
 func (l *watchedListener) Accept() (net.Conn, error) {
@@ -270,12 +289,6 @@ func (l *watchedListener) firstDeadline() (time.Time, bool) {
 	return l.first, l.firstIsSet
 }
 
-type watchedConn struct {
-	net.Conn
-
-	listener *watchedListener
-}
-
 func (c *watchedConn) SetReadDeadline(t time.Time) error {
 	c.listener.mu.Lock()
 	if !c.listener.firstIsSet {
@@ -289,16 +302,6 @@ func (c *watchedConn) SetReadDeadline(t time.Time) error {
 	}
 
 	return nil
-}
-
-// deadlineRecorder is a response writer that records the read deadlines that are set on the connection (huma sets
-// them through the writer, following Unwrap): it shows what the registered routes ask of the server.
-type deadlineRecorder struct {
-	*httptest.ResponseRecorder
-
-	// err is returned by SetReadDeadline: nil when the connection accepts the deadline.
-	err       error
-	deadlines []time.Time
 }
 
 func (d *deadlineRecorder) SetReadDeadline(deadline time.Time) error {
@@ -359,10 +362,12 @@ func Test_Upload(t *testing.T) {
 			rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 			// real time on purpose: huma sets the deadline from the real clock, and the network deadlines are enforced
 			// by the runtime poller, not by clock.Now.
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			before := time.Now()
 
 			srv.Handler().ServeHTTP(rec, req)
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			after := time.Now()
 
 			require.NotEmpty(
@@ -409,8 +414,10 @@ func Test_Upload(t *testing.T) {
 			require.NoError(t, err)
 			postReq.Header.Set("Content-Type", protocol.MIMEApplicationJSON)
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			beforeServe := time.Now()
 			resp, err := testclient.New(t).Do(postReq)
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			afterServe := time.Now()
 
 			require.NoError(t, err)
@@ -456,11 +463,13 @@ func Test_Upload(t *testing.T) {
 				baseURL[len("http://"):],
 			)
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"+
 				"Content-Length: 100000\r\n\r\n{\"events\":[", tt.path)
 			require.NoError(t, err, "the request was sent in full")
+			//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 			require.NoError(t, conn.SetReadDeadline(time.Now().Add(30*time.Second)))
 			line, err := bufio.NewReader(conn).ReadString('\n')
 
@@ -589,7 +598,7 @@ func TestSettings_CollectorMaxBodyBytes(t *testing.T) {
 				Ingested int `json:"ingestedContentCount"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantIngested, got.Ingested)
 		})
 	}
@@ -669,7 +678,7 @@ func TestSettings_CollectorMaxEvents(t *testing.T) {
 				Ingested int `json:"ingestedContentCount"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantIngested, got.Ingested)
 		})
 	}
@@ -875,9 +884,6 @@ func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
 	}
 }
 
-// byteCounter counts the bytes that are written to it.
-type byteCounter struct{ n int }
-
 func (c *byteCounter) Write(p []byte) (int, error) {
 	c.n += len(p)
 
@@ -921,7 +927,9 @@ func TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection(t *testing.T) {
 
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
+			//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 
 			_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: relay\r\nContent-Type: application/json\r\n"+
@@ -931,6 +939,7 @@ func TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection(t *testing.T) {
 			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
@@ -977,9 +986,10 @@ func TestSwagger_WebsocketDescription(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var doc swaggerDocument
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
 
 			for _, path := range []string{"/stream/v1/ws/flag/change", "/ws/v1/flag/change"} {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				description, _ := doc.Paths[path]["get"].(map[string]any)["description"].(string)
 				assert.Contains(t, description, tt.want, path)
 				assert.NotContains(t, description, tt.notWant, path)

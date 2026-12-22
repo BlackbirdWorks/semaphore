@@ -17,12 +17,13 @@ import (
 	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	ret "github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/redisretriever"
 )
 
 const (
 	flag1Json = "flag1.json"
+	flag2Json = "flag2.json"
 )
 
 func Test_Redis_Retrieve(t *testing.T) {
@@ -36,19 +37,19 @@ func Test_Redis_Retrieve(t *testing.T) {
 	}{
 		{
 			name:        "flags with prefix",
-			flagsToLoad: []string{flag1Json, "flag2.json"},
+			flagsToLoad: []string{flag1Json, flag2Json},
 			prefix:      goffPrefix,
 			wantErr:     assert.NoError,
 		},
 		{
 			name:        "flags without prefix",
-			flagsToLoad: []string{flag1Json, "flag2.json"},
+			flagsToLoad: []string{flag1Json, flag2Json},
 			prefix:      "",
 			wantErr:     assert.NoError,
 		},
 		{
 			name:        "flags with invalid json",
-			flagsToLoad: []string{flag1Json, " flag2.json", "invalid-json.json"},
+			flagsToLoad: []string{flag1Json, flag2Json, "invalid-json.json"},
 			prefix:      "",
 			wantErr:     assert.Error,
 		},
@@ -60,20 +61,20 @@ func Test_Redis_Retrieve(t *testing.T) {
 
 			options := startRedisAndAddData(t, tt.flagsToLoad, tt.prefix)
 
-			retriever := redisretriever.Retriever{
+			ret := redisretriever.Retriever{
 				Options: options,
 				Prefix:  tt.prefix,
 			}
 
-			err := retriever.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
+			err := ret.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
 			require.NoError(t, err)
 
 			defer func() {
-				shutdownErr := retriever.Shutdown(context.TODO())
+				shutdownErr := ret.Shutdown(context.TODO())
 				assert.NoError(t, shutdownErr)
 			}()
 
-			got, err := retriever.Retrieve(context.Background())
+			got, err := ret.Retrieve(context.Background())
 			tt.wantErr(t, err)
 
 			if err == nil {
@@ -104,10 +105,9 @@ func startRedisAndAddData(t *testing.T, files []string, prefix string) *redis.Op
 
 	ctx := context.TODO()
 
-	//nolint:staticcheck // SA1019: the Redis retriever test still uses the module's RunContainer
-	redisContainer, err := testcontainerredis.RunContainer(
+	redisContainer, err := testcontainerredis.Run(
 		ctx,
-		testcontainers.WithImage("docker.io/redis:8"),
+		"docker.io/redis:8",
 		testcontainerredis.WithSnapshotting(10, 1),
 		testcontainerredis.WithLogLevel(testcontainerredis.LogLevelVerbose),
 		testcontainerredis.WithConfigFile(filepath.Join("testdata", "redis.conf")),
@@ -123,6 +123,7 @@ func startRedisAndAddData(t *testing.T, files []string, prefix string) *redis.Op
 	}
 
 	rdb := redis.NewClient(options)
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = rdb.Close() }()
 
 	for _, file := range files {
@@ -139,19 +140,19 @@ func Test_Redis_Retrieve_ScanError(t *testing.T) {
 
 	options := startRedisAndAddData(t, []string{flag1Json}, "")
 
-	retriever := redisretriever.Retriever{Options: options}
+	ret := redisretriever.Retriever{Options: options}
 
-	err := retriever.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil)
+	err := ret.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil)
 	require.NoError(t, err)
 
 	defer func() {
-		assert.NoError(t, retriever.Shutdown(context.Background()))
+		assert.NoError(t, ret.Shutdown(context.Background()))
 	}()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err = retriever.Retrieve(ctx)
+	_, err = ret.Retrieve(ctx)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.ErrorContains(t, err, "error iterating through Redis keys")
 }
@@ -162,15 +163,15 @@ func TestRedisStatus(t *testing.T) {
 	t.Run("should return NotReady for nil receiver", func(t *testing.T) {
 		t.Parallel()
 
-		var retriever *redisretriever.Retriever
-		assert.Equal(t, ret.RetrieverNotReady, retriever.Status())
+		var ret *redisretriever.Retriever
+		assert.Equal(t, retriever.RetrieverNotReady, ret.Status())
 	})
 
 	t.Run("should return NotReady for uninitialized retriever", func(t *testing.T) {
 		t.Parallel()
 
-		retriever := &redisretriever.Retriever{}
-		assert.Equal(t, ret.RetrieverNotReady, retriever.Status())
+		ret := &redisretriever.Retriever{}
+		assert.Equal(t, retriever.RetrieverNotReady, ret.Status())
 	})
 }
 
@@ -182,73 +183,73 @@ func TestRedisShutdown(t *testing.T) {
 	t.Run("should close connection successfully", func(t *testing.T) {
 		t.Parallel()
 
-		retriever := &redisretriever.Retriever{
+		ret := &redisretriever.Retriever{
 			Options: options,
 		}
 
-		err := retriever.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
+		err := ret.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverReady, ret.Status())
 
-		err = retriever.Shutdown(context.TODO())
+		err = ret.Shutdown(context.TODO())
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverNotReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverNotReady, ret.Status())
 	})
 
 	t.Run("should succeed when called before init", func(t *testing.T) {
 		t.Parallel()
 
-		retriever := &redisretriever.Retriever{
+		ret := &redisretriever.Retriever{
 			Options: options,
 		}
 
-		err := retriever.Shutdown(context.TODO())
+		err := ret.Shutdown(context.TODO())
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverNotReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverNotReady, ret.Status())
 	})
 
 	t.Run("allow multiple calls idempotently", func(t *testing.T) {
 		t.Parallel()
 
-		retriever := &redisretriever.Retriever{
+		ret := &redisretriever.Retriever{
 			Options: options,
 		}
 
-		err := retriever.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
+		err := ret.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverReady, ret.Status())
 
 		// First shutdown
-		err = retriever.Shutdown(context.TODO())
+		err = ret.Shutdown(context.TODO())
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverNotReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverNotReady, ret.Status())
 
 		// Second shutdown should also succeed
-		err = retriever.Shutdown(context.TODO())
+		err = ret.Shutdown(context.TODO())
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverNotReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverNotReady, ret.Status())
 	})
 
 	t.Run("should handle nil retriever gracefully", func(t *testing.T) {
 		t.Parallel()
 
-		var retriever *redisretriever.Retriever
+		var ret *redisretriever.Retriever
 
-		err := retriever.Shutdown(context.TODO())
+		err := ret.Shutdown(context.TODO())
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverNotReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverNotReady, ret.Status())
 	})
 
 	t.Run("should handle nil client gracefully", func(t *testing.T) {
 		t.Parallel()
 
-		retriever := &redisretriever.Retriever{
+		ret := &redisretriever.Retriever{
 			Options: options,
 		}
 
-		err := retriever.Shutdown(context.TODO())
+		err := ret.Shutdown(context.TODO())
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverNotReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverNotReady, ret.Status())
 	})
 
 	t.Run("should handle shutdown when retriever is in error state", func(t *testing.T) {
@@ -258,35 +259,35 @@ func TestRedisShutdown(t *testing.T) {
 		badOptions := &redis.Options{
 			Addr: "invalid-address:6379",
 		}
-		retriever := &redisretriever.Retriever{
+		ret := &redisretriever.Retriever{
 			Options: badOptions,
 		}
 
 		// Init should fail and set error status
-		err := retriever.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
+		err := ret.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
 		require.Error(t, err)
-		assert.Equal(t, ret.RetrieverError, retriever.Status())
+		assert.Equal(t, retriever.RetrieverError, ret.Status())
 
 		// Shutdown should still work even in error state
-		err = retriever.Shutdown(context.TODO())
+		err = ret.Shutdown(context.TODO())
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverNotReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverNotReady, ret.Status())
 	})
 
 	t.Run("should verify status is set to not ready after shutdown", func(t *testing.T) {
 		t.Parallel()
 
-		retriever := &redisretriever.Retriever{
+		ret := &redisretriever.Retriever{
 			Options: options,
 		}
 
-		err := retriever.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
+		err := ret.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverReady, ret.Status())
 
-		err = retriever.Shutdown(context.TODO())
+		err = ret.Shutdown(context.TODO())
 		require.NoError(t, err)
-		assert.Equal(t, ret.RetrieverNotReady, retriever.Status())
+		assert.Equal(t, retriever.RetrieverNotReady, ret.Status())
 	})
 }
 
@@ -316,10 +317,6 @@ func readFile(t *testing.T, file string) (string, []byte) {
 	t.Helper()
 
 	content, err := os.ReadFile(filepath.Join("testdata", file))
-	if err != nil {
-		return "", nil
-	}
-
 	require.NoError(t, err)
 
 	flagName := file[:len(file)-5]

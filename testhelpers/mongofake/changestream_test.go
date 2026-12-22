@@ -86,6 +86,7 @@ func TestMongoFakeServer_ChangeStream_Events(t *testing.T) {
 
 			stream, err := client.Database(database).Watch(t.Context(), mongo.Pipeline{})
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = stream.Close(t.Context()) })
 
 			<-srv.StreamOpened()
@@ -133,6 +134,7 @@ func TestMongoFakeServer_ChangeStream_Resume(t *testing.T) {
 
 			stream, err := client.Database(database).Watch(t.Context(), mongo.Pipeline{})
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = stream.Close(t.Context()) })
 
 			srv.Emit(database, collection, opInsert)
@@ -221,6 +223,7 @@ func TestMongoFakeServer_ChangeStream_Pipeline(t *testing.T) {
 	stream, err := client.Database(database).Watch(t.Context(), pipelineOf(collection),
 		options.ChangeStream().SetMaxAwaitTime(time.Second))
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = stream.Close(t.Context()) })
 
 	for range 5 {
@@ -267,6 +270,7 @@ func TestMongoFakeServer_ChangeStream_Ends(t *testing.T) {
 			stream, err := client.Database(database).Watch(t.Context(), mongo.Pipeline{},
 				options.ChangeStream().SetMaxAwaitTime(time.Second))
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = stream.Close(t.Context()) })
 
 			// the first read answers with the batch that the stream was opened with
@@ -295,6 +299,7 @@ func TestMongoFakeServer_ChangeStream_Timeout(t *testing.T) {
 	stream, err := client.Database(database).Watch(t.Context(), mongo.Pipeline{},
 		options.ChangeStream().SetMaxAwaitTime(10*time.Millisecond))
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = stream.Close(t.Context()) })
 
 	require.False(t, stream.TryNext(t.Context()))

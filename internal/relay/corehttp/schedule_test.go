@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"strings"
@@ -158,7 +158,7 @@ func outcomeOf(tb testing.TB, raw jsontext.Value) string {
 		Reason string `json:"reason"`
 	}
 
-	require.NoError(tb, jsonv2.Unmarshal(raw, &answer, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal(raw, &answer, jsonkit.Lenient()))
 
 	if answer.Reason == "DISABLED" {
 		return outcomeDisabled
@@ -189,14 +189,14 @@ func scheduleEndpoints() []scheduleEndpoint {
 				Flags []jsontext.Value `json:"flags"`
 			}
 
-			require.NoError(tb, jsonv2.Unmarshal(out, &answer, jsonkit.Lenient()))
+			require.NoError(tb, json.Unmarshal(out, &answer, jsonkit.Lenient()))
 
 			for _, raw := range answer.Flags {
 				var named struct {
 					Key string `json:"key"`
 				}
 
-				require.NoError(tb, jsonv2.Unmarshal(raw, &named, jsonkit.Lenient()))
+				require.NoError(tb, json.Unmarshal(raw, &named, jsonkit.Lenient()))
 
 				if named.Key == flag {
 					return outcomeOf(tb, raw)
@@ -228,7 +228,7 @@ func scheduleEndpoints() []scheduleEndpoint {
 				Flags map[string]jsontext.Value `json:"flags"`
 			}
 
-			require.NoError(tb, jsonv2.Unmarshal(out, &answer, jsonkit.Lenient()))
+			require.NoError(tb, json.Unmarshal(out, &answer, jsonkit.Lenient()))
 			require.Contains(tb, answer.Flags, flag)
 
 			return outcomeOf(tb, answer.Flags[flag])
@@ -484,7 +484,7 @@ func TestSchedule_FlagConfigurationCarriesTheSchedules(t *testing.T) {
 		} `json:"flags"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(out, &answer, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(out, &answer, jsonkit.Lenient()))
 
 	step := answer.Flags[flagStep].ScheduledRollout
 	require.Len(t, step, 1)
@@ -503,4 +503,37 @@ func TestSchedule_FlagConfigurationCarriesTheSchedules(t *testing.T) {
 	assert.Equal(t, "2025-06-15T13:00:00Z", ramp["initial"]["date"])
 	assert.Equal(t, "2025-06-15T14:00:00Z", ramp["end"]["date"])
 	assert.InDelta(t, 100, ramp["end"]["percentage"], 0)
+}
+
+// A server with server.allowContextDateTime: false evaluates at its own clock whatever time the request
+// holds, under the name semaphore and under the legacy name gofeatureflag: a client cannot open a scheduled rollout
+// early or bring back an ended experimentation. The answer to a request with a far date is the answer to a request
+// with none.
+func TestSchedule_ClientDateIsIgnoredWhenTheSettingIsOff(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		flag string
+		want string
+	}{
+		{flagStep, valueOldScheduled},
+		{flagRamp, valueOldScheduled},
+		{flagWindow, outcomeDisabled},
+		{flagEnded, outcomeDisabled},
+		{flagStatic, "a"},
+	}
+
+	rig := newV2With(t, &v2Options{flags: scheduleFlags, serverClock: true})
+
+	for _, endpoint := range scheduleEndpoints() {
+		for _, key := range []string{"semaphore", "gofeatureflag"} {
+			for _, tt := range tests {
+				t.Run(endpoint.name+" "+key+" "+tt.flag, func(t *testing.T) {
+					t.Parallel()
+
+					assert.Equal(t, tt.want, endpoint.eval(t, rig, tt.flag, key, instantPlus(1000*time.Hour)))
+				})
+			}
+		}
+	}
 }

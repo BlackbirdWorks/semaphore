@@ -36,13 +36,16 @@ func digestOf(fake *fakeRedshift) string {
 
 	for _, batch := range fake.batches() {
 		for _, sql := range batch.Sqls {
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = fmt.Fprintf(sum, "sql %d %s\n", len(sql), sql)
 		}
 
 		for _, param := range batch.Parameters {
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = fmt.Fprintf(sum, "param %s %d %s\n", param.Name, len(param.Value), param.Value)
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = fmt.Fprintf(sum, "end %d\n", len(batch.Sqls))
 	}
 

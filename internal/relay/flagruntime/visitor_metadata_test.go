@@ -28,6 +28,9 @@ type metadataKeeper struct {
 	maps map[string]map[string]any
 }
 
+// keyLister keeps the keys that a visit received, in order.
+type keyLister struct{ keys []string }
+
 func (*metadataKeeper) Expect(int) {}
 
 func (k *metadataKeeper) Visit(key string, state *flagstate.FlagState) {
@@ -62,9 +65,6 @@ func TestEachFlagState_MetadataIsTheDefinitionsOnEveryPass(t *testing.T) {
 	assert.Equal(t, "core", table.GetFlags()["own-meta"].Metadata["team"],
 		"the table of the states sees the definition's metadata")
 }
-
-// keyLister keeps the keys that a visit received, in order.
-type keyLister struct{ keys []string }
 
 func (*keyLister) Expect(int) {}
 

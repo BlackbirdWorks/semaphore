@@ -38,6 +38,7 @@ func get(t *testing.T, url string, header http.Header) answer {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)

@@ -2,7 +2,7 @@ package semaphore_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net"
@@ -37,11 +37,35 @@ const (
 	headerAuthorization           = "Authorization"
 )
 
-var errNoFlagSetAssociated = errors.New("no flag set associated to the API key")
-
 // newDefaultFlagsetMgr is a flagset manager in default mode (no flagsets configured).
 // registerBound is the budget of one wait of these tests; every wait ends on its signal.
 const registerBound = 5 * time.Second
+
+var errNoFlagSetAssociated = errors.New("no flag set associated to the API key")
+
+// deadlineRecorder keeps the write deadlines that were set on the connections of a server.
+type deadlineRecorder struct {
+	reached   chan struct{}
+	deadlines []time.Time
+	// first is the wanted number of deadlines, copied when the last of them was set: pings go on while the test reads.
+	first []time.Time
+	want  int
+	mu    sync.Mutex
+	// failWrites makes every write fail: its deadline has passed.
+	failWrites bool
+}
+
+type recordingConn struct {
+	net.Conn
+
+	recorder *deadlineRecorder
+}
+
+type recordingListener struct {
+	net.Listener
+
+	recorder *deadlineRecorder
+}
 
 func newDefaultFlagsetMgr() *mockFlagsetManagerSSE {
 	return &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetDefault, isDefault: true}
@@ -151,6 +175,7 @@ func Test_websocket_flag_change(t *testing.T) {
 
 			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 			defer func() {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = websocketService.Close(context.Background())
 				// Wait for cleanup to complete to avoid leaking goroutines in tests.
 				cleanupErr := websocketService.WaitForCleanup(cleanupContext(t))
@@ -177,11 +202,14 @@ func Test_websocket_flag_change(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
 			defer func() {
+				//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 				require.NoError(t, wsConn.SetWriteDeadline(time.Now().Add(5*time.Second)))
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = wsConn.Close()
 			}()
 
 			// Set read deadline to prevent hanging
+			//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 			err = wsConn.SetReadDeadline(time.Now().Add(10 * time.Second))
 			require.NoError(t, err)
 
@@ -266,6 +294,7 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 
 	websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	defer func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = websocketService.Close(context.Background())
 
 		cleanupErr := websocketService.WaitForCleanup(cleanupContext(t))
@@ -289,7 +318,10 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
 	defer func() {
+		//idioms:allow wallclock: socket deadline uses Go runtime poller clock
+		//nolint:errcheck // best-effort socket deadline update
 		_ = wsConn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = wsConn.Close()
 	}()
 
@@ -354,6 +386,7 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 	wg.Wait()
 
 	// Close the connection and make sure the client goroutine stops.
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = wsConn.Close()
 
 	waitCtx, cancelWait := context.WithTimeout(t.Context(), registerBound)
@@ -376,6 +409,7 @@ func Test_websocket_legacy_handler(t *testing.T) {
 
 	websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	defer func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = websocketService.Close(context.Background())
 
 		cleanupErr := websocketService.WaitForCleanup(cleanupContext(t))
@@ -397,8 +431,10 @@ func Test_websocket_legacy_handler(t *testing.T) {
 	require.NoError(t, err, failedToConnectTo)
 	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = wsConn.Close() }()
 
+	//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 	require.NoError(t, wsConn.SetReadDeadline(time.Now().Add(10*time.Second)))
 
 	diff := notifier.DiffCache{
@@ -417,7 +453,7 @@ func Test_websocket_legacy_handler(t *testing.T) {
 	received, firstMsg := readFirstMessage(wsConn)
 	broadcastUntilRegistered(t, websocketService, diff, firstMsg)
 
-	expected, err := jsonv2.Marshal(diff, jsonkit.Wire())
+	expected, err := json.Marshal(diff, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.JSONEq(t, string(expected), string(<-received))
 }
@@ -456,6 +492,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			defer cancel()
 
 			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
@@ -476,6 +513,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = wsConn.Close() }()
 
 			msgs := pumpMessages(wsConn)
@@ -592,6 +630,7 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 			t.Parallel()
 
 			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{
@@ -609,11 +648,13 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 
 			ws, resp, err := websocket.DefaultDialer.Dial(url, nil)
 			if ws != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = ws.Close()
 			}
 
 			require.ErrorIs(t, err, websocket.ErrBadHandshake)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
@@ -629,6 +670,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 	const bound = 10 * time.Second
 
 	websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = websocketService.Close(context.Background()) }()
 
 	flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
@@ -645,6 +687,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 		conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), base+query, nil)
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = conn.Close() })
 
 		return conn
@@ -727,6 +770,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 			t.Parallel()
 
 			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, wantKey: knownKey}
@@ -753,6 +797,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 
 			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, tt.header)
 			if conn != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = conn.Close() })
 			}
 
@@ -800,18 +845,6 @@ func TestWSFlagChange_Handler(t *testing.T) {
 	}
 }
 
-// deadlineRecorder keeps the write deadlines that were set on the connections of a server.
-type deadlineRecorder struct {
-	reached   chan struct{}
-	deadlines []time.Time
-	// first is the wanted number of deadlines, copied when the last of them was set: pings go on while the test reads.
-	first []time.Time
-	want  int
-	mu    sync.Mutex
-	// failWrites makes every write fail: its deadline has passed.
-	failWrites bool
-}
-
 // set records a deadline; a deadline that is not zero is a deadline of a write, and the recorder tells when it has
 // seen the wanted number of them.
 func (r *deadlineRecorder) set(deadline time.Time) {
@@ -841,12 +874,6 @@ func (r *deadlineRecorder) seen() []time.Time {
 	return append([]time.Time(nil), r.deadlines...)
 }
 
-type recordingConn struct {
-	net.Conn
-
-	recorder *deadlineRecorder
-}
-
 // SetWriteDeadline records the deadline and sets it; a recorder that fails the writes sets a deadline that has passed.
 func (c recordingConn) SetWriteDeadline(deadline time.Time) error {
 	c.recorder.set(deadline)
@@ -861,12 +888,6 @@ func (c recordingConn) SetWriteDeadline(deadline time.Time) error {
 	}
 
 	return nil
-}
-
-type recordingListener struct {
-	net.Listener
-
-	recorder *deadlineRecorder
 }
 
 func (l recordingListener) Accept() (net.Conn, error) {
@@ -907,6 +928,7 @@ func wsServer(
 	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	return conn, finished
@@ -934,6 +956,7 @@ func TestWSFlagChange_Handler_deadlines(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			recorder := &deadlineRecorder{reached: make(chan struct{}), want: tt.wantCount}
@@ -979,6 +1002,7 @@ func TestWSFlagChange_Handler_ends(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			recorder := &deadlineRecorder{reached: make(chan struct{}), want: -1, failWrites: tt.failWrites}

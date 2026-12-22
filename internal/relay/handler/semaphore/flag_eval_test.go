@@ -24,7 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -38,6 +38,41 @@ const (
 )
 
 const configFlagsLocation = testdataDir + configFlagsYaml
+
+const (
+	arrayFlag    = "array-flag"
+	arrayVariant = "Default"
+	splicedValue = `["spliced"]`
+	evalRequest  = `{"evaluationContext":{"key":"u","custom":{}},"defaultValue":false}`
+)
+
+// formattedValue counts how many times it is formatted for the span attribute.
+type formattedValue struct {
+	Name      string `json:"name"`
+	formatted atomic.Int64
+}
+
+// valueFlagSet answers every evaluation with the same value.
+type valueFlagSet struct {
+	service.FlagSet
+
+	value *formattedValue
+}
+
+// namedResolver counts the lookups of the flag set name.
+type namedResolver struct {
+	*relaymock.Resolver
+
+	nameLookups atomic.Int64
+}
+
+// encodedSet is a flag set that stores the encoding of one variation: a value that the handlers can only have taken
+// from the stored bytes (it is not what the flag holds).
+type encodedSet struct {
+	service.FlagSet
+
+	stored flagstate.EncodedValue
+}
 
 func Test_flag_eval_Handler(t *testing.T) {
 	t.Parallel()
@@ -180,8 +215,8 @@ func Test_flag_eval_Handler(t *testing.T) {
 			t.Parallel()
 
 			// Create config for default mode
-			cfg := mock.LogExporter(mock.FileConfig(configFlagsLocation))
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.LogFileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			flagEval := semaphore.NewFlagEval(flagsetManager, &metric.Metrics{})
 			rec := httptest.NewRecorder()
@@ -270,8 +305,8 @@ func Test_flag_eval_Handler_FlagEvaluationMetric(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -288,6 +323,7 @@ func Test_flag_eval_Handler_FlagEvaluationMetric(t *testing.T) {
 					http.MethodPost, "/v1/feature/"+flagKey+"/eval", strings.NewReader(string(bodyReqContent)))
 				req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 				req.SetPathValue("flagKey", flagKey)
+				//nolint:errcheck // error ignored; test checks side effects or faults
 				_ = flagEval.Handler(httptest.NewRecorder(), req)
 			}
 
@@ -296,23 +332,10 @@ func Test_flag_eval_Handler_FlagEvaluationMetric(t *testing.T) {
 	}
 }
 
-// formattedValue counts how many times it is formatted for the span attribute.
-type formattedValue struct {
-	Name      string `json:"name"`
-	formatted atomic.Int64
-}
-
 func (v *formattedValue) String() string {
 	v.formatted.Add(1)
 
 	return "formatted-value"
-}
-
-// valueFlagSet answers every evaluation with the same value.
-type valueFlagSet struct {
-	service.FlagSet
-
-	value *formattedValue
 }
 
 func (s *valueFlagSet) RawVariation(
@@ -332,13 +355,6 @@ func (s *valueFlagSet) RawVariation(
 		Metadata:      nil,
 		SegmentStatus: 0,
 	}, nil
-}
-
-// namedResolver counts the lookups of the flag set name.
-type namedResolver struct {
-	*mock.Resolver
-
-	nameLookups atomic.Int64
 }
 
 func (r *namedResolver) FlagSetName(apiKey string) (string, error) {
@@ -382,7 +398,7 @@ func TestFlagEval_SpanAttributes(t *testing.T) {
 
 		value := &formattedValue{}
 		resolver := &namedResolver{
-			Resolver: &mock.Resolver{Set: &valueFlagSet{value: value}, Name: "default", Default: true},
+			Resolver: &relaymock.Resolver{Set: &valueFlagSet{value: value}, Name: "default", Default: true},
 		}
 		ctrl := semaphore.NewFlagEval(resolver, &metric.Metrics{}, semaphore.WithTracing(providers))
 
@@ -423,21 +439,6 @@ func (*valueFlagSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{}
 }
 
-const (
-	arrayFlag    = "array-flag"
-	arrayVariant = "Default"
-	splicedValue = `["spliced"]`
-	evalRequest  = `{"evaluationContext":{"key":"u","custom":{}},"defaultValue":false}`
-)
-
-// encodedSet is a flag set that stores the encoding of one variation: a value that the handlers can only have taken
-// from the stored bytes (it is not what the flag holds).
-type encodedSet struct {
-	service.FlagSet
-
-	stored flagstate.EncodedValue
-}
-
 func (e encodedSet) EncodedValue(flagKey, variation string) flagstate.EncodedValue {
 	if flagKey == arrayFlag && variation == arrayVariant {
 		return e.stored
@@ -446,11 +447,11 @@ func (e encodedSet) EncodedValue(flagKey, variation string) flagstate.EncodedVal
 	return flagstate.EncodedValue{}
 }
 
-func encodedResolver(t *testing.T) *mock.Resolver {
+func encodedResolver(t *testing.T) *relaymock.Resolver {
 	t.Helper()
 
-	cfg := mock.FileConfig(configFlagsLocation)
-	manager := mock.NewDefault(t, &cfg)
+	cfg := relaymock.FileConfig(configFlagsLocation)
+	manager := relaymock.NewDefault(t, &cfg)
 
 	set, err := manager.FlagSet("")
 	require.NoError(t, err)
@@ -458,7 +459,7 @@ func encodedResolver(t *testing.T) *mock.Resolver {
 	stored, err := flagstate.EncodeValue([]any{"spliced"})
 	require.NoError(t, err)
 
-	return &mock.Resolver{Set: encodedSet{FlagSet: set, stored: stored}}
+	return &relaymock.Resolver{Set: encodedSet{FlagSet: set, stored: stored}}
 }
 
 func TestEncodedValues(t *testing.T) {

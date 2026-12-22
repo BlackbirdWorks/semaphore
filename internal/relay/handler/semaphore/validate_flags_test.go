@@ -1,7 +1,7 @@
 package semaphore_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -24,13 +24,13 @@ const (
 	applicationYaml = "application/yaml"
 )
 
-var errReadFailure = errors.New("read failure")
-
 const (
 	jsonBodyLimit = 1 << 20
 	yamlBodyLimit = 64 << 10
 	tomlBodyLimit = 64 << 10
 )
+
+var errReadFailure = errors.New("read failure")
 
 // failingReader is a request body that always fails to be read.
 type failingReader struct{}
@@ -106,7 +106,7 @@ func assertValidateResult(
 	assert.Equal(t, wantStatus, rec.Code)
 
 	var got semaphore.FlagValidationResponse
-	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 	assert.Equal(t, "v1.2.3", got.Version)
 	assert.Equal(t, wantValid, got.Valid)
 	normalizeAltMessage(got.Errors, altMessage, wantErrors)
@@ -481,7 +481,7 @@ func TestValidateFlags_Handler_JSONRepeatAndTypeError(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 
 	var got semaphore.FlagValidationResponse
-	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 	require.Len(t, got.Errors, 2)
 	assert.Equal(t, semaphore.FlagValidationError{
 		Flag: "g", Message: "duplicate name in field g.metadata.x (repeated at byte offset 83)",

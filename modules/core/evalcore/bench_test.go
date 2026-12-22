@@ -154,6 +154,7 @@ func BenchmarkGetNestedFieldValue(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = evalcore.GetNestedFieldValue(ctxMap, key)
 			}
 		})

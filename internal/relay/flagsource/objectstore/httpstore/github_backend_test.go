@@ -23,6 +23,10 @@ const (
 	ghRawMedia     = "application/vnd.github.raw"
 )
 
+const reasonGitHubNoVersions = "a file read through the contents API is the file of the branch: no version ids"
+
+var _ storetest.Backend = (*ghBackend)(nil)
+
 type ghHang struct {
 	hang *storetest.Hang
 	body bool
@@ -39,8 +43,6 @@ type ghBackend struct {
 	hangs   map[string]ghHang
 	mu      sync.Mutex
 }
-
-var _ storetest.Backend = (*ghBackend)(nil)
 
 func newGitHubBackend() *ghBackend {
 	return newBackend(func(r *http.Request) (string, bool) {
@@ -126,12 +128,14 @@ func ghServeObject(w http.ResponseWriter, r *http.Request, content []byte, hang 
 	w.WriteHeader(http.StatusOK)
 
 	if hang.hang == nil || !hang.body {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write(content)
 
 		return
 	}
 
 	half := len(content) / 2
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = w.Write(content[:half])
 
 	if flusher, ok := w.(http.Flusher); ok {
@@ -139,6 +143,7 @@ func ghServeObject(w http.ResponseWriter, r *http.Request, content []byte, hang 
 	}
 
 	if hang.hang.Block(r.Context()) == nil {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write(content[half:])
 	}
 }
@@ -205,8 +210,6 @@ func (b *ghBackend) ghHangFor(key string, body bool) *storetest.Hang {
 
 	return hang
 }
-
-const reasonGitHubNoVersions = "a file read through the contents API is the file of the branch: no version ids"
 
 func ghWaivers() storetest.Waivers {
 	return storetest.NewWaivers().With(storetest.CapVersions, reasonGitHubNoVersions)

@@ -12,6 +12,14 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
+const (
+	fieldVersion = "version"
+	fieldOther   = "other"
+	modeLookup   = "lookup"
+	layoutKeys   = "keys"
+	fieldUpdated = "updatedAt"
+)
+
 func TestDefaultKey(t *testing.T) {
 	t.Parallel()
 
@@ -35,14 +43,6 @@ func TestDefaultKey(t *testing.T) {
 		})
 	}
 }
-
-const (
-	fieldVersion = "version"
-	fieldOther   = "other"
-	modeLookup   = "lookup"
-	layoutKeys   = "keys"
-	fieldUpdated = "updatedAt"
-)
 
 func TestMetaKey(t *testing.T) {
 	t.Parallel()

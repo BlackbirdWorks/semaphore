@@ -21,6 +21,17 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
+const (
+	listPrefix = "sets/"
+	blobA      = "sets/a.yaml"
+	nextMarker = "next"
+)
+
+const listXML = `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ContainerName="control"><Blobs>` +
+	`<Blob><Name>%s</Name><Properties><Last-Modified>Fri, 02 Jan 2026 03:04:05 GMT</Last-Modified>` +
+	`<Etag>0x8D</Etag><Content-Length>3</Content-Length></Properties></Blob>` +
+	`<Blob><Name>nil-properties</Name></Blob></Blobs><NextMarker>%s</NextMarker></EnumerationResults>`
+
 // azListerFixture is a store on the fake of the Blob service with the prefix of the connection (empty: none). Objects
 // outside the prefix are in the container whatever the case does.
 func azListerFixture(prefix string) storetest.ListerFactory {
@@ -58,17 +69,6 @@ func TestConformance_FakeAzureLister(t *testing.T) {
 	storetest.RunLister(t, "fake azure with a prefix", azListerFixture("teams/a"))
 }
 
-const (
-	listPrefix = "sets/"
-	blobA      = "sets/a.yaml"
-	nextMarker = "next"
-)
-
-const listXML = `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ContainerName="control"><Blobs>` +
-	`<Blob><Name>%s</Name><Properties><Last-Modified>Fri, 02 Jan 2026 03:04:05 GMT</Last-Modified>` +
-	`<Etag>0x8D</Etag><Content-Length>3</Content-Length></Properties></Blob>` +
-	`<Blob><Name>nil-properties</Name></Blob></Blobs><NextMarker>%s</NextMarker></EnumerationResults>`
-
 // quotedETagXML is a listing that writes the ETag with quotes, as a properties request does.
 func quotedETagXML() string {
 	quoted := strings.Replace(listXML, "<Etag>0x8D</Etag>", `<Etag>"0x8D"</Etag>`, 1)
@@ -102,6 +102,7 @@ func answer(status int, code, body string) http.Handler {
 		w.Header().Set("Content-Type", "application/xml")
 		w.Header().Set("X-Ms-Error-Code", code)
 		w.WriteHeader(status)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(body))
 	})
 }
@@ -286,6 +287,7 @@ func TestAzureStore_List_Trace(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 
 	backend := cloudfake.NewAzure("")

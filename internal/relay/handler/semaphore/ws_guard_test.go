@@ -31,6 +31,7 @@ func serveWS(t *testing.T, opts ...semaphore.WSOption) (string, string) {
 
 	svc := stream.NewWebsocketBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(t.Context()) })
 
 	ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), opts...)
@@ -133,6 +134,7 @@ func TestWSFlagChange_Handler_origin(t *testing.T) {
 
 			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, header)
 			if conn != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = conn.Close() })
 			}
 
@@ -175,6 +177,7 @@ func TestWSFlagChange_Handler_sameOriginScheme(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(t.Context()) })
 
 			ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr())
@@ -210,6 +213,7 @@ func TestWSFlagChange_Handler_sameOriginScheme(t *testing.T) {
 
 			conn, resp, err := dialer.DialContext(t.Context(), wsURL, header)
 			if conn != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = conn.Close() })
 			}
 
@@ -249,10 +253,12 @@ func TestWSFlagChange_Handler_readLimit(t *testing.T) {
 			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
 			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(strings.Repeat("x", tt.size))))
 			// the close frame of the client: the server answers it with the same code when it read the message
+			//nolint:errcheck // best-effort write in test handler or fake
 			_ = conn.WriteMessage(
 				websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),

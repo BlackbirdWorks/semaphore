@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -21,6 +21,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+)
+
+// The keys the routing tests repeat.
+const (
+	adminKeyText  = "admin-key"
+	tenantKeyText = "tenant-key"
 )
 
 // recordingHandler keeps every record that is logged, to scan it for a key: the message, the attributes of the
@@ -322,10 +328,10 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 	}))
 
 	run := harness.holder.Load()
-	status, err := jsonv2.Marshal(run.Status, jsonkit.Wire())
+	status, err := json.Marshal(run.Status, jsonkit.Wire())
 	require.NoError(t, err)
 
-	result, err := jsonv2.Marshal(harness.eng.Result(), jsonkit.Wire())
+	result, err := json.Marshal(harness.eng.Result(), jsonkit.Wire())
 	require.NoError(t, err)
 
 	var routeErrors bytes.Buffer
@@ -488,12 +494,6 @@ func TestRoute_RuntimeWithoutIndex(t *testing.T) {
 		})
 	}
 }
-
-// The keys the routing tests repeat.
-const (
-	adminKeyText  = "admin-key"
-	tenantKeyText = "tenant-key"
-)
 
 // mapRoute is the lookup of the relay before the index: two map reads, a flag set key first.
 func mapRoute(run *flagruntime.Runtime, key string) (*flagruntime.FlagSet, flagruntime.Route) {

@@ -70,6 +70,7 @@ func ignoredIn(entry map[string]any, ecosystem, dir string) []string {
 		return nil
 	}
 
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	dirs, _ := entry["directories"].([]any)
 	dirs = append(dirs, entry["directory"])
 
@@ -79,6 +80,7 @@ func ignoredIn(entry map[string]any, ecosystem, dir string) []string {
 
 	var names []string
 
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	rules, _ := entry["ignore"].([]any)
 	for _, rule := range rules {
 		if fields, ok := rule.(map[string]any); ok {
@@ -105,6 +107,7 @@ func containsAny(values []any, want string) bool {
 func ignoredByAny(updates []map[string]any, ecosystem, dir, pkg string) bool {
 	for _, entry := range updates {
 		for _, name := range ignoredIn(entry, ecosystem, dir) {
+			//nolint:errcheck // pattern is validated fixture syntax
 			if ok, _ := path.Match(name, pkg); ok {
 				return true
 			}

@@ -36,6 +36,22 @@ type replyCounter struct {
 	moved, ask, tryagain *atomic.Int64
 }
 
+// slotMove moves one slot from a node to another in steps that the test takes between flushes.
+type slotMove struct {
+	src, dst     valkey.Client
+	srcID, dstID string
+	dstPort      int64
+	slot         int64
+}
+
+// feeder flushes the same batch again and again, as the manager does: a flush that fails is sent again whole.
+type feeder struct {
+	exp    *valkeyexporter.Exporter
+	events []exporter.ExportableEvent
+	sent   int
+	failed int
+}
+
 func (c replyCounter) Read(p []byte) (int, error) {
 	read, err := c.Conn.Read(p)
 	c.moved.Add(int64(bytes.Count(p[:read], []byte("-MOVED "))))
@@ -47,14 +63,6 @@ func (c replyCounter) Read(p []byte) (int, error) {
 	}
 
 	return read, nil
-}
-
-// slotMove moves one slot from a node to another in steps that the test takes between flushes.
-type slotMove struct {
-	src, dst     valkey.Client
-	srcID, dstID string
-	dstPort      int64
-	slot         int64
 }
 
 func must(t *testing.T, client valkey.Client, cmd valkey.Completed) {
@@ -142,14 +150,6 @@ func planFor(t *testing.T, admin valkey.Client, clients []valkey.Client, ids []s
 	require.FailNow(t, "no node holds the keys of the flag set")
 
 	return nil
-}
-
-// feeder flushes the same batch again and again, as the manager does: a flush that fails is sent again whole.
-type feeder struct {
-	exp    *valkeyexporter.Exporter
-	events []exporter.ExportableEvent
-	sent   int
-	failed int
 }
 
 // flush sends the batch until it passes; onFail runs after each flush that fails.

@@ -17,6 +17,55 @@ import (
 
 const segAlphaName = "alpha"
 
+// gated is a provider whose call waits for the test.
+type gated struct {
+	segment.NoCapabilities
+
+	started chan struct{}
+	release chan struct{}
+	mu      sync.Mutex
+	calls   int
+}
+
+// slowVersioner waits inside Version until the test releases it, then returns its token.
+type slowVersioner struct {
+	started chan struct{}
+	release chan struct{}
+	token   string
+}
+
+// heldVersions is a versioner whose read waits for the test and answers a fixed token.
+type heldVersions struct {
+	entered chan struct{}
+	release chan struct{}
+	token   string
+}
+
+// budgetVersioner hangs every read until its context ends and cancels the pass once budget reads have started, as a
+// store whose reads time out does: the rest of the pass is cut short.
+type budgetVersioner struct {
+	cancel context.CancelFunc
+	seen   map[string]int
+	budget int
+	calls  int
+	mu     sync.Mutex
+}
+
+// recordingVersioner answers at once and writes down the names it is asked for, in order. When a limit is set, the
+// pass is cancelled by the read that reaches it, so that the pass is cut short as one whose budget ran out.
+type recordingVersioner struct {
+	cancel context.CancelFunc
+	asked  []string
+	limit  int
+}
+
+type hookVersioner struct {
+	onVersion func(name string)
+	token     string
+	asked     []string
+	mu        sync.Mutex
+}
+
 func versioned(t *testing.T, src segment.Provider, names ...string) *resolver.Resolver {
 	t.Helper()
 
@@ -144,16 +193,6 @@ func TestRefreshVersionsKeepsTheVersionOnFailure(t *testing.T) {
 	require.ErrorIs(t, res.RefreshVersions(ended, src), context.Canceled)
 }
 
-// gated is a provider whose call waits for the test.
-type gated struct {
-	segment.NoCapabilities
-
-	started chan struct{}
-	release chan struct{}
-	mu      sync.Mutex
-	calls   int
-}
-
 func (g *gated) Contains(_ context.Context, lookups []segment.Lookup) error {
 	g.mu.Lock()
 	g.calls++
@@ -216,13 +255,6 @@ func TestAReturnToAnEarlierVersionDoesNotReviveItsEntries(t *testing.T) {
 
 	assert.Equal(t, segment.NotMember, ask(t, res), "the entry of the first A is a miss, the store says not a member")
 	assert.Equal(t, 2, src.Calls(segmenttest.OpContains))
-}
-
-// slowVersioner waits inside Version until the test releases it, then returns its token.
-type slowVersioner struct {
-	started chan struct{}
-	release chan struct{}
-	token   string
 }
 
 func (s *slowVersioner) Version(context.Context, string) (string, error) {
@@ -298,13 +330,6 @@ func TestRefreshVersionsIsAdmittedLikeALookup(t *testing.T) {
 	require.NoError(t, res.Shutdown(context.Background()), "nothing in flight any more")
 }
 
-// heldVersions is a versioner whose read waits for the test and answers a fixed token.
-type heldVersions struct {
-	entered chan struct{}
-	release chan struct{}
-	token   string
-}
-
 func (h heldVersions) Version(context.Context, string) (string, error) {
 	h.entered <- struct{}{}
 
@@ -338,16 +363,6 @@ func TestRefreshVersionsDropsATokenReadForAReplacedObject(t *testing.T) {
 	require.NoError(t, <-done)
 
 	assert.Empty(t, res.Status().Segments[segAlphaName].Version, "the token of the old definition is dropped")
-}
-
-// budgetVersioner hangs every read until its context ends and cancels the pass once budget reads have started, as a
-// store whose reads time out does: the rest of the pass is cut short.
-type budgetVersioner struct {
-	cancel context.CancelFunc
-	seen   map[string]int
-	budget int
-	calls  int
-	mu     sync.Mutex
 }
 
 func (v *budgetVersioner) Version(ctx context.Context, name string) (string, error) {
@@ -385,14 +400,6 @@ func TestRefreshVersionsCutShortStillReachesEveryName(t *testing.T) {
 	for _, name := range names {
 		assert.Positive(t, vers.seen[name], "%s was never attempted: the same first names took every pass", name)
 	}
-}
-
-// recordingVersioner answers at once and writes down the names it is asked for, in order. When a limit is set, the
-// pass is cancelled by the read that reaches it, so that the pass is cut short as one whose budget ran out.
-type recordingVersioner struct {
-	cancel context.CancelFunc
-	asked  []string
-	limit  int
 }
 
 func (v *recordingVersioner) Version(_ context.Context, name string) (string, error) {
@@ -494,6 +501,7 @@ func TestRefreshVersions_Order(t *testing.T) {
 				ctx, cancel := context.WithCancel(context.Background())
 				vers := &recordingVersioner{cancel: cancel, limit: step.limit}
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.RefreshVersions(ctx, vers)
 
 				cancel()
@@ -517,13 +525,6 @@ func TestRefreshVersions_ReportsAllSkippedOnCancel(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorContains(t, err, `segment "beta":`)
 	require.ErrorContains(t, err, `segment "gamma":`)
-}
-
-type hookVersioner struct {
-	onVersion func(name string)
-	token     string
-	asked     []string
-	mu        sync.Mutex
 }
 
 func (v *hookVersioner) Version(_ context.Context, name string) (string, error) {
@@ -651,6 +652,7 @@ func TestRefreshVersions_ADeletedVersion(t *testing.T) {
 			src.Fail(segmenttest.OpVersion, tt.fail)
 
 			for range tt.passes {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.RefreshVersions(ctx, src)
 
 				assert.Equal(t, segment.Member, ask(t, res))

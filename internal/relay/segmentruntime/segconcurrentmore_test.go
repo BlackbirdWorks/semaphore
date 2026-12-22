@@ -33,6 +33,31 @@ type failStore struct {
 	fail bool
 }
 
+type failBinder struct{ stores map[string]*failStore }
+
+// absentStore is the client of a connection whose store has no set for the segment: every lookup stays Unknown and
+// is marked Absent, or the call fails.
+type absentStore struct {
+	segment.NoCapabilities
+
+	fail bool
+}
+
+type absentBinder struct{ stores map[string]*absentStore }
+
+// clientStore is a store client that starts a client span from the context it is given, and keeps a value of that
+// context (the logger of the request stands for it).
+type clientStore struct {
+	segment.NoCapabilities
+
+	tracer trace.Tracer
+	seen   chan any
+}
+
+type loggerKey struct{}
+
+type clientBinder struct{ stores map[string]*clientStore }
+
 func (s *failStore) Contains(_ context.Context, lookups []segment.Lookup) error {
 	if s.fail {
 		return errConnectionDown
@@ -47,8 +72,6 @@ func (s *failStore) Contains(_ context.Context, lookups []segment.Lookup) error 
 
 	return nil
 }
-
-type failBinder struct{ stores map[string]*failStore }
 
 func (b *failBinder) Bind(
 	connection string, _ []segmentruntime.BoundDefinition,
@@ -121,16 +144,82 @@ func TestViewContains_OneConnectionFailsTheOthersAnswer(t *testing.T) {
 	}
 }
 
-// clientStore is a store client that starts a client span from the context it is given, and keeps a value of that
-// context (the logger of the request stands for it).
-type clientStore struct {
-	segment.NoCapabilities
+func (s *absentStore) Contains(_ context.Context, lookups []segment.Lookup) error {
+	if s.fail {
+		return errConnectionDown
+	}
 
-	tracer trace.Tracer
-	seen   chan any
+	for i := range lookups {
+		lookups[i].Absent = true
+	}
+
+	return nil
 }
 
-type loggerKey struct{}
+func (b *absentBinder) Bind(
+	connection string, _ []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	source := segmenttest.NewMemorySource(nil)
+
+	return &segmentruntime.Binding{
+		Provider: b.stores[connection], Versioner: source, Source: source, LookupBound: time.Second,
+	}, nil
+}
+
+// An absent key under missingKey: unknown on one connection keeps its Absent mark when the evaluation also asks a
+// second connection (the batch path of the view), so it is not a store error; a failing second connection in the
+// same evaluation is still an error and its lookup is not marked Absent.
+func TestViewContains_AbsentSurvivesTheBatchOfTwoConnections(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		failSecond bool
+	}{
+		{name: "the second connection answers", failSecond: false},
+		{name: "the second connection fails", failSecond: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := segHeader +
+				"  - name: a\n    connection: c0\n    mode: lookup\n    missingKey: unknown\n" +
+				"  - name: b\n    connection: c1\n    mode: lookup\n    missingKey: unknown\n"
+			stores := map[string]*absentStore{"c0": {}, "c1": {fail: tt.failSecond}}
+			table := segmentruntime.StoreTable{
+				"c0": {Kind: kindRedis, Capabilities: bothStore()}, "c1": {Kind: kindRedis, Capabilities: bothStore()},
+			}
+			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
+				SegmentStores: table, Segments: &segmentruntime.Env{Binder: &absentBinder{stores: stores}},
+			})
+			built, err := builder.Build(t.Context(), viewContent(t, doc))
+			require.NoError(t, err)
+
+			builder.Commit(built)
+
+			view := built.Runtime.FlagSets["a"].Segments.View
+			lookups := []segment.Lookup{{Segment: "a", ID: "x"}, {Segment: "b", ID: "y"}}
+
+			err = view.Contains(t.Context(), lookups)
+
+			assert.Equal(t, segment.Unknown, lookups[0].State)
+			assert.True(t, lookups[0].Absent, "the absent key keeps its mark: a healthy answer, not a store error")
+			assert.Equal(t, segment.Unknown, lookups[1].State)
+
+			if tt.failSecond {
+				require.ErrorIs(t, err, errConnectionDown)
+				assert.False(t, lookups[1].Absent, "a failed call is never absent")
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.True(t, lookups[1].Absent)
+		})
+	}
+}
 
 func (s *clientStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	_, span := s.tracer.Start(ctx, "client")
@@ -144,8 +233,6 @@ func (s *clientStore) Contains(ctx context.Context, lookups []segment.Lookup) er
 
 	return nil
 }
-
-type clientBinder struct{ stores map[string]*clientStore }
 
 func (b *clientBinder) Bind(
 	connection string, _ []segmentruntime.BoundDefinition,
@@ -214,12 +301,14 @@ func TestView_Fetch_EveryConnectionKeepsTheSpanAndTheContext(t *testing.T) {
 func goroutinesLabeled(label string) int {
 	var buf bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&buf, 1)
 
 	count, current := 0, 0
 
 	for line := range strings.SplitSeq(buf.String(), "\n") {
 		if n, _, ok := strings.Cut(line, " @ "); ok {
+			//nolint:errcheck // test helper parses controlled fixture input
 			_, _ = fmt.Sscanf(n, "%d", &current)
 
 			continue

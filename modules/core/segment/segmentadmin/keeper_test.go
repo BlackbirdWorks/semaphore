@@ -28,6 +28,15 @@ type renewSpy struct {
 	failing int
 }
 
+// blockedSource is an input that waits for the test before it gives its only id.
+type blockedSource struct {
+	gate chan struct{}
+	done bool
+}
+
+// panicSource is an input whose read panics.
+type panicSource struct{}
+
 func (s *renewSpy) Renew(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
 	if s.before != nil {
 		s.before()
@@ -46,12 +55,6 @@ func (s *renewSpy) Renew(ctx context.Context, key, token string, ttl time.Durati
 	}
 
 	return held, err
-}
-
-// blockedSource is an input that waits for the test before it gives its only id.
-type blockedSource struct {
-	gate chan struct{}
-	done bool
 }
 
 func (b *blockedSource) Next() (segmentadmin.Record, error) {
@@ -183,9 +186,6 @@ func TestImport_readOnlyIsNotRetried(t *testing.T) {
 	assert.Equal(t, [2]int{1, 0}, [2]int{locks, waits})
 }
 
-// panicSource is an input whose read panics.
-type panicSource struct{}
-
 func (panicSource) Next() (segmentadmin.Record, error) { panic("the input failed") }
 
 // TestImport_keeperStopsWhenTheSourcePanics: a caller that recovers a panic of the input does not leave the keeper
@@ -196,6 +196,7 @@ func TestImport_keeperStopsWhenTheSourcePanics(t *testing.T) {
 	store := admintest.New()
 
 	assert.PanicsWithValue(t, "the input failed", func() {
+		//nolint:errcheck // test exercises reader or panic handling directly
 		_, _ = segmentadmin.Import(driven(t.Context(), make(chan time.Time)), store, vipTarget(), panicSource{},
 			&segmentadmin.ImportOptions{Token: runToken})
 	})

@@ -25,6 +25,13 @@ const (
 	kindSegments = "Segments"
 )
 
+const pollingPage = guideRoot + "/reference/picking-up-changes.md"
+
+const (
+	guideMigrationPage  = guideRoot + "/migration/from-go-feature-flag.md"
+	guidePlaceholderKey = "<your-api-key>"
+)
+
 var documentKind = regexp.MustCompile(
 	`(?m)^kind:\s*(Manifest|FlagSet|Segments)\s*$|"kind"\s*:\s*"(Manifest|FlagSet|Segments)"`,
 )
@@ -151,8 +158,6 @@ func TestDocumentKindDetection(t *testing.T) {
 	}
 }
 
-const pollingPage = docsRoot + "/concepts/picking-up-changes.md"
-
 // settingDefault is the default that the table of the page gives for a setting.
 func settingDefault(t *testing.T, setting string) string {
 	t.Helper()
@@ -184,21 +189,6 @@ func TestPollingPageStatesTheDefaultsOfTheCode(t *testing.T) {
 	assert.InDelta(t, 60, polling.DefaultPollInterval.Seconds(), 0, "the page writes 60s")
 	assert.Equal(t, strconv.FormatFloat(bootstrap.DefaultJitter, 'f', -1, 64), settingDefault(t, "flagSets.jitter"))
 	assert.Equal(t, strconv.Itoa(bootstrap.DefaultMaxObjects), settingDefault(t, "flagSets.maxObjects"))
-}
-
-const (
-	migrationPage       = docsRoot + "/migration/from-go-feature-flag.md"
-	guideMigrationPage  = guideRoot + "/migration/from-go-feature-flag.md"
-	guidePlaceholderKey = "<your-api-key>"
-)
-
-// The flag file and the flag set file of the migration page are what the relay reads from the bucket: the flag file is
-// valid, and the flag set file (read by the loader of the relay) names the key of the old `authorizedKeys.evaluation`
-// list and the flag file.
-func TestMigrationPageDocuments(t *testing.T) {
-	t.Parallel()
-
-	checkMigrationPage(t, migrationPage, "web-key")
 }
 
 // The user guide has its own migration page: its flag set file (inside a list item, so indented) names the placeholder
@@ -253,34 +243,4 @@ func indentedYAMLBlocks(page string) []string {
 	}
 
 	return blocks
-}
-
-// checkMigrationPage asserts that the page has one valid flag file and one flag set file with the given key.
-func checkMigrationPage(t *testing.T, page, apiKey string) {
-	t.Helper()
-
-	var flagFiles, flagSets int
-
-	for _, block := range fences(t, page) {
-		switch {
-		case block.marker == "flags":
-			flagFiles++
-
-			flags, _, err := flagspec.UnmarshalFlags([]byte(block.body), flagspec.FormatYAML)
-			require.NoError(t, err)
-			require.NoError(t, flagspec.ValidateFlags(flags))
-
-		case block.lang == langYAML && strings.HasPrefix(block.body, "apiKeys:"):
-			flagSets++
-
-			set, err := flagsource.DecodeSetFile([]byte(block.body))
-			require.NoError(t, err)
-			assert.Equal(t, []string{apiKey}, set.APIKeys)
-			require.Len(t, set.Flags, 1)
-			assert.Equal(t, "flags/flags.yaml", set.Flags[0].Key)
-		}
-	}
-
-	assert.Equal(t, 1, flagFiles)
-	assert.Equal(t, 1, flagSets)
 }

@@ -54,9 +54,8 @@ func (f *InternalFlag) Warnings() []string {
 	order := make([]int, 0, len(steps))
 
 	for i := range steps {
-		out = append(out, steps[i].rulesWarnings("scheduledRollout["+strconv.Itoa(i)+"].")...)
-
 		if steps[i].Date == nil {
+			out = append(out, steps[i].rulesWarnings("scheduledRollout["+strconv.Itoa(i)+"].")...)
 			out = append(out, "scheduledRollout["+strconv.Itoa(i)+"]: the step has no date: it never applies")
 
 			continue
@@ -67,11 +66,25 @@ func (f *InternalFlag) Warnings() []string {
 
 	slices.SortStableFunc(order, func(a, b int) int { return steps[a].Date.Compare(steps[b].Date.Time) })
 
+	merged := f.DeepCopy()
+
 	for start := 0; start < len(order); {
 		end := start + 1
 		for end < len(order) && steps[order[end]].Date.Equal(steps[order[start]].Date.Time) {
 			end++
 		}
+
+		before := merged.reversedRollouts()
+		touched := touchedRules{names: map[string]struct{}{}}
+
+		for _, index := range order[start:end] {
+			merged.applyScheduledStep(&steps[index])
+			touched.add(&steps[index])
+		}
+
+		out = append(
+			out,
+			merged.touchedRolloutWarnings("scheduledRollout["+strconv.Itoa(order[end-1])+"].", &touched, before)...)
 
 		if touched := mergeWindows(&effective, steps, order[start:end]); touched >= 0 {
 			out = appendReversedWindow(out, "scheduledRollout["+strconv.Itoa(touched)+"].experimentation", &effective)

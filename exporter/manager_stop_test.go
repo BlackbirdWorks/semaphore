@@ -15,6 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
+const stopDeadline = 3 * time.Second
+
 // hungExporter is an exporter whose Export does not return until the context ends (honour) or the test releases it
 // (the exporter ignores its context, like a client without a deadline).
 type hungExporter struct {
@@ -26,6 +28,26 @@ type hungExporter struct {
 	honour    bool
 	hang      bool
 	once      sync.Once
+}
+
+// stopCase is one row of TestManager_Stop.
+type stopCase struct {
+	name string
+	// events is the number of events queued; the threshold of the exporter is 5, so 10 start a background flush
+	// and 4 wait for the periodic one
+	events       int
+	wantPending  int64
+	wantExported int64
+	wantTook     time.Duration
+	// honour and hang describe the exporter, built inside the bubble: its channels belong to it
+	honour bool
+	hang   bool
+	// start starts the manager; periodic makes its ticker fire every second
+	start        bool
+	periodic     bool
+	endedContext bool
+	wantCancel   bool
+	wantErr      bool
 }
 
 func newHungExporter(honour, hang bool) *hungExporter {
@@ -67,28 +89,6 @@ func TestManager_Stop(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) { runStopCase(t, &tt) })
 		})
 	}
-}
-
-const stopDeadline = 3 * time.Second
-
-// stopCase is one row of TestManager_Stop.
-type stopCase struct {
-	name string
-	// events is the number of events queued; the threshold of the exporter is 5, so 10 start a background flush
-	// and 4 wait for the periodic one
-	events       int
-	wantPending  int64
-	wantExported int64
-	wantTook     time.Duration
-	// honour and hang describe the exporter, built inside the bubble: its channels belong to it
-	honour bool
-	hang   bool
-	// start starts the manager; periodic makes its ticker fire every second
-	start        bool
-	periodic     bool
-	endedContext bool
-	wantCancel   bool
-	wantErr      bool
 }
 
 func stopCases() []stopCase {
@@ -202,6 +202,7 @@ func runStopCase(t *testing.T, tt *stopCase) {
 	second, endSecond := context.WithTimeout(t.Context(), stopDeadline)
 	defer endSecond()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = mgr.Stop(second)
 
 	if tt.wantErr {

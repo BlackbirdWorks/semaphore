@@ -35,6 +35,7 @@ func newEmulatorWorld(t *testing.T) *emulatorWorld {
 
 	srv, err := gopherstack.StartIsolated(t.Context())
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = srv.Terminate() })
 
 	client, table := srv.CreateSegmentTable(t, "cli")

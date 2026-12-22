@@ -1,7 +1,8 @@
 package bootstrap
 
 // FlagSets names where the flag set files live and how often to look. The relay finds the flag set files itself, reads
-// the flag files and segments files they name, and computes what it serves (see docs/relay-proxy/flag-sources.md).
+// the flag files and segments files they name, and computes what it serves
+// (see docs/userguide/relay-proxy/flag-sources.md).
 type FlagSets struct {
 	// PollInterval is the time between two looks at the sources.
 	PollInterval *Duration `json:"pollInterval,omitempty" validate:"-" yaml:"pollInterval,omitempty"`
@@ -46,11 +47,6 @@ type FlagEntry struct {
 	Prefix string `json:"prefix,omitempty" validate:"-" yaml:"prefix,omitempty"`
 }
 
-// HasFlagSources tells that the file names a place to read flags from: flagSets.sources or flags.sources.
-func (c *Config) HasFlagSources() bool {
-	return (c.FlagSets != nil && len(c.FlagSets.Sources) > 0) || (c.Flags != nil && len(c.Flags.Sources) > 0)
-}
-
 // FlagSetSource is one place that holds flag set files.
 type FlagSetSource struct {
 	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, kubernetesConfigMap, http, github,
@@ -73,4 +69,9 @@ type EventAccelerator struct {
 	MinInterval *Duration `json:"minInterval,omitempty" validate:"-" yaml:"minInterval,omitempty"`
 	// Connection names an sqs connection that sets queueUrl: the queue of this replica.
 	Connection string `json:"connection" validate:"-" yaml:"connection"`
+}
+
+// HasFlagSources tells that the file names a place to read flags from: flagSets.sources or flags.sources.
+func (c *Config) HasFlagSources() bool {
+	return (c.FlagSets != nil && len(c.FlagSets.Sources) > 0) || (c.Flags != nil && len(c.Flags.Sources) > 0)
 }

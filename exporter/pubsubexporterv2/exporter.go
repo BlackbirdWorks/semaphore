@@ -2,7 +2,7 @@ package pubsubexporterv2
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"sync"
 	"time"
@@ -13,6 +13,9 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+// defaultConstructionBound limits the construction of the client when the flush has no deadline of its own.
+const defaultConstructionBound = 30 * time.Second
 
 var _ exporter.Exporter = &Exporter{}
 
@@ -49,7 +52,7 @@ func (e *Exporter) Export(
 	// Marshal every event before publishing so a failure on a later event does not leave earlier events in flight.
 	payloads := make([][]byte, 0, len(events))
 	for _, event := range events {
-		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
+		messageBody, err := json.Marshal(event, jsonkit.Wire())
 		if err != nil {
 			return fmt.Errorf("marshal pubsub event: %w", err)
 		}
@@ -106,9 +109,6 @@ func (e *Exporter) Close() error {
 
 	return nil
 }
-
-// defaultConstructionBound limits the construction of the client when the flush has no deadline of its own.
-const defaultConstructionBound = 30 * time.Second
 
 // constructionBound is the time left to the flush, or defaultConstructionBound when it has no deadline.
 func constructionBound(ctx context.Context) time.Duration {

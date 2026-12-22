@@ -12,7 +12,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -46,10 +46,6 @@ const (
 	invalidBaseURL = "invalid base URL"
 )
 
-var errConnectionReset = errors.New("connection reset")
-
-var _ retriever.InitializableRetriever = &githubretriever.Retriever{}
-
 // flagBody is what the mock contents API returns.
 const flagBody = `test-flag:
   variations:
@@ -65,18 +61,11 @@ const (
 	testInstallationID = int64(67890)
 )
 
-// tokenResponse builds a JSON access_tokens API response.
-func tokenResponse(token string, expiresAt time.Time) []byte {
-	b, err := jsonv2.Marshal(map[string]string{
-		"token":      token,
-		"expires_at": expiresAt.Format(time.RFC3339),
-	}, jsonkit.Wire())
-	if err != nil {
-		panic(err)
-	}
+const rsaPrivateKeyType = "RSA PRIVATE KEY"
 
-	return b
-}
+var errConnectionReset = errors.New("connection reset")
+
+var _ retriever.InitializableRetriever = &githubretriever.Retriever{}
 
 // appMockHTTP is a multi-URL mock for GitHub App tests.
 // It records all requests and lets tests configure per-call behaviour.
@@ -97,6 +86,19 @@ type appMockHTTP struct {
 	mu            sync.Mutex
 	// first401ThenOK makes the first contents request return 401, then 200.
 	first401ThenOK bool
+}
+
+// tokenResponse builds a JSON access_tokens API response.
+func tokenResponse(token string, expiresAt time.Time) []byte {
+	b, err := json.Marshal(map[string]string{
+		"token":      token,
+		"expires_at": expiresAt.Format(time.RFC3339),
+	}, jsonkit.Wire())
+	if err != nil {
+		panic(err)
+	}
+
+	return b
 }
 
 func (m *appMockHTTP) Do(req *http.Request) (*http.Response, error) {
@@ -209,7 +211,7 @@ func decodeJWTPart(t *testing.T, part string, v any) {
 
 	b, err := base64.RawURLEncoding.DecodeString(part)
 	require.NoError(t, err)
-	require.NoError(t, jsonv2.Unmarshal(b, v, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(b, v, jsonkit.Lenient()))
 }
 
 func TestGitHubAppAuth_Success(t *testing.T) {
@@ -369,8 +371,6 @@ func TestGitHubAppAuth_ConcurrentRetrieveMintsOnce(t *testing.T) {
 	assert.Equal(t, 1, mock.tokenCalls, "installation token should be minted only once")
 	assert.Equal(t, workers, mock.contentsCalls)
 }
-
-const rsaPrivateKeyType = "RSA PRIVATE KEY"
 
 // tinyKeyPEM is the PEM of an RSA key of 384 bits: it parses, but it is too small for a SHA-256 PKCS#1 v1.5 signature.
 // [rsa.GenerateKey] refuses such a size, so the key is made from two primes.

@@ -1,7 +1,7 @@
 package cloudfake
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -25,14 +25,6 @@ type GCS struct {
 	*objects
 }
 
-// NewGCS returns a fake whose objects live below the prefix (empty: none).
-func NewGCS(prefix string) *GCS {
-	return &GCS{objects: newObjects(prefix, func(id int64) string { return strconv.FormatInt(id, 10) })}
-}
-
-// Endpoint is the JSON API address of the fake served at base.
-func (*GCS) Endpoint(base string) string { return base + "/storage/v1/" }
-
 // gcsErrorDoc is the error document of the JSON API.
 type gcsErrorDoc struct {
 	Error struct {
@@ -40,6 +32,14 @@ type gcsErrorDoc struct {
 		Code    int    `json:"code"`
 	} `json:"error"`
 }
+
+// NewGCS returns a fake whose objects live below the prefix (empty: none).
+func NewGCS(prefix string) *GCS {
+	return &GCS{objects: newObjects(prefix, func(id int64) string { return strconv.FormatInt(id, 10) })}
+}
+
+// Endpoint is the JSON API address of the fake served at base.
+func (*GCS) Endpoint(base string) string { return base + "/storage/v1/" }
 
 func gcsError(w http.ResponseWriter, status int, message string, header map[string]string) {
 	for name, value := range header {
@@ -53,8 +53,9 @@ func gcsError(w http.ResponseWriter, status int, message string, header map[stri
 
 	doc.Error.Code, doc.Error.Message = status, message
 
-	body, err := jsonv2.Marshal(doc, jsonkit.Wire())
+	body, err := json.Marshal(doc, jsonkit.Wire())
 	if err == nil {
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = w.Write(body)
 	}
 }
@@ -98,6 +99,7 @@ func (g *GCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	want, _ := strconv.ParseInt(query.Get("generation"), 10, 64)
 
 	obj, ok := g.lookup(name, want)
@@ -109,6 +111,7 @@ func (g *GCS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set(gcsHeader, strconv.FormatInt(obj.id, 10))
 
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	if held, _ := strconv.ParseInt(query.Get("ifGenerationNotMatch"), 10, 64); held == obj.id {
 		w.WriteHeader(http.StatusNotModified)
 

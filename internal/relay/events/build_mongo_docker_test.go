@@ -35,6 +35,9 @@ connections:
   db: {type: mongodb, uri: {fromEnv: ` + envMongoURI + `}, database: conndb7, timeouts: {request: 60s}}
 `
 
+// relayAppName is the application name that the relay gives every client it makes to a mongodb server.
+const relayAppName = "semaphore"
+
 // The exporter that the relay builds from a mongodb entry writes through the client of the connection, into the
 // database of the entry when it names one and into the one of the connection when it does not, and its close
 // disconnects the client.
@@ -55,6 +58,7 @@ func TestBuilder_MongoExporter_Real(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, built, 2)
 
+	//idioms:allow wallclock: usage event timestamp must fall within real retention window
 	used := time.Now().UTC().Add(-time.Minute)
 
 	for _, def := range built {
@@ -94,13 +98,11 @@ func startMongoWire(t *testing.T, customize ...testcontainers.ContainerCustomize
 
 	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
 
 	return uri, admin
 }
-
-// relayAppName is the application name that the relay gives every client it makes to a mongodb server.
-const relayAppName = "semaphore"
 
 // clientConnections is the number of connections that the server holds for the clients that named themselves appName,
 // idle ones included. The relay names its clients; the admin client of the test does not, so its pool and the monitor
@@ -163,6 +165,7 @@ func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, built[0].Closer, "the entry has something to close at shutdown")
 
+	//idioms:allow wallclock: usage event timestamp must fall within real retention window
 	used := time.Now().UTC().Add(-time.Minute)
 	require.NoError(t, built[0].Config.Exporter.Export(ctx,
 		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
@@ -285,6 +288,7 @@ exporters:
 		require.NotNil(t, built[0].Usage, tt.name)
 		t.Cleanup(func() {
 			if built[0].Closer != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = built[0].Closer.Close()
 			}
 		})
@@ -294,6 +298,7 @@ exporters:
 
 		require.NoError(t, failPoint(ctx, admin, tt.hold), tt.name)
 
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		began := time.Now()
 		_, readErr := reader.LastUsed(ctx, "s", nil)
 		elapsed := time.Since(began)
@@ -323,6 +328,7 @@ exporters:
 		require.NoError(t, again, "%s: the read after the hold works", tt.name)
 
 		// Close returns quickly (~bgRead timeout); container teardown later still waits on mongod's blockTimeMS hold.
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		closeStart := time.Now()
 
 		require.NoError(t, closer.Close(), tt.name)
@@ -373,6 +379,7 @@ func TestBuilder_MongoExporter_WriteConcernReal(t *testing.T) {
 			built, buildErr := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
 			require.NoError(t, buildErr)
 
+			//idioms:allow wallclock: usage event timestamp must fall within real retention window
 			used := time.Now().UTC().Add(-time.Minute)
 			exportErr := built[0].Config.Exporter.Export(ctx,
 				[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{

@@ -7,7 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"strings"
@@ -29,6 +29,11 @@ import (
 const sourceSelfSigned = "selfSigned"
 
 const h2Listener = "server:\n  listeners:\n    - {name: api, address: \"127.0.0.1:1031\", protocols: [http1, h2]"
+
+const (
+	ofrepBulkPath = "/ofrep/v1/evaluate/flags"
+	v1EvalPath    = "/v1/feature/" + flagKey + "/eval"
+)
 
 // tlsClient is a client that trusts the given certificate only, and speaks HTTP/2 when h2 is set.
 func tlsClient(trusted *x509.Certificate, withH2 bool) *http.Client {
@@ -66,6 +71,7 @@ func (r *relayRig) presented(t *testing.T) *x509.Certificate {
 
 	resp, err := client.Do(req)
 	if err == nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 	}
 
@@ -151,6 +157,7 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 				resp, err := testclient.New(t).Do(plain)
 				require.NoError(t, err)
 
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = resp.Body.Close() }()
 
 				assert.Nil(t, resp.TLS)
@@ -178,13 +185,14 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 			resp, err := client2.Do(req)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			var out struct {
 				Value any `json:"value"`
 			}
 
-			require.NoError(t, jsonv2.UnmarshalRead(resp.Body, &out, jsonkit.Lenient()))
+			require.NoError(t, json.UnmarshalRead(resp.Body, &out, jsonkit.Lenient()))
 			assert.Equal(t, 2, resp.ProtoMajor)
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 			assert.InDelta(t, 1, out.Value, 0)
@@ -199,13 +207,14 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 			resp1, err := client1.Do(req1)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp1.Body.Close() }()
 
 			raw, err := io.ReadAll(resp1.Body)
 			require.NoError(t, err)
 
 			var info model.InfoResponse
-			require.NoError(t, jsonv2.Unmarshal(raw, &info, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(raw, &info, jsonkit.Lenient()))
 			assert.Equal(t, 1, resp1.ProtoMajor)
 
 			// /info names the source and the fingerprint of what the listener serves
@@ -248,6 +257,7 @@ func TestRunH2SelfSignedWithANonVerifyingClient(t *testing.T) {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	leaf := resp.TLS.PeerCertificates[0]
@@ -255,11 +265,6 @@ func TestRunH2SelfSignedWithANonVerifyingClient(t *testing.T) {
 	assert.Equal(t, leaf.Subject.String(), leaf.Issuer.String(), "self-signed: it vouches for itself")
 	assert.Len(t, resp.TLS.PeerCertificates, 1)
 }
-
-const (
-	ofrepBulkPath = "/ofrep/v1/evaluate/flags"
-	v1EvalPath    = "/v1/feature/" + flagKey + "/eval"
-)
 
 // h2Call sends a request over the pinned HTTP/2 client and returns the protocol, the status and the body.
 func h2Call(t *testing.T, client *http.Client, method, url, body string) (int, int, string) {
@@ -274,6 +279,7 @@ func h2Call(t *testing.T, client *http.Client, method, url, body string) (int, i
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	data, err := io.ReadAll(resp.Body)
@@ -326,6 +332,7 @@ func TestRunServesTheAPIAndTheStreamOverH2(t *testing.T) {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)

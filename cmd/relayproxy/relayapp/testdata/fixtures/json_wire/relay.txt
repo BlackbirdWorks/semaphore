@@ -4,7 +4,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\",\"team\":\"t\",\"beta\":\"true
 status: 200
 Content-Type: application/json
 Etag: "838-1a786a0b5c8c936d2cd98b515691e7ecc80a39b3"
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"flags":[{"key":"bool-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"semaphore_defaultRule":true,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","value":true,"reason":"SPLIT","variant":"on"},{"key":"scheduled-flag","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"base"}},{"key":"str-flag","value":"café 😀","reason":"SPLIT","variant":"uni"}]}
 
@@ -13,10 +13,10 @@ POST /ofrep/v1/evaluate/flags
 body sent: "{\"context\":{\"key\":\"a&b<c>\"}}"
 status: 200
 Content-Type: application/json
-Etag: "1018-41965552d1233d79038450f75b275cafbf609d55"
-Cache-Control: 
+Etag: "974-8f5179a6accfbcc1f148dd80293d494f5bcfb99f"
+Cache-Control: private, no-store
 
-{"flags":[{"key":"bool-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"semaphore_defaultRule":true,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"scheduled-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"str-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team"}]}
+{"flags":[{"key":"bool-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"semaphore_defaultRule":true,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"scheduled-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"str-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"}]}
 
 ==== ofrep_bulk_not_modified
 POST /ofrep/v1/evaluate/flags
@@ -24,7 +24,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\",\"team\":\"t\",\"beta\":\"true
 status: 304
 Content-Type: 
 Etag: "838-1a786a0b5c8c936d2cd98b515691e7ecc80a39b3"
-Cache-Control: 
+Cache-Control: private, no-store
 
 
 ==== ofrep_bulk_bad_body
@@ -33,9 +33,9 @@ body sent: "{"
 status: 400
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
-{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request, err=jsontext: unexpected EOF after offset 1","reason":"ERROR"}
+{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request","reason":"ERROR"}
 
 ==== ofrep_missing_flag
 POST /ofrep/v1/evaluate/flags/nope
@@ -43,7 +43,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\",\"team\":\"t\",\"beta\":\"true
 status: 404
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"errorCode":"FLAG_NOT_FOUND","errorDetails":"Error while evaluating the flag: nope","key":"nope"}
 
@@ -53,7 +53,7 @@ body sent: "{}"
 status: 400
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"errorCode":"INVALID_CONTEXT","errorDetails":"Semaphore requires an evaluation context in the request.","reason":"ERROR","key":"bool-flag"}
 
@@ -63,7 +63,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\",\"team\":\"t\",\"beta\":\"true
 status: 401
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"message":"Unauthorized"}
 
@@ -73,9 +73,9 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\",\"team\":\"t\",\"beta\":\"tru
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
-{"flags":{"bool-flag":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"empty-lists-flag":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":false,"errorCode":"","reason":"STATIC"},"obj-flag":{"value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"progressive-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"SPLIT"},"scheduled-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"DEFAULT"},"str-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team","reason":"ERROR"}},"valid":false}
+{"flags":{"bool-flag":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"empty-lists-flag":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":false,"errorCode":"","reason":"STATIC"},"obj-flag":{"value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"progressive-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"SPLIT"},"scheduled-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"DEFAULT"},"str-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","reason":"ERROR"}},"valid":false}
 
 ==== flag_change
 GET /v1/flag/change
@@ -83,7 +83,7 @@ body sent: ""
 status: 200
 Content-Type: application/json
 Etag: "211-bd4e581c75ac104ecb283ab944c2dc653a60e9c6"
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"flags":{"bool-flag":2711649768,"disabled-flag":2950051176,"empty-lists-flag":2971310039,"obj-flag":2117134766,"progressive-flag":856213401,"scheduled-flag":1760861711,"str-flag":1051525155},"hash":1664683278}
 
@@ -93,7 +93,7 @@ body sent: ""
 status: 304
 Content-Type: 
 Etag: "211-bd4e581c75ac104ecb283ab944c2dc653a60e9c6"
-Cache-Control: 
+Cache-Control: private, no-store
 
 
 ==== flag_configuration_all
@@ -101,8 +101,8 @@ POST /v1/flag/configuration
 body sent: "{}"
 status: 200
 Content-Type: application/json
-Etag: "cfg-30d868d524d186d5"
-Cache-Control: 
+Etag: "cfg-36e83c50bdb2a314"
+Cache-Control: private, no-store
 
 {"flags":{"bool-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"rule\u003c1\u003e\u0026","query":"key eq \"a\u0026b\u003cc\u003e\"","variation":"on"}],"defaultRule":{"variation":"off"},"trackEvents":true,"metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"disabled-flag":{"variations":{"v":1},"defaultRule":{"variation":"v"},"trackEvents":true,"disable":true},"empty-lists-flag":{"variations":{"v":1,"w":2},"targeting":[],"defaultRule":{"variation":"v"},"trackEvents":false,"disable":false,"version":"","metadata":{}},"obj-flag":{"variations":{"a":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"b":{"arr":[1,2.5,"three",true,null]},"c":{"plain":"x"}},"defaultRule":{"variation":"a"},"trackEvents":true},"progressive-flag":{"variations":{"off":false,"on":true},"defaultRule":{"name":"ramp","progressiveRollout":{"initial":{"variation":"off","percentage":0,"date":<time>},"end":{"variation":"on","percentage":100,"date":<time>}}},"trackEvents":true},"scheduled-flag":{"variations":{"off":false,"on":true},"defaultRule":{"variation":"off"},"scheduledRollout":[{"targeting":[{"name":"base","query":"beta eq \"true\"","percentage":{"off":0,"on":100},"disable":false}],"date":<time>},{"defaultRule":{"variation":"on"},"date":<time>}],"trackEvents":true},"str-flag":{"variations":{"html":"\u003ca href=\"x\"\u003e\u0026\u003c/a\u003e","uni":"café 😀"},"bucketingKey":"team","defaultRule":{"percentage":{"html":40,"uni":60}},"trackEvents":true}}}
 
@@ -111,8 +111,8 @@ POST /v1/flag/configuration
 body sent: "{\"flags\":[\"bool-flag\",\"nope\",\"obj-flag\"]}"
 status: 200
 Content-Type: application/json
-Etag: "cfg-7548a2f4382ac31f"
-Cache-Control: 
+Etag: "cfg-f600fe664a82f55a"
+Cache-Control: private, no-store
 
 {"flags":{"bool-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"rule\u003c1\u003e\u0026","query":"key eq \"a\u0026b\u003cc\u003e\"","variation":"on"}],"defaultRule":{"variation":"off"},"trackEvents":true,"metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"obj-flag":{"variations":{"a":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"b":{"arr":[1,2.5,"three",true,null]},"c":{"plain":"x"}},"defaultRule":{"variation":"a"},"trackEvents":true}}}
 
@@ -122,9 +122,9 @@ body sent: "{\"flags\":3}"
 status: 400
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
-{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go []string within \"/flags\""}
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request"}
 
 ==== collector_ok
 POST /v1/data/collector
@@ -132,7 +132,7 @@ body sent: "{\"meta\":{\"app\":\"x\"},\"events\":[{\"kind\":\"feature\",\"contex
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"ingestedContentCount":0}
 
@@ -142,7 +142,7 @@ body sent: "{\"events\":[{\"kind\":\"feature\",\"creationDate\":\"x\"}]}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"ingestedContentCount":0}
 
@@ -152,7 +152,7 @@ body sent: "{\"Meta\":{\"app\":\"x\"},\"Events\":[{\"Kind\":\"feature\",\"Contex
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"ingestedContentCount":0}
 
@@ -162,7 +162,7 @@ body sent: "{\"meta\":{\"app\":\"x\"},\"meta\":{\"app\":\"y\"},\"events\":[]}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"ingestedContentCount":0}
 
@@ -172,7 +172,7 @@ body sent: "{\"meta\":{\"app\":\"x\xff\"},\"events\":[]}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"ingestedContentCount":0}
 
@@ -182,7 +182,7 @@ body sent: "{\"meta\":{\"app\":\"x\"},\"events\":[],\"extra\":1}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"ingestedContentCount":0}
 
@@ -192,7 +192,7 @@ body sent: "{\"meta\":null,\"events\":null}"
 status: 400
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"message":"collectEvalData: invalid input data"}
 
@@ -202,7 +202,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":{\"d\":[]}}
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"cacheable":true}
 
@@ -212,9 +212,9 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\",\"team\":\"<t>\"},\"defaultVa
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
-{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team","value":"x","cacheable":false}
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","value":"x","cacheable":false}
 
 ==== feature_eval_wrong_case
 POST /v1/feature/obj-flag/eval
@@ -222,7 +222,7 @@ body sent: "{\"EvaluationContext\":{\"Key\":\"u1\"},\"DefaultValue\":1}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"cacheable":true}
 
@@ -232,7 +232,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":1}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":1,"cacheable":false}
 
@@ -242,7 +242,7 @@ body sent: "[1"
 status: 400
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"message":"Bad Request"}
 
@@ -262,7 +262,7 @@ body sent: ""
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"flags":[]}
 
@@ -272,7 +272,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":1},\"defaultRule\":{\"variation\":\"v\
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -282,19 +282,19 @@ body sent: "{\"f\":{\"variations\":{\"v\":1},\"defaultRule\":{\"variation\":\"x\
 status: 422
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[{"flag":"f","message":"validating the flag: invalid variation: x does not exist"}],"valid":false}
 
 ==== validate_wrong_case
 POST /admin/v1/flags/validate
 body sent: "{\"f\":{\"Variations\":{\"v\":1},\"DefaultRule\":{\"Variation\":\"v\"}}}"
-status: 200
+status: 422
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
-{"version":"","errors":[],"valid":true}
+{"version":"","errors":[{"flag":"f","message":"the relay refuses the file: flagspec: invalid document: f.variations: is required; f.defaultRule: is required"}],"valid":false}
 
 ==== validate_duplicate_keys
 POST /admin/v1/flags/validate
@@ -302,7 +302,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":1},\"variations\":{\"w\":2},\"defaultR
 status: 422
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[{"flag":"f","message":"duplicate name in field f.variations (repeated at byte offset 27)"}],"valid":false}
 
@@ -312,7 +312,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":1},\"defaultRule\":{\"variation\":\"v\
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -322,7 +322,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":\"a\xff\"},\"defaultRule\":{\"variatio
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -332,7 +332,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":12345678901234567890,\"w\":1e400},\"de
 status: 400
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"message":"could not parse file (json): decoding the flags: json: cannot unmarshal JSON number 1e400 into Go float64 within \"/f/variations/w\": value out of range"}
 
@@ -351,7 +351,7 @@ body sent: ""
 status: 404
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"message":"Not Found"}
 

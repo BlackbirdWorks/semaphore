@@ -2,7 +2,7 @@ package bootstrap_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -46,7 +46,7 @@ func TestCanaryNeverLeaks(t *testing.T) {
 	asYAML, err := yaml.Marshal(cfg)
 	require.NoError(t, err)
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	var logs bytes.Buffer
@@ -288,7 +288,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 	asYAML, err := yaml.Marshal(cfg)
 	require.NoError(t, err)
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	var logs bytes.Buffer

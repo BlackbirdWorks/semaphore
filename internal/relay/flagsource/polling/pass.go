@@ -51,12 +51,6 @@ type unit struct {
 	rank int
 }
 
-func (u *unit) failf(format string, args ...any) {
-	if u.problem == nil {
-		u.problem = problemf(flagsource.ReasonUnresolved, format, args...)
-	}
-}
-
 // passResult is what a pass found: the events, ending with the event of the end of the pass, and what did not work in
 // a way that a retry may fix (the places that could not be listed, the connections that could not be read).
 type passResult struct {
@@ -75,6 +69,24 @@ type offer struct {
 	rank  int
 }
 
+// discovery is what the listings of a pass found: the flag set files to read, the keys that are none, and the places
+// that could not be listed.
+type discovery struct {
+	wants []want
+	// listed are the flag set files that the listings found and that another source owns; named are the ones that a
+	// source names (it is not listed) and that another source owns. This lane reads none of them.
+	listed     []flagsource.Ref
+	named      []flagsource.Ref
+	ignored    []string
+	incomplete []flagsource.Incomplete
+}
+
+func (u *unit) failf(format string, args ...any) {
+	if u.problem == nil {
+		u.problem = problemf(flagsource.ReasonUnresolved, format, args...)
+	}
+}
+
 // compute runs one pass. A place that cannot be listed does not fail the pass: it is named in its end event and the
 // other places go on. It changes nothing that the status shows; what it reads stays in the caches for the next pass.
 func (s *lane) compute(ctx context.Context) (*passResult, error) {
@@ -90,6 +102,12 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 		refused: map[string]struct{}{}, named: map[string]struct{}{}, alive: map[string]struct{}{},
 		dead: map[string]struct{}{},
 	}
+
+	from := s.beginRound(all, sources)
+
+	s.seed(lists)
+
+	defer s.carry(ctx, lists, from)
 
 	found, err := s.discover(ctx, sources, all, lists)
 	if err != nil {
@@ -135,7 +153,7 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	offers := offersOf(units, fileEntries)
 
-	s.keep(setEntries, fileEntries)
+	s.keep(setEntries, fileEntries, s.refusals.Load() != from.refused)
 
 	// what the lane lists is present, whether it reads the file or another lane does (see [merged])
 	present := presentOf(units, found.listed)
@@ -454,18 +472,6 @@ func (s *lane) discover(ctx context.Context, sources, all []SourceSpec, lists *l
 	return found, nil
 }
 
-// discovery is what the listings of a pass found: the flag set files to read, the keys that are none, and the places
-// that could not be listed.
-type discovery struct {
-	wants []want
-	// listed are the flag set files that the listings found and that another source owns; named are the ones that a
-	// source names (it is not listed) and that another source owns. This lane reads none of them.
-	listed     []flagsource.Ref
-	named      []flagsource.Ref
-	ignored    []string
-	incomplete []flagsource.Incomplete
-}
-
 // pickSetFiles turns the keys of a listing of a source into the flag set files to read, and the keys that are none.
 func (s *lane) pickSetFiles(
 	src SourceSpec, sources []SourceSpec, entries []objectstore.ListEntry,
@@ -524,7 +530,14 @@ func (s *lane) defaultWant() ([]want, error) {
 		return nil, nil
 	}
 
-	doc := map[string]any{"name": def.Name, "apiKeys": def.APIKeys, "flags": def.Flags, "segments": def.Segments}
+	// the members are in the order of the keys of the sorted map that this document replaced: the bytes (and the
+	// marker of the document) stay as they were
+	doc := struct {
+		APIKeys  any `json:"apiKeys"`
+		Flags    any `json:"flags"`
+		Name     any `json:"name"`
+		Segments any `json:"segments"`
+	}{APIKeys: def.APIKeys, Flags: def.Flags, Name: def.Name, Segments: def.Segments}
 
 	// JSON is YAML, and a string in it is always quoted: a YAML encoder writes a string that starts with a tab or a blank
 	// line as a block scalar that the reader refuses or changes
@@ -995,8 +1008,9 @@ func refsOf(wants []want) []flagsource.Ref {
 	return out
 }
 
-// keep makes the cache of the lane what this pass used, and the floors the dates of the bytes that it applied.
-func (s *lane) keep(setEntries, fileEntries map[string]*entry) {
+// keep makes the cache of the lane what this pass used, and the floors the dates of the bytes that it applied. A pass
+// that the limit cut (cut) also keeps what the lane held that the pass did not use.
+func (s *lane) keep(setEntries, fileEntries map[string]*entry, cut bool) {
 	next := map[string]*entry{}
 	floors := map[string]time.Time{}
 
@@ -1017,9 +1031,30 @@ func (s *lane) keep(setEntries, fileEntries map[string]*entry) {
 		}
 	}
 
+	if cut {
+		s.holdUnused(next, floors)
+	}
+
 	s.cache, s.floors = next, floors
 
 	s.forgetLate()
+}
+
+// holdUnused keeps what the lane held that a pass that the limit cut did not use: it may not have asked for every file,
+// or its read was refused. It stays until a pass that was not cut. Every use of an entry checks it against the listing,
+// so a held entry that is out of date is read again, not served.
+func (s *lane) holdUnused(next map[string]*entry, floors map[string]time.Time) {
+	for key, ent := range s.cache {
+		if _, kept := next[key]; kept {
+			continue
+		}
+
+		next[key] = ent
+
+		if floor, known := s.floors[key]; known {
+			floors[key] = floor
+		}
+	}
 }
 
 // noteTouched remembers the connections of the objects that the pass asks for (see [lane.reads]): what the last pass

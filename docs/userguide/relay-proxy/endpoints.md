@@ -38,11 +38,98 @@ server:
   inProcessEvaluation: true
 ```
 
+`inProcessEvaluation` is a boolean, or an object that also sets the bounds of the segments that the answer writes into the
+rules (see [in-process providers](#in-process-providers)):
+
+```yaml
+server:
+  inProcessEvaluation:
+    enabled: true
+    maxInlinedSegmentSize: {ids: 2000, bytes: 128KiB}   # per segment; defaults 1000 ids, 64KiB; at most 10000 ids, 1MiB
+    maxInlinedFlagBytes: 512KiB                         # per flag; default 256KiB; at most 4MiB
+    maxInlinedFlagSetBytes: 16MiB                       # per flag set; default 8MiB; at most 64MiB
+```
+
+### In-process providers
+
+An in-process provider evaluates the flags itself, with the evaluator of GO Feature Flag.
+
+| Feature | Works in-process | Reason or note |
+|---|---|---|
+| Boolean, string, number and object flags | yes | Served unchanged |
+| Targeting by query | yes | Served unchanged |
+| Default rule after targeting rules | yes | Same value; reason is `DEFAULT` in-process and `TARGETING_MATCH` on the relay |
+| Percentage, progressive and scheduled rollouts | yes | Same percentage buckets on 32-bit and 64-bit clients |
+| Experimentation windows | yes | Running, ended and pending windows match the relay |
+| Integers in the 32-bit range (`-2147483648` to `2147483647`), floats with a fraction, and numbers in object or array variations | yes | On a 32-bit client build, comparing a rule literal against a wide context attribute (such as `n gt 2147483647` with `n = 2147483648`) can still miss |
+| Integers outside the 32-bit range (variation value or rule literal) | no | `DISABLED`; `metadata.semaphore_in_process_refused` starts with `the flag holds an integer outside the 32-bit range (-2147483648 to 2147483647), which an in-process client built for 32 bits reads wrongly; evaluate it on the relay; the number is in: ...` |
+| Static and `snapshot` segments within bounds, on a keyed flag set | yes | Members are written into rules as `(attr in [...])`; snapshots follow refreshes |
+| Static or `snapshot` segments above a bound, or with ineligible members or rules | no | `DISABLED`; metadata starts with `the flag uses segments that an in-process provider cannot evaluate and that cannot be written into its rules: ...; evaluate it on the relay` |
+| Unserved `snapshot` segment (not loaded yet or ineligible) | no | `DISABLED`; metadata is the inline refusal above (when not loaded yet) or `the flag uses a snapshot segment, which an in-process provider cannot evaluate; evaluate it on the relay` |
+| `lookup` segments | no | `DISABLED`; metadata is `the flag uses a lookup segment, which needs remote evaluation (an in-process provider cannot ask the store); evaluate it on the relay` |
+| Unresolved segments | no | `DISABLED`; metadata is `the flag uses segments, which an in-process provider cannot evaluate; evaluate it on the relay` |
+| Segments in a public flag set (no API keys) | no | `DISABLED`; metadata is `the flag uses segments and is in a public flag set (a flag set without an API key): the segment members are never written into its rules; evaluate it on the relay` |
+| Segment named only in a disabled rule | same as an active rule | A scheduled step can enable the rule later |
+
+- **Segment inlining:** static and `snapshot` segments are rewritten into the rules sent to in-process providers.
+  - Each `segment("name")` term becomes a list check on the same attribute, such as `targetingKey in ["alice","bob"]`.
+  - Scheduled steps are rewritten too, so the provider needs no store and no `segment` function.
+  - Inlined flags keep `segments` and `requiresServerEvaluation: false`; their tag follows the members.
+  - **Privacy:** every holder of the flag set's API key receives the members of every inlined static or snapshot segment.
+  - Public flag sets (no API keys) never get members inlined, and `lookup` segments are never sent.
+  - Leave `server.inProcessEvaluation` off if segment members must not leave the relay.
+- **Snapshot segments:** a snapshot is written with the members the relay holds now.
+  - A refresh with new members rebuilds the flag sets, updates the ETag, and sends a WebSocket change notice.
+  - A refresh with the same members changes nothing.
+  - Before the first pull, the flag is refused rather than served with an empty segment.
+  - After a pull, a failing store keeps the held members in place, matching the relay.
+  - On start, `/readyz` waits for needed snapshot pulls up to `startTimeout`, even with `segments.waitForStores: false`.
+  - That wait skips stores that failed their first dial and flags refused for another reason (public set, lookup segment).
+  - Connections with `startup: wait` fail the start at `startTimeout`; `startup: skip` (the default) does not hold the relay.
+  - A flag set loaded after the relay is ready does not make `/readyz` unready again.
+  - A snapshot is not inlined when `onError` is not `notMember`, `segments.resolver.default.normalize` is `trimLower`, or a member exceeds `segments.resolver.maxIdBytes`.
+- **Inlining bounds:** members are written only within the configured limits.
+  - `maxInlinedSegmentSize`: defaults `1000` ids and `64KiB` of ids per segment.
+  - `maxInlinedFlagBytes`: default `256KiB` written into the rules of one flag.
+  - `maxInlinedFlagSetBytes`: default `8MiB` written across one flag set; later flags in key order are refused.
+- **Ineligible members and rules:** a flag is refused instead of inlined when any check fails.
+  - A member contains a quote, backslash, control character, or invalid UTF-8.
+  - A member is spelled as a number (`42`, `42.5`, `1e3`), because the relay and query language read numbers differently.
+  - A segment test targets a nested attribute (such as `user.id`), because the query language reads maps only.
+  - The rule uses JSON Logic, or the rewritten rule exceeds query-language limits.
+  - The refusal reason says why and never names a member.
+- **32-bit number boundary:** the route refuses integers outside `-2147483648` to `2147483647`.
+  - Why: 32-bit in-process builds (including the WebAssembly module) wrap integer variations (`2147483648` becomes `-2147483648`) and can miss comparisons.
+  - Even for a 32-bit literal, a 32-bit build can miss a comparison against a wide context attribute (for example `n gt 2147483647` with `n = 2147483648`).
+  - Because the route cannot tell the client's width, it refuses affected flags for every in-process client.
+  - The check runs at load time over variations, rules, the default rule, and scheduled steps (`gt`, `ge`, `lt`, `le`, `eq`, `ne`, `in`).
+  - It names where the number sits (for example `variation "big"`, `rule 0`, or `the default rule`), never the number itself.
+  - Digits in attribute names (`sku-3000000000`) and version literals (`1.2.3000000000`) are ignored.
+  - Fractional floats are served; whole-number floats (`1.5e10`, `15000000000.0`, `1e10`) count as integers because the wire form cannot tell them apart.
+  - Numbers inside object or array variations are served because every client reads them as floats.
+- **Refused flag shape and updates:** refusals apply per flag and leave other flags usable.
+  - Refused flags are served with `disable: true`, no rules, and `metadata.semaphore_in_process_refused` set to the reason.
+  - They keep `segments` and `requiresServerEvaluation` (`true` for uninlined dynamic segments, unresolved segments, or public sets).
+  - The application receives its code default with the reason `DISABLED`.
+  - The relay logs one warning per applied load with the count of refused flags in the reloaded flag sets.
+  - With `server.inProcessEvaluation` on, WebSocket change notices carry the same inlined or refused form on both sides of an update.
+  - A flag that gains or loses a segment rule is reported as an update.
+  - OFREP and the other remote evaluation endpoints are unaffected; evaluate refused flags there.
+
 An evaluation body is at most 64 KiB by default (`server.evaluation.maxBodySize`). A larger body gets `413` on the relay proxy API and `400` on OFREP.
 
 A web page of any origin can call the main listener (no cookies are granted). A script can read `ETag` (send it back
 in `If-None-Match` to get a `304` from a bulk evaluation) and `Retry-After` (on a stream the replica refuses with `503`)
 besides the headers every browser can read.
+
+## Event collector
+
+`POST /v1/data/collector` takes the events that a client or an SDK sends. The relay keeps an evaluation event only when
+its flag is one of the flags of the flag set of the caller (the flag set of its API key, or the public flag set when it
+sends none). It drops the other evaluation events, counts them in `semaphore_events_dropped_total{reason="not_public"}`,
+and does not count them in `ingestedContentCount` of the answer. The answer is the same whether the flag exists in
+another flag set or not. A tracking event has no flag key and is kept. The limits `server.collector.maxBodySize` and
+`server.collector.maxEvents` apply, see [bootstrap settings](bootstrap-config.md).
 
 ## Change streams
 
@@ -80,6 +167,68 @@ them and the relay starts nothing for it (no worker, no metric series). `websock
 answers would point clients at a stream that is not served: the relay refuses to start. With both off, `maxConnections`,
 `reconnectMin` and `reconnectMax` have no effect, and the start log says so. Restart the relay to change a switch.
 
+### Limits for each caller
+
+One caller cannot take every stream. `server.streams.maxConnectionsPerKey` limits the streams of one API key
+(default: half of `maxConnections`, at least 1; none when `maxConnections` is `0`).
+`server.streams.maxAnonymousConnections` limits all callers without a key together (default: a quarter, at least 1; none
+when `maxConnections` is `0`). `0` turns a limit off. With `maxConnections: 10000` the defaults are 5,000
+for each key and 2,500 without a key.
+
+```yaml
+version: 2
+connections:
+  control: {type: file, path: /srv/control}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
+server:
+  streams:
+    maxConnections: 10000
+    maxConnectionsPerKey: 8000
+    maxAnonymousConnections: 500
+    allowedOrigins:
+      - https://app.example.com
+```
+
+A caller over its limit gets `503` with `Retry-After`, as for the cap. The body says `Too many open streams for this
+caller, retry later`. The refusal adds to `semaphore_streams_refused_total` with the reason `key_cap` or
+`anonymous_cap`, and the log line carries `capPerKey` and `capAnonymous`. A relay without API keys has only the cap.
+
+Raise the limit when one key serves a large fleet, or when a public flag set has many clients that send no key. Each of
+them holds one stream.
+
+### WebSocket guards
+
+- A browser may open the WebSocket stream only from the origin of the relay. List other origins in
+  `server.streams.allowedOrigins` (`scheme://host[:port]`). A request with no `Origin` header, such as a server or a
+  mobile app, is not affected. A web app on another origin gets a refusal until you add its origin.
+- The relay knows its own scheme only for a connection that is TLS. Then the origin must be `https`.
+  - When the relay receives plain HTTP, also behind a TLS-terminating proxy, it accepts both `http` and `https`
+    origins with its own host.
+- A client may send a data message of at most 512 bytes. A larger one closes the connection with code `1009`.
+- The change message carries the flag definitions only with `server.inProcessEvaluation: true`. Without it the message
+  names the flags: `{"deleted":{"a":{}},"added":{},"updated":{"b":{}}}`. A client that needs the definitions must refetch
+  them. The SSE stream says only `refetchEvaluation`.
+
+### Server timeouts
+
+The listeners use fixed timeouts, not settings: 10 seconds to read the request headers, 120 seconds idle between two
+requests on one connection, and (API listener only) 60 seconds to write an answer that is not a change stream. The ops
+listener has no write timeout, so a long answer such as a profile can finish. The idle time is above the
+60 seconds that most load balancers keep a connection, so a client that polls does not reconnect for each request.
+
+## Cache headers
+
+Every answer of the main listener but the health and probe endpoints (`/health`, `/livez`, `/readyz`, `/startupz`)
+carries `Vary: Authorization, X-API-Key, Origin`. The health and probe answers do not list `Authorization` or
+`X-API-Key` in `Vary`, and they send `Cache-Control: no-store`, whatever the request holds.
+The rest of this section is about the other answers. An answer to a request with a
+credential, or any answer when the relay requires keys, also carries `Cache-Control: private, no-store`. A relay without
+keys, asked without a credential, gives a public answer and sends no `Cache-Control`. A change stream keeps
+`Cache-Control: no-cache`. The admin API and the manifest on the ops listener always send `private, no-store`. `ETag`
+and `If-None-Match` work as before.
+
 ## Ops listener
 
 | Method and path | Use | Auth |
@@ -97,6 +246,10 @@ answers would point clients at a stream that is not served: the relay refuses to
 | `GET /health`, `/livez`, `/readyz`, `/startupz` | The same probes as on the main listener | None |
 
 Keep the ops listener on a private address: `/info` and `/metrics` need no key. See [security](security.md).
+
+In `/info`, `config.flagSources` shows `passes` (looks started) and `passesSeen` (looks the relay finished handling; when
+equal, none is still being handled), and for a running pass `runningSince` and `attempts`. A `kubernetesConfigMap`
+connection with a watch shows `staleReads`: reads refused because they answered an older `resourceVersion`.
 
 The ops listener sends no CORS headers: a web page on another origin can not read its answers, so a page on any website
 can not read `/metrics`, `/info` or the profiler of a relay that the visitor's browser can reach. Call it from `curl`,
@@ -116,7 +269,7 @@ curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" -H 'Content-Type: applicati
 ## Limits
 
 - Without an `ops` listener, ops paths on the main port answer `404`.
-- An admin key does not evaluate flags (it answers `403`), and an API key never opens an admin path.
+- An admin key does not evaluate flags (it answers `401`, as an unknown key does), and an API key never opens an admin path.
 - A flag set key opens one flag set only.
 - Bodies over the limits of `server.validateFlags` and `server.collector` get `413`.
 

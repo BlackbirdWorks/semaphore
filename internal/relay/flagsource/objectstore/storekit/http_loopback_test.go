@@ -59,6 +59,7 @@ func TestLoopbackOnly_dialer(t *testing.T) {
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	dialer := &net.Dialer{Control: storekit.LoopbackOnly}
@@ -75,6 +76,7 @@ func TestLoopbackOnly_dialer(t *testing.T) {
 		cancel()
 
 		if conn != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 

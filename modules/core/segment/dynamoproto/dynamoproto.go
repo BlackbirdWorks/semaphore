@@ -117,6 +117,37 @@ var (
 	ErrBadMeta = errors.New("dynamoproto: the segment metadata is malformed")
 )
 
+// Raw is the attributes of an item as text, by kind: the strings, and the numbers in the form DynamoDB gives them.
+type Raw struct {
+	// S holds the string attributes.
+	S map[string]string
+	// N holds the number attributes.
+	N map[string]string
+}
+
+// Meta is what the writer recorded in the metadata item of a segment.
+type Meta struct {
+	// UpdatedAt is the time of the last change, UTC; zero when the item has none.
+	UpdatedAt time.Time
+	// Mode is "snapshot", "lookup" or empty.
+	Mode string
+	// Layout is "keys", "set" or empty.
+	Layout string
+	// Pending is the mark of an unannounced change, empty for none.
+	Pending string
+	// Epoch is the identity of the item (see [AttrEpoch]); empty for an item that has none, or one of the wrong kind.
+	Epoch string
+	// Ignored are the informational attributes (mode, layout, pending) that have the wrong kind and were read as
+	// absent; empty for an item that is well formed.
+	Ignored []string
+	// Version grows by one for each change; 0 for an item that has none.
+	Version int64
+	// Members is the number of members; it counts only when HasMembers is true.
+	Members int64
+	// HasMembers says that the item has a count.
+	HasMembers bool
+}
+
 // CheckID reports why id cannot be the id of a member: it is empty, it is not UTF-8, or it is longer than
 // [MaxIDBytes]. Such an id is not a member of any segment.
 func CheckID(id string) error {
@@ -196,37 +227,6 @@ func SetItemBytes(name string, ids []string) int {
 	}
 
 	return size
-}
-
-// Raw is the attributes of an item as text, by kind: the strings, and the numbers in the form DynamoDB gives them.
-type Raw struct {
-	// S holds the string attributes.
-	S map[string]string
-	// N holds the number attributes.
-	N map[string]string
-}
-
-// Meta is what the writer recorded in the metadata item of a segment.
-type Meta struct {
-	// UpdatedAt is the time of the last change, UTC; zero when the item has none.
-	UpdatedAt time.Time
-	// Mode is "snapshot", "lookup" or empty.
-	Mode string
-	// Layout is "keys", "set" or empty.
-	Layout string
-	// Pending is the mark of an unannounced change, empty for none.
-	Pending string
-	// Epoch is the identity of the item (see [AttrEpoch]); empty for an item that has none, or one of the wrong kind.
-	Epoch string
-	// Ignored are the informational attributes (mode, layout, pending) that have the wrong kind and were read as
-	// absent; empty for an item that is well formed.
-	Ignored []string
-	// Version grows by one for each change; 0 for an item that has none.
-	Version int64
-	// Members is the number of members; it counts only when HasMembers is true.
-	Members int64
-	// HasMembers says that the item has a count.
-	HasMembers bool
 }
 
 // HasVersion reports whether the writer announced a change: a hand-made item holds neither version nor time.

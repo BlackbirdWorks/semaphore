@@ -26,6 +26,28 @@ const (
 	escapedLateQuery = `{"\u0069nSegment": [{"var": "targetingKey"}, "late"]}`
 )
 
+// staleProvider answers from a memory set and reports whether its data is older than it should be.
+type staleProvider struct {
+	segment.NoCapabilities
+
+	inner segment.Provider
+	stale bool
+}
+
+// panicsOnStale answers and then panics when it is asked whether it is stale.
+type panicsOnStale struct {
+	segment.NoCapabilities
+
+	inner segment.Provider
+}
+
+// recordsCalls is a provider that records the segments that it is asked and answers NotMember.
+type recordsCalls struct {
+	segment.NoCapabilities
+
+	got *[]string
+}
+
 // A validated flag evaluates the segment queries of its rules and of its scheduled steps, whatever the format of the
 // query and the way it is written: the step is only due from its date.
 func TestInternalFlag_Value_SegmentQueriesOfAValidatedFlag(t *testing.T) {
@@ -158,14 +180,6 @@ func TestSegmentStateConstantsAgreeWithTheParser(t *testing.T) {
 	assert.Equal(t, uint8(segment.Member), uint8(parser.SegmentMember))
 }
 
-// staleProvider answers from a memory set and reports whether its data is older than it should be.
-type staleProvider struct {
-	segment.NoCapabilities
-
-	inner segment.Provider
-	stale bool
-}
-
 func (p staleProvider) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	err := p.inner.Contains(ctx, lookups)
 	if err != nil {
@@ -221,13 +235,6 @@ func TestSegmentStatusStale(t *testing.T) {
 	}
 }
 
-// panicsOnStale answers and then panics when it is asked whether it is stale.
-type panicsOnStale struct {
-	segment.NoCapabilities
-
-	inner segment.Provider
-}
-
 func (p panicsOnStale) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	err := p.inner.Contains(ctx, lookups)
 	if err != nil {
@@ -280,13 +287,6 @@ func (p staleProvider) Capabilities() segment.Capabilities {
 // Capabilities states the behaviour of the fake.
 func (p panicsOnStale) Capabilities() segment.Capabilities {
 	return segment.Capabilities{Stale: p}
-}
-
-// recordsCalls is a provider that records the segments that it is asked and answers NotMember.
-type recordsCalls struct {
-	segment.NoCapabilities
-
-	got *[]string
 }
 
 func (p recordsCalls) Contains(_ context.Context, lookups []segment.Lookup) error {

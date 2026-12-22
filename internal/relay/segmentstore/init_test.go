@@ -25,6 +25,14 @@ type initingProvider struct {
 	calls atomic.Int32
 }
 
+// initHandle binds the provider that checks itself, or the plain one.
+type initHandle struct {
+	inner *fakeHandle
+	prov  *initingProvider
+	// bare binds a store that serves snapshots only: it has no provider of lookups.
+	bare bool
+}
+
 func (p *initingProvider) Capabilities() segment.Capabilities {
 	return segment.Capabilities{Initializer: p}
 }
@@ -33,14 +41,6 @@ func (p *initingProvider) Init(context.Context) error {
 	p.calls.Add(1)
 
 	return p.err
-}
-
-// initHandle binds the provider that checks itself, or the plain one.
-type initHandle struct {
-	inner *fakeHandle
-	prov  *initingProvider
-	// bare binds a store that serves snapshots only: it has no provider of lookups.
-	bare bool
 }
 
 func (h *initHandle) Close() error { return h.inner.Close() }

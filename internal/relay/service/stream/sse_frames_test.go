@@ -85,6 +85,7 @@ func TestSSEBroker_FramesStayWholeWithHeartbeats(t *testing.T) {
 		cancel()
 		wg.Wait()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = svc.Close(context.Background())
 	})
 

@@ -133,9 +133,13 @@ func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier, hostnam
 		return builtNotifier{}, err
 	}
 
-	headers, err := b.headers(id, spec.Headers)
-	if err != nil {
-		return builtNotifier{}, err
+	var headers map[string][]string
+
+	if len(spec.Headers) > 0 {
+		headers, err = b.headers(id, spec.Headers)
+		if err != nil {
+			return builtNotifier{}, err
+		}
 	}
 
 	hook := &webhooknotifier.Notifier{
@@ -167,6 +171,7 @@ func (d NotifierDef) GoString() string { return d.String() }
 
 // Format implements [fmt.Formatter] so that no verb prints the notifier.
 func (d NotifierDef) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte(d.String()))
 }
 

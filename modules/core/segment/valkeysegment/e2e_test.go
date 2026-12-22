@@ -33,6 +33,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -44,11 +45,73 @@ const (
 	e2eTimeout      = 5 * time.Second
 )
 
+const (
+	loadIDSpace = 400 // ids m0..m399, the even ones are members
+	loadTotal   = 12000
+	// loadSlowdown is how many times the slowest call of the steady runs of the same test (no fault, same machine, same
+	// load) a call under a fault may take beyond its timeout: the bound follows the speed of the runner, not a clock.
+	loadSlowdown  = 10
+	loadSteadyTTL = 5 * time.Second
+	loadSlowTTL   = 100 * time.Millisecond
+	loadPauseMS   = "300"
+	loadRecovery  = 200
+)
+
+const (
+	seedChunk    = 10_000
+	userLookup   = "lookup"
+	userSnapshot = "snapshot"
+)
+
 // e2eServer is a real store and the options of a client of it that counts the writes of its connections.
 type e2eServer struct {
 	container *testcontainerredis.RedisContainer
 	writes    *atomic.Int64
 	address   string
+}
+
+// writeGate holds the writes of the connections of a client while it is armed: the command of a call stays in the
+// client until the test opens the gate or the connection closes. It is a gate that the test controls, not a delay.
+type writeGate struct {
+	open    chan struct{}
+	entered chan struct{}
+	mu      sync.Mutex
+}
+
+type gatedConn struct {
+	net.Conn
+
+	gate   *writeGate
+	closed chan struct{}
+	once   sync.Once
+}
+
+// loadProvider builds a provider of one type and mode over a store.
+type loadProvider struct {
+	build func(tb testing.TB, srv *e2eServer, timeout time.Duration) (segment.Provider, func())
+	name  string
+}
+
+// loadStats is what a run of the load saw.
+type loadStats struct {
+	classes map[string]int
+	latency []time.Duration
+	elapsed time.Duration
+	wrong   int64
+	unknown int64
+	failed  int64
+	maxCall time.Duration
+	allocs  uint64
+	calls   int64
+	lookups int64
+}
+
+// snapEnv is a real store with a provider whose keys are private to one case.
+type snapEnv struct {
+	prov   *valkeysegment.Provider
+	writer valkey.Client
+	prefix string
+	bumps  int
 }
 
 func startServerImage(tb testing.TB, image string) *e2eServer {
@@ -100,7 +163,7 @@ func plainDial(ctx context.Context, addr string, dialer *net.Dialer) (net.Conn, 
 
 // seed returns a client for loading the data of a test, closed at the end of it.
 //
-//nolint:ireturn // the valkey-go client is an interface
+//nolint:ireturn // implements valkey.Client, which valkey.NewClient returns
 func seed(tb testing.TB, opt *valkey.ClientOption) valkey.Client {
 	tb.Helper()
 
@@ -372,6 +435,7 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 
 	if out != nil {
 		buf := make([]byte, 4096)
+		//nolint:errcheck // test checks connection state after peek/read
 		n, _ := out.Read(buf)
 		_, _ = body.Write(buf[:n])
 	}
@@ -519,14 +583,6 @@ func TestE2ECluster(t *testing.T) {
 	}, got)
 }
 
-// writeGate holds the writes of the connections of a client while it is armed: the command of a call stays in the
-// client until the test opens the gate or the connection closes. It is a gate that the test controls, not a delay.
-type writeGate struct {
-	open    chan struct{}
-	entered chan struct{}
-	mu      sync.Mutex
-}
-
 // arm makes the next writes wait, and returns the channel that tells that one is waiting.
 func (g *writeGate) arm() <-chan struct{} {
 	g.mu.Lock()
@@ -553,14 +609,6 @@ func (g *writeGate) state() (chan struct{}, chan struct{}) {
 	defer g.mu.Unlock()
 
 	return g.open, g.entered
-}
-
-type gatedConn struct {
-	net.Conn
-
-	gate   *writeGate
-	closed chan struct{}
-	once   sync.Once
 }
 
 func (c *gatedConn) Write(buf []byte) (int, error) {
@@ -804,26 +852,8 @@ func TestE2EAtomicExistence(t *testing.T) {
 	}
 }
 
-const (
-	loadIDSpace = 400 // ids m0..m399, the even ones are members
-	loadTotal   = 12000
-	// loadSlowdown is how many times the slowest call of the steady runs of the same test (no fault, same machine, same
-	// load) a call under a fault may take beyond its timeout: the bound follows the speed of the runner, not a clock.
-	loadSlowdown  = 10
-	loadSteadyTTL = 5 * time.Second
-	loadSlowTTL   = 100 * time.Millisecond
-	loadPauseMS   = "300"
-	loadRecovery  = 200
-)
-
 // loadSize is the batch size of a call: 1, 10 or 100 ids.
 func loadSize(n int) int { return []int{1, 10, 100}[n%3] }
-
-// loadProvider builds a provider of one type and mode over a store.
-type loadProvider struct {
-	build func(tb testing.TB, srv *e2eServer, timeout time.Duration) (segment.Provider, func())
-	name  string
-}
 
 func loadProviders() []loadProvider {
 	valkeyMode := func(mode valkeysegment.Pipelining) loadProvider {
@@ -911,20 +941,6 @@ func seedLoad(tb testing.TB, client valkey.Client) {
 	}
 }
 
-// loadStats is what a run of the load saw.
-type loadStats struct {
-	classes map[string]int
-	latency []time.Duration
-	elapsed time.Duration
-	wrong   int64
-	unknown int64
-	failed  int64
-	maxCall time.Duration
-	allocs  uint64
-	calls   int64
-	lookups int64
-}
-
 func classOf(err error) string {
 	if vErr, ok := errors.AsType[*valkeysegment.LookupError](err); ok {
 		return vErr.Class.String()
@@ -974,6 +990,7 @@ func runLoad(tb testing.TB, prov segment.Provider, goroutines, total int, atMid 
 
 	runtime.ReadMemStats(&before)
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	started := time.Now()
 
 	for gor := range goroutines {
@@ -993,6 +1010,7 @@ func runLoad(tb testing.TB, prov segment.Provider, goroutines, total int, atMid 
 				size := loadSize(gor + i)
 				calls, ids := loadCalls(gor, i, size)
 
+				//idioms:allow wallclock: measures real wall-clock elapsed duration
 				begin := time.Now()
 				err := prov.Contains(context.Background(), calls)
 				took := time.Since(begin)
@@ -1105,14 +1123,13 @@ func goroutinesBack(t *testing.T, baseline int) {
 	deadline := time.NewTimer(30 * time.Second)
 	defer deadline.Stop()
 
-	// E2e test checks the goroutine count every 100ms until a deadline; it polls no flag source, so pkgs/poller.Run
-	// (jitter, backoff) is not wanted.
-	tick := time.NewTicker(100 * time.Millisecond) //nolint:forbidigo // reason in the comment above
-	defer tick.Stop()
+	// E2e test checks the goroutine count every 100ms until a deadline.
+	ticks, stopTicks := poller.NewTicker(100 * time.Millisecond)
+	defer stopTicks()
 
 	for runtime.NumGoroutine() > baseline {
 		select {
-		case <-tick.C:
+		case <-ticks:
 		case <-deadline.C:
 			const goroutineDumpMode = 2
 
@@ -1245,20 +1262,6 @@ func TestE2ELoad(t *testing.T) {
 	}
 }
 
-const (
-	seedChunk    = 10_000
-	userLookup   = "lookup"
-	userSnapshot = "snapshot"
-)
-
-// snapEnv is a real store with a provider whose keys are private to one case.
-type snapEnv struct {
-	prov   *valkeysegment.Provider
-	writer valkey.Client
-	prefix string
-	bumps  int
-}
-
 func newSnapEnv(tb testing.TB, srv *e2eServer, id int64) *snapEnv {
 	tb.Helper()
 
@@ -1276,6 +1279,7 @@ func newSnapEnv(tb testing.TB, srv *e2eServer, id int64) *snapEnv {
 		ctx, cancel := context.WithTimeout(context.Background(), e2eTimeout)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = prov.Shutdown(ctx)
 	})
 
@@ -1407,6 +1411,7 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 					shutdownCtx, cancel := context.WithTimeout(context.Background(), e2eTimeout)
 					defer cancel()
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = prov.Shutdown(shutdownCtx)
 				})
 

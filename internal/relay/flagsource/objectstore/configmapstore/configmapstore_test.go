@@ -23,6 +23,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
+// TestStore_Get_Content: the value, the ETag, the modification time and what moves them.
+const keyA = "a.yaml"
+
 func TestNewConfigMapStore(t *testing.T) {
 	t.Parallel()
 
@@ -436,9 +439,6 @@ func TestConfigMapStore_Get_Ended(t *testing.T) {
 	}
 }
 
-// TestStore_Get_Content: the value, the ETag, the modification time and what moves them.
-const keyA = "a.yaml"
-
 func TestConfigMapStore_Get_Content(t *testing.T) {
 	t.Parallel()
 
@@ -525,6 +525,7 @@ func TestConfigMapStore_Get_NotAConfigMap(t *testing.T) {
 
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			t.Cleanup(srv.Close)

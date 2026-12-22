@@ -40,6 +40,7 @@ func runLogNotifierTests(t *testing.T, tests []logNotifierCase) {
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			c := &notification.LogNotifier{}
+			//nolint:errcheck // error is intentionally ignored; test asserts resulting state or logs
 			_ = c.Notify(logctx.With(t.Context(), logger), tt.diff)
 
 			entries := logs.All()

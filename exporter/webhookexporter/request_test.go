@@ -107,6 +107,7 @@ func TestExporter_RefusalCarriesTheAnswer(t *testing.T) {
 
 			serverURL := httpsink.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusBadRequest)
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(tcase.reply))
 			}))
 

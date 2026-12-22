@@ -30,6 +30,26 @@ const (
 	defaultIdleStreams = 2000
 )
 
+// trackingFlags are two flags that differ only in trackEvents.
+const trackingFlags = `
+tracked:
+  variations: {a: alpha, b: beta}
+  targeting:
+    - {name: vip, query: 'tier eq "vip"', variation: b}
+  defaultRule: {name: default, variation: a}
+  trackEvents: true
+untracked:
+  variations: {a: alpha, b: beta}
+  targeting:
+    - {name: vip, query: 'tier eq "vip"', variation: b}
+  defaultRule: {name: default, variation: a}
+  trackEvents: false
+`
+
+// discardEvents is the manager of the exporters of the benchmark: it takes the events and keeps nothing, so the cost
+// measured is the one of the evaluation and of the pipeline up to the manager.
+type discardEvents struct{ exporter.NoDrops }
+
 // Many idle streams on one replica: every one of them is served (the cap is just above the count) and the next one is
 // refused. The clients are bare connections that read the first bytes and then
 // sit idle, so that the server is the only one that does work.
@@ -54,6 +74,7 @@ func TestStreams_IdleLoad(t *testing.T) {
 
 	t.Cleanup(func() {
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})
@@ -94,29 +115,12 @@ func TestStreams_IdleLoad(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, refused.Code)
 }
 
-// trackingFlags are two flags that differ only in trackEvents.
-const trackingFlags = `
-tracked:
-  variations: {a: alpha, b: beta}
-  targeting:
-    - {name: vip, query: 'tier eq "vip"', variation: b}
-  defaultRule: {name: default, variation: a}
-  trackEvents: true
-untracked:
-  variations: {a: alpha, b: beta}
-  targeting:
-    - {name: vip, query: 'tier eq "vip"', variation: b}
-  defaultRule: {name: default, variation: a}
-  trackEvents: false
-`
+func (discardEvents) AddEvent(events.Event) {}
 
-// discardEvents is the manager of the exporters of the benchmark: it takes the events and keeps nothing, so the cost
-// measured is the one of the evaluation and of the pipeline up to the manager.
-type discardEvents struct{ exporter.NoDrops }
-
-func (discardEvents) AddEvent(events.Event)      {}
 func (discardEvents) QueueEvents([]events.Event) {}
-func (discardEvents) Start()                     {}
+
+func (discardEvents) Start() {}
+
 func (discardEvents) Stop(context.Context) error { return nil }
 
 // BenchmarkEvaluationTracking measures the evaluation of one flag with its tracking off and on. The criterion of the

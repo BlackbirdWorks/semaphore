@@ -22,6 +22,9 @@ import (
 // rounds is the number of times a flag set whose write may pass is sent in one flush: the first time and one repeat.
 const rounds = 2
 
+// errDialAborted is what the flushes that wait for a dial get when the dial ended without a result (a panic).
+var errDialAborted = errors.New("the dial did not finish")
+
 // clientConn is the client of the engine; every call that goes to the store is counted as one round trip.
 type clientConn struct {
 	Client
@@ -30,6 +33,62 @@ type clientConn struct {
 	trips     *atomic.Int64
 	// sequential is set for a client that sends the transactions of one call one after the other: each is a trip.
 	sequential bool
+}
+
+// Engine executes transactional KV usage flushes with partial-failure memory, bounded retry drops, and delivery
+// markers to resolve lost EXEC answers.
+type Engine struct {
+	client        *clientConn
+	dialing       *dialCall
+	written       map[*exporter.UsageEvent]struct{}
+	slow          map[string]struct{}
+	fails         map[string]failRun
+	openBatch     map[*exporter.UsageEvent]struct{}
+	markers       map[string][]attempt
+	markerRetryAt time.Time
+	errPrefix     string
+	droppedCode   string
+	instance      string
+	dropped       atomic.Int64
+	roundTrips    atomic.Int64
+	remembered    atomic.Int64
+	mu            sync.Mutex
+	closed        bool
+	capped        bool
+	noTx          bool
+	droppedCounts bool
+	markerRefused atomic.Bool
+	announce      atomic.Bool
+	readOnly      atomic.Bool
+	suspect       atomic.Bool // ROLE said replica: the first write decides, see startupRole
+	setRefused    bool
+	getRefused    bool
+	checkRole     bool // a client was just dialled: the first flush on it asks the store for its role
+	overFlushes   int
+	markerSeq     uint64
+}
+
+// dialCall is the one dial in flight: the callers that come meanwhile wait on done.
+type dialCall struct {
+	err  error
+	done chan struct{}
+}
+
+type flushState struct {
+	sent        map[string]struct{}
+	outage      error
+	bySet       map[string][]exporter.ExportableEvent
+	batch       usagefold.Batch
+	lost        lossTally
+	unconfirmed unconfirmedTally
+	stopped     bool
+	trial       bool
+}
+
+type unconfirmedTally struct {
+	sets    int
+	records int
+	counts  int64
 }
 
 func (c *clientConn) Probe(ctx context.Context) error {
@@ -73,39 +132,6 @@ func (c *clientConn) Exec(ctx context.Context, txs [][]Op) []TxResult {
 	}
 
 	return c.Client.Exec(ctx, txs)
-}
-
-// Engine executes transactional KV usage flushes with partial-failure memory, bounded retry drops, and delivery
-// markers to resolve lost EXEC answers.
-type Engine struct {
-	client        *clientConn
-	dialing       *dialCall
-	written       map[*exporter.UsageEvent]struct{}
-	slow          map[string]struct{}
-	fails         map[string]failRun
-	openBatch     map[*exporter.UsageEvent]struct{}
-	markers       map[string][]attempt
-	markerRetryAt time.Time
-	errPrefix     string
-	droppedCode   string
-	instance      string
-	dropped       atomic.Int64
-	roundTrips    atomic.Int64
-	remembered    atomic.Int64
-	mu            sync.Mutex
-	closed        bool
-	capped        bool
-	noTx          bool
-	droppedCounts bool
-	markerRefused atomic.Bool
-	announce      atomic.Bool
-	readOnly      atomic.Bool
-	suspect       atomic.Bool // ROLE said replica: the first write decides, see startupRole
-	setRefused    bool
-	getRefused    bool
-	checkRole     bool // a client was just dialled: the first flush on it asks the store for its role
-	overFlushes   int
-	markerSeq     uint64
 }
 
 // New creates a transactional KV usage flush engine.
@@ -241,15 +267,6 @@ func maxRemembered(cfg *Config) int {
 	return cfg.MaxRemembered
 }
 
-// errDialAborted is what the flushes that wait for a dial get when the dial ended without a result (a panic).
-var errDialAborted = errors.New("the dial did not finish")
-
-// dialCall is the one dial in flight: the callers that come meanwhile wait on done.
-type dialCall struct {
-	err  error
-	done chan struct{}
-}
-
 // open returns the client, made when there is none. The lock is held to read and to set the client, never while the
 // dial runs: a slow server must not hold [Engine.Close]. One dial is in flight at a time: the other flushes wait for
 // its result (or for their context), so no second connection is opened. When Close came during the dial, the client
@@ -359,6 +376,7 @@ func (e *Engine) dialOne(call *dialCall, cfg *Config) (*clientConn, error) {
 	case call.err != nil:
 		return nil, call.err
 	case closed:
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Close()
 
 		return nil, cfg.ErrClosed
@@ -553,11 +571,7 @@ func (e *Engine) sendSet(
 		return false, nil
 	}
 
-	chunks, err := chunksOf(cfg, set, carried, now)
-	if err != nil {
-		return true, err
-	}
-
+	chunks := chunksOf(set, carried)
 	snd := &sender{eng: e, cfg: cfg, client: client, state: state, keys: keys, name: name, now: now}
 
 	return e.transmit(ctx, snd, chunks)
@@ -629,23 +643,6 @@ func refold(
 	}
 
 	return batch.Sets[name], nil
-}
-
-type flushState struct {
-	sent        map[string]struct{}
-	outage      error
-	bySet       map[string][]exporter.ExportableEvent
-	batch       usagefold.Batch
-	lost        lossTally
-	unconfirmed unconfirmedTally
-	stopped     bool
-	trial       bool
-}
-
-type unconfirmedTally struct {
-	sets    int
-	records int
-	counts  int64
 }
 
 func newFlushState(events []exporter.ExportableEvent, batch usagefold.Batch) flushState {

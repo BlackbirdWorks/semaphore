@@ -2,7 +2,7 @@ package kubefake_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -31,6 +31,19 @@ type answer struct {
 	status int
 }
 
+// configMapOf is the document of the answer.
+type configMapOf struct {
+	Data       map[string]string `json:"data"`
+	BinaryData map[string][]byte `json:"binaryData"`
+	Kind       string            `json:"kind"`
+	Metadata   struct {
+		ResourceVersion string `json:"resourceVersion"`
+		UID             string `json:"uid"`
+		Created         string `json:"creationTimestamp"`
+		Name            string `json:"name"`
+	} `json:"metadata"`
+}
+
 func ask(t *testing.T, srv *httptest.Server, method, token string) answer {
 	t.Helper()
 
@@ -52,25 +65,12 @@ func ask(t *testing.T, srv *httptest.Server, method, token string) answer {
 	return answer{status: resp.StatusCode, body: string(body), header: resp.Header}
 }
 
-// configMapOf is the document of the answer.
-type configMapOf struct {
-	Data       map[string]string `json:"data"`
-	BinaryData map[string][]byte `json:"binaryData"`
-	Kind       string            `json:"kind"`
-	Metadata   struct {
-		ResourceVersion string `json:"resourceVersion"`
-		UID             string `json:"uid"`
-		Created         string `json:"creationTimestamp"`
-		Name            string `json:"name"`
-	} `json:"metadata"`
-}
-
 func decode(t *testing.T, got answer) configMapOf {
 	t.Helper()
 
 	var doc configMapOf
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(got.body), &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(got.body), &doc, jsonkit.Lenient()))
 
 	return doc
 }

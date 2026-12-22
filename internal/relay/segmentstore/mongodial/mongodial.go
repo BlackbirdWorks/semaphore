@@ -66,10 +66,45 @@ var (
 	ErrVersionKey = errors.New("mongodb segment store: the version key is not collection/id")
 )
 
+var _ segmentstore.Kind = Kind{}
+
+var (
+	_ segment.SnapshotSource = (*Source)(nil)
+	_ segment.Versioner      = (*Source)(nil)
+)
+
 // Kind is the [segmentstore.Kind] of the connections of type mongodb.
 type Kind struct{}
 
-var _ segmentstore.Kind = Kind{}
+// handle is a driver client shared by every generation.
+type handle struct {
+	client   *mongo.Client
+	database string
+	timeout  time.Duration
+	direct   bool
+}
+
+// segmentOptions is where one segment lives.
+type segmentOptions struct {
+	collection        string
+	versionCollection string
+	versionID         string
+}
+
+// Source is the [segment.SnapshotSource] and the [segment.Versioner] of the segments of a database.
+type Source struct {
+	database *mongo.Database
+	segments map[string]segmentOptions
+	// refused is why a definition was not bound (its key is no collection name); its reads fail with that error.
+	refused map[string]error
+	// skipped is the number of documents without a string _id that the last read of each segment left out: the line of
+	// the log is written when the number changes, not at every read.
+	skipped map[string]int
+	name    string
+	timeout time.Duration
+	mu      sync.Mutex
+	direct  bool
+}
 
 // New returns the Kind of the mongodb connections: the line that registers it in the relay.
 func New() Kind { return Kind{} }
@@ -107,14 +142,6 @@ func requestTimeout(cfg *bootstrap.MongoDBConnection) time.Duration {
 	return time.Duration(*cfg.Timeouts.Request)
 }
 
-// handle is a driver client shared by every generation.
-type handle struct {
-	client   *mongo.Client
-	database string
-	timeout  time.Duration
-	direct   bool
-}
-
 func dial(
 	name string, cfg *bootstrap.MongoDBConnection, secrets bootstrap.LoadOptions, timeout time.Duration,
 ) segmentstore.Dialer {
@@ -148,6 +175,7 @@ func dial(
 		err = client.Ping(ctx, nil)
 		if err != nil && !serverReplied(err) {
 			closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = client.Disconnect(closeCtx)
 
 			closeCancel()
@@ -249,13 +277,6 @@ func (h *handle) Bind(
 	return &segmentruntime.Binding{Source: src, Versioner: src}, nil
 }
 
-// segmentOptions is where one segment lives.
-type segmentOptions struct {
-	collection        string
-	versionCollection string
-	versionID         string
-}
-
 // Close implements [segmentstore.Handle].
 func (h *handle) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
@@ -293,26 +314,6 @@ func (h *handle) optionsOf(def *segmentruntime.BoundDefinition) (segmentOptions,
 
 	return opts, nil
 }
-
-// Source is the [segment.SnapshotSource] and the [segment.Versioner] of the segments of a database.
-type Source struct {
-	database *mongo.Database
-	segments map[string]segmentOptions
-	// refused is why a definition was not bound (its key is no collection name); its reads fail with that error.
-	refused map[string]error
-	// skipped is the number of documents without a string _id that the last read of each segment left out: the line of
-	// the log is written when the number changes, not at every read.
-	skipped map[string]int
-	name    string
-	timeout time.Duration
-	mu      sync.Mutex
-	direct  bool
-}
-
-var (
-	_ segment.SnapshotSource = (*Source)(nil)
-	_ segment.Versioner      = (*Source)(nil)
-)
 
 // Version implements [segment.Versioner]: the field version of the document collection/id of the version key, as a
 // token. A document that does not exist, or a collection of versions that does not, is [segment.AbsentVersion]: the
@@ -396,6 +397,7 @@ func (s *Source) Members(ctx context.Context, name string) iter.Seq2[string, err
 			closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(readCtx), closeTimeout)
 			defer closeCancel()
 
+			//nolint:errcheck // best-effort cursor/stream close on return
 			_ = cursor.Close(closeCtx)
 		}()
 

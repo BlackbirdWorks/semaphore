@@ -26,6 +26,8 @@ const (
 	xIn           = "x in "
 )
 
+type kv = map[string]any
+
 // seqStrs returns the list literal ["u0", ..., "u<n-1>"].
 func seqStrs(n int) string {
 	parts := make([]string, n)
@@ -101,8 +103,6 @@ func randIntList(r *rand.Rand, count int, bad bool) string {
 
 	return "[" + strings.Join(parts, ", ") + "]"
 }
-
-type kv = map[string]any
 
 // TestInSet checks IN / NOT IN results on lists above the set threshold
 // against hand-written expectations and against the original visitor.
@@ -401,6 +401,7 @@ func TestInSetConcurrent(t *testing.T) {
 			for range 16 {
 				wg.Go(func() {
 					for i := range 1000 {
+						//nolint:errcheck // test inspects evaluation result or debug trace directly
 						got, _ := eval.Process(kv{"s": tt.val(i)})
 						if !assert.Equal(t, tt.want(i), got, "i=%d", i) {
 							return

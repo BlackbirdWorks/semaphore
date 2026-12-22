@@ -29,7 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers"
@@ -43,10 +43,58 @@ const (
 	msgStartFailed  = "Error starting relay proxy"
 )
 
+const (
+	requestIDHeader  = "X-Request-ID"
+	livezPath        = "/livez"
+	readyzPath       = "/readyz"
+	startupzPath     = "/startupz"
+	routeFlagChange  = "GET /v1/flag/change"
+	notServedMessage = "The ops listener is not configured: the main listener serves the client APIs, the health and " +
+		"the probes only, the other ops endpoints are not served (define a listener with the role ops to serve them)"
+	settingNeedsOps   = "A setting needs the ops listener and none is configured, so it has no effect"
+	decideOwnerOfPath = "decide: client SDK API (main port) or ops"
+	catchAll          = "/"
+	heapPath          = "/debug/pprof/heap"
+)
+
+const (
+	socketName    = "api.sock"
+	existingBytes = "do not remove me"
+	hello         = "hello over the socket"
+
+	waitSocket = 10 * time.Second
+	pollSocket = 20 * time.Millisecond
+)
+
 var errAcceptFailed = errors.New(acceptFailed)
 
 // failingListener is a listener whose Accept fails at once: the server it is given to cannot serve.
 type failingListener struct{}
+
+// opsConfig is a configuration of the ops listener.
+type opsConfig struct {
+	pprof, swagger, probes, metrics bool
+}
+
+// answer is what a handler says to a request.
+type answer struct {
+	headers http.Header
+	body    string
+	status  int
+}
+
+// listenCase is a row of TestListenUnix: what is on the path before, and what the listener must be after.
+type listenCase struct {
+	wantErr     error
+	prepare     func(t *testing.T, dir, path string)
+	name        string
+	wantErrText string
+	wantFile    string
+	wantEntries []string
+	wantMode    fs.FileMode
+	mode        fs.FileMode
+	wantServed  bool
+}
 
 func (failingListener) Accept() (net.Conn, error) { return nil, errAcceptFailed }
 
@@ -176,6 +224,7 @@ func TestServer_WithListener(t *testing.T) {
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), protocol.NetworkTCP, "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
@@ -205,24 +254,11 @@ func TestServer_WithListener(t *testing.T) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
-
-const (
-	requestIDHeader  = "X-Request-ID"
-	livezPath        = "/livez"
-	readyzPath       = "/readyz"
-	startupzPath     = "/startupz"
-	routeFlagChange  = "GET /v1/flag/change"
-	notServedMessage = "The ops listener is not configured: the main listener serves the client APIs, the health and " +
-		"the probes only, the other ops endpoints are not served (define a listener with the role ops to serve them)"
-	settingNeedsOps   = "A setting needs the ops listener and none is configured, so it has no effect"
-	decideOwnerOfPath = "decide: client SDK API (main port) or ops"
-	catchAll          = "/"
-	heapPath          = "/debug/pprof/heap"
-)
 
 // clientRoutes are the routes of the main listener: what a client SDK (GO Feature Flag or OFREP) calls, the health
 // and the probes (probes: the probe endpoints are served), and the route that answers 404 to everything else.
@@ -255,11 +291,6 @@ func healthRoutes(probes bool) []string {
 	}
 
 	return out
-}
-
-// opsConfig is a configuration of the ops listener.
-type opsConfig struct {
-	pprof, swagger, probes, metrics bool
 }
 
 // opsRoutes are the routes of the ops listener for a configuration: everything that is not a client SDK call.
@@ -335,7 +366,7 @@ func listenerServer(t *testing.T, opsPort int, logger *slog.Logger) api.Server {
 	conf.settings.MonitoringPort = opsPort
 	conf.settings.Pprof = true
 	conf.settings.Swagger = true
-	conf.keys = mock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
 	conf.flags = newDefaultFlags(t, nil)
 
 	return newTestServer(t, conf, &service.Services{
@@ -345,13 +376,6 @@ func listenerServer(t *testing.T, opsPort int, logger *slog.Logger) api.Server {
 			HealthResponse: model.HealthResponse{Initialized: true},
 		},
 	}, logger)
-}
-
-// answer is what a handler says to a request.
-type answer struct {
-	headers http.Header
-	body    string
-	status  int
 }
 
 func ask(t *testing.T, handler http.Handler, method, target string) answer {
@@ -779,7 +803,7 @@ func listenerServerTraced(t *testing.T, provider *sdktrace.TracerProvider) api.S
 	conf := testConfig(t)
 	conf.settings.MonitoringPort = 1
 	conf.settings.Pprof = true
-	conf.keys = mock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
 	conf.flags = newDefaultFlags(t, nil)
 
 	return newTestServer(t, conf, &service.Services{
@@ -818,15 +842,6 @@ func TestServer_OpsPanic(t *testing.T) {
 	assert.Equal(t, 2, logs.FilterMessage("panic recovered").Len())
 }
 
-const (
-	socketName    = "api.sock"
-	existingBytes = "do not remove me"
-	hello         = "hello over the socket"
-
-	waitSocket = 10 * time.Second
-	pollSocket = 20 * time.Millisecond
-)
-
 func unixServices() *service.Services { return &service.Services{Metrics: &metric.Metrics{}} }
 
 // leaveStaleSocket binds a socket at path and closes it without removing the file, as a killed process does.
@@ -860,19 +875,6 @@ func entries(t *testing.T, dir string) []string {
 	}
 
 	return names
-}
-
-// listenCase is a row of TestListenUnix: what is on the path before, and what the listener must be after.
-type listenCase struct {
-	wantErr     error
-	prepare     func(t *testing.T, dir, path string)
-	name        string
-	wantErrText string
-	wantFile    string
-	wantEntries []string
-	wantMode    fs.FileMode
-	mode        fs.FileMode
-	wantServed  bool
 }
 
 // assertRefused checks the refusal: the listener is nil, the error is the one that the case wants, no staging
@@ -939,6 +941,7 @@ func TestListenUnix(t *testing.T) {
 				require.True(t, ok)
 
 				ul.SetUnlinkOnClose(false)
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = ul.Close() })
 			},
 		},
@@ -1030,6 +1033,7 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = io.WriteString(w, hello)
 		}),
 		ReadHeaderTimeout: time.Minute,
@@ -1040,10 +1044,12 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 	go func() {
 		defer close(done)
 
+		//nolint:errcheck // listener close stops Serve during teardown
 		_ = srv.Serve(listener)
 	}()
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = srv.Close()
 
 		<-done
@@ -1055,6 +1061,7 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 	resp, err := newUnixSocketHTTPClient(path).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
@@ -1181,6 +1188,7 @@ func TestServer_UnixSocket(t *testing.T) {
 					return false
 				}
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = resp.Body.Close()
 
 				return resp.StatusCode == http.StatusOK

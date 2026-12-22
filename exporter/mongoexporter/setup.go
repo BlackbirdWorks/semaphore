@@ -48,7 +48,7 @@ func closeWithin(ctx context.Context, limit time.Duration, closer func()) bool {
 	go func() {
 		defer close(done)
 
-		_ = panicguard.Call(ctx, "mongoexporter close", closer)
+		panicguard.Run(ctx, "mongoexporter close", closer)
 	}()
 
 	timer := time.NewTimer(limit)

@@ -19,22 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
-// settings are the fields of a writer that a row sets: a table cannot hold the writer itself, it holds a lock.
-type settings struct {
-	OutputDir               string
-	Format                  string
-	Filename                string
-	CsvTemplate             string
-	ParquetCompressionCodec string
-}
-
-func (s *settings) writer() *filebatch.Writer {
-	return &filebatch.Writer{
-		Format: s.Format, OutputDir: s.OutputDir, Filename: s.Filename, CsvTemplate: s.CsvTemplate,
-		ParquetCompressionCodec: s.ParquetCompressionCodec,
-	}
-}
-
 const (
 	kindFeature     = "feature"
 	kindTracking    = "tracking"
@@ -49,6 +33,27 @@ const (
 	suffixCSV       = ".csv"
 	prefixVariation = "flag-variation-"
 )
+
+// settings are the fields of a writer that a row sets: a table cannot hold the writer itself, it holds a lock.
+type settings struct {
+	OutputDir               string
+	Format                  string
+	Filename                string
+	CsvTemplate             string
+	ParquetCompressionCodec string
+}
+
+// panickingEvent is an event whose formatters panic, like a formatter with a bug.
+type panickingEvent struct {
+	*exporter.FeatureEvent
+}
+
+func (s *settings) writer() *filebatch.Writer {
+	return &filebatch.Writer{
+		Format: s.Format, OutputDir: s.OutputDir, Filename: s.Filename, CsvTemplate: s.CsvTemplate,
+		ParquetCompressionCodec: s.ParquetCompressionCodec,
+	}
+}
 
 func featureEvents() []exporter.ExportableEvent {
 	return []exporter.ExportableEvent{
@@ -324,6 +329,7 @@ func TestWriter_Write_ParquetUsageRoundTrip(t *testing.T) {
 	file, err := local.NewLocalFileReader(filepath.Join(dir, "usage.parquet"))
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = file.Close() }()
 
 	rows, err := reader.NewParquetReader(file, new(exporter.UsageEvent), 1)
@@ -459,11 +465,6 @@ func TestWriter_Write_ReusedWriterKeepsTheDefaultsOfEachKind(t *testing.T) {
 	}
 }
 
-// panickingEvent is an event whose formatters panic, like a formatter with a bug.
-type panickingEvent struct {
-	*exporter.FeatureEvent
-}
-
 func (panickingEvent) FormatInJSON() ([]byte, error) { panic("formatter bug") }
 
 func (panickingEvent) FormatInCSV(*template.Template) ([]byte, error) { panic("formatter bug") }
@@ -507,6 +508,7 @@ func TestWriter_Write_PanicInFormatterClosesTheFile(t *testing.T) {
 			}}}
 
 			for range 100 {
+				//nolint:errcheck // best-effort write in test handler or fake
 				assert.PanicsWithValue(t, "formatter bug", func() { _ = writer.Write(events) })
 			}
 

@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"math"
 	"reflect"
 	"runtime"
@@ -19,6 +19,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
 
 // countingMarshaler counts how often a flag is encoded.
 type countingMarshaler struct {
@@ -115,6 +118,7 @@ func TestChange_EncodesEachFlagOnce(t *testing.T) {
 
 	settled := calls.Load()
 
+	//nolint:errcheck // test checks error path or returned state directly
 	_, _ = set.Change()
 
 	assert.Equal(t, settled, calls.Load(), "no encoding after the memo is set")
@@ -200,9 +204,6 @@ func TestChange_MemoFollowsThePointer(t *testing.T) {
 	assert.NotEqual(t, mapID(changeA1.Flags), mapID(changeA2.Flags))
 }
 
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
-
 // The answer of the flag change endpoint is a client contract: its bytes stay what they were, for a flag set with
 // plain flags and for one whose flags use segments (their hashes carry the members of the segments).
 // UPDATE_FIXTURES=1 rewrites the file.
@@ -231,7 +232,7 @@ func TestChange_Bytes(t *testing.T) {
 		got[name] = change
 	}
 
-	gotJSON, err := jsonv2.Marshal(got, jsonkit.Indented("  "))
+	gotJSON, err := json.Marshal(got, jsonkit.Indented("  "))
 	require.NoError(t, err)
 
 	fixture.Assert(t, fixturesFS, "change.json", append(gotJSON, '\n'))

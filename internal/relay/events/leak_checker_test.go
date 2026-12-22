@@ -15,6 +15,13 @@ import (
 
 const pkgPath = "github.com/blackbirdworks/semaphore/internal/relay/events"
 
+// leakProbeNotifier is a notifier that only this test uses: its Notify frame is in the stack of the worker that this
+// test holds, and in no other goroutine, so the test finds its own worker among the goroutines of the process.
+type leakProbeNotifier struct {
+	gate    chan struct{}
+	entered chan struct{}
+}
+
 // TestLeakedIn checks the classification of the leak check on goroutine dumps: a goroutine belongs to the package
 // when a frame of its stack, or its creator, is a function of the package that is not a test.
 func TestLeakedIn(t *testing.T) {
@@ -151,13 +158,6 @@ func stacksWith(stacks []string, text string) []string {
 	}
 
 	return out
-}
-
-// leakProbeNotifier is a notifier that only this test uses: its Notify frame is in the stack of the worker that this
-// test holds, and in no other goroutine, so the test finds its own worker among the goroutines of the process.
-type leakProbeNotifier struct {
-	gate    chan struct{}
-	entered chan struct{}
 }
 
 func (p *leakProbeNotifier) Notify(context.Context, notifier.DiffCache) error {

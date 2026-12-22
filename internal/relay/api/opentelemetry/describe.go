@@ -36,6 +36,17 @@ const (
 	samplerJaegerRemote = "jaeger_remote"
 )
 
+const (
+	envHeaders       = "OTEL_EXPORTER_OTLP_HEADERS"
+	envTracesHeaders = "OTEL_EXPORTER_OTLP_TRACES_HEADERS"
+)
+
+// signalOfInfo is a signal of the info with its name.
+type signalOfInfo struct {
+	got  *model.OpenTelemetrySignal
+	name string
+}
+
 // Describe says what the service does: whether OpenTelemetry is on, and per signal the exporter, the protocol and the
 // host of the endpoint. It reads the same variables as the SDK, to say what the SDK read; it holds no path, query,
 // header or credential. Call it after Init and InitMetrics.
@@ -201,12 +212,6 @@ func ratioOf(arg string) (string, bool) {
 	return strconv.FormatFloat(value, 'g', -1, 64), true
 }
 
-// signalOfInfo is a signal of the info with its name.
-type signalOfInfo struct {
-	got  *model.OpenTelemetrySignal
-	name string
-}
-
 // LogAttrs are the attributes of the line that says at the start whether OpenTelemetry is on, and how.
 func LogAttrs(info *model.OpenTelemetryInfo) []slog.Attr {
 	attrs := []slog.Attr{slog.Bool("enabled", info.Enabled)}
@@ -242,11 +247,6 @@ func LogAttrs(info *model.OpenTelemetryInfo) []slog.Attr {
 
 	return attrs
 }
-
-const (
-	envHeaders       = "OTEL_EXPORTER_OTLP_HEADERS"
-	envTracesHeaders = "OTEL_EXPORTER_OTLP_TRACES_HEADERS"
-)
 
 // headerNames are the names of the OTLP headers the operator set, sorted. The values carry API keys and are never read
 // into the log.

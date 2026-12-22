@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -31,6 +31,19 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const (
+	serviceAccountType = "service_account"
+	keyType            = "type"
+)
+
+const (
+	hdrRetryAfter = "Retry-After"
+	hdrGeneration = "X-Goog-Generation"
+	tagOne        = `"0x1"`
+	jsonNoBucket  = `{"error":{"code":404,"message":"The specified bucket does not exist."}}`
+	xmlCode       = "x-ms-error-code"
+)
+
 // TestCloudStore_NeverPrintsASecret: no way to print, encode or log the settings or the stores shows a credential.
 func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 	t.Parallel()
@@ -45,6 +58,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = gcs.Close(context.Background()) })
 
 	azStore, err := azurestore.New(&azurestore.Config{
@@ -71,7 +85,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 			slog.New(slog.NewTextHandler(&logged, nil)).
 				LogAttrs(t.Context(), slog.LevelInfo, "x", slog.Any("value", value))
 
-			asJSON, jsonErr := jsonv2.Marshal(value, jsonkit.Wire(), nanoseconds())
+			asJSON, jsonErr := json.Marshal(value, jsonkit.Wire(), nanoseconds())
 			require.NoError(t, jsonErr)
 
 			asYAML, yamlErr := yaml.Marshal(value)
@@ -118,11 +132,6 @@ func TestCloudStore_ContextEnds(t *testing.T) {
 	}
 }
 
-const (
-	serviceAccountType = "service_account"
-	keyType            = "type"
-)
-
 // TestCloudStore_AmbientVariablesAreInert: variables of the libraries that name a token source, a proxy or an endpoint
 // change nothing when the store was given its credentials or none. Nothing may reach the server a variable names. It
 // sets environment variables, so it cannot run in parallel.
@@ -132,7 +141,7 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
 	t.Cleanup(other.Close)
 
-	external, err := jsonv2.Marshal(map[string]any{
+	external, err := json.Marshal(map[string]any{
 		keyType:              "external_account",
 		"audience":           "x",
 		"subject_token_type": testsecret.Decode("dXJuOmlldGY6cGFyYW1zOm9hdXRoOnRva2VuLXR5cGU6and0"),
@@ -172,6 +181,7 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 
 		w.Header().Set(hdrGeneration, "3")
 		w.Header().Set("ETag", tagOne)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("ok"))
 	})
 
@@ -199,14 +209,6 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 
 	assert.Zero(t, elsewhere.Load())
 }
-
-const (
-	hdrRetryAfter = "Retry-After"
-	hdrGeneration = "X-Goog-Generation"
-	tagOne        = `"0x1"`
-	jsonNoBucket  = `{"error":{"code":404,"message":"The specified bucket does not exist."}}`
-	xmlCode       = "x-ms-error-code"
-)
 
 // TestCloudStore_Requests: what the stores send, asserted on the wire.
 func TestCloudStore_Requests(t *testing.T) {
@@ -281,6 +283,7 @@ func gcsStoreOnPrefix(prefix string) func(*testing.T, http.Handler) objectstore.
 			Bucket: gcsBucket, Prefix: prefix, Endpoint: srv.URL + "/storage/v1/",
 		})
 		require.NoError(t, err)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 		return store
@@ -318,6 +321,7 @@ func TestCloudStore_NoAnswer(t *testing.T) {
 
 		conn, _, err := hijacker.Hijack()
 		if err == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})
@@ -403,8 +407,8 @@ func TestHTTPStore_CloseIdleConnections(t *testing.T) {
 
 // nanoseconds writes a [time.Duration] as a number of nanoseconds: v2 has no default form for it, and this test dumps
 // configuration structs that hold durations to look for a secret in the JSON.
-func nanoseconds() interface{ jsonv2.Options } {
-	return jsonv2.WithMarshalers(jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
+func nanoseconds() interface{ json.Options } {
+	return json.WithMarshalers(json.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
 		err := enc.WriteToken(jsontext.Int(int64(d)))
 		if err != nil {
 			return fmt.Errorf("writing the duration: %w", err)

@@ -23,6 +23,49 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
+const outsideContent = "outside"
+
+var errStepMissing = errors.New("a step of the arrangement did not happen")
+
+// refusalCause is a directory that is not ours: prepare makes it at path and returns the paths whose whole trees
+// must be the same after the refusal.
+type refusalCause struct {
+	prepare    func(t *testing.T, path string) []string
+	name       string
+	wantErr    error
+	wantReason string
+}
+
+// refusal is what happened when a directory that is not ours was opened: the error, and the trees of the watched
+// paths before and after.
+type refusal struct {
+	err    error
+	before map[string]string
+	after  map[string]string
+}
+
+// refusalMode is a way to open a cache directory that is refused.
+type refusalMode struct {
+	attempt func(t *testing.T, path string, cause refusalCause) refusal
+	name    string
+}
+
+// hookedFS is the file system of the process with two hooks on the lock of its roots: afterLock runs when a lock was
+// taken, before Lock returns, and afterRelease when it was released. Each runs at most once.
+type hookedFS struct {
+	afterLock    func()
+	afterRelease func()
+	inner        statedir.OSFS
+}
+
+type hookedRoot struct {
+	statedir.Root
+
+	fs       *hookedFS
+	locked   sync.Once
+	released sync.Once
+}
+
 // TestOS_RestoreDiscardsIrregularFilesWithoutBlocking puts a FIFO, a symbolic link, a directory and a sparse file
 // of a terabyte where a snapshot copy or an object is expected. A FIFO that is opened blocks until a writer comes:
 // the restore must return, with the file discarded, and must not read the sparse file.
@@ -114,7 +157,7 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta))
 			run.close()
 
@@ -381,7 +424,7 @@ func TestOS_ALiveWriterNoticesANameThatChangedType(t *testing.T) {
 			outside := filepath.Join(root, "outside.txt")
 			require.NoError(t, os.WriteFile(outside, []byte(outsideContent), 0o600))
 
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha, contentBeta))
 
 			victim := filepath.Join(dir, "objects", sumOf(contentBeta))
@@ -416,8 +459,6 @@ func modeOf(tb testing.TB, name string) fs.FileMode {
 
 	return info.Mode()
 }
-
-const outsideContent = "outside"
 
 // TestOS_AnyWriteThatDoesNotCompleteOpensTheDirectoryAgainByPath: a write that was rejected (the directory is not ours
 // any more) leaves the store ready to open the path again. If the rejected directory is moved aside and another one
@@ -466,7 +507,7 @@ func TestOS_AnyWriteThatDoesNotCompleteOpensTheDirectoryAgainByPath(t *testing.T
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 			// somebody else's layout now
@@ -529,6 +570,7 @@ func TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence(t *testing.T) {
 	require.NoError(t, os.Mkdir(parent, 0o700))
 	require.NoError(t, os.Chmod(parent, 0o300))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
 
 	dir := filepath.Join(parent, "state")
@@ -586,12 +628,13 @@ func TestOS_OwnershipIsCheckedAfterAForcedReopen(t *testing.T) {
 	}
 
 	dir := filepath.Join(t.TempDir(), "state")
-	run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+	run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 	objects := filepath.Join(dir, "objects")
 	require.NoError(t, os.Chmod(objects, 0o500))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = os.Chmod(objects, 0o700) })
 
 	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
@@ -607,15 +650,6 @@ func TestOS_OwnershipIsCheckedAfterAForcedReopen(t *testing.T) {
 
 	assert.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
 	assert.Equal(t, before, treeImage(t, dir))
-}
-
-// refusalCause is a directory that is not ours: prepare makes it at path and returns the paths whose whole trees
-// must be the same after the refusal.
-type refusalCause struct {
-	prepare    func(t *testing.T, path string) []string
-	name       string
-	wantErr    error
-	wantReason string
 }
 
 func refusalCauses() []refusalCause {
@@ -702,20 +736,6 @@ func imagesOf(tb testing.TB, paths []string) map[string]string {
 	return out
 }
 
-// refusal is what happened when a directory that is not ours was opened: the error, and the trees of the watched
-// paths before and after.
-type refusal struct {
-	err    error
-	before map[string]string
-	after  map[string]string
-}
-
-// refusalMode is a way to open a cache directory that is refused.
-type refusalMode struct {
-	attempt func(t *testing.T, path string, cause refusalCause) refusal
-	name    string
-}
-
 func refusalModes() []refusalMode {
 	return []refusalMode{
 		{name: "New", attempt: func(t *testing.T, path string, cause refusalCause) refusal {
@@ -750,7 +770,7 @@ func refusalModes() []refusalMode {
 			t.Helper()
 
 			// a valid store whose first save is rejected, so that the next write opens the path again
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: path})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: path})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 			require.NoError(
 				t,
@@ -983,7 +1003,9 @@ func assertLockAtPath(t *testing.T, dir string) {
 }
 
 // receive returns what an opener sent, failing the test when it does not come before ctx ends.
-func receive[T any](ctx context.Context, t *testing.T, ch <-chan T) T { //nolint:ireturn // a generic helper
+//
+//nolint:ireturn // the type parameter
+func receive[T any](ctx context.Context, t *testing.T, ch <-chan T) T {
 	t.Helper()
 
 	select {
@@ -998,16 +1020,6 @@ func receive[T any](ctx context.Context, t *testing.T, ch <-chan T) T { //nolint
 	return zero
 }
 
-var errStepMissing = errors.New("a step of the arrangement did not happen")
-
-// hookedFS is the file system of the process with two hooks on the lock of its roots: afterLock runs when a lock was
-// taken, before Lock returns, and afterRelease when it was released. Each runs at most once.
-type hookedFS struct {
-	afterLock    func()
-	afterRelease func()
-	inner        statedir.OSFS
-}
-
 func (h *hookedFS) Open(dir string) (statedir.Root, error) { //nolint:ireturn // implements the FS seam
 	root, err := h.inner.Open(dir)
 	if err != nil {
@@ -1015,14 +1027,6 @@ func (h *hookedFS) Open(dir string) (statedir.Root, error) { //nolint:ireturn //
 	}
 
 	return &hookedRoot{Root: root, fs: h}, nil
-}
-
-type hookedRoot struct {
-	statedir.Root
-
-	fs       *hookedFS
-	locked   sync.Once
-	released sync.Once
 }
 
 func (r *hookedRoot) Lock() (func() error, bool, error) {

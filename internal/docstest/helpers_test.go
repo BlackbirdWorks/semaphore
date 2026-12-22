@@ -18,10 +18,8 @@ import (
 )
 
 const (
-	docsRoot    = "../../docs"
-	gettingPage = docsRoot + "/relay-proxy/getting-started.md"
-	// gettingFilePage is the variant of the page that needs no emulator.
-	gettingFilePage = docsRoot + "/relay-proxy/getting-started-file-store.md"
+	docsRoot = "../../docs"
+
 	// guideGettingPage and guideGettingFilePage are the quick starts of the user guide.
 	guideGettingPage     = docsRoot + "/userguide/relay-proxy/getting-started-s3.md"
 	guideGettingFilePage = docsRoot + "/userguide/relay-proxy/getting-started.md"
@@ -31,6 +29,13 @@ const (
 	langYAML     = "yaml"
 	langShell    = "shell"
 	markerOutput = "output"
+)
+
+const (
+	// pipeWait is how long Run waits for the output pipes after the context ended.
+	pipeWait   = 10 * time.Second
+	e2eTimeout = 5 * time.Minute
+	sentinel   = "@@docs-test-block@@"
 )
 
 // fence is a fenced code block of a Markdown page.
@@ -140,13 +145,6 @@ func heredocs(script, delimiter string) []string {
 	return out
 }
 
-const (
-	// pipeWait is how long Run waits for the output pipes after the context ended.
-	pipeWait   = 10 * time.Second
-	e2eTimeout = 5 * time.Minute
-	sentinel   = "@@docs-test-block@@"
-)
-
 // killRelay stops the relay process that the page started, if it wrote relay.pid.
 func killRelay(work string) {
 	pid, err := strconv.Atoi(readTrimmed(filepath.Join(work, "relay.pid")))
@@ -156,6 +154,7 @@ func killRelay(work string) {
 
 	process, err := os.FindProcess(pid)
 	if err == nil {
+		//nolint:errcheck // best-effort subprocess cleanup in test
 		_ = process.Signal(syscall.SIGTERM)
 	}
 }

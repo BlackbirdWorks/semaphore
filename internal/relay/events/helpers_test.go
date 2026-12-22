@@ -35,8 +35,124 @@ import (
 // hanging it. It is a bound, never a pause: every wait returns as soon as its condition holds.
 const wait = 20 * time.Second
 
+// pkgPrefix starts the name of a function of the package under test. The test package has another path
+// (events_test), so its functions do not match.
+const pkgPrefix = "github.com/blackbirdworks/semaphore/internal/relay/events."
+
+// checkerFrame is the function that takes the goroutine dump: the goroutine that runs it is the checker.
+const checkerFrame = "events_test.leakedGoroutines"
+
+// Names of the steps of the tests of the drains.
+const (
+	gateReleased = "gate-released"
+	waitReturned = "wait-returned"
+)
+
+// Names the tests share.
+const (
+	nameBad       = "bad"
+	kindNope      = "nope"
+	connSQS       = "sqsc"
+	nameFiles     = "files"
+	envURL        = "URL"
+	eventOneKey   = "flag-1"
+	eventTwoKey   = "flag-2"
+	eventThreeKey = "flag-3"
+	headerValue   = "header-value"
+	hookURL       = "https://hook.example/x"
+	kindWebhook   = "webhook"
+
+	kindFile = "file"
+	keyFlag0 = "flag-0"
+	keyFlag4 = "flag-4"
+	keyFlag5 = "flag-5"
+
+	labelExporter = "exporter"
+	labelKind     = "kind"
+	labelNotifier = "notifier"
+	labelState    = "state"
+)
+
+var labelSeq atomic.Int64 //nolint:gochecknoglobals // a counter of test labels
+
+// fakeManager is a manager that records what it is given. A closed gate lets QueueEvents and Stop through.
+type fakeManager struct {
+	// signal gets one token per recorded event.
+	signal chan struct{}
+	// stopEntered gets a token when Stop is called.
+	stopEntered chan struct{}
+	gate        chan struct{}
+	stopGate    chan struct{}
+	entered     chan struct{}
+	// exp is the exporter of the manager: Stop flushes the events to it, like the engine manager does.
+	exp         exporter.Exporter
+	name        string
+	events      []*exporter.FeatureEvent
+	mu          sync.Mutex
+	stops       int
+	starts      int
+	dropped     atomic.Int64
+	queuedBytes atomic.Int64
+}
+
+// factory builds fake managers and remembers them, by exporter name, in the order they were built.
+type factory struct {
+	stopEntered chan struct{}
+	gate        chan struct{}
+	stopGate    chan struct{}
+	entered     chan struct{}
+	managers    map[string][]*fakeManager
+	mu          sync.Mutex
+	built       int
+}
+
+// nopExporter is an engine exporter that records what it exports.
+type nopExporter struct {
+	err    error
+	events [][]exporter.ExportableEvent
+	mu     sync.Mutex
+}
+
+// recordingNotifier records the changes it gets. A closed gate lets Notify through.
+type recordingNotifier struct {
+	err     error
+	gate    chan struct{}
+	entered chan struct{}
+	got     chan notifier.DiffCache
+	panicOn string
+	diffs   []notifier.DiffCache
+	calls   atomic.Int64
+	mu      sync.Mutex
+}
+
+// logRecorder is a slog handler that keeps the lines it is given.
+type logRecorder struct {
+	// onLine, when set, gets each line: it is a signal for a test that must act after a log line.
+	onLine func(string)
+	lines  *[]string
+	mu     *sync.Mutex
+	attrs  []slog.Attr
+}
+
+// gatedExporter is an engine exporter that waits for a gate before it exports.
+type gatedExporter struct {
+	gate chan struct{}
+	// entered, when set, is closed by the first call of Export: the exporter is then held by the gate.
+	entered   chan struct{}
+	enterOnce sync.Once
+	exported  atomic.Uint64
+}
+
+// tapManager wraps an engine manager and signals one token per event it is given, so that a test can wait for the
+// events to reach the manager.
+type tapManager struct {
+	events.EventManager
+
+	tap chan struct{}
+}
+
 // await fails the test when from does not receive within wait.
-func await[T any]( //nolint:ireturn // a generic helper returns what the channel carries
+func await[T any]( //nolint:ireturn // the type parameter
 	tb testing.TB, from <-chan T, what string) T {
 	tb.Helper()
 
@@ -82,26 +198,6 @@ func keys(list []*exporter.FeatureEvent) []string {
 	slices.Sort(out)
 
 	return out
-}
-
-// fakeManager is a manager that records what it is given. A closed gate lets QueueEvents and Stop through.
-type fakeManager struct {
-	// signal gets one token per recorded event.
-	signal chan struct{}
-	// stopEntered gets a token when Stop is called.
-	stopEntered chan struct{}
-	gate        chan struct{}
-	stopGate    chan struct{}
-	entered     chan struct{}
-	// exp is the exporter of the manager: Stop flushes the events to it, like the engine manager does.
-	exp         exporter.Exporter
-	name        string
-	events      []*exporter.FeatureEvent
-	mu          sync.Mutex
-	stops       int
-	starts      int
-	dropped     atomic.Int64
-	queuedBytes atomic.Int64
 }
 
 func (f *fakeManager) AddEvent(event events.Event) {
@@ -168,6 +264,7 @@ func (f *fakeManager) Stop(ctx context.Context) error {
 	f.mu.Unlock()
 
 	if f.exp != nil && len(pending) > 0 {
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		_ = f.exp.Export(ctx, pending)
 	}
 
@@ -201,20 +298,9 @@ func (f *fakeManager) stopCount() int {
 	return f.stops
 }
 
-// factory builds fake managers and remembers them, by exporter name, in the order they were built.
-type factory struct {
-	stopEntered chan struct{}
-	gate        chan struct{}
-	stopGate    chan struct{}
-	entered     chan struct{}
-	managers    map[string][]*fakeManager
-	mu          sync.Mutex
-	built       int
-}
-
 func newFactory() *factory { return &factory{managers: map[string][]*fakeManager{}} }
 
-func (f *factory) build( //nolint:ireturn // it implements events.NewManagerFunc
+func (f *factory) build( //nolint:ireturn // implements events.NewManagerFunc
 	name string, cfg exporter.Config, _ *slog.Logger,
 ) events.EventManager {
 	f.mu.Lock()
@@ -254,13 +340,6 @@ func (f *factory) generations(name string) int {
 	defer f.mu.Unlock()
 
 	return len(f.managers[name])
-}
-
-// nopExporter is an engine exporter that records what it exports.
-type nopExporter struct {
-	err    error
-	events [][]exporter.ExportableEvent
-	mu     sync.Mutex
 }
 
 func (*nopExporter) IsBulk() bool { return true }
@@ -313,6 +392,7 @@ func startDispatcher(tb testing.TB, fac *factory, cfg *events.DispatcherConfig) 
 	disp := events.NewDispatcher(cfg)
 
 	require.NoError(tb, disp.Start(context.Background()))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _, _ = disp.Shutdown(canceled()) })
 
 	return disp
@@ -352,6 +432,7 @@ func waitDrains(tb testing.TB, disp *events.Dispatcher) []events.DrainResult {
 func labelled(value string) int {
 	var buf bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&buf, 1)
 
 	header := regexp.MustCompile(`^(\d+) @`)
@@ -362,6 +443,7 @@ func labelled(value string) int {
 	for scanner.Scan() {
 		line := scanner.Text()
 		if m := header.FindStringSubmatch(line); m != nil {
+			//nolint:errcheck // test helper parses controlled fixture input
 			current, _ = strconv.Atoi(m[1])
 
 			continue
@@ -383,8 +465,6 @@ func assertNoLabelled(tb testing.TB, label, msg string) {
 	assert.Eventually(tb, func() bool { return labelled(label) == 0 }, 20*time.Second, time.Millisecond, msg)
 }
 
-var labelSeq atomic.Int64 //nolint:gochecknoglobals // a counter of test labels
-
 // labeledRun runs fn under a unique label and returns the label value.
 func labeledRun(tb testing.TB, fn func(ctx context.Context)) string {
 	tb.Helper()
@@ -404,18 +484,6 @@ func change(flagSet string, seq int) flagruntime.Change {
 			Added: map[string]flagdef.Flag{strconv.Itoa(seq): nil},
 		},
 	}
-}
-
-// recordingNotifier records the changes it gets. A closed gate lets Notify through.
-type recordingNotifier struct {
-	err     error
-	gate    chan struct{}
-	entered chan struct{}
-	got     chan notifier.DiffCache
-	panicOn string
-	diffs   []notifier.DiffCache
-	calls   atomic.Int64
-	mu      sync.Mutex
 }
 
 func (r *recordingNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
@@ -452,15 +520,6 @@ func (r *recordingNotifier) received() []notifier.DiffCache {
 	defer r.mu.Unlock()
 
 	return slices.Clone(r.diffs)
-}
-
-// logRecorder is a slog handler that keeps the lines it is given.
-type logRecorder struct {
-	// onLine, when set, gets each line: it is a signal for a test that must act after a log line.
-	onLine func(string)
-	lines  *[]string
-	mu     *sync.Mutex
-	attrs  []slog.Attr
 }
 
 func newLogRecorder() (*logRecorder, func() []string) {
@@ -604,7 +663,7 @@ func connectionFactorySpecs(
 }
 
 // inner returns the engine exporter of a definition as the type T.
-func inner[T exporter.Exporter]( //nolint:ireturn // a generic helper returns the type it is asked for
+func inner[T exporter.Exporter]( //nolint:ireturn // the type parameter
 	tb testing.TB, def *events.ExporterDef) T {
 	tb.Helper()
 
@@ -670,15 +729,6 @@ func statusOf(tb testing.TB, status *events.Status, name string) events.Exporter
 	return events.ExporterStatus{}
 }
 
-// gatedExporter is an engine exporter that waits for a gate before it exports.
-type gatedExporter struct {
-	gate chan struct{}
-	// entered, when set, is closed by the first call of Export: the exporter is then held by the gate.
-	entered   chan struct{}
-	enterOnce sync.Once
-	exported  atomic.Uint64
-}
-
 func (*gatedExporter) IsBulk() bool { return true }
 
 func (g *gatedExporter) Export(_ context.Context, batch []exporter.ExportableEvent) error {
@@ -690,14 +740,6 @@ func (g *gatedExporter) Export(_ context.Context, batch []exporter.ExportableEve
 	g.exported.Add(uint64(len(batch)))
 
 	return nil
-}
-
-// tapManager wraps an engine manager and signals one token per event it is given, so that a test can wait for the
-// events to reach the manager.
-type tapManager struct {
-	events.EventManager
-
-	tap chan struct{}
 }
 
 func (t *tapManager) QueueEvents(batch []events.Event) {
@@ -754,6 +796,7 @@ func newDispatcher(tb testing.TB, cfg *events.DispatcherConfig) *events.Dispatch
 
 	disp := events.NewDispatcher(cfg)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _, _ = disp.Shutdown(canceled()) })
 
 	return disp
@@ -765,6 +808,7 @@ func newNotifications(tb testing.TB, cfg *events.NotificationsConfig) *events.No
 
 	notes := events.NewNotifications(cfg)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _ = notes.Shutdown(canceled()) })
 
 	return notes
@@ -776,17 +820,11 @@ func newRuntime(tb testing.TB, cfg *events.RuntimeConfig) *events.Runtime {
 
 	rt := events.NewRuntime(cfg)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _, _ = rt.Shutdown(canceled()) })
 
 	return rt
 }
-
-// pkgPrefix starts the name of a function of the package under test. The test package has another path
-// (events_test), so its functions do not match.
-const pkgPrefix = "github.com/blackbirdworks/semaphore/internal/relay/events."
-
-// checkerFrame is the function that takes the goroutine dump: the goroutine that runs it is the checker.
-const checkerFrame = "events_test.leakedGoroutines"
 
 // leakedGoroutines returns the stacks of the goroutines of the package (the workers, the goroutines of the
 // exporters and of the notifiers, the consumers) that are still running: see [leakedIn].
@@ -880,6 +918,7 @@ func noSecrets(bootstrap.LoadOptions) bootstrap.LoadOptions { return bootstrap.L
 
 // safeClose closes a gate that may be closed already.
 func safeClose(gate chan struct{}) {
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = recover() }()
 
 	close(gate)
@@ -940,39 +979,9 @@ func openOnCleanup(tb testing.TB, gates ...chan struct{}) {
 func shutdownOnCleanup(tb testing.TB, rt *events.Runtime) {
 	tb.Helper()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _, _ = rt.Shutdown(context.Background()) })
 }
-
-// Names of the steps of the tests of the drains.
-const (
-	gateReleased = "gate-released"
-	waitReturned = "wait-returned"
-)
-
-// Names the tests share.
-const (
-	nameBad       = "bad"
-	kindNope      = "nope"
-	connSQS       = "sqsc"
-	nameFiles     = "files"
-	envURL        = "URL"
-	eventOneKey   = "flag-1"
-	eventTwoKey   = "flag-2"
-	eventThreeKey = "flag-3"
-	headerValue   = "header-value"
-	hookURL       = "https://hook.example/x"
-	kindWebhook   = "webhook"
-
-	kindFile = "file"
-	keyFlag0 = "flag-0"
-	keyFlag4 = "flag-4"
-	keyFlag5 = "flag-5"
-
-	labelExporter = "exporter"
-	labelKind     = "kind"
-	labelNotifier = "notifier"
-	labelState    = "state"
-)
 
 func envSecret() string {
 	return testsecret.Decode("U0VDUkVU")

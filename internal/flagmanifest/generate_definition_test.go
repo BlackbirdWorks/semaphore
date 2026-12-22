@@ -2,7 +2,7 @@ package flagmanifest_test
 
 import (
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"strings"
 	"testing"
@@ -27,6 +27,21 @@ const (
 	invalidConfigurationForFlag = "invalid configuration for flag bad-flag: impossible to find type"
 	one                         = "One"
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+type generateDefinitionCase struct {
+	flags   map[string]flagdef.InternalFlag
+	name    string
+	fixture string
+	// wantErr, when non-empty, asserts the returned error contains it.
+	// In that case the manifest output (and fixture) are not checked.
+	wantErr string
+	// wantLogs is the set of expected slog messages. Map iteration is
+	// non-deterministic, so order is not asserted.
+	wantLogs []string
+}
 
 // variationsOf builds the map[string]*any value expected by InternalFlag.Variations
 // from a plain map[string]any literal.
@@ -76,21 +91,6 @@ func boolFlagWithExperimentation(
 	return internalFlag
 }
 
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
-
-type generateDefinitionCase struct {
-	flags   map[string]flagdef.InternalFlag
-	name    string
-	fixture string
-	// wantErr, when non-empty, asserts the returned error contains it.
-	// In that case the manifest output (and fixture) are not checked.
-	wantErr string
-	// wantLogs is the set of expected slog messages. Map iteration is
-	// non-deterministic, so order is not asserted.
-	wantLogs []string
-}
-
 func runGenerateDefinitionTests(t *testing.T, tests []generateDefinitionCase) {
 	t.Helper()
 
@@ -111,7 +111,7 @@ func runGenerateDefinitionTests(t *testing.T, tests []generateDefinitionCase) {
 
 			require.NoError(t, err)
 
-			actual, mErr := jsonv2.Marshal(got, jsonkit.Indented("  "))
+			actual, mErr := json.Marshal(got, jsonkit.Indented("  "))
 			require.NoError(t, mErr)
 			fixture.Assert(t, fixturesFS, tt.fixture, actual)
 

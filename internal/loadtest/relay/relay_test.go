@@ -48,12 +48,14 @@ func TestStart_ListensOnLoopbackOnly(t *testing.T) {
 		net.JoinHostPort("127.0.0.1", parsedURL.Port()))
 	require.NoError(t, err, "reachable through the loopback interface")
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = loop.Close()
 
 	for _, addr := range external {
 		c, dialTimeoutErr := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(context.Background(), "tcp",
 			net.JoinHostPort(addr, parsedURL.Port()))
 		if dialTimeoutErr == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = c.Close()
 		}
 

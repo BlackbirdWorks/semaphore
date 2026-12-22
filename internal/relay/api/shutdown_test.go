@@ -19,11 +19,49 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
+
+const (
+	nameAPI = "api"
+	nameOps = "ops"
+)
+
+// gate holds the requests of the test: once it is closed on, every call announces itself and waits.
+type gate struct {
+	entered chan struct{}
+	release chan struct{}
+	held    atomic.Bool
+}
+
+// heldMonitoring answers /health, which the monitoring listener serves, when the gate lets it.
+type heldMonitoring struct {
+	service.NoProbes
+
+	*relaymock.MockMonitoringService
+
+	gate *gate
+}
+
+// heldKeys is the source of the API keys: it accepts every key, when the gate lets it. The API listener checks the key
+// of an evaluation before it answers.
+type heldKeys struct {
+	gate *gate
+}
+
+// heldRig is a server with an API listener and a monitoring listener, each with a request that the test can hold.
+type heldRig struct {
+	logs     *slogutil.ObservedLogs
+	gate     *gate
+	urls     map[string]string
+	paths    map[string]string
+	outcomes chan error
+	srv      api.Server
+	requests sync.WaitGroup
+}
 
 // A shutdown that arrives before the server started returns at once without an error, and the start that follows
 // returns at once too and closes the listener it was given.
@@ -33,6 +71,7 @@ func TestShutdownBeforeStart(t *testing.T) {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	conf := testConfig(t)
@@ -59,18 +98,6 @@ func TestShutdownBeforeStart(t *testing.T) {
 	assert.ErrorIs(t, acceptErr, net.ErrClosed, "the listener of the server was closed")
 }
 
-const (
-	nameAPI = "api"
-	nameOps = "ops"
-)
-
-// gate holds the requests of the test: once it is closed on, every call announces itself and waits.
-type gate struct {
-	entered chan struct{}
-	release chan struct{}
-	held    atomic.Bool
-}
-
 func (g *gate) pass() {
 	if g.held.Load() {
 		g.entered <- struct{}{}
@@ -79,25 +106,10 @@ func (g *gate) pass() {
 	}
 }
 
-// heldMonitoring answers /health, which the monitoring listener serves, when the gate lets it.
-type heldMonitoring struct {
-	service.NoProbes
-
-	mock.MockMonitoringService
-
-	gate *gate
-}
-
 func (h *heldMonitoring) Health() model.HealthResponse {
 	h.gate.pass()
 
 	return model.HealthResponse{Initialized: true}
-}
-
-// heldKeys is the source of the API keys: it accepts every key, when the gate lets it. The API listener checks the key
-// of an evaluation before it answers.
-type heldKeys struct {
-	gate *gate
 }
 
 func (heldKeys) AuthenticationEnabled() bool { return true }
@@ -109,17 +121,6 @@ func (h heldKeys) KeyExists(string) bool {
 }
 
 func (heldKeys) AdminKeyExists(string) bool { return false }
-
-// heldRig is a server with an API listener and a monitoring listener, each with a request that the test can hold.
-type heldRig struct {
-	logs     *slogutil.ObservedLogs
-	gate     *gate
-	urls     map[string]string
-	paths    map[string]string
-	outcomes chan error
-	srv      api.Server
-	requests sync.WaitGroup
-}
 
 func newHeldRig(t *testing.T) *heldRig {
 	t.Helper()
@@ -143,7 +144,11 @@ func newHeldRig(t *testing.T) *heldRig {
 
 	conf := &testConf{settings: api.Settings{Mode: api.ServerModeHTTP, Port: apiPort, MonitoringPort: monitoringPort}}
 	monitor := &heldMonitoring{
-		HealthResponse: model.HealthResponse{Initialized: true}, gate: rig.gate}
+		MockMonitoringService: &relaymock.MockMonitoringService{
+			HealthResponse: model.HealthResponse{Initialized: true},
+		},
+		gate: rig.gate,
+	}
 
 	var err error
 
@@ -185,6 +190,7 @@ func (r *heldRig) hold(t *testing.T, names ...string) {
 		r.requests.Go(func() {
 			resp, doErr := testclient.New(t).Do(req)
 			if doErr == nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = resp.Body.Close()
 			}
 
@@ -212,7 +218,9 @@ func (r *heldRig) cutLogs() map[string]int64 {
 		}
 
 		fields := entry.ContextMap()
+		//nolint:errcheck // optional type assertion in test fake or helper
 		name, _ := fields["server"].(string)
+		//nolint:errcheck // optional type assertion in test fake or helper
 		count, _ := fields["inFlightRequests"].(int64)
 
 		perServer[name] = count
@@ -231,6 +239,7 @@ func (r *heldRig) idleConnection(t *testing.T, name string) {
 
 	conn, err := dialer.DialContext(t.Context(), "tcp", strings.TrimPrefix(r.urls[name], "http://"))
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.urls[name]+r.paths[name], http.NoBody)

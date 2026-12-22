@@ -2,7 +2,8 @@
 status: 200
 Content-Type: application/json
 Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 50
 body-bytes: 50
 
@@ -11,14 +12,16 @@ body-bytes: 50
 === change-current
 status: 304
 Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 body-bytes: 0
 
 
 === change-weak-current
 status: 304
 Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 body-bytes: 0
 
 
@@ -26,7 +29,8 @@ body-bytes: 0
 status: 200
 Content-Type: application/json
 Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 50
 body-bytes: 50
 
@@ -36,7 +40,8 @@ body-bytes: 50
 status: 200
 Content-Type: application/json
 Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 50
 body-bytes: 50
 
@@ -45,23 +50,26 @@ body-bytes: 50
 === change-star
 status: 304
 Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 body-bytes: 0
 
 
 === change-list-of-tags
 status: 304
 Etag: "50-36f02c3a9e3bc13eaa9777b9dd678a3c4e37115a"
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 body-bytes: 0
 
 
 === configuration
 status: 200
 Content-Type: application/json
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 109
 body-bytes: 109
 
@@ -69,26 +77,29 @@ body-bytes: 109
 
 === configuration-current
 status: 304
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 body-bytes: 0
 
 
 === configuration-weak-current
 status: 304
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 body-bytes: 0
 
 
 === configuration-stale
 status: 200
 Content-Type: application/json
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 109
 body-bytes: 109
 
@@ -97,9 +108,10 @@ body-bytes: 109
 === configuration-malformed
 status: 200
 Content-Type: application/json
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 109
 body-bytes: 109
 
@@ -107,18 +119,20 @@ body-bytes: 109
 
 === configuration-star
 status: 304
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 body-bytes: 0
 
 
 === configuration-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 109
 body-bytes: 109
 
@@ -126,18 +140,20 @@ body-bytes: 109
 
 === configuration-list-current
 status: 304
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 body-bytes: 0
 
 
 === configuration-list-stale
 status: 200
 Content-Type: application/json
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 109
 body-bytes: 109
 
@@ -146,9 +162,10 @@ body-bytes: 109
 === configuration-messy-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-380caa424b0ef90d"
+Etag: "cfg-c96c9082b8c580c0"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 109
 body-bytes: 109
 
@@ -156,18 +173,20 @@ body-bytes: 109
 
 === configuration-messy-list-current
 status: 304
-Etag: "cfg-380caa424b0ef90d"
+Etag: "cfg-c96c9082b8c580c0"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 body-bytes: 0
 
 
 === configuration-empty-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 109
 body-bytes: 109
 
@@ -176,9 +195,10 @@ body-bytes: 109
 === configuration-unknown-only
 status: 200
 Content-Type: application/json
-Etag: "cfg-24f616237e121b2b"
+Etag: "cfg-78037768b38a430c"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 13
 body-bytes: 13
 
@@ -187,9 +207,10 @@ body-bytes: 13
 === configuration-null-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 109
 body-bytes: 109
 
@@ -198,9 +219,10 @@ body-bytes: 109
 === configuration-no-body-fields
 status: 200
 Content-Type: application/json
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 Content-Length: 109
 body-bytes: 109
 
@@ -209,9 +231,10 @@ body-bytes: 109
 === configuration-invalid
 status: 400
 Content-Type: application/json
-Vary: Origin
-Content-Length: 157
-body-bytes: 157
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
+Content-Length: 112
+body-bytes: 112
 
-{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=jsontext: unexpected EOF after offset 1"}
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request"}
 

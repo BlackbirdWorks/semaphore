@@ -60,6 +60,116 @@ const (
 // wait bounds every wait of a test: a missing event fails the test instead of hanging it.
 const wait = 10 * time.Second
 
+const lockName = "LOCK"
+
+var errCrash = errors.New("simulated crash")
+
+// running is a store with its writer running.
+type running struct {
+	t      testing.TB
+	store  *statedir.Store
+	cancel context.CancelFunc
+	done   chan struct{}
+	once   sync.Once
+}
+
+// wantRestored is the expected restore of a saved persist.
+type wantRestored struct {
+	etag     string
+	snapshot string
+	objects  []string
+	// nothing tells that no result at all (nil) is expected: an empty result is not nothing
+	nothing bool
+}
+
+// inode is a file: the data the running process sees and the data that survives a power loss (what was
+// synced).
+type inode struct {
+	data    []byte
+	durable []byte
+}
+
+// memDisk is the persistent part of the in-memory file system: it survives the stores opened on it. It models
+// durability: file data is durable after File.Sync, a directory entry (create, rename, remove) after SyncDir of its
+// directory. powerLoss returns the disk as it is after a power cut: only what is durable.
+type memDisk struct {
+	live      map[string]*inode
+	durable   map[string]*inode
+	dirs      map[string]bool
+	irregular map[string]bool
+	locked    bool
+	mu        sync.Mutex
+}
+
+// faults decides which mutating step of a store fails. Steps are counted from 1 over: create, write, sync,
+// close, rename, remove, syncdir and mkdir. With crash set, every step from the failing one on fails, as if the
+// process had died there.
+type faults struct {
+	err        error
+	gate       func(op string)
+	failRead   map[string]error
+	failRemove map[string]error
+	ops        []string
+	steps      int
+	failAt     int
+	crash      bool
+	mu         sync.Mutex
+}
+
+// memFS is a statedir.FS on a memDisk. noLock makes Lock a no-op, as on a system without flock.
+type memFS struct {
+	removeLockErr error
+	disk          *memDisk
+	faults        *faults
+	beforeList    func()
+	// afterLock runs once, right after a lock was taken: a change between the two inspections of the directory.
+	afterLock  func()
+	parentSync string
+	lockOps    []string
+	lockMu     sync.Mutex
+	failOpens  atomic.Int32
+	opens      atomic.Int32
+	existFirst atomic.Int32
+	// unlinkHeld is the variant of the system: a lock file is removed while it is locked (true, Unix) or after the
+	// lock was released (false, Windows).
+	unlinkHeld bool
+	noLock     bool
+}
+
+type memRoot struct {
+	fsys   *memFS
+	locked bool
+	closed bool
+}
+
+type memInfo struct {
+	name string
+	mode fs.FileMode
+}
+
+type memFile struct {
+	root *memRoot
+	ino  *inode
+	name string
+}
+
+// noSyncOSFS wraps statedir.NewOSFS with no-op directory and file syncs.
+// Every real [os.Root], flock, permission, symlink, FIFO, rename, and remove check still runs
+// against the kernel without serializing parallel saveAndFlush subtests through ext4 journal commits.
+// Real fsync paths remain exercised by TestOS_RoundTripAndModes and
+// TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence.
+type noSyncOSFS struct {
+	inner statedir.OSFS
+}
+
+type noSyncRoot struct {
+	statedir.Root
+}
+
+type noSyncFile struct {
+	statedir.File
+}
+
 // persistOf is what the reader hands to Save: an accepted snapshot with its ETag and the ok objects.
 func persistOf(etag, snapshot string, ok ...string) cachestate.Persist {
 	objects := map[string]cachestate.ObjectState{}
@@ -100,15 +210,6 @@ func withMissing(p cachestate.Persist) cachestate.Persist {
 func sumOf(content string) string { return flagspec.ChecksumOf([]byte(content)).Value }
 
 func objectFile(content string) string { return "objects/" + sumOf(content) }
-
-// running is a store with its writer running.
-type running struct {
-	t      testing.TB
-	store  *statedir.Store
-	cancel context.CancelFunc
-	done   chan struct{}
-	once   sync.Once
-}
 
 // openStore opens a store; a logger, when given, is the one of the context that the store is opened with.
 func openStore(tb testing.TB, fsys statedir.FS, cfg statedir.Config, loggers ...*slog.Logger) *running {
@@ -198,15 +299,6 @@ func restoreOf(
 	return restored, store.Hooks().StateStatus(), err
 }
 
-// wantRestored is the expected restore of a saved persist.
-type wantRestored struct {
-	etag     string
-	snapshot string
-	objects  []string
-	// nothing tells that no result at all (nil) is expected: an empty result is not nothing
-	nothing bool
-}
-
 // nothingRestored is the expectation of a restore that returns no result.
 func nothingRestored() wantRestored { return wantRestored{nothing: true} }
 
@@ -263,29 +355,6 @@ func (w wantRestored) sorted() wantRestored {
 	w.objects = slices.Sorted(slices.Values(w.objects))
 
 	return w
-}
-
-const lockName = "LOCK"
-
-var errCrash = errors.New("simulated crash")
-
-// inode is a file: the data the running process sees and the data that survives a power loss (what was
-// synced).
-type inode struct {
-	data    []byte
-	durable []byte
-}
-
-// memDisk is the persistent part of the in-memory file system: it survives the stores opened on it. It models
-// durability: file data is durable after File.Sync, a directory entry (create, rename, remove) after SyncDir of its
-// directory. powerLoss returns the disk as it is after a power cut: only what is durable.
-type memDisk struct {
-	live      map[string]*inode
-	durable   map[string]*inode
-	dirs      map[string]bool
-	irregular map[string]bool
-	locked    bool
-	mu        sync.Mutex
 }
 
 func newMemDisk() *memDisk {
@@ -371,21 +440,6 @@ func (d *memDisk) powerLoss() *memDisk {
 	return lost
 }
 
-// faults decides which mutating step of a store fails. Steps are counted from 1 over: create, write, sync,
-// close, rename, remove, syncdir and mkdir. With crash set, every step from the failing one on fails, as if the
-// process had died there.
-type faults struct {
-	err        error
-	gate       func(op string)
-	failRead   map[string]error
-	failRemove map[string]error
-	ops        []string
-	steps      int
-	failAt     int
-	crash      bool
-	mu         sync.Mutex
-}
-
 // step returns the error of this step and whether it is the failing one.
 func (f *faults) step(kind, name string) (bool, error) {
 	f.mu.Lock()
@@ -452,26 +506,6 @@ func (f *faults) reset() {
 	f.ops, f.steps = nil, 0
 }
 
-// memFS is a statedir.FS on a memDisk. noLock makes Lock a no-op, as on a system without flock.
-type memFS struct {
-	removeLockErr error
-	disk          *memDisk
-	faults        *faults
-	beforeList    func()
-	// afterLock runs once, right after a lock was taken: a change between the two inspections of the directory.
-	afterLock  func()
-	parentSync string
-	lockOps    []string
-	lockMu     sync.Mutex
-	failOpens  atomic.Int32
-	opens      atomic.Int32
-	existFirst atomic.Int32
-	// unlinkHeld is the variant of the system: a lock file is removed while it is locked (true, Unix) or after the
-	// lock was released (false, Windows).
-	unlinkHeld bool
-	noLock     bool
-}
-
 func (m *memFS) Open(string) (statedir.Root, error) { //nolint:ireturn // implements the FS seam
 	if m.failOpens.Add(-1) >= 0 {
 		return nil, errNotAvailable
@@ -480,12 +514,6 @@ func (m *memFS) Open(string) (statedir.Root, error) { //nolint:ireturn // implem
 	m.opens.Add(1)
 
 	return &memRoot{fsys: m}, nil
-}
-
-type memRoot struct {
-	fsys   *memFS
-	locked bool
-	closed bool
 }
 
 func (r *memRoot) Lock() (func() error, bool, error) {
@@ -561,17 +589,17 @@ func (r *memRoot) ReadFile(name string, limit int64) ([]byte, error) {
 	return append([]byte(nil), ino.data...), nil
 }
 
-type memInfo struct {
-	name string
-	mode fs.FileMode
-}
+func (i memInfo) Name() string { return i.name }
 
-func (i memInfo) Name() string      { return i.name }
-func (memInfo) Size() int64         { return 0 }
+func (memInfo) Size() int64 { return 0 }
+
 func (i memInfo) Mode() fs.FileMode { return i.mode }
-func (memInfo) ModTime() time.Time  { return time.Time{} }
-func (i memInfo) IsDir() bool       { return i.mode.IsDir() }
-func (memInfo) Sys() any            { return nil }
+
+func (memInfo) ModTime() time.Time { return time.Time{} }
+
+func (i memInfo) IsDir() bool { return i.mode.IsDir() }
+
+func (memInfo) Sys() any { return nil }
 
 func (r *memRoot) Lstat(name string) (fs.FileInfo, error) {
 	if r.closed {
@@ -623,12 +651,6 @@ func (r *memRoot) Create(name string) (statedir.File, error) { //nolint:ireturn 
 	dsk.live[name] = ino
 
 	return &memFile{root: r, ino: ino, name: name}, nil
-}
-
-type memFile struct {
-	root *memRoot
-	ino  *inode
-	name string
 }
 
 func (f *memFile) Write(data []byte) (int, error) {
@@ -890,3 +912,31 @@ func (r *memRoot) unlock() error {
 }
 
 func (r *memRoot) disk() *memDisk { return r.fsys.disk }
+
+func newNoSyncOSFS() noSyncOSFS {
+	inner := statedir.NewOSFS()
+	inner.SyncDir = func(string) error { return nil }
+	inner.FlushDir = func(*os.File) error { return nil }
+
+	return noSyncOSFS{inner: inner}
+}
+
+func (n noSyncOSFS) Open(dir string) (statedir.Root, error) { //nolint:ireturn // implements the FS seam
+	root, err := n.inner.Open(dir)
+	if err != nil {
+		return nil, fmt.Errorf("no-sync open: %w", err)
+	}
+
+	return noSyncRoot{Root: root}, nil
+}
+
+func (r noSyncRoot) Create(name string) (statedir.File, error) { //nolint:ireturn // implements the Root seam
+	file, err := r.Root.Create(name)
+	if err != nil {
+		return nil, fmt.Errorf("no-sync create: %w", err)
+	}
+
+	return noSyncFile{File: file}, nil
+}
+
+func (noSyncFile) Sync() error { return nil }

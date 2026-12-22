@@ -2,7 +2,7 @@ package flagfile
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -47,6 +47,9 @@ type DuplicateNameError struct {
 	// ByteOffset is the offset of the repeat in a JSON file, 0 when the format has no offset.
 	ByteOffset int64
 }
+
+// parseProblemError is a parse failure shown on one line: the text of the YAML reader has a line for each failure.
+type parseProblemError struct{ err error }
 
 // Error implements the error interface.
 func (e *DuplicateNameError) Error() string {
@@ -107,9 +110,6 @@ func DuplicateNames(data []byte, format string) []FlagError {
 	}
 }
 
-// parseProblemError is a parse failure shown on one line: the text of the YAML reader has a line for each failure.
-type parseProblemError struct{ err error }
-
 func (p *parseProblemError) Error() string { return stringsx.SingleLine(p.err.Error()) }
 
 func (p *parseProblemError) Unwrap() error { return p.err }
@@ -161,7 +161,7 @@ func jsonDuplicate(data []byte) []FlagError {
 
 	var flags map[string]dto.DTO
 
-	err := jsonv2.Unmarshal(data, &flags, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
+	err := json.Unmarshal(data, &flags, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
 	if !errors.Is(err, jsontext.ErrDuplicateName) {
 		return nil
 	}

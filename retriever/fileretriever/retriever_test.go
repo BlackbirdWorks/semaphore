@@ -45,6 +45,25 @@ test-flag2:
   trackEvents: false
 `
 
+const errUnstableMsg = "reading the file: the file changed while it was being read"
+
+// hookFS opens the files of dir and runs during(path) on the first Read, which is the moment a writer
+// rewrites the file in place in the tests. limit, when positive, caps the bytes that a read returns.
+type hookFS struct {
+	during func(path string)
+	dir    string
+	limit  int
+}
+
+type hookFile struct {
+	*os.File
+
+	during func(path string)
+	path   string
+	limit  int
+	once   sync.Once
+}
+
 func Test_localRetriever_Retrieve(t *testing.T) {
 	t.Parallel()
 
@@ -93,14 +112,6 @@ func Test_localRetriever_Retrieve(t *testing.T) {
 	}
 }
 
-// hookFS opens the files of dir and runs during(path) on the first Read, which is the moment a writer
-// rewrites the file in place in the tests. limit, when positive, caps the bytes that a read returns.
-type hookFS struct {
-	during func(path string)
-	dir    string
-	limit  int
-}
-
 func (h hookFS) Open(name string) (fs.File, error) {
 	path := filepath.Join(h.dir, name)
 
@@ -110,15 +121,6 @@ func (h hookFS) Open(name string) (fs.File, error) {
 	}
 
 	return &hookFile{File: f, path: path, during: h.during, limit: h.limit}, nil
-}
-
-type hookFile struct {
-	*os.File
-
-	during func(path string)
-	path   string
-	limit  int
-	once   sync.Once
 }
 
 func (f *hookFile) Read(buf []byte) (int, error) {
@@ -151,8 +153,6 @@ func (f *hookFile) Read(buf []byte) (int, error) {
 	return got, nil
 }
 
-const errUnstableMsg = "reading the file: the file changed while it was being read"
-
 func TestRetriever_Retrieve_Stability(t *testing.T) {
 	t.Parallel()
 
@@ -170,6 +170,7 @@ func TestRetriever_Retrieve_Stability(t *testing.T) {
 		{
 			name: "rewrite in place that truncates",
 			during: func(path string) {
+				//nolint:errcheck // test fault-injection callback; Retrieve asserts ErrUnstable
 				_ = os.WriteFile(path, []byte("flag-a: {}\n"), 0o600)
 			},
 			wantErr:    fileretriever.ErrUnstable,
@@ -178,6 +179,7 @@ func TestRetriever_Retrieve_Stability(t *testing.T) {
 		{
 			name: "rewrite in place with the same size and a new modification time",
 			during: func(path string) {
+				//nolint:errcheck // test fault-injection callback; Retrieve asserts ErrUnstable
 				_ = os.Chtimes(path, time.Unix(2_000_000_000, 0), time.Unix(2_000_000_000, 0))
 			},
 			wantErr:    fileretriever.ErrUnstable,

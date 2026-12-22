@@ -65,6 +65,7 @@ func (f *Exporter) Export(
 	if err != nil {
 		return fmt.Errorf("create temp dir for S3 export: %w", err)
 	}
+	//nolint:errcheck // best-effort temp file/directory cleanup
 	defer func() { _ = os.RemoveAll(outputDir) }()
 
 	// We call the File data exporter to get the file in the right format.
@@ -128,11 +129,12 @@ func (f *Exporter) uploadFile(
 	path string,
 	fileName string,
 ) error {
-	fileHandle, err := os.Open(path)
+	fileHandle, err := os.Open(path) //nolint:gosec // operator-configured path
 	if err != nil {
 		return fmt.Errorf("open export file for S3: %w", err)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = fileHandle.Close() }()
 
 	_, err = f.s3Uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{

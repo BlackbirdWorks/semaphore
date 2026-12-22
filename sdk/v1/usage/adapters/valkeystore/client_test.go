@@ -24,6 +24,12 @@ type seeder struct {
 	keys   layout.Layout
 }
 
+// fakeServer is a fake Valkey server and a client of it.
+type fakeServer struct {
+	store  *valkeyfake.Store
+	client valkey.Client
+}
+
 func (s seeder) Add(flag usage.Flag, moment time.Time, count int64) {
 	s.tb.Helper()
 
@@ -46,12 +52,6 @@ func failed(err error) error {
 	}
 
 	return nil
-}
-
-// fakeServer is a fake Valkey server and a client of it.
-type fakeServer struct {
-	store  *valkeyfake.Store
-	client valkey.Client
 }
 
 func newFake(t *testing.T) fakeServer {
@@ -117,7 +117,7 @@ func TestStore_Prefix(t *testing.T) {
 	keys, err := layout.New("other:prefix")
 	require.NoError(t, err)
 
-	moment := day(nowDay-1, 9)
+	moment := yesterday(9)
 	seeder{tb: t, client: client, keys: keys}.Add(usage.Flag{FlagSet: "s", Key: "f"}, moment, 4)
 
 	got, err := store.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
@@ -150,7 +150,7 @@ func TestStore_BadResolution(t *testing.T) {
 	t.Parallel()
 
 	store, _ := newStore(t)
-	moment := day(nowDay-1, 9)
+	moment := yesterday(9)
 
 	_, err := store.Counts(t.Context(), "s", usage.Granularity(9), moment, moment.Add(time.Hour), nil)
 	require.ErrorIs(t, err, usage.ErrInvalidGranularity)
@@ -160,7 +160,7 @@ func TestStore_Big(t *testing.T) {
 	t.Parallel()
 
 	store, seed := newStore(t)
-	moment := day(nowDay-1, 0)
+	moment := yesterday(0)
 
 	// more flags than one HMGET chunk and more buckets than one scan window
 	const flags = 1100
@@ -191,7 +191,7 @@ func TestStore_Big(t *testing.T) {
 func TestStore_StoreFaults(t *testing.T) {
 	t.Parallel()
 
-	moment := day(nowDay-1, 9)
+	moment := yesterday(9)
 
 	calls := map[string]func(store usage.Store) error{
 		"counts named": func(s usage.Store) error {

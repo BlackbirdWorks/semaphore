@@ -36,6 +36,85 @@ const (
 	replyWrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
 )
 
+const txNames = "MULTI EXISTS SMISMEMBER EXEC"
+
+const closeBound = 10 * time.Second
+
+// ordinaryLatency is the time that each reply of the handshake takes on the link of the test: a TLS link to another
+// region, or a loaded host. It is a tenth of the lowest ConnWriteTimeout, so a runner that pauses for most of a
+// second between valkey-go reading its clock and the budget being measured still passes the rows that must connect.
+const ordinaryLatency = 100 * time.Millisecond
+
+// healthTimeout is what the health and the failure counters name a timeout.
+const (
+	healthTimeout     = "timeout"
+	healthUnavailable = "unavailable"
+)
+
+var errRefusedDial = errors.New("the test dialer refuses every connection")
+
+// recorder is a client that keeps the names and slots of the commands of every DoMulti (valkey-go recycles the
+// commands once they are sent), and reports the mode that the test gives it.
+type recorder struct {
+	valkey.Client
+
+	mode  valkey.ClientMode
+	names []string // one entry for each DoMulti: its command names, space separated
+	slots [][]uint16
+	mu    sync.Mutex
+}
+
+// gateClient holds every DoMulti until the test lets them go, and counts how many are in flight.
+type gateClient struct {
+	valkey.Client
+
+	reached  chan struct{}
+	release  chan struct{}
+	inflight atomic.Int32
+	// held counts the calls that are held after their peak was recorded: a test that reads the peak waits on it and
+	// not on inflight, which a call raises before it records the peak.
+	held     atomic.Int32
+	peak     atomic.Int32
+	calls    atomic.Int32
+	once     sync.Once
+	openOnce sync.Once
+}
+
+// closeClient is a client whose Close ends when the test releases it. It never serves a command.
+type closeClient struct {
+	valkey.Client
+
+	hold    chan struct{} // Close waits for it to be closed, when it is not nil
+	started chan struct{}
+	done    chan struct{}
+	closes  atomic.Int32
+	once    sync.Once
+}
+
+// slowLink is a connection to a healthy store on a link with a fixed latency. It never sleeps: a read under a
+// deadline whose budget is shorter than the latency fails as a timeout, a read under a longer budget (or none) is
+// served at once. The budget is the time that valkey-go leaves between its own reading of the clock and the deadline
+// it sets, measured as SetDeadline is entered (the next statement of the same goroutine): it does not move with the
+// scheduling of the test, and it stays in the time domain of the deadline, which valkey-go sets from the real clock.
+type slowLink struct {
+	net.Conn
+
+	budget  atomic.Int64 // nanoseconds, zero when there is no deadline
+	latency time.Duration
+}
+
+// gatedDeadline passes no deadline to the connection until armed is set.
+type gatedDeadline struct {
+	net.Conn
+
+	armed *atomic.Bool
+}
+
+// expiring is a context whose deadline passes when the test says so: the parent deadline of a call, without a clock.
+type expiring struct {
+	done chan struct{}
+}
+
 func TestOptionsAtomic(t *testing.T) {
 	t.Parallel()
 
@@ -179,17 +258,6 @@ func TestProviderContainsRejectsAReplyOfTheWrongShape(t *testing.T) {
 	}
 }
 
-// recorder is a client that keeps the names and slots of the commands of every DoMulti (valkey-go recycles the
-// commands once they are sent), and reports the mode that the test gives it.
-type recorder struct {
-	valkey.Client
-
-	mode  valkey.ClientMode
-	names []string // one entry for each DoMulti: its command names, space separated
-	slots [][]uint16
-	mu    sync.Mutex
-}
-
 func (r *recorder) Mode() valkey.ClientMode { return r.mode }
 
 func (r *recorder) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {
@@ -205,8 +273,6 @@ func (r *recorder) DoMulti(ctx context.Context, multi ...valkey.Completed) []val
 
 	return r.Client.DoMulti(ctx, multi...)
 }
-
-const txNames = "MULTI EXISTS SMISMEMBER EXEC"
 
 func TestNewSendsOneTransactionForEachSlot(t *testing.T) {
 	t.Parallel()
@@ -359,6 +425,7 @@ func TestDialDefaultsAtomicByReplicaReads(t *testing.T) {
 
 			prov, err := valkeysegment.Dial(opt, opts)
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = prov.Shutdown(context.Background()) })
 
 			lookups := []segment.Lookup{lk(segBeta, idAlice)}
@@ -369,22 +436,6 @@ func TestDialDefaultsAtomicByReplicaReads(t *testing.T) {
 			assert.Equal(t, tt.wantLogs, strings.Count(logs.String(), "atomic existence check is off"))
 		})
 	}
-}
-
-// gateClient holds every DoMulti until the test lets them go, and counts how many are in flight.
-type gateClient struct {
-	valkey.Client
-
-	reached  chan struct{}
-	release  chan struct{}
-	inflight atomic.Int32
-	// held counts the calls that are held after their peak was recorded: a test that reads the peak waits on it and
-	// not on inflight, which a call raises before it records the peak.
-	held     atomic.Int32
-	peak     atomic.Int32
-	calls    atomic.Int32
-	once     sync.Once
-	openOnce sync.Once
 }
 
 func (*gateClient) Mode() valkey.ClientMode { return valkey.ClientModeCluster }
@@ -501,19 +552,6 @@ func TestMaxClusterConcurrency(t *testing.T) {
 			assert.Equal(t, tt.wantCalls, gate.calls.Load(), "one DoMulti for each set, and one for the member keys")
 		})
 	}
-}
-
-const closeBound = 10 * time.Second
-
-// closeClient is a client whose Close ends when the test releases it. It never serves a command.
-type closeClient struct {
-	valkey.Client
-
-	hold    chan struct{} // Close waits for it to be closed, when it is not nil
-	started chan struct{}
-	done    chan struct{}
-	closes  atomic.Int32
-	once    sync.Once
 }
 
 func newCloseClient(hang bool) *closeClient {
@@ -716,8 +754,6 @@ func TestOptionsConnWriteTimeout(t *testing.T) {
 	}
 }
 
-var errRefusedDial = errors.New("the test dialer refuses every connection")
-
 // The bounds are checked by the options, before any connection: the dialer of the rows refuses every connection, so
 // an accepted value ends in ErrUnavailable (the store cannot be reached) and a rejected one in ErrInvalidOptions.
 // A connection that is made with a 10 ms timeout can fail to open on a loaded machine, and that says nothing about
@@ -759,18 +795,6 @@ func TestDialConnWriteTimeoutBounds(t *testing.T) {
 	}
 }
 
-// slowLink is a connection to a healthy store on a link with a fixed latency. It never sleeps: a read under a
-// deadline whose budget is shorter than the latency fails as a timeout, a read under a longer budget (or none) is
-// served at once. The budget is the time that valkey-go leaves between its own reading of the clock and the deadline
-// it sets, measured as SetDeadline is entered (the next statement of the same goroutine): it does not move with the
-// scheduling of the test, and it stays in the time domain of the deadline, which valkey-go sets from the real clock.
-type slowLink struct {
-	net.Conn
-
-	budget  atomic.Int64 // nanoseconds, zero when there is no deadline
-	latency time.Duration
-}
-
 func (c *slowLink) SetDeadline(deadline time.Time) error {
 	if deadline.IsZero() {
 		c.budget.Store(0)
@@ -802,11 +826,6 @@ func (c *slowLink) Read(buf []byte) (int, error) {
 
 	return got, nil
 }
-
-// ordinaryLatency is the time that each reply of the handshake takes on the link of the test: a TLS link to another
-// region, or a loaded host. It is a tenth of the lowest ConnWriteTimeout, so a runner that pauses for most of a
-// second between valkey-go reading its clock and the budget being measured still passes the rows that must connect.
-const ordinaryLatency = 100 * time.Millisecond
 
 // ConnWriteTimeout bounds each command of the handshake too (valkey-go has no separate handshake timeout), so the
 // lowest value that the options accept must carry a handshake whose replies take ordinaryLatency. The last row is the
@@ -892,13 +911,6 @@ func TestNew(t *testing.T) {
 			assert.Equal(t, tt.wantCloses, client.closes.Load())
 		})
 	}
-}
-
-// gatedDeadline passes no deadline to the connection until armed is set.
-type gatedDeadline struct {
-	net.Conn
-
-	armed *atomic.Bool
 }
 
 func (c *gatedDeadline) SetDeadline(deadline time.Time) error {
@@ -988,17 +1000,6 @@ func TestClientOptionConnWriteTimeoutEndsASilentPeer(t *testing.T) {
 			}
 		})
 	}
-}
-
-// healthTimeout is what the health and the failure counters name a timeout.
-const (
-	healthTimeout     = "timeout"
-	healthUnavailable = "unavailable"
-)
-
-// expiring is a context whose deadline passes when the test says so: the parent deadline of a call, without a clock.
-type expiring struct {
-	done chan struct{}
 }
 
 func newExpiring() (*expiring, func()) {
@@ -1194,6 +1195,7 @@ func TestACancelledCallLeavesTheHealth(t *testing.T) {
 				srv.Fail()
 			}
 
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
 
 			ctx, cancel := context.WithCancel(context.Background())

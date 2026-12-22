@@ -212,6 +212,7 @@ func newObsStore(t *testing.T, rt http.RoundTripper, opts ...connection.Option) 
 func goroutinesLabelled(value string) int {
 	var dump bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
 
 	total := 0
@@ -220,6 +221,7 @@ func goroutinesLabelled(value string) int {
 
 	for line := range strings.SplitSeq(dump.String(), "\n") {
 		if n, _, found := strings.Cut(line, " @ "); found {
+			//nolint:errcheck // test helper parses controlled fixture input
 			count, _ = strconv.Atoi(n)
 
 			continue
@@ -247,8 +249,10 @@ func TestS3Store_NoGoroutineLeak(t *testing.T) {
 			<-r.Context().Done()
 		case r.URL.Query().Get("list-type") == "2":
 			w.Header().Set("Content-Type", "application/xml")
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(xmlHead + `<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>`))
 		default:
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(helloBody))
 		}
 	}))

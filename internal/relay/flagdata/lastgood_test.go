@@ -24,6 +24,50 @@ const (
 	pathB = "sets/b.yaml"
 )
 
+const (
+	stateGood fileState = iota
+	stateStub
+	stateTypo
+	stateGone
+	stateCount
+)
+
+const (
+	flagsDir = "flags"
+	fsSet    = "flagsets/one.yaml"
+	fsFlag   = "flags/a.yaml"
+)
+
+// state of one flag set file in a random history.
+type fileState int
+
+// prng is a small generator, so a history is the same on every run.
+type prng uint64
+
+type fileSpec struct {
+	key   string
+	name  string
+	keys  []string
+	rank  int
+	state fileState
+}
+
+// tearingStore changes the file between the two reads of a pass, as a writer that is still writing does.
+type tearingStore struct {
+	objectstore.ObjectStore
+
+	root string
+	arm  atomic.Bool
+}
+
+// configMapMount lays a directory out as kubelet lays out a ConfigMap volume: the files live in a versioned directory,
+// ..data is a link to it, and each top-level name is a link through ..data. A new version is a new directory, a new
+// link renamed over ..data, and the old directory removed.
+type configMapMount struct {
+	root    string
+	current string
+}
+
 // setBody is a flag set file that names one flag file.
 func setBody(name string, keys []string) string {
 	return "name: " + name + "\napiKeys: [" + strings.Join(
@@ -222,32 +266,10 @@ func TestConsumer_TypoKeepsLastGoodUntilClaimed(t *testing.T) {
 	assert.False(t, invalid(t, statusOf(long.cons), pathA).KeptPrevious)
 }
 
-// state of one flag set file in a random history.
-type fileState int
-
-const (
-	stateGood fileState = iota
-	stateStub
-	stateTypo
-	stateGone
-	stateCount
-)
-
-// prng is a small generator, so a history is the same on every run.
-type prng uint64
-
 func (p *prng) next(bound int) int {
 	*p = *p*6364136223846793005 + 1442695040888963407
 
 	return int(uint32(*p>>33)) % bound
-}
-
-type fileSpec struct {
-	key   string
-	name  string
-	keys  []string
-	rank  int
-	state fileState
 }
 
 func (f *fileSpec) event(value int) flagsource.Event {
@@ -360,12 +382,6 @@ func assertOwnersAgree(t *testing.T, specs []*fileSpec, longOwners, freshOwners 
 	}
 }
 
-const (
-	flagsDir = "flags"
-	fsSet    = "flagsets/one.yaml"
-	fsFlag   = "flags/a.yaml"
-)
-
 // fileChain is a change source and a consumer on a directory, as the `file` connection reads it.
 func fileChain(t *testing.T, root string, store objectstore.ObjectStore) *chain {
 	t.Helper()
@@ -373,6 +389,7 @@ func fileChain(t *testing.T, root string, store objectstore.ObjectStore) *chain 
 	files, err := filestore.New(root)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = files.Close(context.Background()) })
 
 	if store == nil {
@@ -476,14 +493,6 @@ func TestFileStore_RemovedFlagFileKeepsTheLastGoodVersion(t *testing.T) {
 	assert.Empty(t, chain.cons.Status().Invalid)
 }
 
-// tearingStore changes the file between the two reads of a pass, as a writer that is still writing does.
-type tearingStore struct {
-	objectstore.ObjectStore
-
-	root string
-	arm  atomic.Bool
-}
-
 func (s *tearingStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	obj, err := s.ObjectStore.Get(ctx, req)
 	if err == nil && req.Key == fsFlag && s.arm.CompareAndSwap(true, false) {
@@ -534,6 +543,7 @@ func TestFileStore_TornReadIsUnreadableForThePass(t *testing.T) {
 	files, err := filestore.New(root)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = files.Close(context.Background()) })
 
 	tear := &tearingStore{ObjectStore: files, root: root}
@@ -559,14 +569,6 @@ func TestFileStore_TornReadIsUnreadableForThePass(t *testing.T) {
 	status = chain.cons.Status()
 	assert.Empty(t, status.Invalid)
 	assert.Greater(t, status.Generation, generation)
-}
-
-// configMapMount lays a directory out as kubelet lays out a ConfigMap volume: the files live in a versioned directory,
-// ..data is a link to it, and each top-level name is a link through ..data. A new version is a new directory, a new
-// link renamed over ..data, and the old directory removed.
-type configMapMount struct {
-	root    string
-	current string
 }
 
 func (m *configMapMount) publish(t *testing.T, version string, files map[string]string) {

@@ -30,6 +30,24 @@ type stalledConn struct {
 	writes atomic.Int64
 }
 
+// gatedConn is a client that holds every write until the test releases them, and counts the writes in flight, in
+// the whole test: the transport that the pool is measured through.
+type gatedConn struct {
+	gate     chan struct{}
+	inFlight *atomic.Int64
+	peak     *atomic.Int64
+	entered  chan struct{}
+	writes   atomic.Int64
+}
+
+// countedFlag counts how often the flag is encoded: one encode per broadcast, whatever the number of clients.
+type countedFlag struct {
+	*flagdef.InternalFlag
+
+	encodes *atomic.Int64
+	err     error
+}
+
 func newStalledConn() *stalledConn {
 	return &stalledConn{
 		entered: make(chan struct{}, 256), expire: make(chan struct{}), closed: make(chan struct{}),
@@ -67,6 +85,7 @@ func TestWebsocketSlowClientDoesNotDelayTheOthers(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(8))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	stalled := newStalledConn()
@@ -140,6 +159,7 @@ func TestWebsocketQueueFullClosesTheClient(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			stalled, other := newStalledConn(), newMockConn()
@@ -192,16 +212,6 @@ func TestWebsocketQueueFullClosesTheClient(t *testing.T) {
 			assert.Zero(t, svc.Stats().WriteTimeouts)
 		})
 	}
-}
-
-// gatedConn is a client that holds every write until the test releases them, and counts the writes in flight, in
-// the whole test: the transport that the pool is measured through.
-type gatedConn struct {
-	gate     chan struct{}
-	inFlight *atomic.Int64
-	peak     *atomic.Int64
-	entered  chan struct{}
-	writes   atomic.Int64
 }
 
 func (c *gatedConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
@@ -259,6 +269,7 @@ func TestWebsocketPoolBoundsTheWrites(t *testing.T) {
 			t.Cleanup(func() {
 				release()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = svc.Close(context.Background())
 			})
 
@@ -315,6 +326,7 @@ func TestWebsocketClientLeavesMidBroadcast(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(1))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	stalled, leaving, staying := newStalledConn(), newMockConn(), newMockConn()
@@ -357,6 +369,7 @@ func TestWebsocketCloseMidBroadcast(t *testing.T) {
 	svc.BroadcastFlagChanges(setA, notifier.DiffCache{})
 	awaitSignal(t, stalled.entered, "the broadcast did not reach the stalled client")
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	closeBounded(t, svc, func() { _ = stalled.Close() })
 
 	require.NoError(t, svc.WaitForCleanup(boundedContext(t, anonBound)))
@@ -409,6 +422,7 @@ func TestWebsocketWaitIdle(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	require.NoError(t, svc.WaitIdle(t.Context()), "an idle service returns at once")
@@ -425,14 +439,6 @@ func TestWebsocketWaitIdle(t *testing.T) {
 
 	close(stalled.pass)
 	waitIdle(t, svc)
-}
-
-// countedFlag counts how often the flag is encoded: one encode per broadcast, whatever the number of clients.
-type countedFlag struct {
-	*flagdef.InternalFlag
-
-	encodes *atomic.Int64
-	err     error
 }
 
 func (f countedFlag) MarshalJSON() ([]byte, error) {
@@ -452,6 +458,7 @@ func TestWebsocketEncodesOncePerBroadcast(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	for range clients {

@@ -35,6 +35,95 @@ const (
 	helloBody     = "hello"
 )
 
+// These tests step into a Get at exact points of its read, through a file system that wraps the real one: a
+// context that ends during a read, a writer that changes the file between the two passes, a read that fails half
+// way.
+
+const (
+	hookSparseSize = 8 << 20
+	hookKey        = "dir/object.json"
+	heldETag       = `"held"`
+)
+
+// escapeText is the text of the error [os.Root] returns for a path that leaves the root. The store recognises an
+// escape by it; TestFileStore_ContainmentAndSymlinks pins it against the real [os.Root].
+const escapeText = "path escapes from parent"
+
+// Keys that more than two tests of the package use.
+const (
+	keyParentInside = "a/../b"
+	keyBackslash    = "a\\b"
+)
+
+var errDisk = errors.New("disk on fire")
+
+var errEscaped = errors.New(escapeText)
+
+// errScriptedSeek is what a scriptedFile answers to a seek other than back to the start.
+var errScriptedSeek = errors.New("scriptedFile: unsupported seek")
+
+// faultFS wraps the file system of the operating system. A file it opens is read in passes: the first one starts
+// at the first read, the next one after a Seek (a conditional Get hashes the file, then seeks back to read it).
+type faultFS struct {
+	// wrap wraps the file as one pass reads it, from 1; nil leaves it alone.
+	wrap func(key string, pass int, src io.Reader) io.Reader
+	// between runs when the file is rewound for the next pass, before the rewind.
+	between func(key string)
+	// stat replaces the stat of the open file.
+	stat func(filestore.Stater) (fs.FileInfo, error)
+}
+
+type faultFile struct {
+	io.ReadSeekCloser
+	filestore.Stater
+
+	src  io.Reader
+	fsys faultFS
+	key  string
+	pass int
+}
+
+// countdownContext reports an error after a number of looks at it: the context ends "during the read", whatever
+// the speed of the machine.
+type countdownContext struct {
+	context.Context //nolint:containedctx // it is a context itself, embedded: only Err differs
+
+	err  error
+	left atomic.Int64
+}
+
+// countedFS counts the bytes the files served, in every pass.
+type countedFS struct {
+	served atomic.Int64
+}
+
+type countReader struct {
+	src   io.Reader
+	total *atomic.Int64
+}
+
+type errReader struct{}
+
+// scriptedFS is a file system whose open returns what the test says.
+type scriptedFS struct {
+	open func() (filestore.File, error)
+}
+
+// scriptedFile is a regular file that serves data in pieces of at most piece bytes and counts what it served,
+// over all passes. after runs once the first piece was served; failAt makes the read that would pass that offset
+// fail with errDisk. size is what Stat reports.
+type scriptedFile struct {
+	after  func()
+	data   []byte
+	pos    int
+	served int
+	piece  int
+	failAt int
+	size   int64
+}
+
+type regularInfo struct{ size int64 }
+
 // newFileStoreAt returns the store of dir.
 func newFileStoreAt(t *testing.T, dir string) *filestore.Store {
 	t.Helper()
@@ -456,29 +545,6 @@ func TestFileStore_NameTooLongIsARefusedKey(t *testing.T) {
 	wantDenied(t, err, filestore.ErrKeyRefused)
 }
 
-// These tests step into a Get at exact points of its read, through a file system that wraps the real one: a
-// context that ends during a read, a writer that changes the file between the two passes, a read that fails half
-// way.
-
-const (
-	hookSparseSize = 8 << 20
-	hookKey        = "dir/object.json"
-	heldETag       = `"held"`
-)
-
-var errDisk = errors.New("disk on fire")
-
-// faultFS wraps the file system of the operating system. A file it opens is read in passes: the first one starts
-// at the first read, the next one after a Seek (a conditional Get hashes the file, then seeks back to read it).
-type faultFS struct {
-	// wrap wraps the file as one pass reads it, from 1; nil leaves it alone.
-	wrap func(key string, pass int, src io.Reader) io.Reader
-	// between runs when the file is rewound for the next pass, before the rewind.
-	between func(key string)
-	// stat replaces the stat of the open file.
-	stat func(filestore.Stater) (fs.FileInfo, error)
-}
-
 func (f faultFS) OpenFile(root, key string) (filestore.File, error) {
 	file, err := filestore.OSFileSystem{}.OpenFile(root, key)
 	if err != nil {
@@ -496,16 +562,6 @@ func (f faultFS) wrapped(key string, pass int, src io.Reader) io.Reader {
 	}
 
 	return f.wrap(key, pass, src)
-}
-
-type faultFile struct {
-	io.ReadSeekCloser
-	filestore.Stater
-
-	src  io.Reader
-	fsys faultFS
-	key  string
-	pass int
 }
 
 // Read starts the pass at its first read: what is armed to happen as a pass starts happens after the open.
@@ -555,15 +611,6 @@ func (f *faultFile) Stat() (fs.FileInfo, error) {
 	return got, nil
 }
 
-// countdownContext reports an error after a number of looks at it: the context ends "during the read", whatever
-// the speed of the machine.
-type countdownContext struct {
-	context.Context //nolint:containedctx // it wraps a context to change its Err
-
-	err  error
-	left atomic.Int64
-}
-
 func newCountdown(parent context.Context, looks int64, err error) *countdownContext {
 	ctx := &countdownContext{Context: parent, err: err}
 	ctx.left.Store(looks)
@@ -579,20 +626,10 @@ func (c *countdownContext) Err() error {
 	return nil
 }
 
-// countedFS counts the bytes the files served, in every pass.
-type countedFS struct {
-	served atomic.Int64
-}
-
 func (c *countedFS) fsys() faultFS {
 	return faultFS{wrap: func(_ string, _ int, src io.Reader) io.Reader {
 		return countReader{src: src, total: &c.served}
 	}}
-}
-
-type countReader struct {
-	src   io.Reader
-	total *atomic.Int64
 }
 
 func (r countReader) Read(p []byte) (int, error) {
@@ -837,8 +874,6 @@ func TestFileStore_ReadErrorsAndGrowth(t *testing.T) {
 	}
 }
 
-type errReader struct{}
-
 func (errReader) Read([]byte) (int, error) { return 0, errDisk }
 
 func TestFileStore_StatOfTheOpenFileFails(t *testing.T) {
@@ -911,41 +946,11 @@ func TestFileStore_ConcurrentNonAtomicWriter(t *testing.T) {
 	require.NoError(t, <-writeErr)
 }
 
-// escapeText is the text of the error [os.Root] returns for a path that leaves the root. The store recognises an
-// escape by it; TestFileStore_ContainmentAndSymlinks pins it against the real [os.Root].
-const escapeText = "path escapes from parent"
-
-var errEscaped = errors.New(escapeText)
-
-// Keys that more than two tests of the package use.
-const (
-	keyParentInside = "a/../b"
-	keyBackslash    = "a\\b"
-)
-
-// scriptedFS is a file system whose open returns what the test says.
-type scriptedFS struct {
-	open func() (filestore.File, error)
-}
-
 func (s scriptedFS) OpenFile(string, string) (filestore.File, error) { return s.open() }
 
 // regularFile is the File of a scripted file: a regular file of the size it says.
 func regularFile(file *scriptedFile) filestore.File {
 	return filestore.File{ReadSeekCloser: file, Stater: file}
-}
-
-// scriptedFile is a regular file that serves data in pieces of at most piece bytes and counts what it served,
-// over all passes. after runs once the first piece was served; failAt makes the read that would pass that offset
-// fail with errDisk. size is what Stat reports.
-type scriptedFile struct {
-	after  func()
-	data   []byte
-	pos    int
-	served int
-	piece  int
-	failAt int
-	size   int64
 }
 
 func (f *scriptedFile) Read(buf []byte) (int, error) {
@@ -972,7 +977,7 @@ func (f *scriptedFile) Read(buf []byte) (int, error) {
 
 func (f *scriptedFile) Seek(offset int64, whence int) (int64, error) {
 	if offset != 0 || whence != io.SeekStart {
-		return 0, fmt.Errorf("scriptedFile: seek %d %d", offset, whence) //nolint:err113 // a test file
+		return 0, fmt.Errorf("%w: seek %d %d", errScriptedSeek, offset, whence)
 	}
 
 	f.pos = 0
@@ -984,14 +989,17 @@ func (*scriptedFile) Close() error { return nil }
 
 func (f *scriptedFile) Stat() (fs.FileInfo, error) { return regularInfo{size: f.size}, nil }
 
-type regularInfo struct{ size int64 }
+func (regularInfo) Name() string { return "scripted" }
 
-func (regularInfo) Name() string       { return "scripted" }
-func (i regularInfo) Size() int64      { return i.size }
-func (regularInfo) Mode() fs.FileMode  { return 0o600 }
+func (i regularInfo) Size() int64 { return i.size }
+
+func (regularInfo) Mode() fs.FileMode { return 0o600 }
+
 func (regularInfo) ModTime() time.Time { return time.Time{} }
-func (regularInfo) IsDir() bool        { return false }
-func (regularInfo) Sys() any           { return nil }
+
+func (regularInfo) IsDir() bool { return false }
+
+func (regularInfo) Sys() any { return nil }
 
 func scriptedStore(t *testing.T, open func() (filestore.File, error)) *filestore.Store {
 	t.Helper()

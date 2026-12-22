@@ -17,18 +17,25 @@ import (
 
 const keyBoom = "boom"
 
-func featureEvent(key string) *exporter.FeatureEvent {
-	return &exporter.FeatureEvent{
-		Key: key, Kind: "", ContextKind: "", UserKey: "", CreationDate: 0, Variation: "", Value: nil,
-		Default: false, Version: "", Source: "", Metadata: nil,
-	}
-}
-
 // panicOnceManager panics for the batch that holds the key "boom" and records the others.
 type panicOnceManager struct {
 	*fakeManager
 
 	panicked chan struct{}
+}
+
+// stopPanicManager is a manager whose Stop panics.
+type stopPanicManager struct{ *fakeManager }
+
+// closePanicManager is a manager whose Stop and DroppedEvents panic: the close folds the instance in its name, and the
+// lock of the name must not stay held.
+type closePanicManager struct{ *fakeManager }
+
+func featureEvent(key string) *exporter.FeatureEvent {
+	return &exporter.FeatureEvent{
+		Key: key, Kind: "", ContextKind: "", UserKey: "", CreationDate: 0, Variation: "", Value: nil,
+		Default: false, Version: "", Source: "", Metadata: nil,
+	}
 }
 
 func (p *panicOnceManager) QueueEvents(batch []events.Event) {
@@ -105,9 +112,6 @@ func TestDispatcher_ManagerPanic(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// stopPanicManager is a manager whose Stop panics.
-type stopPanicManager struct{ *fakeManager }
-
 func (stopPanicManager) Stop(context.Context) error { panic("stop failed") }
 
 // TestDispatcher_StopPanic: an exporter whose manager panics when it is stopped does not hang the shutdown or crash
@@ -135,6 +139,7 @@ func TestDispatcher_StopPanic(t *testing.T) {
 	go func() {
 		defer close(done)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_, _ = disp.Shutdown(bound)
 	}()
 
@@ -157,10 +162,6 @@ func TestDispatcher_StopPanic(t *testing.T) {
 
 	assert.Equal(t, 1, panics)
 }
-
-// closePanicManager is a manager whose Stop and DroppedEvents panic: the close folds the instance in its name, and the
-// lock of the name must not stay held.
-type closePanicManager struct{ *fakeManager }
 
 func (closePanicManager) Stop(context.Context) error { panic("stop failed") }
 
@@ -185,6 +186,7 @@ func TestDispatcher_DroppedCountPanicKeepsStatusReadable(t *testing.T) {
 	bound, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_, _ = disp.Shutdown(bound)
 
 	read := make(chan events.Status, 1)

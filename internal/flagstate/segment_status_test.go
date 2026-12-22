@@ -1,7 +1,7 @@
 package flagstate_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"reflect"
 	"testing"
 
@@ -97,7 +97,7 @@ func TestAllFlagsSendsTheStatusWithoutChangingTheMapOfTheEvaluation(t *testing.T
 		Reason:        "",
 	})
 
-	data, err := jsonv2.Marshal(all, jsonkit.Wire())
+	data, err := json.Marshal(all, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"semaphore_segmentStatus":"NOT_CONFIGURED"`)
 	assert.Equal(

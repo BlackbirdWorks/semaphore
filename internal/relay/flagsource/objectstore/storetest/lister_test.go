@@ -17,6 +17,12 @@ import (
 
 var errNoKey = errors.New("no such key")
 
+var (
+	_ objectstore.Lister      = (*memLister)(nil)
+	_ storetest.Backend       = (*memLister)(nil)
+	_ objectstore.ObjectStore = (*memLister)(nil)
+)
+
 // memLister is a store that lists, in memory, with a marker that is a version number.
 type memLister struct {
 	objectstore.NoLifecycle
@@ -27,12 +33,6 @@ type memLister struct {
 	noTime  bool
 	mu      sync.Mutex
 }
-
-var (
-	_ objectstore.Lister      = (*memLister)(nil)
-	_ storetest.Backend       = (*memLister)(nil)
-	_ objectstore.ObjectStore = (*memLister)(nil)
-)
 
 func newMemLister(head bool) *memLister {
 	return &memLister{objects: map[string][]byte{}, version: map[string]int{}, head: head}

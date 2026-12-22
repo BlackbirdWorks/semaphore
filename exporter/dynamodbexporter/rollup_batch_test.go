@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
@@ -60,6 +59,7 @@ func markers(w *world, region string) int {
 	count := 0
 
 	for _, held := range w.table.Items(region) {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		if sortKey, _ := held["sk"].(*types.AttributeValueMemberS); sortKey != nil &&
 			sortKey.Value == dynamoschema.MarkerSK {
 			count++
@@ -74,7 +74,9 @@ func shards(w *world, region string) int {
 	count := 0
 
 	for _, held := range w.table.Items(region) {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		partition, _ := held["pk"].(*types.AttributeValueMemberS)
+		//nolint:errcheck // optional type assertion in test fake or helper
 		sortKey, _ := held["sk"].(*types.AttributeValueMemberS)
 
 		if partition == nil || sortKey == nil || !strings.HasPrefix(partition.Value, "u4#") {
@@ -167,7 +169,7 @@ func TestRollUp_DayBucket(t *testing.T) {
 
 	assert.Equal(t, want, read())
 
-	report, err := w.roller(t, w.table.Region(eastRegion)).RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	report, err := w.roller(t, w.table.Region(eastRegion)).RollUp(t.Context(), &store.RollUpOptions{
 		From: day, Until: day.Add(24 * time.Hour), FlagSets: []string{globalSet}, Kinds: []store.Granularity{store.Day},
 	})
 	require.NoError(t, wrapped(err))

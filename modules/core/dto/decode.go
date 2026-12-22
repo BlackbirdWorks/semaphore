@@ -3,7 +3,7 @@ package dto
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +15,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
+
+// maxFlagKey is the number of characters of a flag key that an error repeats.
+const maxFlagKey = 64
+
+// errTrailingData is the error of a flag file that has a second value after its object.
+var errTrailingData = errors.New("invalid data after the top-level value")
+
+// decodeError is an error of the decoder, kept as it is. The text of a decode error reaches the clients of the relay
+// (the reason of a rejected flag set and the answers of the admin API), where it is compared with the text that GO
+// Feature Flag gives for the same file, so no wording may be added to it. It matches the error that it holds for
+// [errors.Is] and [errors.As].
+type decodeError struct{ err error }
 
 // ConvertToFlagStruct decodes a flag file (JSON, TOML, or YAML for any other format name) into its DTOs.
 func ConvertToFlagStruct(
@@ -50,7 +62,7 @@ func decodeJSONFlags(data []byte) (map[string]DTO, error) {
 	// a file with no name written twice, the usual one, is read by one call of v2 into the map
 	var flags map[string]DTO
 
-	err := jsonv2.Unmarshal(data, &flags, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
+	err := json.Unmarshal(data, &flags, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
 	if !errors.Is(err, jsontext.ErrDuplicateName) {
 		if err != nil {
 			return nil, firstError(data, err)
@@ -67,7 +79,7 @@ func decodeJSONFlags(data []byte) (map[string]DTO, error) {
 func firstError(data []byte, err error) error {
 	var doc jsontext.Value
 
-	syntaxErr := jsonv2.Unmarshal(data, &doc, jsonkit.Lenient())
+	syntaxErr := json.Unmarshal(data, &doc, jsonkit.Lenient())
 	if syntaxErr != nil {
 		return decodeError{syntaxErr}
 	}
@@ -80,6 +92,7 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient())
 
 	// the file is an object, as the first pass has read its brace: it has a repeated name
+	//nolint:errcheck // caller advances past already-inspected token
 	_, _ = dec.ReadToken()
 
 	var err error
@@ -96,7 +109,7 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 
 		var flag DTO
 
-		err = jsonv2.UnmarshalDecode(dec, &flag, jsonkit.Lenient())
+		err = json.UnmarshalDecode(dec, &flag, jsonkit.Lenient())
 		if err != nil {
 			return nil, fmt.Errorf("flag %q: %w", key, err)
 		}
@@ -122,17 +135,11 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 	return flags, nil
 }
 
-// errTrailingData is the error of a flag file that has a second value after its object.
-var errTrailingData = errors.New("invalid data after the top-level value")
-
 // DecodeFlagsError is the error of a flag file that could not be decoded: the one [ConvertToFlagStruct] returns.
 // A reader that decodes the file by another path reports its failure the same way.
 func DecodeFlagsError(err error) error {
 	return fmt.Errorf("decoding the flags: %w", err)
 }
-
-// maxFlagKey is the number of characters of a flag key that an error repeats.
-const maxFlagKey = 64
 
 // NamedFlagError is err with the key of the flag it belongs to: the key is cut at 64 characters and quoted, so a key
 // with a quote, a line break or a great length keeps the message on one short line. err stays reachable with
@@ -161,12 +168,6 @@ func nameYAMLFailure(data []byte, err error) error {
 
 	return NameYAMLFlags(&root, err)
 }
-
-// decodeError is an error of the decoder, kept as it is. The text of a decode error reaches the clients of the relay
-// (the reason of a rejected flag set and the answers of the admin API), where it is compared with the text that GO
-// Feature Flag gives for the same file, so no wording may be added to it. It matches the error that it holds for
-// [errors.Is] and [errors.As].
-type decodeError struct{ err error }
 
 // Error implements error.
 func (e decodeError) Error() string { return e.err.Error() }

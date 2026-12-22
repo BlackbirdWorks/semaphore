@@ -23,6 +23,12 @@ type UsageReaders interface {
 	UsageKind(name string) string
 }
 
+// FlagKeyLister lists the flags of the flag sets that are loaded.
+type FlagKeyLister interface {
+	// FlagKeys returns the sorted keys of the flags of the flag set, and false when no flag set has the name.
+	FlagKeys(flagSet string) ([]string, bool)
+}
+
 // UsageReplyKey is the key of the log attribute that holds the reply code of a usage store of the exporter kind: the
 // SQLSTATE of PostgreSQL, the numeric error code of MongoDB, the code word of a Redis-compatible store.
 func UsageReplyKey(kind string) string {
@@ -34,10 +40,4 @@ func UsageReplyKey(kind string) string {
 	default:
 		return "reply"
 	}
-}
-
-// FlagKeyLister lists the flags of the flag sets that are loaded.
-type FlagKeyLister interface {
-	// FlagKeys returns the sorted keys of the flags of the flag set, and false when no flag set has the name.
-	FlagKeys(flagSet string) ([]string, bool)
 }

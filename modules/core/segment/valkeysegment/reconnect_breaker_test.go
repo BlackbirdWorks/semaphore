@@ -146,6 +146,7 @@ func TestProvider_Contains_ProvidersOnOneClientRecoverTogetherAfterACut(t *testi
 		rig.srv.Fail()
 
 		for i, prov := range provs {
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = prov.Contains(t.Context(), lookups[i]) // the store drops the connection at this command
 		}
 
@@ -157,6 +158,7 @@ func TestProvider_Contains_ProvidersOnOneClientRecoverTogetherAfterACut(t *testi
 
 		for begun := time.Now(); time.Since(begun) < 2*time.Second; time.Sleep(every) {
 			for i, prov := range provs {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(t.Context(), lookups[i])
 				answered[i] = answered[i] || lookups[i][0].State == segment.Member
 			}
@@ -178,6 +180,7 @@ func TestProvider_Contains_ProvidersOnOneClientRecoverTogetherAfterACut(t *testi
 // askOnce looks alice up in the set segment through the resolver.
 func askOnce(res *resolver.Resolver) segment.State {
 	lookups := []segment.Lookup{lk(segBeta, idAlice)}
+	//nolint:errcheck // test checks state or concurrency; return error not under test
 	_ = res.Contains(context.Background(), lookups)
 
 	return lookups[0].State
@@ -259,12 +262,15 @@ func TestProvider_Contains_AWaitForTheReconnectIsForCallsThatNeedTheStore(t *tes
 
 				rig.srv.Fail()
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(t.Context(), warm)
 
 				rig.srv.Heal()
 				rig.slow.Store(true)
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(t.Context(), warm)
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(t.Context(), warm) // the second failure in a row starts the reconnect
 
 				ctx := t.Context()

@@ -1,7 +1,6 @@
 package flagdef
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"sync"
@@ -17,6 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
+
+// errNoService is reported by the evaluations that were not given a Service.
+var errNoService = errors.New("no flag.Service: pass the Service of the client in flag.Context.Service")
 
 // Service owns the state that evaluating and validating flags needs, so that no package-level
 // variable holds it: the resolved queries, the memo of the scheduled rollouts and the
@@ -75,9 +77,6 @@ func WithSpanRefusals(refusals *spanattr.Refusals) ServiceOption {
 	return func(s *Service) { s.spanRefusals = refusals }
 }
 
-// errNoService is reported by the evaluations that were not given a Service.
-var errNoService = errors.New("no flag.Service: pass the Service of the client in flag.Context.Service")
-
 // NewService creates an empty Service.
 func NewService(opts ...ServiceOption) *Service {
 	svc := &Service{
@@ -88,10 +87,7 @@ func NewService(opts ...ServiceOption) *Service {
 	}
 
 	svc.legacy = legacy.NewWarner(func(kind, message string) {
-		svc.logger.LogAttrs(
-			context.Background(),
-			slog.LevelWarn,
-			"legacy configuration setting used",
+		svc.logger.Warn("legacy configuration setting used",
 			slog.String("legacyName", kind),
 			slog.String("warning", message),
 		)

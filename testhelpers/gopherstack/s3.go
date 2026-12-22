@@ -11,6 +11,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
+// maxObjectBytes bounds an object that GetObject reads back (the size of a flag set file limit).
+const maxObjectBytes = 16 << 20
+
 // S3Client returns an S3 client on the emulator.
 func (s *Server) S3Client(tb testing.TB) *s3.Client {
 	tb.Helper()
@@ -37,9 +40,6 @@ func (s *Server) PutObject(tb testing.TB, bucket, key string, content []byte) {
 	require.NoError(tb, err)
 }
 
-// maxObjectBytes bounds an object that GetObject reads back (the size of a flag set file limit).
-const maxObjectBytes = 16 << 20
-
 // GetObject downloads bucket/key.
 func (s *Server) GetObject(tb testing.TB, bucket, key string) []byte {
 	tb.Helper()
@@ -48,6 +48,7 @@ func (s *Server) GetObject(tb testing.TB, bucket, key string) []byte {
 	})
 	require.NoError(tb, err)
 
+	//nolint:errcheck // best-effort HTTP body close after reading or on error path
 	defer func() { _ = out.Body.Close() }()
 
 	b, err := boundedio.Read(out.Body, maxObjectBytes)

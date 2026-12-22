@@ -33,9 +33,24 @@ const (
 	etagLongBound = 200
 )
 
+const (
+	lastEventIDKey = "Last-Event-Id"
+	etagA          = "aaa1"
+	etagB          = "bbb2"
+)
+
+// errSecretLookup is a failed lookup whose text names a key: it must never reach the log.
+var errSecretLookup = errors.New("no flag set for secret-key")
+
 // wireEvent is what an EventSource reports: a dispatched event, or a comment (which carries no id).
 type wireEvent struct {
 	id, event, data, comment string
+}
+
+// syncBuffer is a log sink that the stream goroutines and the test share.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
 }
 
 // splitLines splits at CRLF, LF or a lone CR, the three line endings of the SSE specification.
@@ -140,6 +155,7 @@ func openResume(
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = resp.Body.Close() })
 
 	events := make(chan wireEvent, 16)
@@ -298,6 +314,7 @@ func TestSSEService_Resume(t *testing.T) {
 				stream.WithLimiter(limiter), stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
 			)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			state := func() (stream.ConfigIdentity, error) {
@@ -347,6 +364,7 @@ func TestSSEService_ResumeStateErrorLogIsPaced(t *testing.T) {
 	)
 
 	// the write deadlines come from the same clock, so it starts at the real time and only moves forward
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	start := time.Now()
 	now := func() time.Time { return start.Add(time.Duration(tick.Load())) }
 	limiter := stream.NewLimiter()
@@ -355,6 +373,7 @@ func TestSSEService_ResumeStateErrorLogIsPaced(t *testing.T) {
 		stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
 	)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	failing := func() (stream.ConfigIdentity, error) { return stream.ConfigIdentity{}, errSecretLookup }
@@ -382,15 +401,6 @@ func TestSSEService_ResumeStateErrorLogIsPaced(t *testing.T) {
 	assert.Equal(t, 2, strings.Count(logs.String(), "level=WARN"))
 	assert.Contains(t, logs.String(), "failed=3")
 	assert.NotContains(t, logs.String(), "secret-key")
-}
-
-// errSecretLookup is a failed lookup whose text names a key: it must never reach the log.
-var errSecretLookup = errors.New("no flag set for secret-key")
-
-// syncBuffer is a log sink that the stream goroutines and the test share.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {
@@ -436,6 +446,7 @@ func TestSSEService_EventIDs(t *testing.T) {
 
 			svc := stream.NewSSEBroker(stream.WithSSEHeartbeatInterval(time.Millisecond))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			events := openResume(t, svc, nil, "")
@@ -524,6 +535,7 @@ func TestSSEService_ResumeConfigurationThatGoesBack(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				for _, id := range tt.before {
@@ -550,18 +562,13 @@ func TestSSEService_ResumeConfigurationThatGoesBack(t *testing.T) {
 	}
 }
 
-const (
-	lastEventIDKey = "Last-Event-Id"
-	etagA          = "aaa1"
-	etagB          = "bbb2"
-)
-
 // serveOnce serves one request on a service of its own and returns the response when the handler ends: the request
 // is over as soon as the client is subscribed, the comparison and the catch-up do not depend on it.
 func serveOnce(t *testing.T, current string, header http.Header, query string) *httptest.ResponseRecorder {
 	t.Helper()
 
 	svc := stream.NewSSEBroker()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = svc.Close(context.Background()) }()
 
 	ctx, cancel := context.WithCancel(t.Context())

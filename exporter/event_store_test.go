@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
@@ -25,6 +26,22 @@ const (
 )
 
 const defaultTestCleanQueueDuration = 100 * time.Millisecond
+
+var (
+	errBoom          = errors.New("boom")
+	errAlwaysFailing = errors.New("always failing")
+)
+
+type droppedCounter interface{ DroppedEvents() int64 }
+
+type failingExporter struct{ calls atomic.Int32 }
+
+type queueCleaner interface{ CleanQueue() }
+
+type consumerResult struct {
+	count   int
+	ordered bool
+}
 
 func Test_ConsumerNameInvalid(t *testing.T) {
 	t.Parallel()
@@ -78,6 +95,7 @@ func Test_SingleConsumer(t *testing.T) {
 	eventStore.AddConsumer(consumerName)
 	defer eventStore.Stop()
 
+	//nolint:errcheck // error ignored; test checks state or metrics
 	got, _ := eventStore.GetPendingEventCount(consumerName)
 	assert.Equal(t, int64(0), got)
 	assert.Equal(t, int64(0), eventStore.GetTotalEventCount())
@@ -98,6 +116,7 @@ func Test_SingleConsumer(t *testing.T) {
 		})
 	require.NoError(t, err)
 
+	//nolint:errcheck // error ignored; test checks state or metrics
 	got, _ = eventStore.GetPendingEventCount(consumerName)
 	assert.Equal(t, int64(0), got)
 
@@ -233,7 +252,8 @@ func Test_MultipleConsumersMultipleGORoutines(t *testing.T) {
 
 				return nil
 			})
-		require.NoError(t, err)
+		//nolint:testifylint // runs off the test goroutine; require is forbidden here
+		assert.NoError(t, err)
 
 		// the producer has to produce new events before the second call (this runs off the test goroutine)
 		assert.Eventually(t, func() bool {
@@ -370,6 +390,7 @@ func Test_ProcessPendingEvents_DoesNotBlockAdd(t *testing.T) {
 	var processedBatch []string
 
 	go func() {
+		//nolint:errcheck // error ignored; test checks state or metrics
 		_ = eventStore.ProcessPendingEvents(context.Background(), consumerName,
 			func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 				for _, e := range events {
@@ -485,6 +506,7 @@ func Test_ProcessPendingEvents_QueuedSameConsumerCallDoesNotBlockAdd(t *testing.
 	})
 
 	<-secondCallStarted
+	//idioms:allow nosleep: lets second goroutine enter ProcessPendingEvents wait before Add
 	time.Sleep(20 * time.Millisecond)
 
 	addDone := make(chan struct{})
@@ -648,7 +670,11 @@ func startEventProducer(
 		default:
 			if randomizeProducingTime {
 				randomNumber := rand.Intn(10) + 1
-				time.Sleep(time.Duration(randomNumber) * time.Millisecond)
+
+				err := ctxwait.Sleep(ctx, time.Duration(randomNumber)*time.Millisecond)
+				if err != nil {
+					return
+				}
 			}
 
 			eventStore.Add(testhelpers.NewExportableMockEvent("Hello"))
@@ -931,13 +957,6 @@ func TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit(t *testing.T) 
 	requireAccounted(t, store, "c", 2*limit, int64(len(retried)))
 }
 
-var (
-	errBoom          = errors.New("boom")
-	errAlwaysFailing = errors.New("always failing")
-)
-
-type droppedCounter interface{ DroppedEvents() int64 }
-
 // consumeAndKeys consumes everything for the consumer "c" with the given process error, checks the error
 // against wantErr and returns the keys that were exported, in order.
 func consumeAndKeys(
@@ -1154,6 +1173,7 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 				MaxFlushBackoff: 0,
 				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			const totalEvents = 100000
@@ -1180,16 +1200,13 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 	}
 }
 
-type failingExporter struct{ calls atomic.Int32 }
-
 func (*failingExporter) IsBulk() bool { return true }
+
 func (f *failingExporter) Export(context.Context, []exporter.ExportableEvent) error {
 	f.calls.Add(1)
 
 	return errAlwaysFailing
 }
-
-type queueCleaner interface{ CleanQueue() }
 
 // events are only released once every consumer has processed them, even when one of the
 // consumers has not consumed anything yet (its offset is then the initial offset).
@@ -1276,11 +1293,6 @@ func TestEventStore_ConcurrentProducersAndConsumers(t *testing.T) {
 	}
 
 	assert.Zero(t, store.DroppedEvents())
-}
-
-type consumerResult struct {
-	count   int
-	ordered bool
 }
 
 // produce adds the events of one producer, through each way of adding.

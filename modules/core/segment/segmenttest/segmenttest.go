@@ -22,9 +22,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest/internal/goroutinelabels"
 )
 
-// Capability is something a backend may not be able to arrange.
-type Capability string
-
 const (
 	// CapFail is [Backend.Fail]: every call fails with an error until Heal. It cannot be waived.
 	CapFail Capability = "fail"
@@ -34,18 +31,70 @@ const (
 	CapHang Capability = "hang"
 )
 
+// The names of the cases.
+const (
+	CasePositions        = "positions-are-preserved"
+	CaseUnknownSegment   = "missing-segment-answers-its-policy"
+	CaseInputUntouched   = "segment-and-id-are-not-changed"
+	CaseDuplicates       = "duplicates-in-one-call-get-the-same-answer"
+	CaseEmptyCall        = "an-empty-call-is-not-an-error"
+	CaseLargeBatch       = "a-large-batch-is-answered-in-place"
+	CaseOddIDs           = "odd-ids-are-never-members"
+	CasePartialFailure   = "partial-failure-leaves-the-failed-unknown"
+	CaseFailure          = "a-failed-call-answers-nothing-wrongly"
+	CaseRecovers         = "a-provider-recovers-after-a-failure"
+	CaseCtxEndedBefore   = "a-context-that-ended-before-is-honoured"
+	CaseCtxCancelDuring  = "a-cancel-during-the-call-is-honoured"
+	CaseSliceNotRetained = "the-slice-is-not-retained"
+	CaseConcurrent       = "concurrent-calls-are-independent"
+	CasePrefilled        = "prefilled-states-are-reset"
+	CaseAfterShutdown    = "a-call-after-shutdown-answers-nothing"
+	CaseLongID           = "an-over-long-id-is-never-a-member"
+	CaseAtomicExistence  = "a-segment-loaded-during-a-lookup-is-seen-whole"
+)
+
+const (
+	alpha, beta, ghost = "alpha", "beta", "ghost"
+	kept               = "kept"
+	oddIDLength        = 4096
+	longIDBytes        = 100_000
+	longIDRepeats      = longIDBytes / 2
+	bufferedEvents     = 64
+	idSpan             = 2 * largeMembers
+	defaultBound       = 10 * time.Second
+	leakFloor          = 2 * time.Second // the least that a goroutine that is winding down is given to end
+	largeMembers       = 100
+	largeLookups       = 400
+	workers            = 8
+	rounds             = 25
+)
+
+// msgStuck is the failure of a call that does not return: it is the only text that has it.
+const msgStuck = "a call did not return within the bound"
+
+// capShutdown is not a fault: the case applies to the providers that implement [segment.Shutdowner].
+const capShutdown Capability = "shutdown"
+
+// capAtomic is not a fault either: the case applies to the providers that report [segment.HasAtomicExistence], and
+// needs the Racer of the fixture.
+const capAtomic Capability = "atomic-existence"
+
+// labelKey is the pprof label that marks the goroutines that a case starts: they inherit it from the goroutine of
+// the case, so the leak check finds exactly the ones of this case.
+const labelKey = "segmenttest"
+
+// aroundCalls is the number of bounds that a case gets besides its calls, for what it does around them.
+const aroundCalls = 2
+
+var errStuck = errors.New("segmenttest: a call did not return within the bound")
+
+var errArranged = errors.New("segmenttest: the suite arranged this failure")
+
+// Capability is something a backend may not be able to arrange.
+type Capability string
+
 // Waivers lists the capabilities that a fixture cannot arrange, each with the reason.
 type Waivers map[Capability]string
-
-// NewWaivers returns an empty set of waivers.
-func NewWaivers() Waivers { return make(Waivers) }
-
-// With adds a waiver and returns the set.
-func (w Waivers) With(capability Capability, reason string) Waivers {
-	w[capability] = reason
-
-	return w
-}
 
 // Backend is the handle through which the suite makes the store behind a provider misbehave. Every method that a
 // fixture waives is never called.
@@ -108,15 +157,6 @@ type Fixture struct {
 	Bound time.Duration
 }
 
-// after is the timer of the fixture.
-func (f *Fixture) after(d time.Duration) <-chan time.Time {
-	if f.After != nil {
-		return f.After(d)
-	}
-
-	return time.After(d)
-}
-
 // Factory builds a fixture for a case. It is called once for each case, with the data the suite needs.
 type Factory func(data Data) (Fixture, error)
 
@@ -130,43 +170,80 @@ type Report struct {
 	Ran     []string
 }
 
-// The names of the cases.
-const (
-	CasePositions        = "positions-are-preserved"
-	CaseUnknownSegment   = "missing-segment-answers-its-policy"
-	CaseInputUntouched   = "segment-and-id-are-not-changed"
-	CaseDuplicates       = "duplicates-in-one-call-get-the-same-answer"
-	CaseEmptyCall        = "an-empty-call-is-not-an-error"
-	CaseLargeBatch       = "a-large-batch-is-answered-in-place"
-	CaseOddIDs           = "odd-ids-are-never-members"
-	CasePartialFailure   = "partial-failure-leaves-the-failed-unknown"
-	CaseFailure          = "a-failed-call-answers-nothing-wrongly"
-	CaseRecovers         = "a-provider-recovers-after-a-failure"
-	CaseCtxEndedBefore   = "a-context-that-ended-before-is-honoured"
-	CaseCtxCancelDuring  = "a-cancel-during-the-call-is-honoured"
-	CaseSliceNotRetained = "the-slice-is-not-retained"
-	CaseConcurrent       = "concurrent-calls-are-independent"
-	CasePrefilled        = "prefilled-states-are-reset"
-	CaseAfterShutdown    = "a-call-after-shutdown-answers-nothing"
-	CaseLongID           = "an-over-long-id-is-never-a-member"
-	CaseAtomicExistence  = "a-segment-loaded-during-a-lookup-is-seen-whole"
-)
+// reporter collects the failures of one case. FailNow ends the goroutine of the case.
+type reporter struct {
+	failures []string
+	mu       sync.Mutex
+	failed   bool
+}
 
-const (
-	alpha, beta, ghost = "alpha", "beta", "ghost"
-	kept               = "kept"
-	oddIDLength        = 4096
-	longIDBytes        = 100_000
-	longIDRepeats      = longIDBytes / 2
-	bufferedEvents     = 64
-	idSpan             = 2 * largeMembers
-	defaultBound       = 10 * time.Second
-	leakFloor          = 2 * time.Second // the least that a goroutine that is winding down is given to end
-	largeMembers       = 100
-	largeLookups       = 400
-	workers            = 8
-	rounds             = 25
-)
+// env is what a case works with.
+type scene struct {
+	shutdown func(context.Context) error // Shutdown of the provider under test, nil when it has none
+	require  *require.Assertions
+	assert   *assert.Assertions
+	fx       Fixture
+}
+
+type testCase struct {
+	run  func(sc *scene)
+	name string
+	need Capability
+	// calls is the most calls of the provider that the case makes one after the other: the deadline of the case
+	// grows with it, so a provider that is slow but answers each call within the bound passes.
+	calls int
+}
+
+// outcome is what one case did.
+type outcome struct {
+	unsupported string
+	invalid     string
+	failures    []string
+	ran         bool
+}
+
+// prepared is a fixture ready for the cases: its provider, the backend (its own or the decorator of the suite) and
+// the Shutdown of the provider that was given.
+type prepared struct {
+	shutdown func(context.Context) error
+	waived   Waivers
+	fixture  Fixture
+	atomic   bool // the provider that was given reports an atomic existence check
+}
+
+// faultProvider wraps a provider that has no store to fail: it fails, fails for one segment, or hangs on request,
+// and calls the provider the rest of the time. It answers the way a provider that follows the contract does:
+// nothing is answered when the call fails, and a state that the caller left is reset. It does not own the provider,
+// so it states no capability: the suite reads them from the provider itself.
+type faultProvider struct {
+	segment.NoCapabilities
+
+	inner   segment.Provider
+	gate    chan struct{}
+	entered chan struct{}
+	failSeg map[string]bool
+	mu      sync.Mutex
+	failed  bool
+}
+
+// NewWaivers returns an empty set of waivers.
+func NewWaivers() Waivers { return make(Waivers) }
+
+// With adds a waiver and returns the set.
+func (w Waivers) With(capability Capability, reason string) Waivers {
+	w[capability] = reason
+
+	return w
+}
+
+// after is the timer of the fixture.
+func (f *Fixture) after(d time.Duration) <-chan time.Time {
+	if f.After != nil {
+		return f.After(d)
+	}
+
+	return time.After(d)
+}
 
 // suiteData is the data of every case: alpha holds m0..m99 and "shared", beta holds "shared" and "only-beta".
 func suiteData() Data {
@@ -191,13 +268,6 @@ func statesOf(lookups []segment.Lookup) []segment.State {
 	return out
 }
 
-// reporter collects the failures of one case. FailNow ends the goroutine of the case.
-type reporter struct {
-	failures []string
-	mu       sync.Mutex
-	failed   bool
-}
-
 func (r *reporter) Errorf(format string, args ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -214,20 +284,7 @@ func (r *reporter) FailNow() {
 	runtime.Goexit()
 }
 
-// env is what a case works with.
-type scene struct {
-	shutdown func(context.Context) error // Shutdown of the provider under test, nil when it has none
-	require  *require.Assertions
-	assert   *assert.Assertions
-	fx       Fixture
-}
-
 func background() context.Context { return context.Background() }
-
-// msgStuck is the failure of a call that does not return: it is the only text that has it.
-const msgStuck = "a call did not return within the bound"
-
-var errStuck = errors.New("segmenttest: a call did not return within the bound")
 
 // call runs Contains under the bound of the fixture: a provider that deadlocks fails the case instead of the run. The
 // provider gets a copy of the lookups, so a call that never returns cannot write the slice that the case reads; the
@@ -276,15 +333,6 @@ func (sc *scene) bound() time.Duration {
 	return defaultBound
 }
 
-type testCase struct {
-	run  func(sc *scene)
-	name string
-	need Capability
-	// calls is the most calls of the provider that the case makes one after the other: the deadline of the case
-	// grows with it, so a provider that is slow but answers each call within the bound passes.
-	calls int
-}
-
 func cases() []testCase {
 	return []testCase{
 		{name: CasePositions, run: casePositions},
@@ -320,21 +368,6 @@ func CaseNames() []string {
 	return names
 }
 
-// capShutdown is not a fault: the case applies to the providers that implement [segment.Shutdowner].
-const capShutdown Capability = "shutdown"
-
-// capAtomic is not a fault either: the case applies to the providers that report [segment.HasAtomicExistence], and
-// needs the Racer of the fixture.
-const capAtomic Capability = "atomic-existence"
-
-// outcome is what one case did.
-type outcome struct {
-	unsupported string
-	invalid     string
-	failures    []string
-	ran         bool
-}
-
 // runOne builds a fixture and runs one case on it.
 func runOne(factory Factory, declared Waivers, tcase testCase) outcome {
 	fixture, err := factory(suiteData())
@@ -348,15 +381,15 @@ func runOne(factory Factory, declared Waivers, tcase testCase) outcome {
 		return outcome{invalid: problem}
 	}
 
-	prepared := prepare(&fixture)
+	plan := prepare(&fixture)
 
-	if reason, skip := prepared.skips(tcase); skip {
+	if reason, skip := plan.skips(tcase); skip {
 		closeFixture(&fixture)
 
 		return outcome{unsupported: reason}
 	}
 
-	return outcome{ran: true, failures: runCase(tcase, &prepared)} // runCase closes the fixture
+	return outcome{ran: true, failures: runCase(tcase, &plan)} // runCase closes the fixture
 }
 
 // Check runs every case against the providers of the factory and returns the report. It never fails a test.
@@ -441,15 +474,6 @@ func checkFixture(fixture *Fixture, declared Waivers) string {
 	return ""
 }
 
-// prepared is a fixture ready for the cases: its provider, the backend (its own or the decorator of the suite) and
-// the Shutdown of the provider that was given.
-type prepared struct {
-	shutdown func(context.Context) error
-	waived   Waivers
-	fixture  Fixture
-	atomic   bool // the provider that was given reports an atomic existence check
-}
-
 func prepare(fixture *Fixture) prepared {
 	prep := prepared{
 		fixture: *fixture, waived: fixture.Unsupported, atomic: segment.HasAtomicExistence(fixture.Provider),
@@ -508,13 +532,6 @@ func closeFixture(fixture *Fixture) {
 		fixture.Close()
 	}
 }
-
-// labelKey is the pprof label that marks the goroutines that a case starts: they inherit it from the goroutine of
-// the case, so the leak check finds exactly the ones of this case.
-const labelKey = "segmenttest"
-
-// aroundCalls is the number of bounds that a case gets besides its calls, for what it does around them.
-const aroundCalls = 2
 
 // caseDeadline is how long a whole case may take: one bound for each call that it makes one after the other, and two
 // more for the steps around them.
@@ -661,26 +678,9 @@ func Run(t *testing.T, factory Factory, waivers Waivers) Report {
 	return report
 }
 
-// faultProvider wraps a provider that has no store to fail: it fails, fails for one segment, or hangs on request,
-// and calls the provider the rest of the time. It answers the way a provider that follows the contract does:
-// nothing is answered when the call fails, and a state that the caller left is reset. It does not own the provider,
-// so it states no capability: the suite reads them from the provider itself.
-type faultProvider struct {
-	segment.NoCapabilities
-
-	inner   segment.Provider
-	gate    chan struct{}
-	entered chan struct{}
-	failSeg map[string]bool
-	mu      sync.Mutex
-	failed  bool
-}
-
 func newFaultProvider(inner segment.Provider) *faultProvider {
 	return &faultProvider{inner: inner, failSeg: map[string]bool{}}
 }
-
-var errArranged = errors.New("segmenttest: the suite arranged this failure")
 
 func (f *faultProvider) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	f.mu.Lock()
@@ -730,6 +730,7 @@ func (f *faultProvider) Contains(ctx context.Context, lookups []segment.Lookup) 
 		back = append(back, i)
 	}
 
+	//nolint:errcheck // conformance suite checks observed call metrics rather than return error
 	_ = f.inner.Contains(ctx, sub)
 
 	for j := range sub {
@@ -848,6 +849,7 @@ func caseInputUntouched(cas *scene) {
 	lookups := []segment.Lookup{lookup(alpha, " M1 "), lookup(beta, "only-beta"), lookup(ghost, "x")}
 	want := slices.Clone(lookups)
 
+	//nolint:errcheck // conformance suite checks observed call metrics rather than return error
 	_ = cas.call(background(), lookups)
 
 	for i := range lookups {
@@ -902,6 +904,7 @@ func caseOddIDs(cas *scene) {
 		lookups[i] = lookup(alpha, id)
 	}
 
+	//nolint:errcheck // conformance suite checks observed call metrics rather than return error
 	_ = cas.call(background(), lookups)
 
 	for i := range lookups {
@@ -1134,6 +1137,7 @@ func caseLongID(cas *scene) {
 	long := strings.Repeat("m1", longIDRepeats)
 	lookups := []segment.Lookup{lookup(alpha, long), lookup(alpha, "m1")}
 
+	//nolint:errcheck // conformance suite checks observed call metrics rather than return error
 	_ = cas.call(background(), lookups)
 
 	cas.assert.NotEqual(segment.Member, lookups[0].State, "an id that is not a member must not be one")

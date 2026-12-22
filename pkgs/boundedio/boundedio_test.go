@@ -40,8 +40,6 @@ var (
 
 type failing struct{}
 
-func (failing) Read([]byte) (int, error) { return 0, errBroken }
-
 type readRow struct {
 	input   io.Reader
 	failure error
@@ -50,6 +48,35 @@ type readRow struct {
 	limit   int64
 	tooBig  bool
 }
+
+// chunky serves its text in pieces of one byte, and then ends with err (io.EOF when nil).
+type chunky struct {
+	end  error
+	text string
+}
+
+// step is one answer of a scripted reader: up to len(data) bytes with err.
+type step struct {
+	err  error
+	data string
+}
+
+// scripted answers each Read with the next step (what does not fit in the buffer is kept for the next call), and
+// records the size of the buffers that it was offered. After its last step it ends with [io.EOF].
+type scripted struct {
+	steps   []step
+	offered []int
+}
+
+// offering is a reader that serves a stream of the given length in pieces of at most piece bytes and records the
+// size of every buffer that it was offered.
+type offering struct {
+	offered []int
+	left    int
+	piece   int
+}
+
+func (failing) Read([]byte) (int, error) { return 0, errBroken }
 
 // chunkBoundaryRows are the rows of a body exactly at each growth step, one byte under and one byte over it, each read
 // with a limit that the body fits (its size), with a limit that it hits (one byte less) and with a large limit, the
@@ -245,12 +272,6 @@ func TestTooLarge_Other(t *testing.T) {
 	assert.False(t, boundedio.TooLarge(errBroken))
 }
 
-// chunky serves its text in pieces of one byte, and then ends with err (io.EOF when nil).
-type chunky struct {
-	end  error
-	text string
-}
-
 func (c *chunky) Read(dst []byte) (int, error) {
 	if c.text == "" {
 		if c.end != nil {
@@ -371,19 +392,6 @@ func TestReadSized(t *testing.T) {
 	}
 }
 
-// step is one answer of a scripted reader: up to len(data) bytes with err.
-type step struct {
-	err  error
-	data string
-}
-
-// scripted answers each Read with the next step (what does not fit in the buffer is kept for the next call), and
-// records the size of the buffers that it was offered. After its last step it ends with [io.EOF].
-type scripted struct {
-	steps   []step
-	offered []int
-}
-
 func (s *scripted) Read(dst []byte) (int, error) {
 	s.offered = append(s.offered, len(dst))
 
@@ -453,14 +461,6 @@ func TestReadSized_SameAsRead(t *testing.T) {
 }
 
 func slicesClone(in []step) []step { return append([]step(nil), in...) }
-
-// offering is a reader that serves a stream of the given length in pieces of at most piece bytes and records the
-// size of every buffer that it was offered.
-type offering struct {
-	offered []int
-	left    int
-	piece   int
-}
 
 func (o *offering) Read(dst []byte) (int, error) {
 	o.offered = append(o.offered, len(dst))

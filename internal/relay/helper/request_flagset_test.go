@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -31,7 +31,7 @@ var (
 
 // namedManager is a flag set manager that routes the keys of names to a flag set name.
 type namedManager struct {
-	*mock.Resolver
+	*relaymock.Resolver
 
 	names map[string]string
 }
@@ -44,74 +44,42 @@ func (m *namedManager) FlagSetName(apiKey string) (string, error) {
 	return "", errNoFlagSetAssociated
 }
 
-func TestRequestFlagSet(t *testing.T) {
+func TestRequestFlagSetOf(t *testing.T) {
 	t.Parallel()
 
 	routed := &semaphore.Client{}
-	manager := &mock.Resolver{Set: mock.Engine{Client: routed}}
-	unrouted := &mock.Resolver{Err: errNotFound}
+	manager := &relaymock.Resolver{Set: relaymock.Engine{Client: routed}}
+	unrouted := &relaymock.Resolver{Err: errNotFound}
 
 	tests := []struct {
-		manager      *mock.Resolver
-		wantFlagSet  service.FlagSet
-		name         string
-		authenticate bool
-		wantErr      bool
+		manager     *relaymock.Resolver
+		resolved    service.FlagSet
+		wantFlagSet service.FlagSet
+		name        string
+		wantErr     bool
 	}{
 		{
-			name: "the flag set resolved by the authentication is used", authenticate: true, manager: manager,
-			wantFlagSet: mock.Engine{Client: routed},
+			name:        "the flag set the authentication handed over is used, the routing changed since",
+			manager:     unrouted,
+			resolved:    relaymock.Engine{Client: routed},
+			wantFlagSet: relaymock.Engine{Client: routed},
 		},
 		{
-			name: "the flag set of the key is looked up without authentication", manager: manager,
-			wantFlagSet: mock.Engine{Client: routed},
+			name: "the flag set of the key is looked up when none was handed over", manager: manager,
+			wantFlagSet: relaymock.Engine{Client: routed},
 		},
-		{name: "a key without flag set is an error without authentication", manager: unrouted, wantErr: true},
+		{name: "a key without flag set is an error when none was handed over", manager: unrouted, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := t.Context()
-			if tt.authenticate {
-				authCtx, ok := helper.AuthenticateFlagSet(ctx, tt.manager, fixtures.MetadataKey)
-				require.True(t, ok)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			req.Header.Set(helper.XAPIKeyHeader, fixtures.MetadataKey)
 
-				ctx = authCtx
-				// the routing changed after the authentication: the resolved flag set is still the one used
-				tt.manager = unrouted
-			}
-
-			flagset, err := helper.RequestFlagSet(ctx, tt.manager, fixtures.MetadataKey)
+			flagset, err := helper.RequestFlagSetOf(req, tt.resolved, tt.manager)
 			assert.Equal(t, tt.wantFlagSet, flagset)
 			assert.Equal(t, tt.wantErr, err != nil)
-		})
-	}
-}
-
-func TestAuthenticateFlagSet(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		manager *mock.Resolver
-		name    string
-		want    bool
-	}{
-		{
-			name:    "a key that routes to a flag set",
-			manager: &mock.Resolver{Set: mock.Engine{Client: &semaphore.Client{}}}, want: true,
-		},
-		{
-			name:    "a key that does not route to a flag set",
-			manager: &mock.Resolver{Err: errNotFound}, want: false,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			_, ok := helper.AuthenticateFlagSet(t.Context(), tt.manager, fixtures.MetadataKey)
-			assert.Equal(t, tt.want, ok)
 		})
 	}
 }
@@ -119,7 +87,7 @@ func TestAuthenticateFlagSet(t *testing.T) {
 func TestRequestFlagSetName(t *testing.T) {
 	t.Parallel()
 
-	manager := &namedManager{Resolver: &mock.Resolver{}, names: map[string]string{fixtures.MetadataKey: tenant}}
+	manager := &namedManager{Resolver: &relaymock.Resolver{}, names: map[string]string{fixtures.MetadataKey: tenant}}
 
 	tests := []struct {
 		name         string

@@ -34,11 +34,40 @@ const (
 	noonUTC       = "2030-01-01T12:00:00Z"
 )
 
+// evalFlags is a flag with a scheduled step at an offset-less time: a, then b from 12:00:00 UTC.
+const evalFlags = `
+[f]
+[f.variations]
+a = "A"
+b = "B"
+[f.defaultRule]
+variation = "a"
+[[f.scheduledRollout]]
+date = ` + localNoon + `
+[f.scheduledRollout.defaultRule]
+variation = "b"
+`
+
 // dateSite is a place of a flag file that holds a date: the file that has the literal there, and the date as decoded.
 type dateSite struct {
 	doc  func(literal string) string
 	get  func(dto.DTO) *flagspec.UTCTime
 	name string
+}
+
+// dateRow is a way to write a date in a TOML file, and the instant (in UTC) or the text that it must be read as.
+type dateRow struct {
+	name    string
+	literal string
+	want    string
+}
+
+// outcomeRow is a file that the conversion to UTC cannot read, or can read only in one way, and the outcome that it
+// must have in every zone: "error", or the experimentation start and the disable setting that the file gives.
+type outcomeRow struct {
+	name string
+	body string
+	want string
 }
 
 func dateSites() []dateSite {
@@ -92,13 +121,6 @@ func dateSites() []dateSite {
 	}
 }
 
-// dateRow is a way to write a date in a TOML file, and the instant (in UTC) or the text that it must be read as.
-type dateRow struct {
-	name    string
-	literal string
-	want    string
-}
-
 func dateRows() []dateRow {
 	return []dateRow{
 		{name: "local date-time", literal: localNoon, want: noonUTC},
@@ -135,14 +157,6 @@ func decodeSite(site dateSite, literal string) (dto.DTO, error) {
 	}
 
 	return flags["f"], nil
-}
-
-// outcomeRow is a file that the conversion to UTC cannot read, or can read only in one way, and the outcome that it
-// must have in every zone: "error", or the experimentation start and the disable setting that the file gives.
-type outcomeRow struct {
-	name string
-	body string
-	want string
 }
 
 func outcomeRows() []outcomeRow {
@@ -197,20 +211,6 @@ func outcomeOf(body string) string {
 	return start + ";disable=" + disable
 }
 
-// evalFlags is a flag with a scheduled step at an offset-less time: a, then b from 12:00:00 UTC.
-const evalFlags = `
-[f]
-[f.variations]
-a = "A"
-b = "B"
-[f.defaultRule]
-variation = "a"
-[[f.scheduledRollout]]
-date = ` + localNoon + `
-[f.scheduledRollout.defaultRule]
-variation = "b"
-`
-
 // evalAt is the value of the flag of evalFlags when the clock of the evaluation reads now.
 func evalAt(now time.Time) string {
 	flags, err := dto.ConvertToFlagStruct([]byte(evalFlags), formatTOML)
@@ -263,6 +263,7 @@ func TestZoneHelper(t *testing.T) {
 	t.Parallel()
 
 	_, offset := time.Unix(noonUnix, 0).Zone()
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = fmt.Fprintf(os.Stdout, "%szone=%d\n", rowPrefix, offset)
 
 	for _, site := range dateSites() {
@@ -270,15 +271,18 @@ func TestZoneHelper(t *testing.T) {
 			flag, err := decodeSite(site, row.literal)
 			require.NoError(t, err, site.name, row.name)
 
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = fmt.Fprintf(os.Stdout, "%s%s / %s=%s\n", rowPrefix, site.name, row.name, render(site.get(flag)))
 		}
 	}
 
 	for name, value := range evalRows() {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, value)
 	}
 
 	for _, row := range outcomeRows() {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = fmt.Fprintf(os.Stdout, "%soutcome / %s=%s\n", rowPrefix, row.name, outcomeOf(row.body))
 	}
 }

@@ -18,6 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// defaultPage is the size of a page of a scan.
+const defaultPage = 1000
+
 var (
 	// ErrInjected is the failure that [Memory.Fail] and [Memory.FailFrom] return.
 	ErrInjected = errors.New("injected failure")
@@ -27,8 +30,7 @@ var (
 	ErrNoLock = errors.New("the lock does not hold the token")
 )
 
-// defaultPage is the size of a page of a scan.
-const defaultPage = 1000
+var _ store.Store = (*Memory)(nil)
 
 // Memory is an in-memory store. It is safe for concurrent use. It records every call as "<OP> <name>" (never a
 // member).
@@ -53,8 +55,6 @@ type Memory struct {
 	twice    bool
 	expiry   bool
 }
-
-var _ store.Store = (*Memory)(nil)
 
 // NewMemory returns an empty store.
 func NewMemory() *Memory {

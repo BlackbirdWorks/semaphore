@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"maps"
 	"slices"
@@ -48,7 +48,7 @@ func flagKeys(t *testing.T, content []byte) []string {
 	t.Helper()
 
 	var m map[string]jsontext.Value
-	require.NoError(t, jsonv2.Unmarshal(content, &m, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(content, &m, jsonkit.Lenient()))
 
 	keys := slices.AppendSeq(make([]string, 0, len(m)), maps.Keys(m))
 
@@ -117,6 +117,7 @@ func TestE2E_SingleItem(t *testing.T) {
 
 			r := &s3retrieverv2.Retriever{Bucket: bucket, Item: item, AwsConfig: &cfg}
 			require.NoError(t, r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil))
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
 			assert.Equal(t, retriever.RetrieverReady, r.Status())
 
@@ -163,6 +164,7 @@ func TestE2E_SingleItem_UpdateVisibleOnNextRetrieve(t *testing.T) {
 	}
 	r := &s3retrieverv2.Retriever{Bucket: bucket, Item: flagsJSON, AwsConfig: &cfg}
 	require.NoError(t, r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
 	// steps are sequential by nature: each one depends on the previous object version.
 	for _, s := range steps {
@@ -280,6 +282,7 @@ func TestE2E_FolderMode(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
 
 			got, err := r.Retrieve(context.Background())
@@ -312,6 +315,7 @@ func TestE2E_FolderMode_ChangesAreSeen(t *testing.T) {
 
 	r := &s3retrieverv2.Retriever{Bucket: bucket, Prefix: "f/", Pattern: "*.json", AwsConfig: &cfg}
 	require.NoError(t, r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
 
 	got, err := r.Retrieve(context.Background())

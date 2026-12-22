@@ -10,9 +10,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
-// ServerMode is the mode the server runs in.
-type ServerMode = string
-
 const (
 	// ServerModeHTTP is the HTTP server mode, the default.
 	ServerModeHTTP ServerMode = "http"
@@ -23,6 +20,9 @@ const (
 // DefaultUnixSocketMode is the mode of the socket file when the settings give none: read and write for the owner and
 // the group.
 const DefaultUnixSocketMode fs.FileMode = 0o660
+
+// ServerMode is the mode the server runs in.
+type ServerMode = string
 
 // TLS is the certificate of a listener. The server reads the files at start (a failure stops the start) and looks at
 // them again when a handshake finds [tlscert.DefaultInterval] over since the last look.
@@ -85,11 +85,16 @@ type Settings struct {
 	// CollectorMaxBodyBytes is the largest request body of the data collector; zero is
 	// [semaphore.DefaultCollectorMaxBodyBytes].
 	CollectorMaxBodyBytes int64
+	// ConfigSyncMinInterval is the shortest time between two flag source checks that requests start; zero is
+	// [configsync.MinInterval].
+	ConfigSyncMinInterval time.Duration
 	// CollectorMaxEvents is the largest number of events in one request of the data collector; zero is
 	// [semaphore.DefaultCollectorMaxEvents].
 	CollectorMaxEvents int
 	// InProcessEvaluation serves POST /v1/flag/configuration; without it the route and its document entry are left out.
 	InProcessEvaluation bool
+	// AllowContextDateTime lets the currentDateTime of a request context move the clock of its evaluation.
+	AllowContextDateTime bool
 	// DisableSSE leaves the SSE change stream out: no route, no document entry and no service.
 	DisableSSE bool
 	// DisableWebsocket leaves the websocket change stream and its legacy alias out, the same way.

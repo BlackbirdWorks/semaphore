@@ -2,7 +2,7 @@ package docstest_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"os"
 	"strings"
 	"testing"
@@ -22,7 +22,7 @@ const (
 	methodPost = "post"
 	methodGet  = "get"
 
-	cachingPage = docsRoot + "/openfeature/client-caching.md"
+	cachingPage = guideRoot + "/reference/client-caching-details.md"
 )
 
 func readText(t *testing.T, path string) string {
@@ -103,7 +103,7 @@ func TestClientCachingPageEndpointsMatchTheOpenAPIDocument(t *testing.T) {
 
 	raw, err := api.OpenAPIJSON()
 	require.NoError(t, err)
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		method          string
@@ -173,6 +173,6 @@ func TestClientCachingPageLimitsAreTrueOfTheCode(t *testing.T) {
 func TestClientCachingPageIsListed(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, readText(t, docsRoot+"/README.md"), "(openfeature/client-caching.md)")
-	assert.Contains(t, readText(t, docsRoot+"/.vitepress/config.mts"), "link: '/openfeature/client-caching'")
+	assert.Contains(t, readText(t, guideRoot+"/overview.md"), "(reference/client-caching-details.md)")
+	assert.Contains(t, readText(t, docsRoot+"/.vitepress/config.mts"), "link: '/reference/client-caching-details'")
 }

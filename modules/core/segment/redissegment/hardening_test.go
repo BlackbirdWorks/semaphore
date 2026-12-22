@@ -21,6 +21,15 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 )
 
+const (
+	unreachableAddr  = "127.0.0.1:1"
+	nameStoreDown    = "the store is down"
+	msgInit          = "redis segment: init failed: "
+	msgServer        = "redis segment: store returned an error"
+	classUnavailable = "unavailable"
+	cmdPing          = "ping"
+)
+
 func TestScriptSHAIsTheSHAOfTheScript(t *testing.T) {
 	t.Parallel()
 
@@ -58,18 +67,60 @@ func TestScriptIsLoadedOnceAndThenCalledBySHA(t *testing.T) {
 }
 
 // denying is a store that refuses the commands with a permission error, as an ACL does.
-func denying(names ...string) *fakeStore {
+func denying(names ...string) *fakeStore { return denyingWith("", names...) }
+
+// denyingWith is [denying] for a server that puts a prefix before the code word of the reply: KVRocks answers
+// "ERR NOPERM ...", which go-redis reads as NOPERM too.
+func denyingWith(prefix string, names ...string) *fakeStore {
 	return &fakeStore{reply: func(args []any) *fakeReply {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		name, _ := args[0].(string)
 
 		if slices.Contains(names, name) {
-			msg := "NOPERM this user has no permissions to run the '" + name + "' command"
+			msg := prefix + "NOPERM this user has no permissions to run the '" + name + "' command"
 
 			return &fakeReply{err: serverError{msg: msg}}
 		}
 
 		return nil
 	}}
+}
+
+// wrongTyping is a store whose key holds a value of another type: the commands named answer WRONGTYPE.
+func wrongTyping(names ...string) *fakeStore {
+	return &fakeStore{reply: func(args []any) *fakeReply {
+		//nolint:errcheck // optional type assertion in test fake or helper
+		name, _ := args[0].(string)
+
+		if slices.Contains(names, name) {
+			wrong := msgWrongType + " Operation against a key holding the wrong kind of value"
+
+			return &fakeReply{err: serverError{msg: wrong}}
+		}
+
+		return nil
+	}}
+}
+
+// A key that holds a value of another type is told as that, not as a command that is missing; the reply code stays in
+// the error.
+func TestInit_KeyOfAnotherType(t *testing.T) {
+	t.Parallel()
+
+	store := wrongTyping("smismember")
+	prov := newProvider(t, store, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
+		MissingKey: redissegment.MissingUnknown,
+		Atomic:     new(false),
+		Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
+	})
+
+	err := prov.Init(context.Background())
+
+	require.ErrorIs(t, err, redissegment.ErrServer)
+	require.ErrorIs(t, err, redissegment.ErrInit)
+	assert.Equal(t, msgInit+"the key holds a value of another type: "+msgServer, err.Error())
+	assert.Equal(t, redissegment.ClassServer, prov.Status().LastFailure)
 }
 
 func TestInit(t *testing.T) {
@@ -313,6 +364,25 @@ func TestInit(t *testing.T) {
 	}
 }
 
+// A server that puts ERR before the code word of the refusal (KVRocks answers "ERR NOPERM ...") refuses PING for the
+// ACL just the same: Init goes on with the other probes.
+func TestInit_PingRefusedAfterERR(t *testing.T) {
+	t.Parallel()
+
+	store := denyingWith("ERR ", cmdPing)
+	prov := newProvider(t, store, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
+		MissingKey: redissegment.MissingUnknown,
+		Atomic:     new(false),
+		Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
+	})
+
+	require.NoError(t, prov.Init(context.Background()))
+	assert.Equal(t, [][]string{{
+		cmdPing, "smismember semaphore:segment:{beta} init-probe", "exists semaphore:segment:{beta}",
+	}}, store.commands())
+}
+
 func TestInitScriptFallbackSharesTheTimeoutOfInit(t *testing.T) {
 	t.Parallel()
 
@@ -550,6 +620,7 @@ func TestAStateLeftInTheSliceNeverSurvivesAFailure(t *testing.T) {
 				{Segment: tt.seg, ID: tt.id, State: segment.NotMember},
 			}
 
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = prov.Contains(context.Background(), lookups)
 
 			assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown}, states(lookups))
@@ -643,19 +714,11 @@ func TestHealth(t *testing.T) {
 	assert.Equal(t, segment.Health{Ready: true}, reporter.Health())
 }
 
-const (
-	unreachableAddr  = "127.0.0.1:1"
-	nameStoreDown    = "the store is down"
-	msgInit          = "redis segment: init failed: "
-	msgServer        = "redis segment: store returned an error"
-	classUnavailable = "unavailable"
-	cmdPing          = "ping"
-)
-
 // denyingKey is a store that refuses every command on a key with the prefix, as an ACL on a namespace does.
 func denyingKey(prefix string) *fakeStore {
 	return &fakeStore{reply: func(args []any) *fakeReply {
 		for _, arg := range args[1:] {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			if key, _ := arg.(string); strings.HasPrefix(key, prefix) {
 				return &fakeReply{err: serverError{msg: "NOPERM no permissions to access the key"}}
 			}
@@ -883,6 +946,7 @@ func TestInitChecksTheShapeOfTheReplies(t *testing.T) {
 				Script:     true,
 			},
 			reply: func(args []any) *fakeReply {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				if name, _ := args[0].(string); strings.HasPrefix(name, "eval") {
 					return &fakeReply{value: "OK"}
 				}
@@ -1025,6 +1089,7 @@ func TestAParseErrorOfTheScriptRetryTrustsNothing(t *testing.T) {
 		},
 		reply: func(args []any) *fakeReply {
 			// the store has the script for the first set only
+			//nolint:errcheck // optional type assertion in test fake or helper
 			if name, _ := args[0].(string); name == cmdEvalSHA && args[3] == keyChurned {
 				return &fakeReply{err: serverError{msg: "NOSCRIPT No matching script"}}
 			}

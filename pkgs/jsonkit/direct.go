@@ -2,11 +2,11 @@ package jsonkit
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 )
 
-// Marshal, MarshalWrite and Unmarshal are [jsonv2.Marshal], [jsonv2.MarshalWrite] and [jsonv2.Unmarshal] with the
+// Marshal, MarshalWrite and Unmarshal are [json.Marshal], [json.MarshalWrite] and [json.Unmarshal] with the
 // options of [Wire] (the first two) and of [Lenient] (the last), for the paths that every request goes through. They
 // pass the options as arguments of the call, where v2 joins them on its own stack; a set that is built by [Wire] or
 // [Lenient] is joined on the heap for each call, which costs an allocation and about 110 bytes. The two forms give the
@@ -14,10 +14,10 @@ import (
 
 // Marshal encodes value as [Wire] does.
 func Marshal(value any) ([]byte, error) {
-	out, err := jsonv2.Marshal(value,
-		jsonv2.Deterministic(true),
-		jsonv2.FormatNilSliceAsNull(true),
-		jsonv2.FormatNilMapAsNull(true),
+	out, err := json.Marshal(value,
+		json.Deterministic(true),
+		json.FormatNilSliceAsNull(true),
+		json.FormatNilMapAsNull(true),
 		jsontext.EscapeForHTML(true),
 		jsontext.EscapeForJS(true),
 		jsontext.AllowInvalidUTF8(true),
@@ -25,7 +25,7 @@ func Marshal(value any) ([]byte, error) {
 		jsontext.PreserveRawStrings(true),
 	)
 	if err != nil {
-		return nil, asIs(err)
+		return nil, &CodecError{Err: err}
 	}
 
 	return out, nil
@@ -43,10 +43,10 @@ func MarshalWireLine(value any) ([]byte, error) {
 
 // MarshalWrite encodes value as [Wire] does, into out.
 func MarshalWrite(out io.Writer, value any) error {
-	err := jsonv2.MarshalWrite(out, value,
-		jsonv2.Deterministic(true),
-		jsonv2.FormatNilSliceAsNull(true),
-		jsonv2.FormatNilMapAsNull(true),
+	err := json.MarshalWrite(out, value,
+		json.Deterministic(true),
+		json.FormatNilSliceAsNull(true),
+		json.FormatNilMapAsNull(true),
 		jsontext.EscapeForHTML(true),
 		jsontext.EscapeForJS(true),
 		jsontext.AllowInvalidUTF8(true),
@@ -54,7 +54,7 @@ func MarshalWrite(out io.Writer, value any) error {
 		jsontext.PreserveRawStrings(true),
 	)
 	if err != nil {
-		return asIs(err)
+		return &CodecError{Err: err}
 	}
 
 	return nil
@@ -62,13 +62,13 @@ func MarshalWrite(out io.Writer, value any) error {
 
 // Unmarshal decodes data as [Lenient] does.
 func Unmarshal(data []byte, out any) error {
-	err := jsonv2.Unmarshal(data, out,
-		jsonv2.MatchCaseInsensitiveNames(true),
+	err := json.Unmarshal(data, out,
+		json.MatchCaseInsensitiveNames(true),
 		jsontext.AllowDuplicateNames(true),
 		jsontext.AllowInvalidUTF8(true),
 	)
 	if err != nil {
-		return asIs(err)
+		return &CodecError{Err: err}
 	}
 
 	return nil

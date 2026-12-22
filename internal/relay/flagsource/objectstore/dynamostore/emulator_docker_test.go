@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // emulatorEnv is a fresh table of the shared gopherstack emulator in the single table layout, written with the real
@@ -38,6 +39,29 @@ type emulatorEnv struct {
 	table   string
 	elapsed time.Duration
 	mu      sync.Mutex
+}
+
+// emulatorStore is the data of one file behind the contract: the items of the emulator table.
+type emulatorStore struct {
+	storetest.NoStoreCapabilities
+
+	env  *emulatorEnv
+	t    *testing.T
+	file string
+}
+
+// emulatorAdapter reads one file through a store, as the polling engine does: it holds the ETag.
+type emulatorAdapter struct {
+	storetest.NoAdapterCapabilities
+
+	env   *emulatorEnv
+	t     *testing.T
+	store *dynamostore.Store
+	flags map[string]string
+	other *emulatorAdapter
+	file  string
+	etag  string
+	fail  bool
 }
 
 func newEmulatorEnv(t *testing.T) *emulatorEnv {
@@ -52,8 +76,7 @@ func newEmulatorEnvWith(t *testing.T, index bool) *emulatorEnv {
 
 	srv := gopherstack.Connect(t)
 	cfg := srv.MustAwsConfig(t)
-	// The spy forwards to the stock transport and only calls the local emulator, so no timeout is needed.
-	spy := &spyTransport{next: http.DefaultTransport} //nolint:forbidigo // reason in the comment above
+	spy := &spyTransport{next: testclient.New(t).Transport}
 
 	env := &emulatorEnv{
 		admin: dynamodb.NewFromConfig(cfg),
@@ -195,15 +218,6 @@ func (e *emulatorEnv) storeOn(t *testing.T) *dynamostore.Store {
 	return store
 }
 
-// emulatorStore is the data of one file behind the contract: the items of the emulator table.
-type emulatorStore struct {
-	storetest.NoStoreCapabilities
-
-	env  *emulatorEnv
-	t    *testing.T
-	file string
-}
-
 func (s *emulatorStore) Put(key, definition string, updated, rev int64) {
 	s.env.put(s.t, emulatorFlag(s.file, key, definition, strconv.FormatInt(updated, 10), rev))
 }
@@ -239,20 +253,6 @@ func (s *emulatorStore) PutUnreadable(key string, updated int64) bool {
 	s.env.put(s.t, item)
 
 	return true
-}
-
-// emulatorAdapter reads one file through a store, as the polling engine does: it holds the ETag.
-type emulatorAdapter struct {
-	storetest.NoAdapterCapabilities
-
-	env   *emulatorEnv
-	t     *testing.T
-	store *dynamostore.Store
-	flags map[string]string
-	other *emulatorAdapter
-	file  string
-	etag  string
-	fail  bool
 }
 
 func (*emulatorAdapter) Mode() deltaset.Mode { return deltaset.TombstoneMode }
@@ -496,4 +496,12 @@ func TestEmulator_IndexMissing(t *testing.T) {
 	assert.Equal(t, map[string]string{"a": "dos"}, flags, "the change is served at the next pass")
 	assert.True(t, adapter.Stats().DeltaUnavailable)
 	assert.Equal(t, deltaset.ReasonDeltaUnavailable, adapter.Stats().LastFullReason)
+}
+
+// setFixedDate stamps every answer from now on with this Date, unless setDates gives one.
+func (s *spyTransport) setFixedDate(at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.fixed = at
 }

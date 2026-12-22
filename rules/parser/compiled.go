@@ -19,8 +19,6 @@ const (
 	trueLiteral = "true"
 )
 
-type nodeKind int
-
 // The list length from which IN uses a hash set instead of a linear scan. Below it the scan is as fast and the set
 // only costs memory. A scan of strings costs about 2.7 ns for each element whose length is the one looked for, and a
 // lookup in the set about 40 ns: the set is faster from 16 elements, and holds less than the list from 16 elements
@@ -40,14 +38,25 @@ const (
 	nodeSegment
 )
 
-type valueKind int
-
 const (
 	valueConst valueKind = iota
 	valueInts
 	valueDoubles
 	valueStrings
 )
+
+const (
+	kindNull operationKind = iota
+	kindBool
+	kindString
+	kindFloat
+	kindVersion
+	kindInt
+)
+
+type nodeKind int
+
+type valueKind int
 
 // node is one immutable node of a rule compiled from the ANTLR parse tree.
 // Everything that does not depend on the input object (operators, constants,
@@ -96,16 +105,8 @@ type compareNode struct {
 	keyOpSet bool
 }
 
-func newCompareNode(kind nodeKind, path []string) *compareNode {
-	c := &compareNode{path: path}
-	c.kind = kind
-	c.cmp = c
-
-	return c
-}
-
 // evalState mirrors the mutable state the visitor keeps while walking a
-// rule, including its quirks (stale leftOp/rightOp, the attribute stack).
+// rule, including the attribute stack.
 type evalState struct {
 	leftOp  Operand
 	rightOp Operand
@@ -117,22 +118,35 @@ type evalState struct {
 	reached bool
 }
 
-// pendingKey is put into leftOp by a key comparison that did not box the key (see evalKey): it says that the left
-// operand is the targeting key of src, which is boxed when something reads leftOp (see materialize). The marker is
-// checked only where a term leaves leftOp as it was, so the paths that assign leftOp have no extra work.
-type pendingKey struct{}
-
-// materialize puts the key into leftOp, when an evaluation left it unboxed: the quirk of a stale left operand that a
-// later term reads is kept as it was.
-//
-// It stays out of line on purpose: inlined into resolve, the Process rows of the parser benchmarks were slower
-// (geomean +5.2%, ProcessParallel +20%, ComplexProcess/miss +13%, 6 alternating rounds, PGO off).
-//
-//go:noinline
-func (st *evalState) materialize() {
-	st.leftOp = st.src.Attribute("key")
+// debugFacts is what an evaluation keeps of the last term that failed, to build its debug error when it is asked for.
+type debugFacts struct {
+	term        *compareNode
+	err         error
+	left, right Operand
 }
 
+// versionCompare is a VersionOperation comparison whose rule version was
+// parsed at compile time.
+type versionCompare struct {
+	// want reports whether left.Compare(right) satisfies the operator.
+	want  func(cmp int) bool
+	right semver.Version
+}
+
+// operationKind is the kind of operation that compares a value: the type of the value on the right of the comparison.
+type operationKind uint8
+
+func newCompareNode(kind nodeKind, path []string) *compareNode {
+	c := &compareNode{path: path}
+	c.kind = kind
+	c.cmp = c
+
+	return c
+}
+
+// resolve reads the attribute at path into leftOp. A path whose parent, at any depth, is absent resolves as an absent
+// attribute, exactly as a missing top-level attribute does: leftOp is nil and the attribute stack is empty, so nothing
+// of an earlier term is read. A parent that is present but not a map is an error, see assertMap.
 func (st *evalState) resolve(path []string) {
 	last := len(path) - 1
 	for _, name := range path[:last] {
@@ -144,11 +158,9 @@ func (st *evalState) resolve(path []string) {
 
 		item := st.stack.Top()
 		if item == nil {
-			if _, pending := st.leftOp.(pendingKey); pending {
-				st.materialize()
-			}
+			st.stack.Push(nil)
 
-			return
+			continue
 		}
 
 		st.stack.Push(assertMap(item)[name])
@@ -161,18 +173,15 @@ func (st *evalState) resolve(path []string) {
 	}
 
 	item := st.stack.Top()
-	st.stack.Pop()
+	st.stack.Clear()
 
 	if item == nil {
-		if _, pending := st.leftOp.(pendingKey); pending {
-			st.materialize()
-		}
+		st.leftOp = nil
 
 		return
 	}
 
 	st.leftOp = assertMap(item)[path[last]]
-	st.stack.Clear()
 }
 
 func (n *node) eval(state *evalState) bool {
@@ -344,14 +353,10 @@ func (n *compareNode) evalKey(state *evalState) (bool, bool) {
 		return false, false
 	}
 
+	//nolint:errcheck // folded constant is only string when opKind is kindString
 	literal, _ := n.folded.(string)
 
-	result, ok := n.keyOp.compareStrings(n.opType, state.src.Key, literal)
-	if ok {
-		state.leftOp = pendingKey{}
-	}
-
-	return result, ok
+	return n.keyOp.compareStrings(n.opType, state.src.Key, literal)
 }
 
 func (n *compareNode) evalCompare(state *evalState) bool {
@@ -468,13 +473,6 @@ func (n *compareNode) setDebugErr(state *evalState, err error) {
 	}
 
 	state.debug = debugFacts{term: n, err: err, left: state.leftOp, right: state.rightOp}
-}
-
-// debugFacts is what an evaluation keeps of the last term that failed, to build its debug error when it is asked for.
-type debugFacts struct {
-	term        *compareNode
-	err         error
-	left, right Operand
 }
 
 // build is the debug error of the facts, or nil when no term failed.
@@ -720,14 +718,6 @@ func applyFor(operation Operation, opType int) func(Operand, Operand) (bool, err
 	return nil
 }
 
-// versionCompare is a VersionOperation comparison whose rule version was
-// parsed at compile time.
-type versionCompare struct {
-	// want reports whether left.Compare(right) satisfies the operator.
-	want  func(cmp int) bool
-	right semver.Version
-}
-
 // compileVersionCompare returns a comparison against the pre-parsed version
 // right for the six comparison operators, or nil to keep VersionOperation
 // (other operators, or a rule version semver rejects: its error is then
@@ -861,23 +851,12 @@ func compileValue(target *compareNode, v IValueContext, src *sourceText) bool {
 		target.opKind = kindNull
 	}
 
+	//nolint:errcheck // folded constant is only string when opKind is kindString
 	literal, _ := target.folded.(string)
 	target.apply = applyForKind(target.opKind, true, target.opType, isASCII(literal))
 
 	return isVersion
 }
-
-// operationKind is the kind of operation that compares a value: the type of the value on the right of the comparison.
-type operationKind uint8
-
-const (
-	kindNull operationKind = iota
-	kindBool
-	kindString
-	kindFloat
-	kindVersion
-	kindInt
-)
 
 // applyForKind is applyFor for the operation of a kind. The compiler asks for compiled operations, see
 // [NullOperation].
@@ -1003,7 +982,10 @@ func (n *compareNode) compileKeyOp(isVersion bool) {
 		return
 	}
 
-	literal, _ := n.folded.(string)
+	literal, ok := n.folded.(string)
+	if !ok {
+		return
+	}
 
 	switch n.opType {
 	case JsonQueryParserEQ, JsonQueryParserNE, JsonQueryParserSW, JsonQueryParserEW, JsonQueryParserGT,

@@ -71,6 +71,14 @@ const diffSegmentsYAML = segHeader +
 	"  - name: staff\n    members: [sam]\n" +
 	"  - name: unused\n    members: [x]\n"
 
+const deltaBlock = `delta:
+  variations:
+    on: true
+    off: false
+  defaultRule:
+    variation: off
+`
+
 // observedChange is what a reload told the clients: one text per event of a rebuilt flag set ("a +added -deleted
 // ~updated"), and which flags changed hash in the flag set a (the flag change endpoint compares those hashes).
 type observedChange struct {
@@ -186,14 +194,6 @@ func TestEngineReload_DifferentialChangedSets(t *testing.T) {
 		})
 	}
 }
-
-const deltaBlock = `delta:
-  variations:
-    on: true
-    off: false
-  defaultRule:
-    variation: off
-`
 
 // changed is the observation of an edit that one event announces, with the flags whose hash moved.
 func changed(event string, hashes ...string) observedChange {

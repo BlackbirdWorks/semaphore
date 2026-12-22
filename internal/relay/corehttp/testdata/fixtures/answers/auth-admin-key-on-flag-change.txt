@@ -1,5 +1,6 @@
-status: 400
+status: 401
 Content-Type: application/json
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 
-{"message":"error while getting flagset: flagset not found for API key"}
+{"message":"Unauthorized"}

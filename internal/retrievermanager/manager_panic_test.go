@@ -37,7 +37,14 @@ func TestManager_RetrieverPanic(t *testing.T) {
 	cacheManager := cache.New(notification.NewDispatcher(nil), "", logger)
 
 	manager := retrievermanager.NewManager(
-		retrievermanager.ManagerConfig{FileFormat: protocol.FormatYAML, DisableNotifierOnInit: true},
+		retrievermanager.ManagerConfig{FileFormat: protocol.FormatYAML, DisableNotifierOnInit: true,
+			Name:                            nil,
+			Ticker:                          nil,
+			PersistentFlagConfigurationFile: "",
+			PollingInterval:                 0,
+			StartWithRetrieverError:         false,
+			EnablePollingJitter:             false,
+		},
 		[]retriever.Retriever{&panicOnSecondCall{}}, cacheManager, logger)
 
 	require.NoError(t, manager.Init(ctx))

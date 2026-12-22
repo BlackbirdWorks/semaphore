@@ -31,58 +31,6 @@ type chunk struct {
 	records []exporter.ExportableEvent
 }
 
-// chunksOf cuts the records of a flag set into transactions by the position of the flag key in the sorted list of keys
-// (500 keys each), so the same records always make the same chunks. A set that fits one transaction is sent as it is.
-func chunksOf(cfg *Config, set *usagefold.Set, records []exporter.ExportableEvent, now time.Time) ([]chunk, error) {
-	keys := set.FlagKeys()
-	if len(keys) <= FlagsPerTransaction {
-		return []chunk{{set: set, records: records}}, nil
-	}
-
-	cut := make(map[string]int, len(keys))
-	for i, key := range keys {
-		cut[key] = i / FlagsPerTransaction
-	}
-
-	groups := make([][]exporter.ExportableEvent, (len(keys)+FlagsPerTransaction-1)/FlagsPerTransaction)
-
-	for _, event := range records {
-		rec, ok := event.(*exporter.UsageEvent)
-		if !ok {
-			continue
-		}
-
-		if idx, known := cut[rec.Key]; known {
-			groups[idx] = append(groups[idx], event)
-		}
-	}
-
-	out := make([]chunk, 0, len(groups))
-
-	for _, group := range groups {
-		if len(group) == 0 {
-			continue
-		}
-
-		folded, err := refold(cfg, setNameOf(group), group, now)
-		if err != nil {
-			return nil, err
-		}
-
-		if folded != nil {
-			out = append(out, chunk{set: folded, records: group})
-		}
-	}
-
-	return out, nil
-}
-
-func setNameOf(records []exporter.ExportableEvent) string {
-	rec, _ := records[0].(*exporter.UsageEvent)
-
-	return rec.FlagSet
-}
-
 // setOutcome is what the transactions of one flag set did in one send.
 type setOutcome struct {
 	err     error
@@ -101,6 +49,53 @@ type sender struct {
 	name   string
 	out    setOutcome
 	use    bool
+}
+
+// chunksOf cuts the records of a flag set into transactions by the position of the flag key in the sorted list of keys
+// (500 keys each), so the same records always make the same chunks. A set that fits one transaction is sent as it is.
+// The set of each chunk is cut from the folded set: the records are not folded again.
+func chunksOf(set *usagefold.Set, records []exporter.ExportableEvent) []chunk {
+	if len(set.Last) <= FlagsPerTransaction {
+		return []chunk{{set: set, records: records}}
+	}
+
+	keys := set.FlagKeys()
+	cut := make(map[string]int, len(keys))
+
+	for i, key := range keys {
+		cut[key] = i / FlagsPerTransaction
+	}
+
+	groups := make([][]exporter.ExportableEvent, (len(keys)+FlagsPerTransaction-1)/FlagsPerTransaction)
+
+	for _, event := range records {
+		rec, ok := event.(*exporter.UsageEvent)
+		if !ok {
+			continue
+		}
+
+		if idx, known := cut[rec.Key]; known {
+			groups[idx] = append(groups[idx], event)
+		}
+	}
+
+	parts := set.Partition(len(groups), func(flagKey string) int {
+		idx, known := cut[flagKey]
+		if !known {
+			return -1
+		}
+
+		return idx
+	})
+	out := make([]chunk, 0, len(groups))
+
+	for i, group := range groups {
+		if len(group) > 0 && parts[i] != nil {
+			out = append(out, chunk{set: parts[i], records: group})
+		}
+	}
+
+	return out
 }
 
 func (e *Engine) transmit(

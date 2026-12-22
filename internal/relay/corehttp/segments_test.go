@@ -4,7 +4,8 @@ import (
 	"bufio"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -44,6 +45,58 @@ beta-flag:
 		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
 )
 
+const (
+	dynFlagsObject = "flags-dynamic"
+	// dynFlagsYAML has a flag whose first rule decides for one key before any segment is looked at: the evaluation of
+	// that key never reaches the dynamic segment, and the flag is still not cacheable.
+	dynFlagsYAML = `
+dyn-flag:
+  variations: {on: true, off: false}
+  metadata: {semaphore_cacheable: true, gofeatureflag_cacheable: true, team: core}
+  targeting:
+    - {name: vip, query: 'targetingKey eq "vip"', variation: on}
+    - {name: audience, query: 'targetingKey in segment("audience")', variation: on}
+  defaultRule: {name: default, variation: off}
+static-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("beta")', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+	segDocGood = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
+		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
+	segDocMissing = segHeaderYAML + "  - name: beta\n    members: [alice]\n  - name: audience\n    connection: nowhere\n"
+	segDocFixed   = segHeaderYAML + "  - name: beta\n    members: [alice, bob]\n" +
+		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
+	segHeaderYAML = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"
+)
+
+// hungStore is a store that the relay can connect to and that never answers a lookup: it refuses the commands of
+// the handshake (a reply of the server, which is all that the probe of the relay needs), and holds every other command,
+// so a lookup stays in the store until the relay gives up.
+type hungStore struct {
+	// begun is the start of the record of events.
+	begun time.Time
+	held  chan struct{}
+	// probed is closed when the store has read a command of the start-up probe of the relay (Init).
+	probed  chan struct{}
+	address string
+	// events is every command the store read, and every mark a test made, in order.
+	events    []string
+	probeOnce sync.Once
+	eventsMu  sync.Mutex
+	nextConn  int
+	// shaken is the number of connections that have sent the CLIENT commands of the handshake: connections that the
+	// relay can send a lookup on without a dial.
+	shaken int
+}
+
+// evalBody is what an evaluation answers, for the fields the test reads.
+type evalBody struct {
+	Metadata map[string]any `json:"metadata"`
+	Value    bool           `json:"value"`
+}
+
 // deadConnection is a connection of the bootstrap file that can serve segments, at an address where nothing listens:
 // the listener was open to take the port and is closed at once, so a store that runs on the machine cannot answer.
 func deadConnection(tb testing.TB) string {
@@ -73,7 +126,7 @@ func ofrepResult(t *testing.T, rig *v2, key string) bool {
 		Value bool `json:"value"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	return got.Value
 }
@@ -107,7 +160,7 @@ func TestE2E_StaticSegmentsTargetThroughOFREP(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 
 	var info model.InfoResponse
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
 	var counts *model.SegmentCountsInfo
@@ -167,7 +220,7 @@ func TestE2E_PublicFlagsAreTargetedByTheirStaticSegments(t *testing.T) {
 				Value bool `json:"value"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantValue, got.Value)
 		})
 	}
@@ -317,21 +370,12 @@ typo-flag:
 	}
 }
 
-// hungStore is a store that the relay can connect to and that never answers a lookup: it refuses the commands of
-// the handshake (a reply of the server, which is all that the probe of the relay needs), and holds every other command,
-// so a lookup stays in the store until the relay gives up.
-type hungStore struct {
-	// begun is the start of the record of events.
-	begun time.Time
-	held  chan struct{}
-	// probed is closed when the store has read a command of the start-up probe of the relay (Init).
-	probed  chan struct{}
-	address string
-	// events is every command the store read, and every mark a test made, in order.
-	events    []string
-	probeOnce sync.Once
-	eventsMu  sync.Mutex
-	nextConn  int
+// handshakes is the number of connections that have finished the start of the handshake.
+func (s *hungStore) handshakes() int {
+	s.eventsMu.Lock()
+	defer s.eventsMu.Unlock()
+
+	return s.shaken
 }
 
 // note records one line of the story of the store: the time since its start and the text.
@@ -373,6 +417,7 @@ func newHungStore(tb testing.TB) *hungStore {
 
 	store := &hungStore{
 		held: make(chan struct{}, 64), probed: make(chan struct{}),
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		address: listener.Addr().String(), begun: time.Now(),
 	}
 
@@ -429,6 +474,8 @@ func (s *hungStore) serve(conn net.Conn) {
 
 	s.note(fmt.Sprintf("conn %d accepted", id))
 
+	var counted bool
+
 	for {
 		command, probe, err := readCommand(reader)
 		if err != nil {
@@ -441,6 +488,14 @@ func (s *hungStore) serve(conn net.Conn) {
 
 		if probe {
 			s.probeOnce.Do(func() { close(s.probed) })
+		}
+
+		if !counted && strings.EqualFold(command, "CLIENT") {
+			counted = true
+
+			s.eventsMu.Lock()
+			s.shaken++
+			s.eventsMu.Unlock()
 		}
 
 		if !slices.ContainsFunc([]string{"HELLO", "CLIENT", "PING"}, func(name string) bool {
@@ -618,38 +673,6 @@ func TestE2E_ClientDisconnectEndsTheSegmentLookups(t *testing.T) {
 	}
 }
 
-const (
-	dynFlagsObject = "flags-dynamic"
-	// dynFlagsYAML has a flag whose first rule decides for one key before any segment is looked at: the evaluation of
-	// that key never reaches the dynamic segment, and the flag is still not cacheable.
-	dynFlagsYAML = `
-dyn-flag:
-  variations: {on: true, off: false}
-  metadata: {semaphore_cacheable: true, gofeatureflag_cacheable: true, team: core}
-  targeting:
-    - {name: vip, query: 'targetingKey eq "vip"', variation: on}
-    - {name: audience, query: 'targetingKey in segment("audience")', variation: on}
-  defaultRule: {name: default, variation: off}
-static-flag:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: members, query: 'targetingKey in segment("beta")', variation: on}
-  defaultRule: {name: default, variation: off}
-`
-	segDocGood = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
-		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
-	segDocMissing = segHeaderYAML + "  - name: beta\n    members: [alice]\n  - name: audience\n    connection: nowhere\n"
-	segDocFixed   = segHeaderYAML + "  - name: beta\n    members: [alice, bob]\n" +
-		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
-	segHeaderYAML = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"
-)
-
-// evalBody is what an evaluation answers, for the fields the test reads.
-type evalBody struct {
-	Metadata map[string]any `json:"metadata"`
-	Value    bool           `json:"value"`
-}
-
 func evalOFREP(t *testing.T, rig *v2, flag, key string) evalBody {
 	t.Helper()
 
@@ -658,7 +681,7 @@ func evalOFREP(t *testing.T, rig *v2, flag, key string) evalBody {
 
 	var got evalBody
 
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	return got
 }
@@ -675,7 +698,7 @@ func evalClient(t *testing.T, rig *v2, flag, key string) (bool, map[string]any) 
 		Cacheable bool           `json:"cacheable"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	return got.Cacheable, got.Metadata
 }
@@ -693,7 +716,7 @@ func infoOf(t *testing.T, rig *v2) *model.ConfigInfo {
 
 // tryInfo reads /info and returns its status code and config (nil when the body has none) and the error of the read,
 // instead of failing a test: it is safe in a function that is polled.
-func tryInfo(ctx context.Context, rig *v2) (*model.ConfigInfo, int, error) {
+func tryInfo(ctx context.Context, rig *v2) (_ *model.ConfigInfo, _ int, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rig.opsURL+"/info", http.NoBody)
 	if err != nil {
 		return nil, 0, fmt.Errorf("request: %w", err)
@@ -704,7 +727,12 @@ func tryInfo(ctx context.Context, rig *v2) (*model.ConfigInfo, int, error) {
 		return nil, 0, fmt.Errorf("info: %w", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() {
+		closeErr := resp.Body.Close()
+		if closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close: %w", closeErr))
+		}
+	}()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -717,7 +745,7 @@ func tryInfo(ctx context.Context, rig *v2) (*model.ConfigInfo, int, error) {
 
 	var info model.InfoResponse
 
-	err = jsonv2.Unmarshal(body, &info, jsonkit.Lenient())
+	err = json.Unmarshal(body, &info, jsonkit.Lenient())
 	if err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("decode: %w", err)
 	}
@@ -856,7 +884,7 @@ func assertNotCacheable(t *testing.T, rig *v2) {
 		} `json:"flags"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &bulk, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &bulk, jsonkit.Lenient()))
 
 	seen := 0
 
@@ -886,7 +914,7 @@ func assertFlagConfigurationSegments(t *testing.T, rig *v2, want map[string]stri
 		Flags map[string]jsontext.Value `json:"flags"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	for flag, fragment := range want {
 		require.Contains(t, got.Flags, flag)

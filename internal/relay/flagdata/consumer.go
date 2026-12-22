@@ -39,6 +39,9 @@ const (
 	msgLostClaim     = "flag data: a flag set file lost a name, API key or public flag key to another file"
 )
 
+// maxWaiting is the number of places that the status names while the relay waits for them.
+const maxWaiting = 10
+
 // ErrRunning is returned by a [Consumer.Run] while another one runs.
 var ErrRunning = errors.New("flagdata: the consumer runs already")
 
@@ -232,9 +235,6 @@ func scopesAsIncomplete(scopes []flagsource.Scope) []flagsource.Incomplete {
 	return out
 }
 
-// maxWaiting is the number of places that the status names while the relay waits for them.
-const maxWaiting = 10
-
 // firstOf is the first n of the list: the text of a start error and its log line stay short however many sources fail.
 func firstOf(list []IncompleteSource, n int) []IncompleteSource {
 	return list[:min(len(list), n)]
@@ -359,7 +359,7 @@ func (c *Consumer) settleBuffered(ctx context.Context, events <-chan flagsource.
 // flag set brings its content again). The end of a pass is counted by a deferred call of the handler, so that the
 // callers of [Consumer.Await] are released.
 func (c *Consumer) guardedEvent(ctx context.Context, event *flagsource.Event) {
-	_ = panicguard.Call(ctx, "flag source event", func() { c.onEvent(ctx, event) })
+	panicguard.Run(ctx, "flag source event", func() { c.onEvent(ctx, event) })
 }
 
 // startWait returns the channel that the start deadline closes, and the function that releases it. A consumer with no
@@ -511,6 +511,7 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	switch {
 	case len(event.Bytes) > 0:
 		// the problem is one of the files the flag set file names: its own claims are known
+		//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 		_, unt.claims, _ = claimsOf(event.Set, event.Bytes)
 	case !event.Reason.Transient():
 		// the file is gone, refused, too large or empty: it claims nothing
@@ -776,6 +777,7 @@ func (c *Consumer) noteTimeout(ctx context.Context) {
 // [Consumer.noteTimeout] is the line that tells the unread sources then. It reads the wall clock, like the timer of
 // [Consumer.Run] that the same deadline arms.
 func (c *Consumer) boundIsOver() bool {
+	//nolint:forbidigo // compares against runtime-clock StartDeadline timer
 	return !c.timedOut && !c.pulled && !c.cfg.StartDeadline.IsZero() && !time.Now().Before(c.cfg.StartDeadline)
 }
 

@@ -34,6 +34,7 @@ func TestOpsRequestsWithoutAServerSpanExportNoSpan(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(recorder)))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			srv := listenerServerTraced(t, provider)

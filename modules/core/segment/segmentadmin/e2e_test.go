@@ -55,6 +55,73 @@ const (
 	segFlags   = "semaphore:segment:flags:"
 )
 
+const (
+	segRows   = "semaphore:segment:{rows}"
+	rowsLock  = segRows + ":import:lock"
+	rowsLast  = segRows + ":import:last"
+	rowsDone  = segRows + ":import:committed"
+	rowsTheir = memberTheirs
+)
+
+const (
+	sdkEdit  = "edit"
+	sdkFlags = "flags"
+	sdkSwap  = "lookup"
+)
+
+const lookupTimeout = 5 * time.Second
+
+var errBadRepair = errors.New("the damaged version was not repaired")
+
+var errNoInfoField = errors.New("the INFO reply has no such field")
+
+// firstError keeps the first error that a goroutine meets, for the test goroutine to assert.
+type firstError struct {
+	err error
+	mu  sync.Mutex
+}
+
+// backend is a store that the write side and the relay provider both reach, in the way that the relay does: a
+// provider of the kind of the client, behind the resolver with the normalization of the segment.
+type backend struct {
+	store    segmentadmin.Store
+	relay    segment.Provider
+	provider *resolver.Resolver
+	info     func(ctx context.Context, field string) (int64, error)
+	// admin runs a command (ACL SETUSER ...) on every node of the store.
+	admin func(ctx context.Context, args ...string) error
+	// sdk is the store of the SDK writer over the same client library, on a cluster too.
+	sdk segments.Store
+	// seed and unseed put test data in a set through the client, as the store has no such write.
+	seed   admintest.SeedFunc
+	unseed admintest.UnseedFunc
+	// cluster is true for a cluster: the one path that needs a single node (the damaged version) does not run.
+	cluster bool
+}
+
+// credentials is the user that a backend connects as. Nil means the default user.
+type credentials struct {
+	user string
+	pass string
+}
+
+type backendMaker struct {
+	start func(tb testing.TB) *segmenttest.Server
+	build func(tb testing.TB, srv *segmenttest.Server, segs map[string]string, as *credentials) *backend
+	name  string
+}
+
+// idSource is an input of n ids, "<prefix>-<i>" one for each line, that calls onLine after each line it has produced.
+type idSource struct {
+	onLine func(line int)
+	prefix string
+	rest   []byte
+	n      int
+	i      int
+	mu     sync.Mutex
+	ended  bool
+}
+
 func e2eSegments() map[string]string {
 	return map[string]string{
 		"rows":  segRows,
@@ -71,12 +138,6 @@ func e2eTarget(key string, layout redissegment.Layout) *segmentadmin.Target {
 	return &segmentadmin.Target{
 		Key: key, Layout: layout, VersionKey: versionKeyOf(key), Normalize: resolver.NormalizeTrimLower,
 	}
-}
-
-// firstError keeps the first error that a goroutine meets, for the test goroutine to assert.
-type firstError struct {
-	err error
-	mu  sync.Mutex
 }
 
 func (f *firstError) set(err error) {
@@ -268,6 +329,7 @@ func pingUntil(
 		default:
 		}
 
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		begin := time.Now()
 
 		pingErr := admin.Ping(ctx)
@@ -483,14 +545,6 @@ func e2eGlob(t *testing.T, back *backend) {
 	}
 }
 
-const (
-	segRows   = "semaphore:segment:{rows}"
-	rowsLock  = segRows + ":import:lock"
-	rowsLast  = segRows + ":import:last"
-	rowsDone  = segRows + ":import:committed"
-	rowsTheir = memberTheirs
-)
-
 // importRows imports size rows with a batch of one and the token of the protocol; onLine runs for each line read.
 func importRows(
 	t *testing.T, admin segmentadmin.Store, target *segmentadmin.Target, onLine func(line int), size int,
@@ -502,11 +556,18 @@ func importRows(
 	own.Token = rowsToken()
 	own.BatchSize = 1
 
-	_, err := segmentadmin.Import(
+	reader, err := segmentadmin.NewReader(
+		&idSource{prefix: "row", n: size, onLine: onLine}, segmentadmin.ReaderOptions{},
+	)
+	if err != nil {
+		return fmt.Errorf("new reader: %w", err)
+	}
+
+	_, err = segmentadmin.Import(
 		t.Context(),
 		admin,
 		target,
-		newReader(t, &idSource{prefix: "row", n: size, onLine: onLine}),
+		reader,
 		&own,
 	)
 	if err != nil {
@@ -555,6 +616,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 3 {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _, _ = back.store.Unlink(ctx, rowsTmp())
 			}
 		}, 5, &segmentadmin.ImportOptions{})
@@ -567,6 +629,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = back.unseed(ctx, rowsTmp(), []string{"row-0"})
 			}
 		}, 5, &segmentadmin.ImportOptions{})
@@ -579,6 +642,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _, _ = back.store.Unlink(ctx, rowsTmp())
 			}
 		}, 5, &segmentadmin.ImportOptions{})
@@ -594,6 +658,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err = run(func(line int) {
 			if line == 3 {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_ = back.store.SetValue(ctx, rowsLock, rowsTheir)
 			}
 		}, 5, &segmentadmin.ImportOptions{})
@@ -614,6 +679,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_ = back.store.SetValue(ctx, rowsLock, rowsTheir)
 			}
 		}, 5, &segmentadmin.ImportOptions{})
@@ -676,7 +742,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 func writerLine(t *testing.T) []string {
 	t.Helper()
 
-	page, err := os.ReadFile("../../../../docs/tooling/segment.md")
+	page, err := os.ReadFile("../../../../docs/userguide/tooling/segment.md")
 	require.NoError(t, err)
 
 	var line string
@@ -705,12 +771,6 @@ func writerPassword(t *testing.T) string {
 
 	return string(raw)
 }
-
-const (
-	sdkEdit  = "edit"
-	sdkFlags = "flags"
-	sdkSwap  = "lookup"
-)
 
 // sdkDefinitions are the segments of the SDK paths: a snapshot set with a version key, a lookup set with one, and a
 // lookup segment of the keys layout.
@@ -844,8 +904,6 @@ func damagedVersionPath(ctx context.Context, back *backend, target *segmentadmin
 	return nil
 }
 
-var errBadRepair = errors.New("the damaged version was not repaired")
-
 // markUnderLock sets a pending mark under the token of a lock that the caller holds, as the import of the CLI does.
 func markUnderLock(
 	ctx context.Context, backend segments.Store, writer *segments.Writer, name string,
@@ -869,6 +927,7 @@ func markUnderLock(
 		return segmentpending.Mark{}, fmt.Errorf("take the lock: held=%t: %w", held, err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = backend.Unlock(ctx, ref, owner) }()
 
 	mark, err := segmentpending.MarkPending(ctx, writer, name, owner)
@@ -1182,38 +1241,6 @@ func e2eContract(t *testing.T, back *backend) {
 	require.NoError(t, err)
 }
 
-const lookupTimeout = 5 * time.Second
-
-// backend is a store that the write side and the relay provider both reach, in the way that the relay does: a
-// provider of the kind of the client, behind the resolver with the normalization of the segment.
-type backend struct {
-	store    segmentadmin.Store
-	relay    segment.Provider
-	provider *resolver.Resolver
-	info     func(ctx context.Context, field string) (int64, error)
-	// admin runs a command (ACL SETUSER ...) on every node of the store.
-	admin func(ctx context.Context, args ...string) error
-	// sdk is the store of the SDK writer over the same client library, on a cluster too.
-	sdk segments.Store
-	// seed and unseed put test data in a set through the client, as the store has no such write.
-	seed   admintest.SeedFunc
-	unseed admintest.UnseedFunc
-	// cluster is true for a cluster: the one path that needs a single node (the damaged version) does not run.
-	cluster bool
-}
-
-// credentials is the user that a backend connects as. Nil means the default user.
-type credentials struct {
-	user string
-	pass string
-}
-
-type backendMaker struct {
-	start func(tb testing.TB) *segmenttest.Server
-	build func(tb testing.TB, srv *segmenttest.Server, segs map[string]string, as *credentials) *backend
-	name  string
-}
-
 // providerSegments is the options of the segments in the provider of each client library. A key that ends with a
 // colon is a prefix of member keys.
 func providerSegments(
@@ -1247,6 +1274,7 @@ func wrap(tb testing.TB, inner segment.Provider) *resolver.Resolver {
 		ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = res.Shutdown(ctx)
 	})
 
@@ -1310,6 +1338,7 @@ func makers() []backendMaker {
 
 		sdkClient := redis.NewUniversalClient(&noRetry)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		tb.Cleanup(func() { _ = sdkClient.Close() })
 
 		sdk, err := redisstore.New(sdkClient)
@@ -1518,17 +1547,6 @@ func splitLines(text string) []string {
 	return append(out, text[start:])
 }
 
-// idSource is an input of n ids, "<prefix>-<i>" one for each line, that calls onLine after each line it has produced.
-type idSource struct {
-	onLine func(line int)
-	prefix string
-	rest   []byte
-	n      int
-	i      int
-	mu     sync.Mutex
-	ended  bool
-}
-
 func (s *idSource) Read(buf []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1600,8 +1618,6 @@ func states(ctx context.Context, prov segment.Provider, name string, ids ...stri
 
 	return out, nil
 }
-
-var errNoInfoField = errors.New("the INFO reply has no such field")
 
 func stringsReader(text string) io.Reader { return strings.NewReader(text) }
 

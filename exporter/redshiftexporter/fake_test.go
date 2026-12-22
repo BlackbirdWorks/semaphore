@@ -2,7 +2,7 @@ package redshiftexporter_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -46,15 +46,6 @@ const (
 	shortTimeout = 300 * time.Millisecond
 )
 
-var credentialScope = regexp.MustCompile(`Credential=([^/]+)/[^/]+/([^/]+)/`)
-
-// apiFault is an error answer of the Data API.
-type apiFault struct {
-	Code    string
-	Message string
-	Status  int
-}
-
 const (
 	codeDenied     = "AccessDeniedException"
 	codeValidation = "ValidationException"
@@ -62,24 +53,13 @@ const (
 	levelWarn      = "level=WARN"
 )
 
-func throttling() *apiFault {
-	return &apiFault{Code: "ThrottlingException", Message: "rate exceeded", Status: http.StatusBadRequest}
-}
+var credentialScope = regexp.MustCompile(`Credential=([^/]+)/[^/]+/([^/]+)/`)
 
-func denied() *apiFault {
-	return &apiFault{Code: codeDenied, Message: "not authorized", Status: http.StatusBadRequest}
-}
-
-func invalid() *apiFault {
-	return &apiFault{Code: codeValidation, Message: "invalid statement id", Status: http.StatusBadRequest}
-}
-
-func internal() *apiFault {
-	return &apiFault{Code: "InternalServerException", Message: "internal error", Status: http.StatusInternalServerError}
-}
-
-func unavailable() *apiFault {
-	return &apiFault{Code: "ServiceUnavailable", Message: "try later", Status: http.StatusServiceUnavailable}
+// apiFault is an error answer of the Data API.
+type apiFault struct {
+	Code    string
+	Message string
+	Status  int
 }
 
 // behaviour scripts the fake Data API.
@@ -139,6 +119,55 @@ type fakeRedshift struct {
 	mu        sync.Mutex
 }
 
+// settings are the options of an exporter under test; the harness adds the endpoint and the timers.
+type settings struct {
+	Cluster       string
+	Workgroup     string
+	Database      string
+	DBUser        string
+	Secret        string
+	Table         string
+	Region        string
+	KeyID         string
+	AutoMigrate   bool
+	Poll          time.Duration
+	Timeout       time.Duration
+	CancelTimeout time.Duration
+}
+
+// wantBatch is what one BatchExecuteStatement call must carry.
+type wantBatch struct {
+	Params    map[string]string
+	Cluster   string
+	Workgroup string
+	DBUser    string
+	Secret    string
+	Database  string
+	Sqls      []string
+}
+
+type unsupportedEvent struct{}
+
+func throttling() *apiFault {
+	return &apiFault{Code: "ThrottlingException", Message: "rate exceeded", Status: http.StatusBadRequest}
+}
+
+func denied() *apiFault {
+	return &apiFault{Code: codeDenied, Message: "not authorized", Status: http.StatusBadRequest}
+}
+
+func invalid() *apiFault {
+	return &apiFault{Code: codeValidation, Message: "invalid statement id", Status: http.StatusBadRequest}
+}
+
+func internal() *apiFault {
+	return &apiFault{Code: "InternalServerException", Message: "internal error", Status: http.StatusInternalServerError}
+}
+
+func unavailable() *apiFault {
+	return &apiFault{Code: "ServiceUnavailable", Message: "try later", Status: http.StatusServiceUnavailable}
+}
+
 func newFakeRedshift(tb testing.TB, script *behaviour) *fakeRedshift {
 	tb.Helper()
 
@@ -177,20 +206,20 @@ func (f *fakeRedshift) handle(tb testing.TB, w http.ResponseWriter, r *http.Requ
 
 	switch got.Target {
 	case targetBatch:
-		failOn(tb, jsonv2.Unmarshal(raw, &got.Batch, jsonkit.Lenient()))
+		failOn(tb, json.Unmarshal(raw, &got.Batch, jsonkit.Lenient()))
 
 		reply = f.batch(w)
 	case targetDescribe:
 		var req describeRequest
 
-		failOn(tb, jsonv2.Unmarshal(raw, &req, jsonkit.Lenient()))
+		failOn(tb, json.Unmarshal(raw, &req, jsonkit.Lenient()))
 
 		got.ID, got.WaitSeconds = req.ID, req.WaitSeconds
 		reply = f.describe(w, req.ID)
 	case targetCancel:
 		var req describeRequest
 
-		failOn(tb, jsonv2.Unmarshal(raw, &req, jsonkit.Lenient()))
+		failOn(tb, json.Unmarshal(raw, &req, jsonkit.Lenient()))
 
 		got.ID = req.ID
 		reply = f.cancel(w, req.ID)
@@ -218,13 +247,14 @@ func (f *fakeRedshift) handle(tb testing.TB, w http.ResponseWriter, r *http.Requ
 	}
 
 	w.Header().Set("Content-Type", "application/x-amz-json-1.1")
-	failOn(tb, jsonv2.MarshalWrite(w, reply, jsonkit.Wire()))
+	failOn(tb, json.MarshalWrite(w, reply, jsonkit.Wire()))
 }
 
 func writeFault(w http.ResponseWriter, fault *apiFault) {
 	w.Header().Set("Content-Type", "application/x-amz-json-1.1")
 	w.Header().Set("X-Amzn-Errortype", fault.Code)
 	w.WriteHeader(fault.Status)
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = fmt.Fprintf(w, `{"__type":%q,"message":%q}`, fault.Code, fault.Message)
 }
 
@@ -341,22 +371,6 @@ func (f *fakeRedshift) idsOf(target string) []string {
 	return ids
 }
 
-// settings are the options of an exporter under test; the harness adds the endpoint and the timers.
-type settings struct {
-	Cluster       string
-	Workgroup     string
-	Database      string
-	DBUser        string
-	Secret        string
-	Table         string
-	Region        string
-	KeyID         string
-	AutoMigrate   bool
-	Poll          time.Duration
-	Timeout       time.Duration
-	CancelTimeout time.Duration
-}
-
 func clusterSettings() *settings {
 	return &settings{Cluster: fixtures.MyCluster, Database: fixtures.DatabaseAnalytics}
 }
@@ -391,17 +405,6 @@ func (s *settings) exporter(endpoint string) *redshiftexporter.Exporter {
 		Database: s.Database, WorkgroupName: s.Workgroup, AutoMigrate: s.AutoMigrate,
 		PollInterval: poll, StatementTimeout: s.Timeout, CancelTimeout: cancel,
 	}
-}
-
-// wantBatch is what one BatchExecuteStatement call must carry.
-type wantBatch struct {
-	Params    map[string]string
-	Cluster   string
-	Workgroup string
-	DBUser    string
-	Secret    string
-	Database  string
-	Sqls      []string
 }
 
 func (b *batchRequest) summary() wantBatch {
@@ -484,14 +487,16 @@ func smallTrackingEvents(n int) []exporter.ExportableEvent {
 	return events
 }
 
-type unsupportedEvent struct{}
+func (unsupportedEvent) GetUserKey() string { return "" }
 
-func (unsupportedEvent) GetUserKey() string     { return "" }
-func (unsupportedEvent) GetKey() string         { return "" }
+func (unsupportedEvent) GetKey() string { return "" }
+
 func (unsupportedEvent) GetCreationDate() int64 { return 0 }
+
 func (unsupportedEvent) FormatInCSV(_ *template.Template) ([]byte, error) {
 	return nil, nil
 }
+
 func (unsupportedEvent) FormatInJSON() ([]byte, error) { return nil, nil }
 
 // textLogger returns a logger and the text it wrote.

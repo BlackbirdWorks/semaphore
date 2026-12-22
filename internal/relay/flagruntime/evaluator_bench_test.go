@@ -15,6 +15,38 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
+const benchFlags = `
+bool-static:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+bool-rule:
+  variations: {on: true, off: false}
+  targeting:
+    - name: beta-users
+      query: beta eq true
+      variation: on
+  defaultRule: {name: everyone, variation: off}
+  metadata: {team: payments, tier: gold}
+object-flag:
+  variations:
+    a: {name: alpha, level: 1}
+    b: {name: beta, level: 2}
+  targeting:
+    - name: pro
+      query: plan eq "pro"
+      variation: b
+  defaultRule: {variation: a}
+  metadata: {team: payments}
+int-flag:
+  variations: {low: 1, high: 10}
+  defaultRule:
+    percentage: {low: 50, high: 50}
+`
+
+const staticAudienceDoc = segHeader + "  - name: audience\n    members: [alice, carol]\n"
+
+type flagruntimeSet struct{ name, key string }
+
 // benchContext is a realistic context with a few attributes.
 func benchContext() ffcontext.EvaluationContext {
 	return ffcontext.NewEvaluationContextBuilder("user-42").
@@ -53,8 +85,6 @@ func BenchmarkRoute(b *testing.B) {
 	}
 }
 
-type flagruntimeSet struct{ name, key string }
-
 func bigSets(tb testing.TB, sets []flagruntimeSet) objs {
 	tb.Helper()
 
@@ -86,6 +116,7 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = legacy.RawVariation(flag, ctx, nil)
 			}
 		})
@@ -94,6 +125,7 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = eval.RawVariation(b.Context(), set, flag, ctx, nil)
 			}
 		})
@@ -103,6 +135,7 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = legacy.BoolVariationDetails(boolRule, ctx, false)
 		}
 	})
@@ -111,6 +144,7 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = eval.BoolVariationDetails(b.Context(), set, boolRule, ctx, false)
 		}
 	})
@@ -160,6 +194,7 @@ func BenchmarkNestedMetadata(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = legacy.RawVariation(boolRule, ctx, nil)
 		}
 	})
@@ -168,38 +203,11 @@ func BenchmarkNestedMetadata(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = eval.RawVariation(b.Context(), set, boolRule, ctx, nil)
 		}
 	})
 }
-
-const benchFlags = `
-bool-static:
-  variations: {on: true, off: false}
-  defaultRule: {variation: on}
-bool-rule:
-  variations: {on: true, off: false}
-  targeting:
-    - name: beta-users
-      query: beta eq true
-      variation: on
-  defaultRule: {name: everyone, variation: off}
-  metadata: {team: payments, tier: gold}
-object-flag:
-  variations:
-    a: {name: alpha, level: 1}
-    b: {name: beta, level: 2}
-  targeting:
-    - name: pro
-      query: plan eq "pro"
-      variation: b
-  defaultRule: {variation: a}
-  metadata: {team: payments}
-int-flag:
-  variations: {low: 1, high: 10}
-  defaultRule:
-    percentage: {low: 50, high: 50}
-`
 
 // BenchmarkDynamicSegments is the cost of an evaluation that reaches a dynamic segment answered from the cache of
 // the resolver (one batch, no call to the store), against a flag of the same set that uses none.
@@ -237,7 +245,34 @@ func BenchmarkDynamicSegments(b *testing.B) {
 	})
 }
 
-const staticAudienceDoc = segHeader + "  - name: audience\n    members: [alice, carol]\n"
+// BenchmarkVariation_DynamicSegment is the evaluation of one flag that reads dynamic segments answered by the cache of
+// the resolver: one term, a term the rules name twice, and two segments (one batch of several lookups). It reports; it
+// asserts no budget.
+func BenchmarkVariation_DynamicSegment(b *testing.B) {
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	builder := viewBuilder(b, &memBinder{source: source})
+	built, buildErr := builder.Build(b.Context(), viewContent(b, lookupDoc))
+	require.NoError(b, buildErr)
+
+	builder.Commit(built)
+
+	set := built.Runtime.FlagSets["a"]
+	eval := flagruntime.NewEvaluator(newService(b), nil)
+	evalCtx := ffcontext.NewEvaluationContext(memberAlice)
+
+	for _, flag := range []string{audienceFlag, "either-flag", "tenant-flag"} {
+		b.Run(flag, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, err := eval.BoolVariationDetails(b.Context(), set, flag, evalCtx, false)
+				if err != nil {
+					require.NoError(b, err)
+				}
+			}
+		})
+	}
+}
 
 // loadedSnapshotSet is a flag set whose audience segment is a loaded snapshot of the same members.
 func loadedSnapshotSet(tb testing.TB) *flagruntime.FlagSet {

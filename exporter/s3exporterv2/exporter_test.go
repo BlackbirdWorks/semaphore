@@ -54,6 +54,41 @@ type fakeS3 struct {
 	mu      sync.Mutex
 }
 
+// exportCase is a row of TestExporter_Export.
+type exportCase struct {
+	wantFile     string
+	wantName     string
+	format       string
+	s3Path       string
+	filename     string
+	csvTemplate  string
+	wantErr      string
+	name         string
+	bucket       string
+	events       []exporter.ExportableEvent
+	status       int
+	calls        int
+	wantNoUpload bool
+	noEndpoint   bool
+	nilCtx       bool
+	useClient    bool
+	wrongConfig  bool
+}
+
+// environment is a row of TestExporter_Export_Environment: the process environment before the call, then the one
+// before a second call. "{url}" stands for the address of the fake endpoint and "{tmp}" for a new empty directory.
+type environment struct {
+	env         map[string]string
+	thenEnv     map[string]string
+	name        string
+	wantErr     string
+	wantKeyID   string
+	wantRegion  string
+	wantUploads int
+	noConfig    bool
+	wantTmpFree bool
+}
+
 func newFakeS3(tb testing.TB, status int) *fakeS3 {
 	tb.Helper()
 
@@ -126,28 +161,8 @@ func TestExporter_Export(t *testing.T) {
 	}
 }
 
-// exportCase is a row of TestExporter_Export.
-type exportCase struct {
-	wantFile     string
-	wantName     string
-	format       string
-	s3Path       string
-	filename     string
-	csvTemplate  string
-	wantErr      string
-	name         string
-	bucket       string
-	events       []exporter.ExportableEvent
-	status       int
-	calls        int
-	wantNoUpload bool
-	noEndpoint   bool
-	nilCtx       bool
-	useClient    bool
-	wrongConfig  bool
-}
-
 func exportCases() []exportCase {
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 	events := []exporter.ExportableEvent{feature()}
 
@@ -326,20 +341,6 @@ func assertUploads(t *testing.T, tt *exportCase, got []upload, logs []bytes.Buff
 
 		assertUploadLogged(t, tt.nilCtx, logs[i].String())
 	}
-}
-
-// environment is a row of TestExporter_Export_Environment: the process environment before the call, then the one
-// before a second call. "{url}" stands for the address of the fake endpoint and "{tmp}" for a new empty directory.
-type environment struct {
-	env         map[string]string
-	thenEnv     map[string]string
-	name        string
-	wantErr     string
-	wantKeyID   string
-	wantRegion  string
-	wantUploads int
-	noConfig    bool
-	wantTmpFree bool
 }
 
 // Export reads the process environment (the temporary directory, the default AWS chain). Not parallel: the rows

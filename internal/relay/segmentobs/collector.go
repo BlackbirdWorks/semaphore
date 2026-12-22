@@ -42,13 +42,15 @@ func newDescs() descs {
 	return descs{
 		lookups: prometheus.NewDesc(MetricLookups,
 			"Segment membership lookups by connection and how the resolver answered them (hit, miss and coalesced "+
-				"are the cache outcomes).", []string{labelConnection, labelResult}, nil),
+				"are the cache outcomes; oversized is an id over segments.resolver.maxIdBytes, answered not a member; absent "+
+				"is a segment that does not exist under missingKey unknown, a healthy answer).",
+			[]string{labelConnection, labelResult}, nil),
 		duration: prometheus.NewDesc(MetricDuration,
 			"Duration of the calls of the resolvers of a connection (one call is one batch of lookups).",
 			[]string{labelConnection}, nil),
 		unknown: prometheus.NewDesc(MetricUnknown,
 			"Lookups that stayed unknown by connection and reason (store, circuit_open, waiting, not_loaded, "+
-				"oversized, invalid, unanswered, overdue, timeout).", []string{labelConnection, "reason"}, nil),
+				"unanswered, overdue, timeout).", []string{labelConnection, "reason"}, nil),
 		named: prometheus.NewDesc(MetricNamed,
 			"Segment lookups by segment name (opt-in, capped; names beyond the cap are in segment=\"other\").",
 			[]string{"segment", "result"}, nil),
@@ -111,6 +113,8 @@ func (o *Observers) Collect(out chan<- prometheus.Metric) {
 		counter(desc.lookups, read.stats.Coalesced, read.name, "coalesced")
 		counter(desc.lookups, read.stats.ShortCircuited, read.name, "short_circuited")
 		counter(desc.lookups, read.stats.Unknown, read.name, "unknown")
+		counter(desc.lookups, read.stats.Oversized, read.name, "oversized")
+		counter(desc.lookups, read.stats.Absent, read.name, "absent")
 
 		for i, n := range read.dist.Reasons {
 			counter(desc.unknown, n, read.name, resolver.Reason(i).String())

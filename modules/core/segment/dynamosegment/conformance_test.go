@@ -92,6 +92,7 @@ func TestProviderConforms(t *testing.T) {
 						ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 						defer cancel()
 
+						//nolint:errcheck // best-effort cleanup in test teardown
 						_ = prov.Shutdown(ctx)
 					},
 				}, nil
@@ -122,6 +123,7 @@ func snapshotProvider(tb testing.TB) (*fakeClient, *dynamosegment.Provider) {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = prov.Shutdown(ctx)
 	})
 

@@ -47,6 +47,7 @@ func TestAzureBlobStore_AnswerCannotSteerTheToken(t *testing.T) {
 		mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write(
 			[]byte(
 				`{"access_token":"` + testsecret.Decode(

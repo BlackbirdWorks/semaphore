@@ -3,7 +3,7 @@ package configsync_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -27,6 +27,28 @@ import (
 // span of its context.
 type loggingRefresher struct {
 	span chan trace.SpanContext
+}
+
+// requestValueKey keys a value that only the request context carries.
+type requestValueKey struct{}
+
+// serverValueKey keys a value that only the run context of the server carries.
+type serverValueKey struct{}
+
+// valuesRefresher reports the values and the state of the context a check runs on.
+type valuesRefresher struct {
+	seen chan checkContext
+}
+
+type checkContext struct {
+	fromRequest any
+	fromServer  any
+}
+
+// blockedRefresher holds a check until its context ends.
+type blockedRefresher struct {
+	entered chan struct{}
+	ended   chan error
 }
 
 func (r *loggingRefresher) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
@@ -65,7 +87,7 @@ func TestGate_CheckNow_RunsApartFromTheRequest(t *testing.T) {
 	reqCtx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 	reqCtx = logctx.With(reqCtx, slogger.Slog.With(slog.String("request_id", "req-42")))
 
-	require.True(t, gate.CheckNow(reqCtx, refresher))
+	require.True(t, gate.CheckNow(reqCtx, refresher, ""))
 	request.End()
 
 	seen := <-refresher.span
@@ -80,7 +102,7 @@ func TestGate_CheckNow_RunsApartFromTheRequest(t *testing.T) {
 
 	require.NoError(
 		t,
-		jsonv2.Unmarshal([]byte(strings.TrimSpace(logged.String())), &line, jsonkit.Lenient()),
+		json.Unmarshal([]byte(strings.TrimSpace(logged.String())), &line, jsonkit.Lenient()),
 		logged.String(),
 	)
 	assert.Equal(t, "configsync", line["component"])
@@ -100,22 +122,6 @@ func TestGate_CheckNow_RunsApartFromTheRequest(t *testing.T) {
 	assert.False(t, check.Parent().IsValid(), "the check is a root")
 	require.Len(t, check.Links(), 1)
 	assert.Equal(t, request.SpanContext().SpanID(), check.Links()[0].SpanContext.SpanID())
-}
-
-// requestValueKey keys a value that only the request context carries.
-type requestValueKey struct{}
-
-// serverValueKey keys a value that only the run context of the server carries.
-type serverValueKey struct{}
-
-// valuesRefresher reports the values and the state of the context a check runs on.
-type valuesRefresher struct {
-	seen chan checkContext
-}
-
-type checkContext struct {
-	fromRequest any
-	fromServer  any
 }
 
 func (r *valuesRefresher) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
@@ -156,17 +162,11 @@ func TestGate_CheckNow_SeesNothingOfTheRequest(t *testing.T) {
 
 	reqCtx := context.WithValue(t.Context(), requestValueKey{}, "request")
 
-	require.True(t, gate.CheckNow(reqCtx, refresher))
+	require.True(t, gate.CheckNow(reqCtx, refresher, ""))
 
 	seen := <-refresher.seen
 	assert.Nil(t, seen.fromRequest, "no value of the request reaches the check")
 	assert.Equal(t, "server", seen.fromServer, "the check derives from the context of the server")
-}
-
-// blockedRefresher holds a check until its context ends.
-type blockedRefresher struct {
-	entered chan struct{}
-	ended   chan error
 }
 
 func (r *blockedRefresher) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
@@ -200,7 +200,7 @@ func TestGate_Run_EndsTheCheckAtShutdown(t *testing.T) {
 
 	answered := make(chan bool, 1)
 
-	go func() { answered <- gate.CheckNow(t.Context(), refresher) }()
+	go func() { answered <- gate.CheckNow(t.Context(), refresher, "") }()
 
 	<-refresher.entered
 	stop()
@@ -211,5 +211,20 @@ func TestGate_Run_EndsTheCheckAtShutdown(t *testing.T) {
 	<-done
 	clk.advance(configsync.MinInterval) // a slot is free: the request is not held back by the rate limit
 
-	assert.False(t, gate.CheckNow(t.Context(), refresher), "a stopped gate checks nothing")
+	assert.False(t, gate.CheckNow(t.Context(), refresher, ""), "a stopped gate checks nothing")
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *loggingRefresher) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return r.Refresh(ctx)
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *valuesRefresher) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return r.Refresh(ctx)
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *blockedRefresher) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return r.Refresh(ctx)
 }

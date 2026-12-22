@@ -1,6 +1,8 @@
 package helper
 
-import "io"
+import (
+	"io"
+)
 
 // Streams holds the output writers injected into CLI commands.
 type Streams struct {

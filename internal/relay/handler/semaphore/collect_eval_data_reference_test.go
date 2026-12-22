@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -47,6 +47,15 @@ const (
 	evaluationContextField = "evaluationContext"
 )
 
+// noCounters is the counters of a request that logs no line.
+const noCounters = "invalid=0 millis=0\n"
+
+// unknownName is a key or field name no fixture defines.
+const unknownName = "unknown"
+
+// errNotObject is the error of an event that is not an object, when the stock read has none.
+var errNotObject = errors.New("event is not an object")
+
 // CollectEvalDataRequest has the name of the request of the handler: the decoder puts it in the text of an error.
 type CollectEvalDataRequest struct {
 	Meta   exporter.FeatureEventMetadata `json:"meta"`
@@ -59,12 +68,31 @@ type Events struct {
 	items []map[string]any
 }
 
-// errNotObject is the error of an event that is not an object, when the stock read has none.
-var errNotObject = errors.New("event is not an object")
-
 // plainValue is one JSON value read as v1 read an any: a number is a float64, a repeated member replaces the earlier
 // one whatever its kind (v2 merges two objects). Each kind is read by the stock decoder; the method picks the kind.
 type plainValue struct{ value any }
+
+// publicFlagSet is a flag set that is the public one, or not, and that holds some flags.
+type publicFlagSet struct {
+	service.FlagSet
+
+	flags map[string]struct{}
+	// keys are the flag keys of the feature events the flag set took, trackedKinds the kinds of its tracking events
+	keys         []string
+	trackedKinds []string
+	accepted     int
+	dropped      int
+	tracked      int
+	public       bool
+	// full is a queue that refuses the tracking events.
+	full bool
+}
+
+type publicResolver struct {
+	service.FlagSetResolver
+
+	set service.FlagSet
+}
 
 // UnmarshalJSON reads the value in one pass over its tokens: a method on every level of the nesting would make the
 // decoder scan the rest of the value once per level, which is the square of the depth for a deep body.
@@ -136,6 +164,7 @@ func namesEventField(name string) bool {
 }
 
 func readPlainObject(dec *jsontext.Decoder, event bool) (any, error) {
+	//nolint:errcheck // best-effort read/decode in test handler or fake
 	_, _ = dec.ReadToken()
 
 	object := map[string]any{}
@@ -167,12 +196,14 @@ func readPlainObject(dec *jsontext.Decoder, event bool) (any, error) {
 		object[key] = member
 	}
 
+	//nolint:errcheck // best-effort read/decode in test handler or fake
 	_, _ = dec.ReadToken()
 
 	return object, nil
 }
 
 func readPlainList(dec *jsontext.Decoder) (any, error) {
+	//nolint:errcheck // best-effort read/decode in test handler or fake
 	_, _ = dec.ReadToken()
 
 	list := []any{}
@@ -186,6 +217,7 @@ func readPlainList(dec *jsontext.Decoder) (any, error) {
 		list = append(list, elem)
 	}
 
+	//nolint:errcheck // best-effort read/decode in test handler or fake
 	_, _ = dec.ReadToken()
 
 	return list, nil
@@ -244,6 +276,7 @@ func referenceCreationDate(input int64) int64 {
 	if input > maxSeconds {
 		var converted int64
 
+		//nolint:errcheck // test helper parses controlled fixture input
 		_, _ = fmt.Sscan(strconv.FormatInt(input, 10)[:10], &converted)
 
 		return converted
@@ -267,7 +300,7 @@ func referenceFeature(
 	present := maps.Clone(event)
 	maps.DeleteFunc(present, func(_ string, value any) bool { return value == nil })
 
-	marshalled, err := jsonv2.Marshal(present, jsonkit.Wire())
+	marshalled, err := json.Marshal(present, jsonkit.Wire())
 	if err != nil {
 		return nil, 0, fmt.Errorf("marshal feature event: %w", err)
 	}
@@ -278,7 +311,7 @@ func referenceFeature(
 		CreationDate float64 `json:"creationDate"`
 	}
 
-	err = jsonv2.Unmarshal(marshalled, &wire, jsonkit.Lenient())
+	err = json.Unmarshal(marshalled, &wire, jsonkit.Lenient())
 	if err != nil {
 		return nil, 0, fmt.Errorf("unmarshal feature event: %w", err)
 	}
@@ -308,12 +341,12 @@ func referenceTracking(event map[string]any) (*exporter.TrackingEvent, int, erro
 	present := maps.Clone(event)
 	maps.DeleteFunc(present, func(_ string, value any) bool { return value == nil })
 
-	marshalled, err := jsonv2.Marshal(present, jsonkit.Wire())
+	marshalled, err := json.Marshal(present, jsonkit.Wire())
 	if err != nil {
 		return nil, 0, fmt.Errorf("marshal tracking event: %w", err)
 	}
 
-	err = jsonv2.Unmarshal(marshalled, &trackingEv, jsonkit.Lenient())
+	err = json.Unmarshal(marshalled, &trackingEv, jsonkit.Lenient())
 	if err != nil {
 		return nil, 0, fmt.Errorf("unmarshal tracking event: %w", err)
 	}
@@ -355,7 +388,7 @@ func referenceOne(body []byte, told bool) (string, string) {
 	var request CollectEvalDataRequest
 
 	if len(body) > 0 {
-		err := jsonv2.Unmarshal(body, &request, jsonkit.Lenient())
+		err := json.Unmarshal(body, &request, jsonkit.Lenient())
 		if err != nil {
 			return fmt.Sprintf("%d %q\n", 400, referenceRefusal(err)), noCounters
 		}
@@ -387,6 +420,7 @@ func referenceOne(body []byte, told bool) (string, string) {
 			continue
 		}
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		key, _ := event[keyField].(string)
 		if told && key != publicKey {
 			dropped++
@@ -422,16 +456,9 @@ func referenceOne(body []byte, told bool) (string, string) {
 	return out.String(), fmt.Sprintf("invalid=%d millis=%d\n", invalid, millis)
 }
 
-// noCounters is the counters of a request that logs no line.
-const noCounters = "invalid=0 millis=0\n"
-
-// unknownName is a key or field name no fixture defines.
-const unknownName = "unknown"
-
 // referenceRefusal is the text of the answer to a body that does not decode.
-func referenceRefusal(err error) string {
-	return "collectEvalData: invalid input data code=400, message=Bad Request, err=" +
-		strings.ReplaceAll(err.Error(), "semaphore_test.", "semaphore.")
+func referenceRefusal(_ error) string {
+	return "collectEvalData: invalid input data"
 }
 
 func boolInt(b bool) int {
@@ -618,22 +645,6 @@ func TestCollectEvalData_CaseVariantKeys(t *testing.T) {
 	}
 }
 
-// publicFlagSet is a flag set that is the public one, or not, and that holds some flags.
-type publicFlagSet struct {
-	service.FlagSet
-
-	flags map[string]struct{}
-	// keys are the flag keys of the feature events the flag set took, trackedKinds the kinds of its tracking events
-	keys         []string
-	trackedKinds []string
-	accepted     int
-	dropped      int
-	tracked      int
-	public       bool
-	// full is a queue that refuses the tracking events.
-	full bool
-}
-
 func (p *publicFlagSet) CollectTrackingEventData(event *exporter.TrackingEvent) {
 	p.tracked++
 	p.trackedKinds = append(p.trackedKinds, event.Kind)
@@ -671,17 +682,12 @@ func (p *publicFlagSet) CollectEventData(event *exporter.FeatureEvent) {
 	p.keys = append(p.keys, event.Key)
 }
 
-type publicResolver struct {
-	service.FlagSetResolver
-
-	set service.FlagSet
-}
-
-//nolint:ireturn // the seam of the HTTP layer
+//nolint:ireturn // implements service.FlagSetResolver
 func (r publicResolver) FlagSet(string) (service.FlagSet, error) { return r.set, nil }
 
 // The events of a caller of the public flag set are accepted for its flags only: the others are dropped and counted,
-// and the answer counts only what was ingested. A flag set that is not the public one refuses nothing.
+// and the answer counts only what was ingested. A flag set that a key names is held to its own flags the same way: a
+// caller of one tenant cannot send events for the flags of another to the exporters they share.
 func TestCollectEvalData_PublicScope(t *testing.T) {
 	t.Parallel()
 
@@ -700,7 +706,13 @@ func TestCollectEvalData_PublicScope(t *testing.T) {
 		wantDropped  int
 	}{
 		{name: "the public flag set", public: true, wantIngested: 1, wantAccepted: 1, wantDropped: 2},
-		{name: "a flag set with a key", public: false, wantIngested: 3, wantAccepted: 3, wantDropped: 0},
+		{
+			name:         "a flag set with a key holds its own flags only",
+			public:       false,
+			wantIngested: 1,
+			wantAccepted: 1,
+			wantDropped:  2,
+		},
 	}
 
 	for _, tt := range tests {
@@ -809,9 +821,9 @@ func TestCollectEvalData_OneReadingOfKeyAndKind(t *testing.T) {
 	}
 }
 
-// A tracking event has no flag key, so the public filter does not apply to it: a caller without a key (the public flag
-// set) gets its tracking events to the exporters, as a caller with a key does, and they are counted as ingested. The
-// feature events in the same batch are still kept to the public flags.
+// A tracking event has no flag key to check: it reaches the exporters of the flag set of a caller with a key and of a
+// caller without one (the public flag set, which works without a key). The feature events in the same batch are kept
+// to the flags of the flag set.
 func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 	t.Parallel()
 
@@ -821,7 +833,7 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		`"variation":"v","value":true,"default":false}`
 
 	badTracking := `{"kind":"tracking","creationDate":"bad"}`
-	badFeature := `{"kind":"feature","creationDate":"bad","key":"private"}`
+	badFeature := `{"kind":"feature","creationDate":"bad","key":"own"}`
 	millisTracking := `{"kind":"tracking","contextKind":"user","userKey":"u","creationDate":1700000000000,` +
 		`"key":"clicked","evaluationContext":{"targetingKey":"u"},"trackingEventDetails":{"value":1}}`
 
@@ -839,7 +851,8 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		wantMillis   int
 	}{
 		{
-			name: "the public flag set", body: `{"meta":{},"events":[` + tracking + `]}`, public: true,
+			name: "the public flag set keeps a tracking event by default",
+			body: `{"meta":{},"events":[` + tracking + `]}`, public: true,
 			wantIngested: 1, wantTracked: 1, wantAccepted: 0, wantDropped: 0,
 		},
 		{
@@ -858,8 +871,17 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		},
 		{
 			name: "many invalid tracking events log one line and are not ingested",
-			body: `{"meta":{},"events":[` + strings.Repeat(badTracking+",", 49) + badTracking + `]}`, public: true,
-			wantIngested: 0, wantTracked: 0, wantAccepted: 0, wantDropped: 0, wantLines: 1, wantInvalid: 50,
+			body: `{"meta":{},"events":[` + strings.Repeat(
+				badTracking+",",
+				49,
+			) + badTracking + `]}`,
+			public:       true,
+			wantIngested: 0,
+			wantTracked:  0,
+			wantAccepted: 0,
+			wantDropped:  0,
+			wantLines:    1,
+			wantInvalid:  50,
 		},
 		{
 			name:         "invalid events of both kinds from a caller with a key log one line",
@@ -892,7 +914,7 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			set := &publicFlagSet{flags: map[string]struct{}{}, public: tt.public, full: tt.full}
+			set := &publicFlagSet{flags: map[string]struct{}{"own": {}}, public: tt.public, full: tt.full}
 			ctrl := semaphore.NewCollectEvalData(
 				publicResolver{set: set},
 				&metric.Metrics{},
@@ -931,7 +953,7 @@ func (p *publicFlagSet) Capabilities() service.FlagSetCapabilities {
 func hasCaseVariants(body []byte) bool {
 	var request CollectEvalDataRequest
 
-	if jsonv2.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
+	if json.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
 		return false
 	}
 
@@ -976,7 +998,7 @@ func answerClass(answer string) string {
 func hasKindOrKeySpelledOtherwise(body []byte) bool {
 	var request CollectEvalDataRequest
 
-	if jsonv2.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
+	if json.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
 		return false
 	}
 

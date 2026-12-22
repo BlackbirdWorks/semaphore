@@ -3,7 +3,7 @@ package configmapstore
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -72,6 +72,17 @@ const (
 	watchSpread = 300
 )
 
+// staleLimit is the number of reads in a row, of the same ConfigMap, that must all be older than the last one applied
+// before the store believes that the cluster really went back (an etcd restore) and applies them.
+const staleLimit = 3
+
+// ErrStaleRead is the cause of a read that answered an older version of the same ConfigMap (same uid, a lower
+// resourceVersion) than the last one applied: the last good state is kept and the read is tried again.
+var ErrStaleRead = errors.New("objectstore: the ConfigMap read is older than the last one applied")
+
+// errWatchEvent is the cause of a stream that the server ended with an error event.
+var errWatchEvent = errors.New("kubernetes watch: the server sent an error event")
+
 // WatchStatus is what the watch of a store says about itself, for /info. It holds no address, no credential and no
 // content of the ConfigMap.
 type WatchStatus struct {
@@ -103,6 +114,40 @@ type watchState struct {
 	mu             sync.Mutex
 }
 
+// watcher is one run of [Store.Watch].
+type watcher struct {
+	store   *Store
+	changed func()
+	log     *slog.Logger
+	// version is the resourceVersion of the last event of the stream, where the next one resumes; empty starts at the
+	// current state.
+	version  string
+	failures int
+	// warned tells that the outage in progress has been said in the log.
+	warned bool
+}
+
+// outcome is how one stream ended.
+type outcome struct {
+	err error
+	// denied is the reason of an answer that refused the watch, empty otherwise.
+	denied string
+	// progress tells that the stream gave at least one event: it worked.
+	progress bool
+}
+
+// event is the part of a watch event that the store reads: the type, and of the object the version (or, for an error,
+// the status). A ConfigMap's data is skipped, never held.
+type event struct {
+	Type   string `json:"type"`
+	Object struct {
+		Metadata struct {
+			ResourceVersion string `json:"resourceVersion"`
+		} `json:"metadata"`
+		Code int `json:"code"`
+	} `json:"object"`
+}
+
 func (w *watchState) set(state, reason string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -127,14 +172,6 @@ func (w *watchState) snapshot() WatchStatus {
 
 	return snapshot
 }
-
-// staleLimit is the number of reads in a row, of the same ConfigMap, that must all be older than the last one applied
-// before the store believes that the cluster really went back (an etcd restore) and applies them.
-const staleLimit = 3
-
-// ErrStaleRead is the cause of a read that answered an older version of the same ConfigMap (same uid, a lower
-// resourceVersion) than the last one applied: the last good state is kept and the read is tried again.
-var ErrStaleRead = errors.New("objectstore: the ConfigMap read is older than the last one applied")
 
 // began is called when a read starts: it returns the number of reads that have ended, to tell later whether another
 // read ended before this one began.
@@ -296,28 +333,6 @@ func (s *Store) beginWatch(ctx context.Context) (context.Context, func()) {
 	}
 }
 
-// watcher is one run of [Store.Watch].
-type watcher struct {
-	store   *Store
-	changed func()
-	log     *slog.Logger
-	// version is the resourceVersion of the last event of the stream, where the next one resumes; empty starts at the
-	// current state.
-	version  string
-	failures int
-	// warned tells that the outage in progress has been said in the log.
-	warned bool
-}
-
-// outcome is how one stream ended.
-type outcome struct {
-	err error
-	// denied is the reason of an answer that refused the watch, empty otherwise.
-	denied string
-	// progress tells that the stream gave at least one event: it worked.
-	progress bool
-}
-
 // guardedStream is [watcher.stream] under a recover: the unit of work of the loop is one stream. A panic is a failed
 // stream (it is logged, and the pause that grows with the failures follows), so the watch goes on and the polling
 // stays the safety net.
@@ -358,6 +373,7 @@ func (w *watcher) stream(ctx context.Context) outcome {
 		return w.opened(err)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = body.Close() }()
 
 	store.state.opened()
@@ -388,18 +404,6 @@ func (w *watcher) opened(err error) outcome {
 	return outcome{err: err}
 }
 
-// event is the part of a watch event that the store reads: the type, and of the object the version (or, for an error,
-// the status). A ConfigMap's data is skipped, never held.
-type event struct {
-	Type   string `json:"type"`
-	Object struct {
-		Metadata struct {
-			ResourceVersion string `json:"resourceVersion"`
-		} `json:"metadata"`
-		Code int `json:"code"`
-	} `json:"object"`
-}
-
 // read follows the events of a stream until it ends.
 func (w *watcher) read(ctx context.Context, dec *jsontext.Decoder) outcome {
 	var out outcome
@@ -407,7 +411,7 @@ func (w *watcher) read(ctx context.Context, dec *jsontext.Decoder) outcome {
 	for ctx.Err() == nil {
 		var change event
 
-		err := jsonv2.UnmarshalDecode(dec, &change, jsonkit.Lenient())
+		err := json.UnmarshalDecode(dec, &change, jsonkit.Lenient())
 		if errors.Is(err, io.EOF) {
 			return out // the server ended the stream: the usual end
 		}
@@ -468,9 +472,6 @@ func (w *watcher) failed(out *outcome, code int) outcome {
 
 	return *out
 }
-
-// errWatchEvent is the cause of a stream that the server ended with an error event.
-var errWatchEvent = errors.New("kubernetes watch: the server sent an error event")
 
 // pause is the time to wait before the next stream, and records the state the outcome leads to.
 func (w *watcher) pause(ctx context.Context, out outcome) time.Duration {

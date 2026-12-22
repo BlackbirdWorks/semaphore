@@ -1,7 +1,7 @@
 package flagruntime
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"strconv"
 	"strings"
@@ -53,6 +53,27 @@ type flagState struct {
 	before, after flagdef.Flag
 }
 
+// reevaluated is the "after" of a flag whose definition did not change but whose segments did: it is another value
+// than the flag, so the change is not dropped when changes are composed, and it is the flag when it is encoded.
+type reevaluated struct {
+	flagdef.Flag
+
+	// set and key resolve the in-process form lazily when InProcessForm is called, so computing a diff never triggers
+	// segment inlining on an HTTP-only relay.
+	set *FlagSet
+	key string
+	sig uint64
+}
+
+// flagIdentity is a flag and the signature of its segments: what two sides of a change have to share to be the same.
+type flagIdentity struct {
+	flag flagdef.Flag
+	sig  uint64
+}
+
+// flagStates tracks, per flag key, the state before the first change and after the last one.
+type flagStates map[string]flagState
+
 // diffFlagSets compares two flag sets by flag pointer. old is nil for a new flag set; a withdrawn flag set has
 // no flags.
 func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
@@ -62,27 +83,26 @@ func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
 		Updated: map[string]notifier.DiffUpdated{},
 	}
 
-	var (
-		oldFlags, newFlags map[string]*flagdef.InternalFlag
-		oldSigs, newSigs   map[string]uint64
-	)
+	var oldFlags, newFlags map[string]*flagdef.InternalFlag
 
 	if oldSet != nil {
-		oldFlags, oldSigs = oldSet.Flags, oldSet.flagSigs
+		oldFlags = oldSet.Flags
 	}
 
 	if newSet != nil {
-		newFlags, newSigs = newSet.Flags, newSet.flagSigs
+		newFlags = newSet.Flags
 	}
+
+	sets := [2]*FlagSet{oldSet, newSet}
 
 	for key, now := range newFlags {
 		before, ok := oldFlags[key]
 
 		switch {
 		case !ok:
-			addSigned(diff.Added, key, now, newSigs)
+			addSigned(diff.Added, key, now, newSet)
 		case before != now:
-			diff.Updated[key] = notifier.DiffUpdated{Before: before, After: now}
+			setUpdated(diff.Updated, key, before, now, sets)
 		}
 	}
 
@@ -93,19 +113,51 @@ func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
 
 	for key, before := range oldFlags {
 		if _, ok := newFlags[key]; !ok {
-			addSigned(diff.Deleted, key, before, oldSigs)
+			addSigned(diff.Deleted, key, before, oldSet)
 		}
 	}
 
 	return diff
 }
 
+// refusedSignature tells whether the configuration route refuses the flag to in-process clients (its rules name a
+// segment in the flag set, or it holds an integer outside the 32-bit range), the signature of the segments it uses and
+// the reason of the refusal. A flag set with no segment source has no signature (zero), but a flag that names a segment
+// there is still one that uses segments: the configuration route refuses it, so the notice does as well. A flag
+// refused for a number has signature zero: its definition is all that decides it.
+func (f *FlagSet) refusedSignature(key string) (uint64, bool) {
+	if !f.hasInProcessForm(key) {
+		return 0, false
+	}
+
+	return f.flagSigs[key], true
+}
+
+// setUpdated records the update of a flag: a side that uses segments carries the signature of its segments, so that it
+// is shown in its refused form in a change notice (see [reevaluated.InProcessForm]) and two sides compare the same way
+// as the sides of a re-evaluation; a side that uses none is the flag itself. sets are the old and the new flag set.
+func setUpdated(
+	into map[string]notifier.DiffUpdated, key string, before, after *flagdef.InternalFlag, sets [2]*FlagSet,
+) {
+	update := notifier.DiffUpdated{Before: before, After: after}
+
+	if sig, ok := sets[0].refusedSignature(key); ok {
+		update.Before = reevaluated{Flag: before, sig: sig, set: sets[0], key: key}
+	}
+
+	if sig, ok := sets[1].refusedSignature(key); ok {
+		update.After = reevaluated{Flag: after, sig: sig, set: sets[1], key: key}
+	}
+
+	into[key] = update
+}
+
 // addSigned records the flag as a side of an added or deleted change: a flag that uses segments carries the signature
 // of its segments, so that a flag that is removed and restored with the same segments composes to no change. A flag
 // that uses no segment is the flag itself.
-func addSigned(into map[string]flagdef.Flag, key string, flag *flagdef.InternalFlag, sigs map[string]uint64) {
-	if sig, ok := sigs[key]; ok {
-		into[key] = reevaluated{Flag: flag, sig: sig}
+func addSigned(into map[string]flagdef.Flag, key string, flag *flagdef.InternalFlag, set *FlagSet) {
+	if sig, ok := set.refusedSignature(key); ok {
+		into[key] = reevaluated{Flag: flag, sig: sig, set: set, key: key}
 
 		return
 	}
@@ -135,8 +187,8 @@ func updateReevaluated(
 		}
 
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: reevaluated{Flag: before, sig: oldSigs[key]},
-			After:  reevaluated{Flag: before, sig: newSigs[key]},
+			Before: reevaluated{Flag: before, sig: oldSigs[key], set: oldSet, key: key},
+			After:  reevaluated{Flag: before, sig: newSigs[key], set: newSet, key: key},
 		}
 	}
 
@@ -151,35 +203,39 @@ func updateReevaluated(
 	}
 }
 
-// reevaluated is the "after" of a flag whose definition did not change but whose segments did: it is another value
-// than the flag, so the change is not dropped when changes are composed, and it is the flag when it is encoded.
-type reevaluated struct {
-	flagdef.Flag
-
-	sig uint64
-}
-
 // Internal returns the flag itself, so that a notifier reads it (its editor, its changes).
 func (r reevaluated) Internal() *flagdef.InternalFlag {
+	//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 	internal, _ := r.Flag.(*flagdef.InternalFlag)
 
 	return internal
 }
 
+// InProcessForm is the flag in its refused form when the configuration route refuses it: it uses segments, whose rules
+// the evaluator of an in-process provider cannot run, or it holds an integer that a client built for 32 bits reads
+// wrongly.
+func (r reevaluated) InProcessForm() (*flagdef.InternalFlag, bool) {
+	internal := r.Internal()
+	if internal == nil {
+		return nil, false
+	}
+
+	form := r.set.inProcessFormOf(r.key)
+	if !form.active() {
+		return nil, false
+	}
+
+	return form.served(internal), true
+}
+
 // MarshalJSON encodes the flag.
 func (r reevaluated) MarshalJSON() ([]byte, error) {
-	data, err := jsonv2.Marshal(r.Flag, jsonkit.Wire())
+	data, err := json.Marshal(r.Flag, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag: %w", err)
 	}
 
 	return data, nil
-}
-
-// flagIdentity is a flag and the signature of its segments: what two sides of a change have to share to be the same.
-type flagIdentity struct {
-	flag flagdef.Flag
-	sig  uint64
 }
 
 // sameFlag says whether two sides of a change are the same flag with the same segments: the same flag pointer and the
@@ -195,9 +251,6 @@ func identityOf(flag flagdef.Flag) flagIdentity {
 
 	return flagIdentity{flag: flag}
 }
-
-// flagStates tracks, per flag key, the state before the first change and after the last one.
-type flagStates map[string]flagState
 
 // apply merges a diff that happens after the changes seen so far.
 func (states flagStates) apply(diff *notifier.DiffCache) {

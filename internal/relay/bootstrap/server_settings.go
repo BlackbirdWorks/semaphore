@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/invopop/jsonschema"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
 )
 
 // The paths of the settings of the server that are checked together.
@@ -14,6 +16,31 @@ const (
 	pathOPSPprof    = "server.ops.pprof.enabled"
 	pathStreamURL   = "server.ofrepEventStream.baseUrl"
 	pathStreamDelay = "server.ofrepEventStream.inactivityDelaySec"
+)
+
+// The defaults of the change streams.
+const (
+	// DefaultMaxStreams is the cap of open change streams of a replica.
+	DefaultMaxStreams = 10000
+	// DefaultReconnectMinimum and DefaultReconnectMax bound the reconnect delay that a stream tells its client.
+	DefaultReconnectMinimum = time.Second
+	DefaultReconnectMax     = 15 * time.Second
+	// MaxReconnectDelay is the upper bound of the reconnect window.
+	MaxReconnectDelay = 10 * time.Minute
+)
+
+// The paths of the settings of the change streams.
+const (
+	pathStreamsMax = "server.streams.maxConnections"
+	pathStreamsKey = "server.streams.maxConnectionsPerKey"
+	pathStreamsAno = "server.streams.maxAnonymousConnections"
+	pathStreamsOrg = "server.streams.allowedOrigins"
+	pathStreamsMin = "server.streams.reconnectMin"
+	pathStreamsMx  = "server.streams.reconnectMax"
+	// pathCollectorMaxEvents is the path of the limit of events per request of the data collector.
+	pathCollectorMaxEvents = "server.collector.maxEvents"
+	// pathConfigSyncMin is the path of the shortest time between two checks that clients start.
+	pathConfigSyncMin = "server.configSync.minInterval"
 )
 
 // Ops holds the settings of the ops listener (the listener with the role ops).
@@ -37,29 +64,6 @@ type OFREPEventStream struct {
 	// InactivityDelaySec is the delay in seconds after which a client takes the stream as inactive; 0 omits it.
 	InactivityDelaySec int `json:"inactivityDelaySec,omitzero" jsonschema:"minimum=0" validate:"-" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
-
-// The defaults of the change streams.
-const (
-	// DefaultMaxStreams is the cap of open change streams of a replica.
-	DefaultMaxStreams = 10000
-	// DefaultReconnectMinimum and DefaultReconnectMax bound the reconnect delay that a stream tells its client.
-	DefaultReconnectMinimum = time.Second
-	DefaultReconnectMax     = 15 * time.Second
-	// MaxReconnectDelay is the upper bound of the reconnect window.
-	MaxReconnectDelay = 10 * time.Minute
-)
-
-// The paths of the settings of the change streams.
-const (
-	pathStreamsMax = "server.streams.maxConnections"
-	pathStreamsKey = "server.streams.maxConnectionsPerKey"
-	pathStreamsAno = "server.streams.maxAnonymousConnections"
-	pathStreamsOrg = "server.streams.allowedOrigins"
-	pathStreamsMin = "server.streams.reconnectMin"
-	pathStreamsMx  = "server.streams.reconnectMax"
-	// pathCollectorMaxEvents is the path of the limit of events per request of the data collector.
-	pathCollectorMaxEvents = "server.collector.maxEvents"
-)
 
 // ValidateFlags are the limits of the body of POST /admin/v1/flags/validate, by format.
 type ValidateFlags struct {
@@ -112,7 +116,34 @@ func (v *validator) serverSettings() {
 	}
 
 	v.collector(&server.Collector)
+	v.configSync()
 	v.evaluation(&server.Evaluation)
+	v.inProcessEvaluation(&server.InProcessEvaluation)
+}
+
+// configSync checks the interval of the checks that clients start: not shorter than a second, not longer than the wait
+// of a request ([configsync.Wait]: a request that joins the next check gives up after it, and nobody would start the
+// check), and not longer than the poll interval of the flag sets (a client that waits longer than the poll would not
+// be served by it).
+func (v *validator) configSync() {
+	minInterval := v.cfg.Server.ConfigSync.MinInterval
+	if minInterval == nil {
+		return
+	}
+
+	if time.Duration(*minInterval) < MinPollInterval {
+		v.failf(pathConfigSyncMin, ErrInvalidValue, "expected at least %s", MinPollInterval)
+	}
+
+	if time.Duration(*minInterval) > configsync.Wait {
+		v.failf(pathConfigSyncMin, ErrInvalidValue, "expected at most %s, the longest a request waits for a check",
+			configsync.Wait)
+	}
+
+	sets := v.cfg.FlagSets
+	if sets != nil && sets.PollInterval != nil && *minInterval > *sets.PollInterval {
+		v.failf(pathConfigSyncMin, ErrInvalidValue, "expected at most flagSets.pollInterval (%s)", sets.PollInterval)
+	}
 }
 
 // collector checks the limits of the data collector.

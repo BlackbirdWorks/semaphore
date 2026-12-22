@@ -24,6 +24,12 @@ const (
 	limit     = 1 << 20
 )
 
+// backend arranges the ConfigMap of the fake for the conformance suites.
+type backend struct{ api *kubefake.Server }
+
+// kubefakeRequest is a request that the fake saw.
+type kubefakeRequest = kubefake.Request
+
 // startAPI serves a fake of the API server on a loopback port.
 func startAPI(t *testing.T) (*kubefake.Server, *httptest.Server) {
 	t.Helper()
@@ -62,9 +68,6 @@ func read(ctx context.Context, store *configmapstore.Store, key, etag string) (o
 
 	return got, nil
 }
-
-// backend arranges the ConfigMap of the fake for the conformance suites.
-type backend struct{ api *kubefake.Server }
 
 func (b backend) Put(key string, content []byte) error {
 	b.api.SetKey(nsName, cmName, key, content)
@@ -113,9 +116,6 @@ func (b backend) HangBody(string) (*storetest.Hang, error) {
 }
 
 func (backend) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }
-
-// kubefakeRequest is a request that the fake saw.
-type kubefakeRequest = kubefake.Request
 
 // errorAs returns the FetchError of an error.
 func errorAs(err error) (*objectstore.FetchError, bool) {

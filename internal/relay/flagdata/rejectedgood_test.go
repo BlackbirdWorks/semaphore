@@ -15,6 +15,8 @@ import (
 const threeFileSet = "apiKeys: [key-a]\nflags:\n" +
 	"  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n  - {key: flags/c.yaml}\n"
 
+const oneFileSetB = "apiKeys: [key-a]\nflags:\n  - {key: flags/b.yaml}\n"
+
 // servesVariation tells whether the last generation serves a flag file whose variation has the value.
 func servesVariation(t *testing.T, rec *recorder, value int) bool {
 	t.Helper()
@@ -105,8 +107,6 @@ func TestConsumer_Handle_RefusedGenerationIsNotLastGood(t *testing.T) {
 		})
 	}
 }
-
-const oneFileSetB = "apiKeys: [key-a]\nflags:\n  - {key: flags/b.yaml}\n"
 
 // A file that leaves the definition leaves at once, also when the flag set file cannot be built at that moment: its
 // old content never serves again when the file is named later and cannot be read.

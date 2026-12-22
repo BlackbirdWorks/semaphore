@@ -14,6 +14,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
+const (
+	publicHTTPS = "https://files.example.com/c"
+	publicHTTP  = "http://files.example.com/c"
+)
+
 // urlSecret is a password for the rows, kept base64 so that no scanner takes it for a real one.
 func urlSecret(tb testing.TB) string {
 	tb.Helper()
@@ -23,11 +28,6 @@ func urlSecret(tb testing.TB) string {
 
 	return string(raw)
 }
-
-const (
-	publicHTTPS = "https://files.example.com/c"
-	publicHTTP  = "http://files.example.com/c"
-)
 
 func TestParseBaseURL_hostileShapes(t *testing.T) {
 	t.Parallel()

@@ -19,18 +19,14 @@ const (
 	DefaultLastUsedRetention = 8760 * time.Hour
 )
 
+// learnTimeout bounds one read of the note: the read does not belong to the caller that started it, so the context of
+// that caller cannot end it.
+const learnTimeout = 30 * time.Second
+
 // retention is what the client knows of the writer's retention of one resolution.
 type retention struct {
 	d     time.Duration
 	known bool
-}
-
-// off reports that the writer is known to write no bucket of this resolution.
-func (r retention) off() bool { return r.known && r.d <= 0 }
-
-// expired reports that a bucket that ended at end is known to be gone at now.
-func (r retention) expired(end, now time.Time) bool {
-	return r.known && r.d > 0 && !end.Add(r.d).After(now)
 }
 
 // config is what the options set.
@@ -44,6 +40,41 @@ type config struct {
 
 // Option changes a [Client]; [New] takes it.
 type Option func(*config)
+
+// Client answers the questions about flag usage over a [Store]. It holds only the store, the clock and the
+// settings: it is safe for
+// concurrent use and keeps no per-call state. All query logic lives here, so every adapter answers the same way. The
+// zero Client (and a nil one) is not usable but does not panic: every call returns [ErrNilStore].
+type Client struct {
+	store   Store
+	source  retentions.Source
+	now     func() time.Time
+	learned atomic.Pointer[retentionSet]
+	flight  *learnFlight // the read of the note that is in progress, nil when none is
+	told    retentionSet // what the options told: never changes
+	learnMu sync.Mutex   // guards flight
+}
+
+// learnFlight is one read of the note of the writer. done is closed when it ended; every caller that came while it
+// ran waits on it, so a failing source is read once for all of them.
+type learnFlight struct {
+	done chan struct{}
+}
+
+// retentionSet is the retention of each resolution.
+type retentionSet struct {
+	hourly   retention
+	daily    retention
+	lastUsed retention
+}
+
+// off reports that the writer is known to write no bucket of this resolution.
+func (r retention) off() bool { return r.known && r.d <= 0 }
+
+// expired reports that a bucket that ended at end is known to be gone at now.
+func (r retention) expired(end, now time.Time) bool {
+	return r.known && r.d > 0 && !end.Add(r.d).After(now)
+}
 
 // WithHourlyRetention tells the client how long the writer keeps hourly buckets after their end; zero or less says
 // hourly buckets are off. Without it the client assumes nothing and reads whatever is there (and
@@ -75,41 +106,11 @@ func WithRetentionSource(source retentions.Source) Option {
 // replaying a past moment; the default is the real clock ([time.Now]), read as UTC.
 func WithClock(now func() time.Time) Option { return func(c *config) { c.now = now } }
 
-// Client answers the questions about flag usage over a [Store]. It holds only the store, the clock and the
-// settings: it is safe for
-// concurrent use and keeps no per-call state. All query logic lives here, so every adapter answers the same way. The
-// zero Client (and a nil one) is not usable but does not panic: every call returns [ErrNilStore].
-type Client struct {
-	store   Store
-	source  retentions.Source
-	now     func() time.Time
-	learned atomic.Pointer[retentionSet]
-	flight  *learnFlight // the read of the note that is in progress, nil when none is
-	told    retentionSet // what the options told: never changes
-	learnMu sync.Mutex   // guards flight
-}
-
-// learnFlight is one read of the note of the writer. done is closed when it ended; every caller that came while it
-// ran waits on it, so a failing source is read once for all of them.
-type learnFlight struct {
-	done chan struct{}
-}
-
-// learnTimeout bounds one read of the note: the read does not belong to the caller that started it, so the context of
-// that caller cannot end it.
-const learnTimeout = 30 * time.Second
-
-// retentionSet is the retention of each resolution.
-type retentionSet struct {
-	hourly   retention
-	daily    retention
-	lastUsed retention
-}
-
 // New returns a client on the store, which is the adapter that its own package built from the caller's client (for
 // example valkeystore.New). A nil store is not a panic: every call of the client returns [ErrNilStore] (not wrapped in
 // [ErrStore]: it is a programming error that a retry cannot cure).
 func New(backend Store, opts ...Option) *Client {
+	//nolint:forbidigo // public SDK default clock; callers can inject WithClock
 	cfg := &config{now: time.Now}
 
 	for _, opt := range opts {
@@ -233,6 +234,7 @@ func (c *Client) readNote(ctx context.Context, flight *learnFlight) {
 // nowUTC reads the clock once.
 func (c *Client) nowUTC() time.Time {
 	if c.now == nil {
+		//nolint:forbidigo // public SDK default clock; callers can inject WithClock
 		return time.Now().UTC()
 	}
 

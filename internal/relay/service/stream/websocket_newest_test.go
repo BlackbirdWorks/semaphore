@@ -15,16 +15,16 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
-// swapDiff is the diff of the swap with the number: it adds one flag named after it.
-func swapDiff(name string) notifier.DiffCache {
-	return notifier.DiffCache{Added: map[string]flagdef.Flag{name: &flagdef.InternalFlag{}}}
-}
-
 // heldConn is a client whose write waits for the test: it counts the writes that entered and the ones that ended.
 type heldConn struct {
 	gate    chan struct{}
 	entered chan struct{}
 	writes  atomic.Int64
+}
+
+// swapDiff is the diff of the swap with the number: it adds one flag named after it.
+func swapDiff(name string) notifier.DiffCache {
+	return notifier.DiffCache{Added: map[string]flagdef.Flag{name: &flagdef.InternalFlag{}}}
 }
 
 func newHeldConn() *heldConn {
@@ -82,6 +82,7 @@ func TestWebsocketNeverWritesAMessageOlderThanTheStateOfTheClient(t *testing.T) 
 			limiter := stream.NewLimiter()
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true), stream.WithLimiter(limiter))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			client := dial(t)
@@ -111,6 +112,7 @@ func TestWebsocketBaselineAfterTheMessagesWereQueued(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	client := newHeldConn()
@@ -143,6 +145,7 @@ func TestWebsocketNoOrderKnownMessageQueuedBeforeTheBaselineIsDropped(t *testing
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	client := dial(t)
@@ -167,6 +170,7 @@ func TestWebsocketStalledFlagSetDoesNotDelayTheNewestOfAnother(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	stalled := newHeldConn()
@@ -195,6 +199,7 @@ func TestWebsocketKeyedConnectionBaseline(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	client := dial(t)

@@ -23,10 +23,12 @@ var (
 	errFailedToParseCA            = errors.New("failed to parse CA certificate")
 )
 
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
+
 // Retriever is a configuration struct for an HTTP endpoint retriever.
 type Retriever struct {
 	httpClient httpclient.HTTPClient
-	// baseTransport is the transport the TLS transport is cloned from (http.DefaultTransport when nil).
+	// baseTransport is the transport the TLS transport is cloned from ([httpclient.NewTransport] when nil).
 	baseTransport http.RoundTripper
 	// owned is the transport the retriever built for its TLS settings: Shutdown closes its idle connections. It is nil
 	// when the client is the default one or was set by the caller.
@@ -56,7 +58,7 @@ type Retriever struct {
 }
 
 // SetBaseTransport sets the transport that the TLS transport (mTLS, custom CA) is cloned from, which
-// must be a *[http.Transport]. It is [http.DefaultTransport] by default.
+// must be a *[http.Transport]. It is [httpclient.NewTransport] by default.
 func (r *Retriever) SetBaseTransport(transport http.RoundTripper) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -88,8 +90,6 @@ func (r *Retriever) Init(_ context.Context, _ *string) error {
 
 	return nil
 }
-
-var _ retriever.InitializableRetriever = (*Retriever)(nil)
 
 // Shutdown gracefully shutdown the retriever and set the status as not ready.
 func (r *Retriever) Shutdown(_ context.Context) error {
@@ -173,18 +173,11 @@ func (r *Retriever) ensureHTTPClient() error {
 			return err
 		}
 
-		if base == nil {
-			// The stock transport is cloned just below to add the TLS settings; pkgs/httpclient builds clients, not a
-			// bare transport.
-			base = http.DefaultTransport //nolint:forbidigo // reason in the comment above
+		tlsTransport, err := tlsBaseTransport(base)
+		if err != nil {
+			return err
 		}
 
-		defaultTransport, ok := base.(*http.Transport)
-		if !ok {
-			return fmt.Errorf("%w %T, expected *http.Transport", errHTTPDefaultTransportIs, base)
-		}
-
-		tlsTransport := defaultTransport.Clone()
 		tlsTransport.TLSClientConfig = tlsConfig
 		transport, owned = tlsTransport, tlsTransport
 	}
@@ -201,6 +194,20 @@ func (r *Retriever) ensureHTTPClient() error {
 	return nil
 }
 
+// tlsBaseTransport is the transport that gets the TLS settings: a clone of base, or a new one when base is nil.
+func tlsBaseTransport(base http.RoundTripper) (*http.Transport, error) {
+	if base == nil {
+		return httpclient.NewTransport(), nil
+	}
+
+	baseTransport, ok := base.(*http.Transport)
+	if !ok {
+		return nil, fmt.Errorf("%w %T, expected *http.Transport", errHTTPDefaultTransportIs, base)
+	}
+
+	return baseTransport.Clone(), nil
+}
+
 func (r *Retriever) tlsConfig() (*tls.Config, error) {
 	config := &tls.Config{
 		MinVersion: tls.VersionTLS12,
@@ -213,12 +220,15 @@ func (r *Retriever) tlsConfig() (*tls.Config, error) {
 
 	config.Certificates = certificates
 
-	rootCAs, err := r.rootCAs()
-	if err != nil {
-		return nil, err
-	}
+	// without a CA file the RootCAs stay nil: the transport then uses the system pool
+	if r.CACertPath != "" {
+		rootCAs, caErr := r.rootCAs()
+		if caErr != nil {
+			return nil, caErr
+		}
 
-	config.RootCAs = rootCAs
+		config.RootCAs = rootCAs
+	}
 
 	return config, nil
 }
@@ -250,12 +260,8 @@ func (r *Retriever) clientCertificates() ([]tls.Certificate, error) {
 	return []tls.Certificate{cert}, nil
 }
 
+// rootCAs is the pool of the CA file; the caller calls it only when the retriever has one.
 func (r *Retriever) rootCAs() (*x509.CertPool, error) {
-	if r.CACertPath == "" {
-		//nolint:nilnil // a nil pool means no custom CA is configured, the transport then uses the system pool
-		return nil, nil
-	}
-
 	caCert, err := r.readFile(r.CACertPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading the CA certificate: %w", err)

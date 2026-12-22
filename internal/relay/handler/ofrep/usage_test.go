@@ -18,7 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -29,6 +29,12 @@ const (
 	unknownAPIKey = "unknown"
 	caseEveryFlag = "every flag"
 )
+
+// usageRecorder is the usage counter of a flag set of the tests: it records what the answers counted.
+type usageRecorder struct {
+	counted []string
+	mu      sync.Mutex
+}
 
 // An answer that holds a flag counts it as used, once; the flag set decides which names are flags. A bulk answer counts
 // the flags of its list, or every flag when it has none. A request that ended counts nothing.
@@ -62,7 +68,7 @@ func Test_Evaluate_CountsUsage(t *testing.T) {
 		{name: "a single evaluation with no context", path: ofrepEvaluatePrefix + numberFlag, body: "{}"},
 		{name: "a bulk request with a malformed body", path: bulkPath, body: "{"},
 		{name: "a single evaluation of a request that ended", path: ofrepEvaluatePrefix + numberFlag, cancelled: true},
-		{name: "a bulk answer of every flag", path: bulkPath, wantUsage: []string{mock.UsageAll}},
+		{name: "a bulk answer of every flag", path: bulkPath, wantUsage: []string{relaymock.UsageAll}},
 		{
 			name:      "a bulk answer of a list",
 			path:      bulkPath,
@@ -76,7 +82,7 @@ func Test_Evaluate_CountsUsage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			served, sets := mock.NewCountedSets(t, configFlagsLocation, numberFlag, adminOnlyFlag)
+			served, sets := relaymock.NewCountedSets(t, configFlagsLocation, numberFlag, adminOnlyFlag)
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
@@ -119,19 +125,11 @@ func Test_Evaluate_CountsUsage(t *testing.T) {
 	}
 }
 
-// usageRecorder is the usage counter of a flag set of the tests: it records what the answers counted.
-type usageRecorder struct {
-	counted []string
-	mu      sync.Mutex
-}
-
-func (u *usageRecorder) CountUsage(flagKey string) bool {
+func (u *usageRecorder) CountUsage(flagKey string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
 	u.counted = append(u.counted, flagKey)
-
-	return true
 }
 
 func (u *usageRecorder) CountUsageList(flagKeys []string) {
@@ -139,7 +137,7 @@ func (u *usageRecorder) CountUsageList(flagKeys []string) {
 	defer u.mu.Unlock()
 
 	if len(flagKeys) == 0 {
-		u.counted = append(u.counted, mock.UsageAll)
+		u.counted = append(u.counted, relaymock.UsageAll)
 
 		return
 	}
@@ -170,7 +168,7 @@ func TestEvaluateCtrl_BulkEvaluate_CountsUsageOfNotModified(t *testing.T) {
 	}{
 		{
 			name: caseEveryFlag, body: vipBody,
-			wantFirst: []string{mock.UsageAll}, wantSecond: []string{mock.UsageAll, mock.UsageAll},
+			wantFirst: []string{relaymock.UsageAll}, wantSecond: []string{relaymock.UsageAll, relaymock.UsageAll},
 		},
 		{
 			name: "a list of flags", body: listed,
@@ -230,7 +228,7 @@ func TestEvaluate_RefusedRequestsCountNothing(t *testing.T) {
 		},
 		{
 			name: "bulk, flag set key", path: bulkPath, apiKey: setKey, wantStatus: http.StatusOK,
-			wantUsage: []string{mock.UsageAll},
+			wantUsage: []string{relaymock.UsageAll},
 		},
 	}
 
@@ -240,16 +238,16 @@ func TestEvaluate_RefusedRequestsCountNothing(t *testing.T) {
 
 			var (
 				mu   sync.Mutex
-				made *mock.Counted
+				made *relaymock.Counted
 			)
 
-			manager := mock.NewNamed(t, mock.Named{
-				Name: "set", APIKeys: []string{setKey}, Config: mock.FileConfig(configFlagsLocation),
-			}).WithAdminKeys(adminAPIKey).WithWrap(func(engine mock.Engine) service.FlagSet {
+			manager := relaymock.NewNamed(t, relaymock.Named{
+				Name: "set", APIKeys: []string{setKey}, Config: relaymock.FileConfig(configFlagsLocation),
+			}).WithAdminKeys(adminAPIKey).WithWrap(func(engine relaymock.Engine) service.FlagSet {
 				mu.Lock()
 				defer mu.Unlock()
 
-				made = mock.NewCounted(engine, numberFlag)
+				made = relaymock.NewCounted(engine, numberFlag)
 
 				return made
 			})

@@ -17,7 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
-	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // DefaultExporterCleanQueueInterval is the interval at which the exporter queues are cleaned.
@@ -44,6 +43,20 @@ const QueuedBytesFactor = 2
 
 // dropLogInterval is the minimum delay between two warnings about dropped events.
 const dropLogInterval = 10 * time.Second
+
+// flushWaitBudget is the longest a handoff waits for the flush of a consumer to make room in the
+// store before it drops what does not fit.
+const flushWaitBudget = 200 * time.Millisecond
+
+// flushRetryBackoff is the delay before the event-count trigger retries a failed flush: without
+// it, a failing exporter would be called (with all the pending events) on every added event.
+// The periodic flush (FlushInterval) is not affected.
+const flushRetryBackoff = 1 * time.Second
+
+// flushBackoffFactor is the growth of the pause with each failed flush in a row.
+const flushBackoffFactor = 2
+
+var _ Manager[ExportableEvent] = (*exportManager[ExportableEvent])(nil)
 
 // Manager collects evaluation events and sends them to the exporters.
 type Manager[T ExportableEvent] interface {
@@ -78,40 +91,19 @@ type StopError struct {
 	Pending int64
 }
 
-// Error says what was abandoned, with the count and never the events.
-func (e *StopError) Error() string {
-	return fmt.Sprintf("exporter stop abandoned %d pending event(s): %v", e.Pending, e.Err)
-}
-
-// Unwrap returns the cause.
-func (e *StopError) Unwrap() error { return e.Err }
-
-// AddEach adds the events to the manager one by one: the QueueEvents of a manager that has no faster way.
-func AddEach[T ExportableEvent](m interface{ AddEvent(event T) }, events []T) {
-	for _, event := range events {
-		m.AddEvent(event)
-	}
-}
-
 // NoDrops is the default of the methods DroppedEvents and QueuedBytes of [Manager] for a manager that never drops an
 // event and does not measure its events. Embed it.
 type NoDrops struct{}
-
-// QueuedBytes returns 0.
-func (NoDrops) QueuedBytes() int64 { return 0 }
-
-// DroppedEvents returns 0.
-func (NoDrops) DroppedEvents() int64 { return 0 }
-
-var _ Manager[ExportableEvent] = (*exportManager[ExportableEvent])(nil)
 
 type exportManager[T ExportableEvent] struct {
 	// dropSignal wakes up reportDrops, which writes the warning outside of the callers.
 	dropSignal chan struct{}
 	stopCh     chan struct{}
-	eventStore EventStore[T]
+	eventStore *memoryEventStore[T]
 	flushEnded chan struct{}
 	logger     *slog.Logger
+	// handoff is the wait of the block policy; nil keeps the flush wait budget.
+	handoff *HandoffWait
 	// flushes joins the goroutines of the background flushes, and workers the others (the loops of the consumers
 	// and the drop reporter): Stop waits for both within its context.
 	flushes ctxwait.Group
@@ -131,6 +123,7 @@ type exportManager[T ExportableEvent] struct {
 // atomics: it is reached by its index in the manager, never copied.
 type consumerSlot[T ExportableEvent] struct {
 	exporter *DataExporter[T]
+	consumer *consumer
 	clock    func() time.Time
 	// clockBase is the first reading of the clock: the pause is kept as the time elapsed since it, which Go measures
 	// with the monotonic clock when the reading has one, so a step of the wall clock does not shorten or stretch the
@@ -155,10 +148,6 @@ type consumerSlot[T ExportableEvent] struct {
 	flushStalled atomic.Bool
 }
 
-// flushWaitBudget is the longest a handoff waits for the flush of a consumer to make room in the
-// store before it drops what does not fit.
-const flushWaitBudget = 200 * time.Millisecond
-
 // ManagerOption changes a setting of the manager that has a default.
 type ManagerOption func(*managerSettings)
 
@@ -166,20 +155,38 @@ type managerSettings struct {
 	flushWaitBudget time.Duration
 }
 
+// stoppable holds the stop function of the one timer of a wait that is armed.
+type stoppable struct {
+	stop func()
+}
+
+// Error says what was abandoned, with the count and never the events.
+func (e *StopError) Error() string {
+	return fmt.Sprintf("exporter stop abandoned %d pending event(s): %v", e.Pending, e.Err)
+}
+
+// Unwrap returns the cause.
+func (e *StopError) Unwrap() error { return e.Err }
+
+// AddEach adds the events to the manager one by one: the QueueEvents of a manager that has no faster way.
+func AddEach[T ExportableEvent](m interface{ AddEvent(event T) }, events []T) {
+	for _, event := range events {
+		m.AddEvent(event)
+	}
+}
+
+// QueuedBytes returns 0.
+func (NoDrops) QueuedBytes() int64 { return 0 }
+
+// DroppedEvents returns 0.
+func (NoDrops) DroppedEvents() int64 { return 0 }
+
 // WithFlushWaitBudget sets the longest a handoff (QueueEvents) waits for a running flush to make room in the store
 // before it drops what does not fit; the default is 200 ms. A test that needs every event kept, whatever the load of
 // the machine, sets a long one: the wait ends as soon as the flush does.
 func WithFlushWaitBudget(budget time.Duration) ManagerOption {
 	return func(settings *managerSettings) { settings.flushWaitBudget = budget }
 }
-
-// flushRetryBackoff is the delay before the event-count trigger retries a failed flush: without
-// it, a failing exporter would be called (with all the pending events) on every added event.
-// The periodic flush (FlushInterval) is not affected.
-const flushRetryBackoff = 1 * time.Second
-
-// flushBackoffFactor is the growth of the pause with each failed flush in a row.
-const flushBackoffFactor = 2
 
 // NewManager returns a manager that sends evaluation events to the exporters.
 func NewManager[T ExportableEvent](exporters []Config,
@@ -228,7 +235,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 		maxQueued = max(maxQueued, limit)
 	}
 
-	evStore := NewEventStoreWithByteLimit[T](
+	evStore := newMemoryEventStore[T](
 		exporterCleanQueueInterval, maxQueued, queuedBytesLimit(exporters), mgr.onDrop,
 	)
 
@@ -240,7 +247,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 		slot.flushThreshold = min(slot.exporter.GetMaxEventInMemory(), limits[index])
 		slot.maxBytes = max(exporter.MaxBytes, 0)
 
-		evStore.AddConsumer(consumerID)
+		slot.consumer = evStore.registerConsumer(consumerID)
 		// the store is sized for the most demanding consumer: the others keep their own limit.
 		evStore.SetConsumerLimit(consumerID, limits[index])
 	}
@@ -260,6 +267,17 @@ func NewManager[T ExportableEvent](exporters []Config,
 	mgr.workers.Go(mgr.reportDrops)
 
 	return mgr
+}
+
+// SetHandoffWait makes QueueEvents wait for room in the store until the deadline of each event ([HandoffWait]),
+// instead of the short flush wait budget, and drop nothing before. It is called once, before Start; a manager of
+// several exporters waits for all of them.
+func (m *exportManager[T]) SetHandoffWait(wait *HandoffWait) {
+	m.handoff = wait
+
+	for index := range m.slots {
+		m.slots[index].exporter.onFlushed = func() { m.signalFlushEnded(index) }
+	}
 }
 
 // queuedBytesLimit is the hard limit of the size of what the shared store keeps: the largest of the limits of the
@@ -370,6 +388,12 @@ func (m *exportManager[T]) AddEvent(event T) {
 func (m *exportManager[T]) addEvents(events []T, async bool) {
 	store := m.eventStore
 	if async {
+		if m.handoff != nil {
+			m.addEventsUntilBudget(store, events)
+
+			return
+		}
+
 		m.addEventsWaiting(store, events)
 
 		return
@@ -379,7 +403,7 @@ func (m *exportManager[T]) addEvents(events []T, async bool) {
 	m.triggerFlushes(store, async)
 }
 
-func (*exportManager[T]) addAll(store EventStore[T], events []T) {
+func (*exportManager[T]) addAll(store *memoryEventStore[T], events []T) {
 	store.AddAll(events)
 }
 
@@ -389,7 +413,7 @@ func (*exportManager[T]) addAll(store EventStore[T], events []T) {
 // stuck) for the room it will make, instead of dropping events an idle exporter could have taken.
 // Only what still does not fit is added with the drop policy of the store.
 func (m *exportManager[T]) addEventsWaiting(
-	store EventStore[T], events []T,
+	store *memoryEventStore[T], events []T,
 ) {
 	// the wait budget is measured on the monotonic clock of the program
 	started := clock.Start()
@@ -423,10 +447,122 @@ func (m *exportManager[T]) addEventsWaiting(
 	}
 }
 
+// addEventsUntilBudget is addEventsWaiting for a hand-off with a budget of its own for each event (see
+// [HandoffWait]): what does not fit waits for room, woken by the end of any flush, until the deadline of each
+// event, the stop of the owner or the stop of the manager. The events are admitted in the order they were offered;
+// an event whose own deadline passed without room is counted by the owner and the others keep waiting, each until
+// its own deadline. When the owner or the manager stops, what is left is offered to the store with its drop policy.
+//
+// The slice of the events is reordered in place (the events that are given up are taken out of it).
+func (m *exportManager[T]) addEventsUntilBudget(store *memoryEventStore[T], events []T) {
+	budget := m.handoff.Begin()
+	if len(budget.Deadlines) != len(events) {
+		// no deadlines to keep: nothing is waited for beyond the flush wait budget
+		m.addEventsWaiting(store, events)
+
+		return
+	}
+
+	rest, deadlines := events, budget.Deadlines
+
+	var (
+		timer <-chan time.Time
+		armed time.Time
+		held  stoppable
+	)
+
+	// the one timer that is armed is stopped on every way out of the wait
+	defer held.release()
+
+	for len(rest) > 0 {
+		// taken before the attempt: a flush that ends after the attempt wakes the wait below
+		m.flushEndedMu.Lock()
+		ended := m.flushEnded
+		m.flushEndedMu.Unlock()
+
+		added := store.AddWhileRoom(rest)
+		rest, deadlines = rest[added:], deadlines[added:]
+
+		m.triggerFlushes(store, true)
+
+		if len(rest) == 0 {
+			return
+		}
+
+		if added > 0 {
+			continue
+		}
+
+		// no room even now: what has used its budget is given up, the rest keeps waiting
+		rest, deadlines = m.giveUpExpired(rest, deadlines, budget.Now())
+		if len(rest) == 0 {
+			return
+		}
+
+		// one timer for the next deadline, kept while that deadline stays the same
+		if next := slices.MinFunc(deadlines, time.Time.Compare); timer == nil || !next.Equal(armed) {
+			armed = next
+			timer = held.replace(budget.After(max(next.Sub(budget.Now()), 0)))
+		}
+
+		select {
+		case <-ended:
+		case <-timer:
+			timer = nil
+		case <-budget.Abort:
+			m.addAll(store, rest)
+			m.triggerFlushes(store, true)
+
+			return
+		case <-m.stopCh:
+			m.addAll(store, rest)
+			m.triggerFlushes(store, true)
+
+			return
+		}
+	}
+}
+
+// replace stops the timer that is held, holds the stop function of the new one and returns its channel.
+func (s *stoppable) replace(fired <-chan time.Time, stop func()) <-chan time.Time {
+	s.release()
+	s.stop = stop
+
+	return fired
+}
+
+// release stops the timer that is held, if any.
+func (s *stoppable) release() {
+	if s.stop != nil {
+		s.stop()
+		s.stop = nil
+	}
+}
+
+// giveUpExpired takes the events whose deadline has passed out of rest (and their deadlines out of deadlines), keeps
+// the order of the others and tells the owner how many it gave up.
+func (m *exportManager[T]) giveUpExpired(rest []T, deadlines []time.Time, now time.Time) ([]T, []time.Time) {
+	kept := 0
+
+	for i := range rest {
+		if deadlines[i].After(now) {
+			rest[kept], deadlines[kept] = rest[i], deadlines[i]
+			kept++
+		}
+	}
+
+	if given := len(rest) - kept; given > 0 {
+		clear(rest[kept:])
+		m.handoff.Dropped(uint64(given))
+	}
+
+	return rest[:kept], deadlines[:kept]
+}
+
 // waitForRoom waits for the end of the running flush of the consumer with the most pending events.
 // It returns false when there is nothing worth waiting for (no flush running, the consumer is
 // backing off or stalled, the manager is stopping) or when the wait budget is used.
-func (m *exportManager[T]) waitForRoom(store EventStore[T], started clock.Mark) bool {
+func (m *exportManager[T]) waitForRoom(store *memoryEventStore[T], started clock.Mark) bool {
 	m.flushEndedMu.Lock()
 	ended := m.flushEnded
 	m.flushEndedMu.Unlock()
@@ -466,7 +602,7 @@ func (m *exportManager[T]) waitForRoom(store EventStore[T], started clock.Mark) 
 
 // consumersToWaitFor returns the indexes of the consumers that hold the most pending events and are flushing
 // without being stalled or backing off: the room is made by them.
-func (m *exportManager[T]) consumersToWaitFor(store EventStore[T]) []int {
+func (m *exportManager[T]) consumersToWaitFor(store *memoryEventStore[T]) []int {
 	counts := make([]int64, len(m.slots))
 	most := int64(-1)
 
@@ -502,7 +638,7 @@ func (m *exportManager[T]) signalFlushEnded(i int) {
 }
 
 // triggerFlushes flushes the consumers that have reached their flush condition.
-func (m *exportManager[T]) triggerFlushes(store EventStore[T], async bool) {
+func (m *exportManager[T]) triggerFlushes(store *memoryEventStore[T], async bool) {
 	for i := range m.slots {
 		consumer := m.slots[i].exporter
 		if !consumer.IsBulk() {
@@ -515,31 +651,11 @@ func (m *exportManager[T]) triggerFlushes(store EventStore[T], async bool) {
 			continue
 		}
 
-		count, err := store.GetPendingEventCount(consumer.GetConsumerID())
-		if err != nil {
-			m.logger.LogAttrs(
-				context.Background(),
-				slog.LevelError,
-				"error while fetching pending events",
-				slogkit.Err(err),
-			)
-
-			continue
-		}
-
-		if count >= m.slots[i].flushThreshold || m.bytesReached(store, i, consumer.GetConsumerID()) {
+		count, pendingBytes := store.consumerPending(m.slots[i].consumer)
+		if count >= m.slots[i].flushThreshold || (m.slots[i].maxBytes > 0 && pendingBytes >= m.slots[i].maxBytes) {
 			m.flush(i, async, true)
 		}
 	}
-}
-
-// bytesReached says whether the events pending for the consumer reached its byte limit.
-func (m *exportManager[T]) bytesReached(store EventStore[T], i int, consumerID string) bool {
-	if m.slots[i].maxBytes <= 0 {
-		return false
-	}
-
-	return store.PendingBytes(consumerID) >= m.slots[i].maxBytes
 }
 
 // flush flushes the consumer, now or (async) in the background goroutine of the consumer.

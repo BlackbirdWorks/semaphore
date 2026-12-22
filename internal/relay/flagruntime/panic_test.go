@@ -15,6 +15,13 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
+// tripOnce is a log handler that panics the first time it is asked about the error level after it was armed.
+type tripOnce struct {
+	slog.Handler
+
+	armed *atomic.Bool
+}
+
 // A panic while a content is built, or while the candidate is swapped in, drops that content: the runtime that serves
 // stays and the decision says rejected; the next valid content is applied.
 func TestEngine_PanicWhileBuildingKeepsServingAndTakesTheNextContent(t *testing.T) {
@@ -87,7 +94,7 @@ func TestEngine_PanicAfterTheStoreLeavesTheRoundApplied(t *testing.T) {
 
 	var boom atomic.Bool
 
-	r := newRig(t, flagruntime.Hooks{AfterSwap: func(*flagruntime.Runtime) {
+	r := newRig(t, flagruntime.Hooks{AfterSwap: func(context.Context, *flagruntime.Runtime) {
 		if boom.Load() {
 			panic("the hook panics after the store")
 		}
@@ -113,13 +120,6 @@ func TestEngine_PanicAfterTheStoreLeavesTheRoundApplied(t *testing.T) {
 	set, ok = routedSet(r.holder.Load(), keyA)
 	require.True(t, ok)
 	assert.EqualValues(t, 3, value(set, "x"))
-}
-
-// tripOnce is a log handler that panics the first time it is asked about the error level after it was armed.
-type tripOnce struct {
-	slog.Handler
-
-	armed *atomic.Bool
 }
 
 func (h tripOnce) Enabled(ctx context.Context, level slog.Level) bool {

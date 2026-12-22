@@ -24,6 +24,13 @@ import (
 
 const planFlagName = "plan-flag"
 
+const (
+	planUserOne   = "user-1"
+	planEmpty     = "empty"
+	planProgress  = "progressive"
+	planVariantsN = 6
+)
+
 var errOracleNoVariation = errors.New("impossible to find the variation")
 
 // oracleVariation is the percentage rollout as it was computed from the percentages on every evaluation, before the
@@ -85,13 +92,6 @@ func oracleIsDynamic(r *flagdef.Rule) bool {
 	return r.ProgressiveRollout != nil ||
 		(r.Percentages != nil && len(r.GetPercentages()) > 0 && !hasPercentage100)
 }
-
-const (
-	planUserOne   = "user-1"
-	planEmpty     = "empty"
-	planProgress  = "progressive"
-	planVariantsN = 6
-)
 
 // planVariationNames are the variations that the random percentages share out.
 func planVariationNames() []string { return []string{"A", "B", "C", "D", "E", "F"} }
@@ -396,12 +396,14 @@ func TestPercentagePlan_ConcurrentEvaluationIsRaceFree(t *testing.T) {
 				)
 
 				_, details := flg.Value(planFlagName, ctx, flagdef.Context{Service: svc})
+				//nolint:errcheck // test checks evaluation result, determinism, or logged failure
 				want, _ := oracleVariation(other, key)
 				assert.Equal(t, want, details.Variant)
 
 				_, details = scheduled.Value(planFlagName, ctx, flagdef.Context{Service: svc})
 				assert.Equal(t, want, details.Variant)
 
+				//nolint:errcheck // test checks evaluation result, determinism, or logged failure
 				_, _ = flg.DefaultRule.EvaluatePercentageRollout(key, planFlagName)
 				_ = flg.DefaultRule.IsDynamic()
 			}
@@ -468,6 +470,7 @@ func TestPercentagePlan_ValidatingAgainWritesNothing(t *testing.T) {
 				}
 
 				_ = flg.DeepCopy()
+				//nolint:errcheck // test checks evaluation result, determinism, or logged failure
 				_, _ = flg.DefaultRule.EvaluatePercentageRollout(fmt.Sprintf("u-%d-%d", worker, i), planFlagName)
 			}
 		})

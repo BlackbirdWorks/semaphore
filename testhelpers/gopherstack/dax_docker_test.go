@@ -42,6 +42,7 @@ func dialDAX(ctx context.Context, endpoint string) (net.Conn, error) {
 
 // closedWithin tells whether the peer closed the connection within the bound.
 func closedWithin(conn net.Conn, bound time.Duration) bool {
+	//nolint:errcheck // best-effort socket deadline update
 	_ = conn.SetReadDeadline(clock.Now().Add(bound))
 
 	buf := make([]byte, 1)
@@ -64,6 +65,7 @@ func startedDAX(t *testing.T) *gopherstack.Server {
 
 	srv, err := gopherstack.StartDAX(ctx)
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = srv.Terminate() })
 
 	return srv
@@ -79,6 +81,7 @@ func TestServer_StopDAX(t *testing.T) {
 	live, err := dialDAX(t.Context(), srv.DAXEndpoint)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = live.Close() }()
 
 	assert.False(t, closedWithin(live, daxIdle), "the cluster forwards: the connection stays open")
@@ -96,6 +99,7 @@ func TestServer_StopDAX(t *testing.T) {
 				return
 			}
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = conn.Close() }()
 
 			// a connection that was let through before the stop is closed by it, a later one at once
@@ -113,6 +117,7 @@ func TestServer_StopDAX(t *testing.T) {
 
 	taken, listenErr := lc.Listen(t.Context(), "tcp", srv.DAXEndpoint)
 	if listenErr == nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = taken.Close()
 	}
 
@@ -121,6 +126,7 @@ func TestServer_StopDAX(t *testing.T) {
 	late, err := dialDAX(t.Context(), srv.DAXEndpoint)
 	require.NoError(t, err, "a stopped cluster still accepts the connection")
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = late.Close() }()
 
 	assert.True(t, closedWithin(late, daxClosedBound), "and closes it at once")
@@ -130,6 +136,7 @@ func TestServer_StopDAX(t *testing.T) {
 	again, err := dialDAX(t.Context(), srv.DAXEndpoint)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = again.Close() }()
 
 	assert.False(t, closedWithin(again, daxIdle), "the cluster forwards again")
@@ -160,6 +167,7 @@ func TestServer_Terminate_ReleasesDAX(t *testing.T) {
 			conn, err := dialDAX(ctx, srv.DAXEndpoint)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = conn.Close() }()
 
 			if tt.stopped {

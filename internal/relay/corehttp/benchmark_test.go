@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -23,9 +23,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
-	ofrephandler "github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
-	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
@@ -45,16 +44,130 @@ const (
 	manifestName = "openfeature-manifest"
 )
 
+const benchBulkBody = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
+
+const (
+	pathBulk      = "/ofrep/v1/evaluate/flags"
+	etagBenchBody = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
+)
+
+const (
+	hotContextBody = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
+	hotEvalBody    = `{"evaluationContext":{"key":"user-1","custom":{"tier":"vip"}},"defaultValue":false}`
+	hotAllBody     = `{"evaluationContext":{"key":"user-1","custom":{"tier":"vip"}}}`
+	hotEventFormat = `{"kind":"feature","contextKind":"user","userKey":"client","creationDate":1680246000,` +
+		`"key":"flag-0","variation":"A","value":true,"default":false,"version":"1","source":"PROVIDER_CACHE"}`
+)
+
+// pathSingleQuery is the single evaluation of the flag of the query rows.
+const pathSingleQuery = "/ofrep/v1/evaluate/flags/flag-1"
+
 // nopWriter is where the logger of the benchmarks writes: the lines are built, as in production, and dropped.
 type nopWriter struct{}
-
-func (nopWriter) Write(p []byte) (int, error) { return len(p), nil }
 
 // sinkWriter is a response writer that keeps the status only: the benchmark measures the handler, not a recorder.
 type sinkWriter struct {
 	header http.Header
 	status int
 }
+
+// refusalEndpoint is an endpoint that checks an API key.
+type refusalEndpoint struct {
+	name   string
+	method string
+	path   string
+	body   string
+	// keyInQuery is true for the streams, which read the key from the apiKey query parameter.
+	keyInQuery bool
+	// admin is true for the endpoint of the admin key: the key of the flag set is refused there.
+	admin bool
+	// noValid is true when a valid request would hold a stream open or change the state.
+	noValid bool
+}
+
+// refusalCase is one kind of request sent to an endpoint.
+type refusalCase struct {
+	name string
+	// key is the API key of the request; header names where it goes ("" for X-API-Key).
+	key    string
+	header string
+	value  string
+	// bodyBytes replaces the body of the endpoint with a body of this size.
+	bodyBytes int
+	// valid marks the reference rows: the request is accepted.
+	valid bool
+	want  int
+}
+
+// bulkRoute is the bulk evaluation of a flag set of many flags through the handler, on the core
+// of the relay, without the HTTP server: what a request costs the relay.
+type bulkRoute struct {
+	handler http.Handler
+	// tag is the ETag of the answer to benchBulkBody.
+	tag string
+}
+
+// etagRoute is one endpoint that answers a conditional request, through the real routes of the relay (the
+// authentication, the middleware, the handler) and without a socket.
+type etagRoute struct {
+	name   string
+	method string
+	path   string
+	body   string
+}
+
+// rewindBody is a request body that a benchmark rewinds: sending the same request again costs no allocation, so the
+// number of a benchmark is the one of the handler chain and not the one of building a request and a recorder.
+type rewindBody struct {
+	reader bytes.Reader
+}
+
+// leanRequest is one request that is sent over and over through the handler chain of the relay, with the writer that
+// keeps the status only.
+type leanRequest struct {
+	req  *http.Request
+	body *rewindBody
+	sink sinkWriter
+	data []byte
+}
+
+// hotRoute is one endpoint of the hot paths, as a client calls it on the flag set of many flags.
+type hotRoute struct {
+	name   string
+	method string
+	path   string
+	body   string
+	// minFlags is the number of flags the flag set needs for the route (the flags 1 and 2 have a query and a percentage).
+	minFlags int
+	// conditional says that a request with the tag of the answer gets a 304.
+	conditional bool
+}
+
+// hotVariant is one request of a hot route: the `200`, or the `304` of a request with the tag of the answer.
+type hotVariant struct {
+	name        string
+	ifNoneMatch string
+	want        int
+}
+
+// sinkManager is the manager of the exporters of the benchmarks that take the events and keep nothing.
+type sinkManager struct{ exporter.NoDrops }
+
+// valueRoutes are the handlers of the evaluation endpoints on the core of the relay.
+type valueRoutes struct {
+	eval   *semaphore.FlagEval
+	all    *semaphore.AllFlags
+	ofrep  ofrep.EvaluateCtrl
+	status int
+}
+
+// hotPath is what a request does before its handler runs the evaluation: it authenticates the key (the flag set is
+// resolved once and handed to the handler) and evaluates one flag.
+type hotPath struct {
+	resolver service.FlagSetResolver
+}
+
+func (nopWriter) Write(p []byte) (int, error) { return len(p), nil }
 
 func (w *sinkWriter) Header() http.Header { return w.header }
 
@@ -72,20 +185,6 @@ func (w *sinkWriter) reset() {
 	clear(w.header)
 
 	w.status = 0
-}
-
-// refusalEndpoint is an endpoint that checks an API key.
-type refusalEndpoint struct {
-	name   string
-	method string
-	path   string
-	body   string
-	// keyInQuery is true for the streams, which read the key from the apiKey query parameter.
-	keyInQuery bool
-	// admin is true for the endpoint of the admin key: the key of the flag set is refused there.
-	admin bool
-	// noValid is true when a valid request would hold a stream open or change the state.
-	noValid bool
 }
 
 func refusalEndpoints() []refusalEndpoint {
@@ -118,24 +217,10 @@ func refusalEndpoints() []refusalEndpoint {
 	}
 }
 
-// refusalCase is one kind of request sent to an endpoint.
-type refusalCase struct {
-	name string
-	// key is the API key of the request; header names where it goes ("" for X-API-Key).
-	key    string
-	header string
-	value  string
-	// bodyBytes replaces the body of the endpoint with a body of this size.
-	bodyBytes int
-	// valid marks the reference rows: the request is accepted.
-	valid bool
-	want  int
-}
-
 func refusalCases() []refusalCase {
 	return []refusalCase{
 		{name: "valid", key: tenantKey, valid: true, want: http.StatusOK},
-		{name: "wrong-key", key: "wrong-key-0000", want: http.StatusUnauthorized},
+		{name: badPlainKey, key: "wrong-key-0000", want: http.StatusUnauthorized},
 		{
 			name: "wrong-uuid-key",
 			key:  testsecret.Decode("MGIzYzFhNTItOWYxZS00ZDVhLThmMGUtMmE2ZDdjMWI5ZTQ0"),
@@ -263,16 +348,6 @@ func newRefusalRequest(tb testing.TB, endpoint *refusalEndpoint, tt *refusalCase
 	return req, body
 }
 
-const benchBulkBody = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
-
-// bulkRoute is the bulk evaluation of a flag set of many flags through the handler, on the core
-// of the relay, without the HTTP server: what a request costs the relay.
-type bulkRoute struct {
-	handler http.Handler
-	// tag is the ETag of the answer to benchBulkBody.
-	tag string
-}
-
 func newBulkRoute(tb testing.TB, flags int) bulkRoute {
 	tb.Helper()
 
@@ -283,7 +358,7 @@ func newBulkRouteOf(tb testing.TB, flagsYAML string) bulkRoute {
 	tb.Helper()
 
 	rig := newV2With(tb, &v2Options{flags: flagsYAML})
-	ctrl := ofrephandler.NewOFREPEvaluate(corehttp.NewAdapter(rig.core), &metric.Metrics{}, ofrephandler.EventStream{})
+	ctrl := ofrep.NewOFREPEvaluate(corehttp.NewAdapter(rig.core), &metric.Metrics{}, ofrep.EventStream{})
 	route := bulkRoute{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		err := ctrl.BulkEvaluate(w, r)
 		if err != nil {
@@ -417,20 +492,6 @@ func BenchmarkBulkEvaluateMix(b *testing.B) {
 	}
 }
 
-const (
-	pathBulk      = "/ofrep/v1/evaluate/flags"
-	etagBenchBody = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
-)
-
-// etagRoute is one endpoint that answers a conditional request, through the real routes of the relay (the
-// authentication, the middleware, the handler) and without a socket.
-type etagRoute struct {
-	name   string
-	method string
-	path   string
-	body   string
-}
-
 func etagRoutes() []etagRoute {
 	return []etagRoute{
 		{name: routeChange, method: http.MethodGet, path: pathChange},
@@ -511,7 +572,7 @@ func newFlagChangeRoute(tb testing.TB, flags int) (*semaphore.FlagChangeAPICtrl,
 
 	var got changeAnswer
 
-	require.NoError(tb, jsonv2.Unmarshal(out.Body.StoredJSON(), &got, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal(out.Body.StoredJSON(), &got, jsonkit.Lenient()))
 	require.Len(tb, got.Flags, flags)
 
 	return ctrl, input
@@ -536,20 +597,6 @@ func BenchmarkFlagChange(b *testing.B) {
 	}
 }
 
-const (
-	hotContextBody = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
-	hotEvalBody    = `{"evaluationContext":{"key":"user-1","custom":{"tier":"vip"}},"defaultValue":false}`
-	hotAllBody     = `{"evaluationContext":{"key":"user-1","custom":{"tier":"vip"}}}`
-	hotEventFormat = `{"kind":"feature","contextKind":"user","userKey":"client","creationDate":1680246000,` +
-		`"key":"flag-0","variation":"A","value":true,"default":false,"version":"1","source":"PROVIDER_CACHE"}`
-)
-
-// rewindBody is a request body that a benchmark rewinds: sending the same request again costs no allocation, so the
-// number of a benchmark is the one of the handler chain and not the one of building a request and a recorder.
-type rewindBody struct {
-	reader bytes.Reader
-}
-
 func (b *rewindBody) Read(p []byte) (int, error) {
 	got, err := b.reader.Read(p)
 	if errors.Is(err, io.EOF) {
@@ -562,16 +609,8 @@ func (b *rewindBody) Read(p []byte) (int, error) {
 
 	return got, nil
 }
-func (*rewindBody) Close() error { return nil }
 
-// leanRequest is one request that is sent over and over through the handler chain of the relay, with the writer that
-// keeps the status only.
-type leanRequest struct {
-	req  *http.Request
-	body *rewindBody
-	sink sinkWriter
-	data []byte
-}
+func (*rewindBody) Close() error { return nil }
 
 func newLeanRequest(tb testing.TB, method, path, body, ifNoneMatch string) *leanRequest {
 	tb.Helper()
@@ -640,18 +679,6 @@ func requestSource(build func() *leanRequest) func() *leanRequest {
 	return func() *leanRequest { return items[next.Add(1)-1] }
 }
 
-// hotRoute is one endpoint of the hot paths, as a client calls it on the flag set of many flags.
-type hotRoute struct {
-	name   string
-	method string
-	path   string
-	body   string
-	// minFlags is the number of flags the flag set needs for the route (the flags 1 and 2 have a query and a percentage).
-	minFlags int
-	// conditional says that a request with the tag of the answer gets a 304.
-	conditional bool
-}
-
 func hotRoutes() []hotRoute {
 	return []hotRoute{
 		{
@@ -701,13 +728,6 @@ func BenchmarkHotPaths(b *testing.B) {
 			}
 		}
 	}
-}
-
-// hotVariant is one request of a hot route: the `200`, or the `304` of a request with the tag of the answer.
-type hotVariant struct {
-	name        string
-	ifNoneMatch string
-	want        int
 }
 
 // hotVariants checks that the route answers `200`, and returns its variants: a conditional route has the `304` too.
@@ -933,16 +953,13 @@ func BenchmarkReloadChanged(b *testing.B) {
 	}
 }
 
-// sinkManager is the manager of the exporters of the benchmarks that take the events and keep nothing.
-type sinkManager struct{ exporter.NoDrops }
+func (sinkManager) AddEvent(events.Event) {}
 
-func (sinkManager) AddEvent(events.Event)      {}
 func (sinkManager) QueueEvents([]events.Event) {}
-func (sinkManager) Start()                     {}
-func (sinkManager) Stop(context.Context) error { return nil }
 
-// pathSingleQuery is the single evaluation of the flag of the query rows.
-const pathSingleQuery = "/ofrep/v1/evaluate/flags/flag-1"
+func (sinkManager) Start() {}
+
+func (sinkManager) Stop(context.Context) error { return nil }
 
 // valueKinds are the kinds of variation value of the encoding benchmarks: the YAML of one variation value each.
 func valueKinds() map[string]string {
@@ -988,14 +1005,6 @@ func valueFlagsYAML(n int, value string) string {
 	return builder.String()
 }
 
-// valueRoutes are the handlers of the evaluation endpoints on the core of the relay.
-type valueRoutes struct {
-	eval   *semaphore.FlagEval
-	all    *semaphore.AllFlags
-	ofrep  ofrephandler.EvaluateCtrl
-	status int
-}
-
 func newValueRoutes(tb testing.TB, flags int, value string) *valueRoutes {
 	tb.Helper()
 
@@ -1003,7 +1012,7 @@ func newValueRoutes(tb testing.TB, flags int, value string) *valueRoutes {
 	adapter := corehttp.NewAdapter(rig.source)
 
 	return &valueRoutes{
-		ofrep: ofrephandler.NewOFREPEvaluate(adapter, &metric.Metrics{}, ofrephandler.EventStream{}),
+		ofrep: ofrep.NewOFREPEvaluate(adapter, &metric.Metrics{}, ofrep.EventStream{}),
 		eval:  semaphore.NewFlagEval(adapter, &metric.Metrics{}),
 		all:   semaphore.NewAllFlags(adapter, &metric.Metrics{}),
 	}
@@ -1136,17 +1145,11 @@ func benchValueBulk(b *testing.B, kind, value string, flags int) {
 	})
 }
 
-// hotPath is what a request does before its handler runs the evaluation: it authenticates the key (the flag set is
-// resolved once and kept in the context) and evaluates one flag.
-type hotPath struct {
-	resolver service.FlagSetResolver
-}
-
 func (h hotPath) authenticate(tb testing.TB) {
 	tb.Helper()
 
-	_, ok := helper.AuthenticateFlagSet(tb.Context(), h.resolver, tenantKey)
-	require.True(tb, ok)
+	_, err := h.resolver.FlagSet(tenantKey)
+	require.NoError(tb, err)
 }
 
 // evaluate uses a flag that does not track its events: the evaluation of a tracked flag makes an event for the
@@ -1168,7 +1171,7 @@ func newHotPath(tb testing.TB) hotPath {
 	return hotPath{resolver: corehttp.NewAdapter(newV2(tb).core)}
 }
 
-func BenchmarkAuthenticateFlagSet(b *testing.B) {
+func BenchmarkKeyedFlagSetLookup(b *testing.B) {
 	path := newHotPath(b)
 
 	b.ReportAllocs()

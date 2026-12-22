@@ -10,9 +10,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
-
 const (
 	helpFlag                  = "--help"
 	flagEffective             = "--effective"
@@ -25,6 +22,9 @@ const (
 	helpConfigValidateFixture = "help_config_validate.txt"
 	errUnknownFlagStderr      = "  ERROR   error executing command: usage: unknown flag --not-a-flag\n"
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
 
 func unwrapped(text string) string {
 	return strings.Join(strings.Fields(text), " ")

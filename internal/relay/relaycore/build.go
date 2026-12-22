@@ -26,30 +26,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// registerConnections loads the AWS backed connections into the factory, in name order. A file connection is no
-// client and is skipped.
-func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions) error {
-	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
-		path := "connections." + name
-
-		spec, err := storebuild.ConnectionSpec(cfg.Connections[name], opts)
-		if err != nil {
-			return &BuildError{Path: path, Err: err}
-		}
-
-		if spec == nil {
-			continue
-		}
-
-		err = factory.Set(name, spec)
-		if err != nil {
-			return &BuildError{Path: path, Err: err}
-		}
-	}
-
-	return nil
-}
-
 // builtStores are the stores of the connections of a file: the object store and the lister of each kind that can list,
 // and the ConfigMap stores whose watch is on, all by connection name.
 type builtStores struct {
@@ -65,6 +41,43 @@ type builtStores struct {
 	incremental map[string]incrementalStore
 	// checks are the startup checks of the connections that have one, in name order.
 	checks []connectcheck.Target
+}
+
+// storeSetting is what the build of the store of a connection takes from the relay, and where it puts the store.
+type storeSetting struct {
+	factory   *connection.Factory
+	providers tracing.Providers
+	now       func() time.Time
+	trip      http.RoundTripper
+	mongoDial func(context.Context, string, string) (net.Conn, error)
+	// getenv is the environment of the relay for the stores that read it; nil is the variables of the process
+	getenv func(string) string
+	built  *builtStores
+	opts   bootstrap.LoadOptions
+}
+
+// registerConnections loads the AWS backed connections into the factory, in name order. A file connection is no
+// client and is skipped.
+func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions) error {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
+		path := "connections." + name
+
+		spec, found, err := storebuild.ConnectionSpec(cfg.Connections[name], opts)
+		if err != nil {
+			return &BuildError{Path: path, Err: err}
+		}
+
+		if !found {
+			continue
+		}
+
+		err = factory.Set(name, spec)
+		if err != nil {
+			return &BuildError{Path: path, Err: err}
+		}
+	}
+
+	return nil
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
@@ -167,19 +180,6 @@ func populateObjectStores(
 	}
 
 	return nil
-}
-
-// storeSetting is what the build of the store of a connection takes from the relay, and where it puts the store.
-type storeSetting struct {
-	factory   *connection.Factory
-	providers tracing.Providers
-	now       func() time.Time
-	trip      http.RoundTripper
-	mongoDial func(context.Context, string, string) (net.Conn, error)
-	// getenv is the environment of the relay for the stores that read it; nil is the variables of the process
-	getenv func(string) string
-	built  *builtStores
-	opts   bootstrap.LoadOptions
 }
 
 // addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap,

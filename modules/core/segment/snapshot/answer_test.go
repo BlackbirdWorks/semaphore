@@ -14,9 +14,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 )
 
+const answerMember = "alice"
+
 var errAnswerStore = errors.New("the store is down")
 
-const answerMember = "alice"
+// answeredError is a failure of a store that answered about one set.
+type answeredError string
 
 func neverLoaded(t *testing.T) *snapshot.Holder {
 	t.Helper()
@@ -217,9 +220,6 @@ func TestHolderClassOfAnAnsweredError(t *testing.T) {
 		})
 	}
 }
-
-// answeredError is a failure of a store that answered about one set.
-type answeredError string
 
 func (e answeredError) Error() string { return string(e) }
 

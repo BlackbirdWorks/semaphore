@@ -23,6 +23,23 @@ type repeating struct {
 	exhausted bool
 }
 
+// repeatingList is a lister that reads again in a listing, as a store does that reads the content of the keys for
+// their markers: each listing repeats itself repeats times, and ends as the store gives up when exhausted is set.
+type repeatingList struct {
+	*memStore
+
+	repeats   int
+	exhausted bool
+}
+
+// headGivingUp is a lister whose single-key look at one key gives up on a changing value, as the Get of the same key
+// does in the test below.
+type headGivingUp struct {
+	*memStore
+
+	key string
+}
+
 func (r *repeating) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if req.Key == r.key {
 		for range r.repeats {
@@ -96,15 +113,6 @@ func TestSource_Stats_Rereads(t *testing.T) {
 	}
 }
 
-// repeatingList is a lister that reads again in a listing, as a store does that reads the content of the keys for
-// their markers: each listing repeats itself repeats times, and ends as the store gives up when exhausted is set.
-type repeatingList struct {
-	*memStore
-
-	repeats   int
-	exhausted bool
-}
-
 func (r *repeatingList) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	for range r.repeats {
 		objectstore.CountReread(ctx)
@@ -160,6 +168,7 @@ func TestSource_Stats_RereadsOfAListing(t *testing.T) {
 			require.NoError(t, err)
 
 			for range tt.passes {
+				//nolint:errcheck // test checks concurrency or faults; return error not under test
 				_, _ = pass(t, src)
 			}
 
@@ -168,14 +177,6 @@ func TestSource_Stats_RereadsOfAListing(t *testing.T) {
 			assert.Equal(t, tt.want, want{rereads: stats.Rereads, exhausted: stats.RereadsExhausted})
 		})
 	}
-}
-
-// headGivingUp is a lister whose single-key look at one key gives up on a changing value, as the Get of the same key
-// does in the test below.
-type headGivingUp struct {
-	*memStore
-
-	key string
 }
 
 func (h *headGivingUp) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
@@ -203,6 +204,7 @@ func TestSource_Stats_RereadsExhaustedOnceForTheLookAndTheRead(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	_, _ = pass(t, src)
 
 	assert.Equal(t, uint64(1), src.Stats().RereadsExhausted)

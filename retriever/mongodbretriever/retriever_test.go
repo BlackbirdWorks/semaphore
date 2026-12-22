@@ -4,7 +4,7 @@ package mongodbretriever_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -77,7 +77,7 @@ func Test_MongoDBRetriever_Retrieve(t *testing.T) {
 
 				var documents []bson.M
 
-				connectErr = jsonv2.Unmarshal([]byte(tt.data), &documents, jsonkit.Lenient())
+				connectErr = json.Unmarshal([]byte(tt.data), &documents, jsonkit.Lenient())
 				require.NoError(t, connectErr)
 
 				for _, doc := range documents {
@@ -156,14 +156,14 @@ func Test_MongoDBRetriever_OutputFormat(t *testing.T) {
 func removeIDFromJSON(jsonStr string) (string, error) {
 	var data any
 
-	err := jsonv2.Unmarshal([]byte(jsonStr), &data, jsonkit.Lenient())
+	err := json.Unmarshal([]byte(jsonStr), &data, jsonkit.Lenient())
 	if err != nil {
 		return "", fmt.Errorf("unmarshal: %w", err)
 	}
 
 	removeIDFields(data)
 
-	modifiedJSON, err := jsonv2.Marshal(data, jsonkit.Wire())
+	modifiedJSON, err := json.Marshal(data, jsonkit.Wire())
 	if err != nil {
 		return "", fmt.Errorf("marshal: %w", err)
 	}

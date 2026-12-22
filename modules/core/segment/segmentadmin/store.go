@@ -10,6 +10,60 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 )
 
+const (
+	// ScanCount is the page size that the fake store and the pre-size of the key counter assume.
+	ScanCount = 1000
+	// WriterScanCount is the COUNT hint of the SSCAN and SCAN calls with which the writer reads a whole segment: ten
+	// times [ScanCount], so a segment of a million members takes about a hundred round trips and not a thousand. It is
+	// the writer's own number: the relay's snapshot read keeps its own.
+	WriterScanCount = 10_000
+	// MaxScanConcurrency is the most nodes of a cluster that one scan of member keys reads at once, the bound that
+	// the relay's lookups use for the fan-out of a cluster call.
+	MaxScanConcurrency = 16
+	// TTLMissing is the reply of PTTL for a missing key.
+	TTLMissing = -2
+	// TTLNone is the reply of PTTL for a key without expiry.
+	TTLNone = -1
+	// stageLockLost and stageTempGone are the codes of the stage script.
+	stageLockLost = -1
+	stageTempGone = -2
+)
+
+const (
+	// Committed means that the new set is live.
+	Committed CommitResult = iota
+	// LockLost means that the lock did not hold the token of the run: nothing changed.
+	LockLost
+	// TempGone means that the temporary key does not exist: nothing changed.
+	TempGone
+	// CountMismatch means that the temporary key holds fewer members than were written: nothing changed.
+	CountMismatch
+	// AlreadyCommitted means that this run's swap was applied before (the reply of the first call was lost): the new
+	// set is live.
+	AlreadyCommitted
+)
+
+const (
+	// Staged means that the batch was written.
+	Staged StageResult = iota
+	// StageLockLost means that the lock did not hold the token: nothing was written.
+	StageLockLost
+	// StageTempGone means that a batch after the first found no temporary key (it expired or was removed): nothing
+	// was written, because recreating it would hide the members that are lost.
+	StageTempGone
+)
+
+// codeReadOnly is the code word of the reply of a server that refuses a write because it is a replica.
+const codeReadOnly = "READONLY"
+
+// codeNoPerm is the code word of the reply of a server whose ACL refuses the command or the key to the user. A command
+// that a script calls is refused with a reply of ERR instead (ACL failure in script: User x has no permissions to run
+// the 'cmd' command), so that text counts too.
+const (
+	codeNoPerm = "NOPERM"
+	noPermText = "has no permissions to run"
+)
+
 var (
 	// ErrEmptyInput is returned by an import that read no valid id, unless AllowEmpty is set: swapping it in would
 	// wipe the segment.
@@ -64,37 +118,6 @@ var (
 	// ErrStore is the root of the errors of a store command. The command is named, never its arguments.
 	ErrStore = errors.New("segment store")
 )
-
-const (
-	// ScanCount is the page size that the fake store and the pre-size of the key counter assume.
-	ScanCount = 1000
-	// WriterScanCount is the COUNT hint of the SSCAN and SCAN calls with which the writer reads a whole segment: ten
-	// times [ScanCount], so a segment of a million members takes about a hundred round trips and not a thousand. It is
-	// the writer's own number: the relay's snapshot read keeps its own.
-	WriterScanCount = 10_000
-	// MaxScanConcurrency is the most nodes of a cluster that one scan of member keys reads at once, the bound that
-	// the relay's lookups use for the fan-out of a cluster call.
-	MaxScanConcurrency = 16
-	// TTLMissing is the reply of PTTL for a missing key.
-	TTLMissing = -2
-	// TTLNone is the reply of PTTL for a key without expiry.
-	TTLNone = -1
-	// stageLockLost and stageTempGone are the codes of the stage script.
-	stageLockLost = -1
-	stageTempGone = -2
-)
-
-// PTTLOf reads the reply of PTTL in milliseconds: whether the key exists, and its ttl (zero for none).
-func PTTLOf(millis int64) (bool, time.Duration) {
-	switch millis {
-	case TTLMissing:
-		return false, 0
-	case TTLNone:
-		return true, 0
-	}
-
-	return true, max(time.Duration(millis)*time.Millisecond, time.Millisecond)
-}
 
 // Mutator is the commands that change a segment. Every method takes the keys it touches as they are; a method that
 // takes several keys of a cluster sends one command for each.
@@ -192,32 +215,8 @@ type Inspector interface {
 // CommitResult is what the conditional swap did.
 type CommitResult int
 
-const (
-	// Committed means that the new set is live.
-	Committed CommitResult = iota
-	// LockLost means that the lock did not hold the token of the run: nothing changed.
-	LockLost
-	// TempGone means that the temporary key does not exist: nothing changed.
-	TempGone
-	// CountMismatch means that the temporary key holds fewer members than were written: nothing changed.
-	CountMismatch
-	// AlreadyCommitted means that this run's swap was applied before (the reply of the first call was lost): the new
-	// set is live.
-	AlreadyCommitted
-)
-
 // StageResult is what a batch of the temporary key did.
 type StageResult int
-
-const (
-	// Staged means that the batch was written.
-	Staged StageResult = iota
-	// StageLockLost means that the lock did not hold the token: nothing was written.
-	StageLockLost
-	// StageTempGone means that a batch after the first found no temporary key (it expired or was removed): nothing
-	// was written, because recreating it would hide the members that are lost.
-	StageTempGone
-)
 
 // Commit is the conditional swap of an import. Every key must be in one cluster slot.
 type Commit struct {
@@ -252,16 +251,6 @@ type Apply struct {
 	TTL time.Duration
 	// Remove removes the members instead of adding them.
 	Remove bool
-}
-
-// Steps are the batches that a store sends, one step each: without a batch one empty step, so that the step that proves
-// and renews the lock runs also when there is nothing to write.
-func (a *Apply) Steps() [][]string {
-	if len(a.Batches) == 0 {
-		return [][]string{nil}
-	}
-
-	return a.Batches
 }
 
 // Locker is the commands of the lock and of the conditional swap of an import.
@@ -303,6 +292,28 @@ type Store interface {
 	Ping(ctx context.Context) error
 	// Close releases the client.
 	Close()
+}
+
+// PTTLOf reads the reply of PTTL in milliseconds: whether the key exists, and its ttl (zero for none).
+func PTTLOf(millis int64) (bool, time.Duration) {
+	switch millis {
+	case TTLMissing:
+		return false, 0
+	case TTLNone:
+		return true, 0
+	}
+
+	return true, max(time.Duration(millis)*time.Millisecond, time.Millisecond)
+}
+
+// Steps are the batches that a store sends, one step each: without a batch one empty step, so that the step that proves
+// and renews the lock runs also when there is nothing to write.
+func (a *Apply) Steps() [][]string {
+	if len(a.Batches) == 0 {
+		return [][]string{nil}
+	}
+
+	return a.Batches
 }
 
 // Script gives the lock key and the token that a guarded script takes as its first key and first argument. A guard that
@@ -356,28 +367,20 @@ func ScriptVerb(remove bool) string {
 	return "add"
 }
 
-// codeReadOnly is the code word of the reply of a server that refuses a write because it is a replica.
-const codeReadOnly = "READONLY"
-
-// codeNoPerm is the code word of the reply of a server whose ACL refuses the command or the key to the user. A command
-// that a script calls is refused with a reply of ERR instead (ACL failure in script: User x has no permissions to run
-// the 'cmd' command), so that text counts too.
-const (
-	codeNoPerm = "NOPERM"
-	noPermText = "has no permissions to run"
-)
-
-// StoreErr marks an error of a store command: the command and the cause, never a key or an id. A reply of WRONGTYPE
-// also matches [ErrWrongType], and a reply of READONLY (found by the code word that the usage exporters use too) also
-// matches [ErrReadOnly], and one of NOPERM matches [ErrNoPermission]. Every adapter of the writer uses it, so that
-// the classes are the same for all of them.
-func StoreErr(command string, err error) error {
+// StoreErr marks an error of a store command: the command and the cause, never a key or an id. reply is the text of
+// the error reply of the store inside err, as the adapter of the client reads it from the typed reply error of its
+// library, or "" when err is no reply (a dial or a deadline failure): then the error has no class, whatever its text,
+// and it is only an [ErrStore]; an adapter that passes "" for a reply loses the class, so it must read the reply. A
+// reply of WRONGTYPE also matches [ErrWrongType], and a reply of READONLY (found by the code word that the usage
+// exporters use too) also matches [ErrReadOnly], and one of NOPERM matches [ErrNoPermission]. Every adapter of the
+// writer uses it, so that the classes are the same for all of them.
+func StoreErr(command string, err error, reply string) error {
 	switch {
-	case strings.Contains(err.Error(), "WRONGTYPE"):
+	case strings.Contains(reply, "WRONGTYPE"):
 		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrWrongType, err)
-	case replycode.Of(err.Error()) == codeReadOnly:
+	case replycode.Of(reply) == codeReadOnly:
 		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrReadOnly, err)
-	case replycode.Of(err.Error()) == codeNoPerm || strings.Contains(err.Error(), noPermText):
+	case replycode.Of(reply) == codeNoPerm || strings.Contains(reply, noPermText):
 		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrNoPermission, err)
 	}
 

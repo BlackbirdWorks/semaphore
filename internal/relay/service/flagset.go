@@ -13,6 +13,27 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
+// The results of the poll that a refresh reports.
+const (
+	// PollUpdated: the poll found changes.
+	PollUpdated = "updated"
+	// PollNotModified: the poll found nothing new.
+	PollNotModified = "not_modified"
+	// PollError: the poll failed; the previous generation stays.
+	PollError = "error"
+)
+
+// ErrFlagSetNotFound is what an error of [FlagSetResolver.FlagSet] wraps (errors.Is) when no flag set is linked to the
+// key: it is unknown, or a reload removed it.
+var ErrFlagSetNotFound = errors.New("flagset not found for API key")
+
+// ErrAdminKey is what an error of [FlagSetResolver.FlagSet] wraps (errors.Is) when the key is an admin key: it
+// authenticates, and it is linked to no flag set.
+var ErrAdminKey = errors.New("the key is an admin key")
+
+// ErrNotPolling is the error of [Refresher.Refresh] when the relay does not poll (not started, or stopped).
+var ErrNotPolling = errors.New("the relay is not polling its flag sources")
+
 // FlagSet is what the HTTP handlers use of one flag set: the evaluation, the flag configuration, the collection of
 // events and the refresh. The config v2 core satisfies it (corehttp.Adapter). The evaluations take the context of the
 // request: the lookups of the dynamic segments end with it.
@@ -53,8 +74,8 @@ type FlagSetCollector interface {
 	CollectTrackingEventData(event *exporter.TrackingEvent)
 }
 
-// PublicScope is a [FlagSet] that is the public flag set: a caller without an API key is a caller of the public flags
-// only, so the events it sends are accepted for these flags and no other.
+// PublicScope is a [FlagSet] that knows its flags: the events of a caller are accepted for the flags of its flag set
+// and no other (a caller without an API key is a caller of the public flags only).
 type PublicScope interface {
 	// IsPublic reports that the flag set is the public one.
 	IsPublic() bool
@@ -64,19 +85,7 @@ type PublicScope interface {
 	DropNotPublic(count int)
 }
 
-// ErrAdminKey is what an error of [FlagSetResolver.FlagSet] wraps (errors.Is) when the key is an admin key: it
-// authenticates, and it is linked to no flag set.
-var ErrAdminKey = errors.New("the key is an admin key")
-
 type adminKeyError struct{ msg string }
-
-func (e *adminKeyError) Error() string { return e.msg }
-
-func (*adminKeyError) Unwrap() error { return ErrAdminKey }
-
-// NewAdminKeyError returns the error of a resolver for an admin key, with the message of the answer: it wraps
-// [ErrAdminKey].
-func NewAdminKeyError(msg string) error { return &adminKeyError{msg: msg} }
 
 // FlagSetResolver finds the flag set of an API key. It is the seam of the HTTP layer: the config v2 core implements
 // it, the tests of the handlers implement it on engine clients.
@@ -100,6 +109,12 @@ type SegmentUser interface {
 	// none, and whether one of them is dynamic (its members live in a store, so the flag needs the server to be
 	// evaluated).
 	FlagSegments(flagKey string) (names []string, requiresServerEvaluation bool)
+	// FlagSegmentKind is the kind of the segments that the rules of the flag use (the one that needs the most from the
+	// server when it uses several: lookup, then snapshot), which decides the reason that an in-process provider reads.
+	FlagSegmentKind(flagKey string) flagdef.SegmentKind
+	// FlagInProcess is what an in-process provider is served for a flag that uses segments: the flag with the members
+	// of its segments written in its rules (and an empty reason), or the reason that it is refused (and nil).
+	FlagInProcess(flagKey string) (inlined *flagdef.InternalFlag, refusal string)
 }
 
 // ConfigVersioned is a [FlagSet] that knows which configuration it serves: the OFREP bulk evaluation compares it with
@@ -124,12 +139,6 @@ type ConfigVersioned interface {
 // UnorderedConfig is the default of [ConfigVersioned.ConfigSnapshot] for a flag set that does not know the order of its
 // configurations: the streams then announce every change.
 type UnorderedConfig struct{}
-
-// ConfigSnapshot is zero: unknown.
-func (UnorderedConfig) ConfigSnapshot() uint64 { return 0 }
-
-// ConfigStamp is empty: no step is known.
-func (UnorderedConfig) ConfigStamp() string { return "" }
 
 // EventAcceptor is a [FlagSet] that tells whether it accepted an event (feature or tracking): its queue to the
 // exporters is bounded
@@ -262,9 +271,9 @@ type SpanAttributer interface {
 // operations, with no lock and no allocation, and the cost of a whole-set answer does not depend on the number of
 // flags.
 type UsageCounter interface {
-	// CountUsage counts one answer that held the flag, and reports whether the flag set holds it: a flag that is not
-	// one is not usage.
-	CountUsage(flagKey string) bool
+	// CountUsage counts one answer that held the flag; a flag that the flag set does not hold is not usage and
+	// is not counted.
+	CountUsage(flagKey string)
 	// CountUsageList counts one answer that held the listed flags, each once; the names that are not flags of the flag
 	// set are left out. An empty list is every flag of the flag set.
 	CountUsageList(flagKeys []string)
@@ -281,25 +290,23 @@ type RefreshOutcome struct {
 	Applied           bool
 }
 
-// The results of the poll that a refresh reports.
-const (
-	// PollUpdated: the poll found changes.
-	PollUpdated = "updated"
-	// PollNotModified: the poll found nothing new.
-	PollNotModified = "not_modified"
-	// PollError: the poll failed; the previous generation stays.
-	PollError = "error"
-)
-
 // Refresher is a [FlagSetResolver] that polls its flag sources on request, through the poll of the schedule: calls
 // that arrive together share one poll, and ctx bounds the wait for it.
 type Refresher interface {
 	// Refresh polls now and returns what the poll found.
 	Refresh(ctx context.Context) (RefreshOutcome, error)
+	// RefreshFlagSet polls the sources of one flag set now ("" is the one that serves without a key), and no other. A
+	// place is polled at most once per server.configSync.minInterval, however many flag sets share it: a call that finds
+	// the interval of a place running waits for its end.
+	RefreshFlagSet(ctx context.Context, flagSet string) (RefreshOutcome, error)
 }
 
-// ErrNotPolling is the error of [Refresher.Refresh] when the relay does not poll (not started, or stopped).
-var ErrNotPolling = errors.New("the relay is not polling its flag sources")
+// RefreshScoped is a [FlagSet] that names the flag sources a refresh for it looks at: its own, see
+// [Refresher.RefreshFlagSet].
+type RefreshScoped interface {
+	// RefreshName is the name that [Refresher.RefreshFlagSet] takes for the flag set.
+	RefreshName() string
+}
 
 // RefreshUnsupported is a [FlagSetResolver] whose flag sets can not be refreshed on request: the refresh endpoint
 // answers 501 with the reason.
@@ -307,3 +314,17 @@ type RefreshUnsupported interface {
 	// RefreshUnsupported is the reason, sent to the client.
 	RefreshUnsupported() string
 }
+
+func (e *adminKeyError) Error() string { return e.msg }
+
+func (*adminKeyError) Unwrap() error { return ErrAdminKey }
+
+// NewAdminKeyError returns the error of a resolver for an admin key, with the message of the answer: it wraps
+// [ErrAdminKey].
+func NewAdminKeyError(msg string) error { return &adminKeyError{msg: msg} }
+
+// ConfigSnapshot is zero: unknown.
+func (UnorderedConfig) ConfigSnapshot() uint64 { return 0 }
+
+// ConfigStamp is empty: no step is known.
+func (UnorderedConfig) ConfigStamp() string { return "" }

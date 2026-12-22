@@ -64,40 +64,6 @@ const (
 	defaultUsageFileName  = exporter.DefaultUsageFilenameTemplate
 )
 
-// defaultCSVFor is the default CSV template of an exporter of that event type.
-func defaultCSVFor(eventType string) string {
-	switch eventType {
-	case EventTypeTracking:
-		return defaultTrackingCSV
-	case EventTypeUsage:
-		return defaultUsageCSV
-	}
-
-	return defaultCSV
-}
-
-// defaultFileNameFor is the default file name template of an exporter of that event type: usage files have their own
-// prefix, so they never share a name pattern with feature files.
-func defaultFileNameFor(eventType string) string {
-	if eventType == EventTypeUsage {
-		return defaultUsageFileName
-	}
-
-	return defaultFileName
-}
-
-// defaultLogFormatFor is the default log template of an exporter of that event type.
-func defaultLogFormatFor(eventType string) string {
-	switch eventType {
-	case EventTypeTracking:
-		return defaultTrackingLogFormat
-	case EventTypeUsage:
-		return defaultUsageLogFormat
-	}
-
-	return defaultLogFormat
-}
-
 // builtExporter is the exporter a builder made: a struct, so that the builders return a concrete type.
 type builtExporter struct {
 	exporter.Exporter
@@ -155,6 +121,62 @@ type ExporterDef struct {
 	// Pipeline is the behaviour of the queue of the exporter. The zero value keeps the behaviour of a definition
 	// that has none.
 	Pipeline Pipeline
+}
+
+// ExporterDefParams is what [NewExporterDef] builds a definition from.
+type ExporterDefParams struct {
+	// Exporter is the engine exporter to wrap.
+	Exporter exporter.Exporter
+	// Closer is what the definition closes once its manager stopped (nil when the exporter holds no client).
+	Closer io.Closer
+	// Name, Kind and Identity name the exporter in the configuration, the kind of its backend, and the identity that a
+	// reload compares.
+	Name, Kind, Identity string
+	// Secrets are the values that are hidden from the errors of the exporter.
+	Secrets []string
+	// Config is the configuration of the manager of the exporter; its Exporter is replaced by the wrapper.
+	Config exporter.Config
+}
+
+// fileSettings are the settings the file based exporters share, with their defaults.
+type fileSettings struct {
+	format, filename, csvTemplate, codec string
+}
+
+type field struct{ name, value string }
+
+// defaultCSVFor is the default CSV template of an exporter of that event type.
+func defaultCSVFor(eventType string) string {
+	switch eventType {
+	case EventTypeTracking:
+		return defaultTrackingCSV
+	case EventTypeUsage:
+		return defaultUsageCSV
+	}
+
+	return defaultCSV
+}
+
+// defaultFileNameFor is the default file name template of an exporter of that event type: usage files have their own
+// prefix, so they never share a name pattern with feature files.
+func defaultFileNameFor(eventType string) string {
+	if eventType == EventTypeUsage {
+		return defaultUsageFileName
+	}
+
+	return defaultFileName
+}
+
+// defaultLogFormatFor is the default log template of an exporter of that event type.
+func defaultLogFormatFor(eventType string) string {
+	switch eventType {
+	case EventTypeTracking:
+		return defaultTrackingLogFormat
+	case EventTypeUsage:
+		return defaultUsageLogFormat
+	}
+
+	return defaultLogFormat
 }
 
 // Exporters builds the exporters of the specs, sorted by name. It returns every failing entry, each as an
@@ -296,21 +318,6 @@ func (b Builder) exporter(
 	return def, nil
 }
 
-// ExporterDefParams is what [NewExporterDef] builds a definition from.
-type ExporterDefParams struct {
-	// Exporter is the engine exporter to wrap.
-	Exporter exporter.Exporter
-	// Closer is what the definition closes once its manager stopped (nil when the exporter holds no client).
-	Closer io.Closer
-	// Name, Kind and Identity name the exporter in the configuration, the kind of its backend, and the identity that a
-	// reload compares.
-	Name, Kind, Identity string
-	// Secrets are the values that are hidden from the errors of the exporter.
-	Secrets []string
-	// Config is the configuration of the manager of the exporter; its Exporter is replaced by the wrapper.
-	Config exporter.Config
-}
-
 // NewExporterDef wraps an engine exporter in a definition the dispatcher can run: the exporter of cfg is
 // replaced by a wrapper that counts what it exports and hides the secrets from its errors: the error message of
 // a failed export shows [bootstrap.RedactedValue] in place of each secret, in the forms it can take (raw, escaped
@@ -345,6 +352,7 @@ func (d *ExporterDef) GoString() string { return d.String() }
 
 // Format implements [fmt.Formatter] so that no verb prints the exporter or its configuration.
 func (d *ExporterDef) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte(d.String()))
 }
 
@@ -356,6 +364,7 @@ func (d *ExporterDef) LogValue() slog.Value {
 // wrapper returns the counting wrapper that NewExporterDef put in the configuration. It is not a field: a field of the
 // definition that holds the wrapper would print the secrets it scrubs when the definition is printed by value.
 func (d *ExporterDef) wrapper() *countingExporter {
+	//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 	wrapper, _ := d.Config.Exporter.(*countingExporter)
 
 	return wrapper
@@ -377,11 +386,6 @@ func maxEventInMemory(exp *bootstrap.Exporter) int64 {
 	return bootstrap.DefaultMaxEvents
 }
 
-// fileSettings are the settings the file based exporters share, with their defaults.
-type fileSettings struct {
-	format, filename, csvTemplate, codec string
-}
-
 func newFileSettings(exp *bootstrap.Exporter) fileSettings {
 	return fileSettings{
 		format:      cmp.Or(exp.Format, defaultFormat),
@@ -390,8 +394,6 @@ func newFileSettings(exp *bootstrap.Exporter) fileSettings {
 		codec:       cmp.Or(exp.ParquetCompressionCodec, defaultParquetCodec),
 	}
 }
-
-type field struct{ name, value string }
 
 // firstMissing returns the error of the first required field that is empty.
 func firstMissing(fields []field) error {
@@ -456,9 +458,13 @@ func (b Builder) webhookExporter(id *identity, exp *bootstrap.Exporter) (builtEx
 		return builtExporter{}, err
 	}
 
-	headers, err := b.headers(id, exp.Headers)
-	if err != nil {
-		return builtExporter{}, err
+	var headers map[string][]string
+
+	if len(exp.Headers) > 0 {
+		headers, err = b.headers(id, exp.Headers)
+		if err != nil {
+			return builtExporter{}, err
+		}
 	}
 
 	hook := &webhookexporter.Exporter{

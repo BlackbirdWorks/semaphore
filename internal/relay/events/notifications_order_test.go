@@ -20,6 +20,14 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
+const (
+	kindOther    = "other"
+	stepRemove   = "remove"
+	stepAdd      = "add"
+	stepAddOther = "addOther"
+	orderSends   = 150
+)
+
 // rxLog is what the receivers of the instances of one notifier name saw, in the order of the calls.
 type rxLog struct {
 	// entered gets a token when any instance other than the held one starts a call.
@@ -28,6 +36,46 @@ type rxLog struct {
 	mu      sync.Mutex
 	active  atomic.Int64
 	overlap atomic.Bool
+}
+
+// rxNotifier is one instance of a notifier name. A held instance waits on its gate inside the call.
+type rxNotifier struct {
+	log  *rxLog
+	hold func() <-chan struct{}
+	// entered, when set, gets a token at the first call.
+	entered chan struct{}
+	// other marks an instance whose first call must not happen while an older instance is held.
+	other bool
+}
+
+// orderRun is one run of TestNotifications_OrderPerNameAcrossApplies: a held instance of the name "n" and the
+// changes handed in so far.
+type orderRun struct {
+	log     *rxLog
+	notes   *events.Notifications
+	changes chan<- flagruntime.Change
+	gate    chan struct{}
+	applied chan error
+	wantA   []int
+	seq     int
+}
+
+// toggleGate is the gate of the held instances: it is open at the start and flips on each toggle.
+type toggleGate struct {
+	gate chan struct{}
+	mu   sync.Mutex
+	held bool
+}
+
+// randomSim hands in the random steps of one seed.
+type randomSim struct {
+	notes   *events.Notifications
+	changes chan<- flagruntime.Change
+	log     *rxLog
+	gate    *toggleGate
+	seqs    map[string]int
+	applies sync.WaitGroup
+	live    bool
 }
 
 func (l *rxLog) add(entry string) {
@@ -56,16 +104,6 @@ func (l *rxLog) perSet(tb testing.TB) map[string][]int {
 	}
 
 	return out
-}
-
-// rxNotifier is one instance of a notifier name. A held instance waits on its gate inside the call.
-type rxNotifier struct {
-	log  *rxLog
-	hold func() <-chan struct{}
-	// entered, when set, gets a token at the first call.
-	entered chan struct{}
-	// other marks an instance whose first call must not happen while an older instance is held.
-	other bool
 }
 
 func (r *rxNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
@@ -175,26 +213,6 @@ func TestNotifications_OrderPerNameAcrossApplies(t *testing.T) {
 			assert.False(t, run.log.overlap.Load(), "two calls of one name ran at once")
 		})
 	}
-}
-
-const (
-	kindOther    = "other"
-	stepRemove   = "remove"
-	stepAdd      = "add"
-	stepAddOther = "addOther"
-	orderSends   = 150
-)
-
-// orderRun is one run of TestNotifications_OrderPerNameAcrossApplies: a held instance of the name "n" and the
-// changes handed in so far.
-type orderRun struct {
-	log     *rxLog
-	notes   *events.Notifications
-	changes chan<- flagruntime.Change
-	gate    chan struct{}
-	applied chan error
-	wantA   []int
-	seq     int
 }
 
 // startOrderRun applies a held instance and gives it the first changes of two flag sets.
@@ -323,13 +341,6 @@ func TestNotifications_OrderUnderRandomApplies(t *testing.T) {
 	}
 }
 
-// toggleGate is the gate of the held instances: it is open at the start and flips on each toggle.
-type toggleGate struct {
-	gate chan struct{}
-	mu   sync.Mutex
-	held bool
-}
-
 func newToggleGate() *toggleGate {
 	gate := make(chan struct{})
 	close(gate)
@@ -366,17 +377,6 @@ func (g *toggleGate) openIfHeld() {
 	}
 }
 
-// randomSim hands in the random steps of one seed.
-type randomSim struct {
-	notes   *events.Notifications
-	changes chan<- flagruntime.Change
-	log     *rxLog
-	gate    *toggleGate
-	seqs    map[string]int
-	applies sync.WaitGroup
-	live    bool
-}
-
 // step does one random action: a change, an add or replace, a remove, or a flip of the gate.
 func (s *randomSim) step(rng *rand.Rand, step int) {
 	switch pick := rng.IntN(8); {
@@ -392,10 +392,12 @@ func (s *randomSim) step(rng *rand.Rand, step int) {
 		}
 		s.live = true
 
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		s.applies.Go(func() { _, _ = s.notes.Apply(context.Background(), defs) })
 	case pick == 6 && s.live:
 		s.live = false
 
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		s.applies.Go(func() { _, _ = s.notes.Apply(context.Background(), nil) })
 	default:
 		s.gate.toggle()

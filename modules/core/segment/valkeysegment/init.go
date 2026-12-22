@@ -10,7 +10,18 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 	"github.com/blackbirdworks/semaphore/pkgs/replycode"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
+
+// probe is one command of Init, the name that an error gives for it, and how the lookups use it.
+type probe struct {
+	name string
+	cmd  valkey.Completed
+	// lone is true for a command that a call sends outside a transaction on a cluster, see [Provider.do].
+	lone bool
+	// snapshot is true for a snapshot read: it never runs in a transaction.
+	snapshot bool
+}
 
 // Init checks that the store answers (a PING under the timeout of the provider; a user that has no PING permission
 // is not refused for it: the probes that follow tell that the store answers) and that it has the commands that
@@ -68,7 +79,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		return p.initFailed(ctx, nil, ClassProtocol, "", nil)
 	}
 
-	pingErr := p.checkPong(ctx, &res, pings[0])
+	pingErr := p.checkPong(ctx, callCtx, &res, pings[0])
 	if pingErr != nil {
 		return pingErr
 	}
@@ -82,7 +93,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		for i := range results {
 			replyErr := probeReply(results[i], probes[i].name)
 			if replyErr != nil {
-				return p.initFailed(ctx, &res, res.classify(replyErr), probes[i].name, replyErr)
+				return p.initFailed(ctx, &res, res.classify(ctx, callCtx, replyErr), probes[i].name, replyErr)
 			}
 		}
 
@@ -97,14 +108,14 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 // checkPong checks the reply to PING. A user that has no PING permission (the documented read-only line has none) is
 // not refused for it: the probes that follow tell that the store answers.
-func (p *Provider) checkPong(ctx context.Context, res *result, ping valkey.ValkeyResult) error {
+func (p *Provider) checkPong(ctx, callCtx context.Context, res *result, ping valkey.ValkeyResult) error {
 	pong, err := ping.ToString()
 
 	switch {
 	case isDenied(err):
 		return nil
 	case err != nil:
-		return p.initFailed(ctx, res, res.classify(err), "PING", err)
+		return p.initFailed(ctx, res, res.classify(ctx, callCtx, err), "PING", err)
 	case pong != "PONG":
 		return p.initFailed(ctx, nil, ClassProtocol, "", nil)
 	}
@@ -130,7 +141,7 @@ func (p *Provider) finishInit(ctx, callCtx context.Context, res *result) error {
 func probeReply(res valkey.ValkeyResult, name string) error {
 	if name == redisproto.CommandSScan || name == redisproto.CommandGet {
 		err := res.Error()
-		if err != nil && !valkey.IsValkeyNil(err) {
+		if err != nil && !valkeyerr.IsNil(err) {
 			return fmt.Errorf("probe reply: %w", err)
 		}
 
@@ -146,16 +157,6 @@ func probeReply(res valkey.ValkeyResult, name string) error {
 	_, err := flag(res)
 
 	return err
-}
-
-// probe is one command of Init, the name that an error gives for it, and how the lookups use it.
-type probe struct {
-	name string
-	cmd  valkey.Completed
-	// lone is true for a command that a call sends outside a transaction on a cluster, see [Provider.do].
-	lone bool
-	// snapshot is true for a snapshot read: it never runs in a transaction.
-	snapshot bool
 }
 
 // probeTransaction sends the commands of the lookups of the probes (not the snapshot reads) in the transaction of a
@@ -197,7 +198,7 @@ func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) e
 			denied = true
 		default:
 			// LOADING, TRYAGAIN, a timeout: nothing says the user lacks a permission, so the mode stays
-			return p.initFailed(ctx, res, res.classify(replies[i].err), "", nil)
+			return p.initFailed(ctx, res, res.classify(ctx, callCtx, replies[i].err), "", nil)
 		}
 	}
 
@@ -257,6 +258,11 @@ func (p *Provider) initFailed(ctx context.Context, res *result, class Class, com
 	p.record(class)
 
 	if class == ClassServer && command != "" {
+		if cause != nil && isWrongType(cause) {
+			// the key of a segment holds a value of another type: not a command that is missing
+			return fmt.Errorf("%w: the key holds a value of another type: %w", ErrInit, replyCodeOf(cause))
+		}
+
 		if cause != nil {
 			return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, command,
 				replyCodeOf(cause))
@@ -266,7 +272,7 @@ func (p *Provider) initFailed(ctx context.Context, res *result, class Class, com
 	}
 
 	if class == ClassCanceled {
-		if res != nil && res.callerDeadline(class) {
+		if res != nil && res.callerDeadline(ctx, class) {
 			return fmt.Errorf("%w: %w", ErrInit, ErrCallerDeadline)
 		}
 
@@ -363,7 +369,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 	if len(results) != len(cmds) {
 		res.fail(len(cmds), ClassProtocol)
 	} else {
-		res.readExists(out, slots, results)
+		res.readExists(ctx, callCtx, out, slots, results)
 	}
 
 	if res.failed > 0 {
@@ -371,7 +377,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 
 		return &LookupError{
 			Class:          res.class,
-			CallerDeadline: res.callerDeadline(res.class),
+			CallerDeadline: res.callerDeadline(ctx, res.class),
 			Failed:         res.failed,
 			Total:          len(names),
 		}
@@ -383,7 +389,12 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 }
 
 // readExists fills out from the EXISTS results. A malformed reply anywhere discards every answer of the call.
-func (r *result) readExists(out []segment.State, slots []int, results []valkey.ValkeyResult) {
+func (r *result) readExists(
+	ctx, callCtx context.Context,
+	out []segment.State,
+	slots []int,
+	results []valkey.ValkeyResult,
+) {
 	for i := range results {
 		if isMalformed(results[i].Error()) {
 			r.fail(len(results), ClassProtocol)
@@ -406,7 +417,7 @@ func (r *result) readExists(out []segment.State, slots []int, results []valkey.V
 	for i := range results {
 		found, err := flag(results[i])
 		if err != nil {
-			r.fail(1, r.classify(err))
+			r.fail(1, r.classify(ctx, callCtx, err))
 
 			continue
 		}
@@ -437,7 +448,7 @@ func (p *Provider) probePlan() ([]string, []string, []redisproto.SnapshotProbe) 
 // replyCodeOf is the [ReplyError] of an error reply of the store, found through any wrap of the step that failed: the
 // code word is the first word of the reply itself, not of the text of the wrapping error.
 func replyCodeOf(err error) ReplyError {
-	reply, ok := errorReplyOf(err)
+	reply, ok := valkeyerr.Reply(err)
 	if !ok {
 		return ReplyError(replycode.Fallback)
 	}

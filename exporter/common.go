@@ -33,6 +33,16 @@ const DefaultUsageLogFormat = "[{{ .FormattedDate}}] flagSet=\"{{ .FlagSet}}\", 
 // DefaultTrackingLogFormat is the log template for a tracking event.
 const DefaultTrackingLogFormat = "[{{ .FormattedDate}}] user=\"{{ .UserKey}}\", event=\"{{ .Key}}\""
 
+// DefaultFilenameTemplate is the template of the file name of an exported file.
+const DefaultFilenameTemplate = "flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
+
+// DefaultUsageFilenameTemplate is the template of the file name of an exported file of usage records. It has its own
+// prefix, so that the usage files and the feature files of one bucket or directory are told apart by name.
+const DefaultUsageFilenameTemplate = "flag-usage-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
+
+// timestampSuffixRange is the range of the random digits that follow the milliseconds in the {{ .Timestamp}} field.
+const timestampSuffixRange = 1_000_000_000_000
+
 // DefaultCsvTemplateFor returns the default CSV template for the kind of event: usage records and tracking events have
 // their own (the fields that the evaluation template names do not exist on them), every other event the one of the
 // evaluation events.
@@ -46,13 +56,6 @@ func DefaultCsvTemplateFor(event ExportableEvent) string {
 
 	return DefaultCsvTemplate
 }
-
-// DefaultFilenameTemplate is the template of the file name of an exported file.
-const DefaultFilenameTemplate = "flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
-
-// DefaultUsageFilenameTemplate is the template of the file name of an exported file of usage records. It has its own
-// prefix, so that the usage files and the feature files of one bucket or directory are told apart by name.
-const DefaultUsageFilenameTemplate = "flag-usage-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
 
 // DefaultFilenameTemplateFor returns the default file name template for the kind of event: usage records have their
 // own, every other event the one of the evaluation events.
@@ -73,6 +76,7 @@ func ParseTemplate(name, templateToParse, defaultTemplate string) *template.Temp
 
 	t, err := template.New(name).Parse(templateToParse)
 	if err != nil {
+		//nolint:errcheck // parses a constant template literal
 		t, _ = template.New(name).Parse(defaultTemplate)
 	}
 
@@ -80,9 +84,6 @@ func ParseTemplate(name, templateToParse, defaultTemplate string) *template.Temp
 
 	return t
 }
-
-// timestampSuffixRange is the range of the random digits that follow the milliseconds in the {{ .Timestamp}} field.
-const timestampSuffixRange = 1_000_000_000_000
 
 // uniqueTimestamp returns the value of the {{ .Timestamp}} field of a file name: the milliseconds since the epoch
 // followed by 12 random decimal digits. The value is not guaranteed to be unique: two flushes in the same
@@ -105,6 +106,7 @@ func uniqueTimestamp() string {
 // it gives the same name to every call.
 func ComputeFilename(tmpl *template.Template, format, hostname string) (string, error) {
 	if hostname == "" {
+		//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 		hostname, _ = os.Hostname()
 	}
 

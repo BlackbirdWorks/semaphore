@@ -9,7 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
 
@@ -60,42 +59,14 @@ func TestCollectionsOf(t *testing.T) {
 }
 
 // The order of the fields of the _id is part of the key: MongoDB compares embedded documents field by field, in order,
-// and JSON equality would not see it. The names are pinned in order and the text of the document exactly.
-func TestKeys(t *testing.T) {
+// and the writer builds the document from these names, the reader checks it against them.
+func TestKeyFields(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name      string
-		wantText  string
-		key       bson.D
-		wantNames []string
-	}{
-		{
-			name: "a bucket", key: mongoschema.BucketKey("s", "h", 7, "f"),
-			wantNames: []string{"s", "r", "b", "f"}, wantText: `{"s":"s","r":"h","b":7,"f":"f"}`,
-		},
-		{
-			name: "a last use", key: mongoschema.LastKey("s", "f"),
-			wantNames: []string{"s", "f"}, wantText: `{"s":"s","f":"f"}`,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			names := make([]string, 0, len(tt.key))
-			for _, field := range tt.key {
-				names = append(names, field.Key)
-			}
-
-			assert.Equal(t, tt.wantNames, names)
-
-			raw, err := bson.MarshalExtJSON(tt.key, false, false)
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantText, string(raw))
-		})
-	}
+	assert.Equal(t, []string{"s", "r", "b", "f"}, mongoschema.BucketKeyFields())
+	assert.Equal(t, []string{"s", "f"}, mongoschema.LastKeyFields())
+	assert.Equal(t, "_id.s", mongoschema.PathSet)
+	assert.Equal(t, "_id.f", mongoschema.PathFlag)
 }
 
 func TestHoldable(t *testing.T) {

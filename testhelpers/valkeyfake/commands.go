@@ -9,6 +9,21 @@ import (
 	"strings"
 )
 
+// wordsWithKey is the words of a command that takes a key and nothing else: the command and the key.
+const wordsWithKey = 2
+
+// zeroReply is the integer 0.
+const zeroReply = ":0\r\n"
+
+// oneReply is the integer 1.
+const oneReply = ":1\r\n"
+
+// scoreRange is the bounds of a ZRANGEBYSCORE.
+type scoreRange struct {
+	low, high         int64
+	lowOpen, highOpen bool
+}
+
 func (s *Store) run(name string, args []string) (string, bool) {
 	switch name {
 	case "HELLO":
@@ -82,6 +97,7 @@ func (s *Store) applySafely(name string, args []string) string {
 	}
 
 	func() {
+		//nolint:errcheck // discards recovered panic value in defer
 		defer func() { _ = recover() }()
 
 		reply = s.apply(name, args)
@@ -103,9 +119,6 @@ func minArgs(name string) int {
 		return 1
 	}
 }
-
-// wordsWithKey is the words of a command that takes a key and nothing else: the command and the key.
-const wordsWithKey = 2
 
 func (s *Store) roleReply() string {
 	s.mu.Lock()
@@ -206,17 +219,12 @@ func (s *Store) hincrby(args []string) string {
 		held.hash = map[string]int64{}
 	}
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	n, _ := strconv.ParseInt(args[3], 10, 64)
 	held.hash[args[2]] += n
 
 	return ":" + strconv.FormatInt(held.hash[args[2]], 10) + "\r\n"
 }
-
-// zeroReply is the integer 0.
-const zeroReply = ":0\r\n"
-
-// oneReply is the integer 1.
-const oneReply = ":1\r\n"
 
 // set is SET key value [EX seconds | EXAT unix-seconds]: the options that the exporter sends.
 func (s *Store) set(args []string) string {
@@ -225,6 +233,7 @@ func (s *Store) set(args []string) string {
 	held.expireAt = 0
 
 	for i := 3; i+1 < len(args); i += 2 {
+		//nolint:errcheck // in-memory valkey fake validates args upstream
 		amount, _ := strconv.ParseInt(args[i+1], 10, 64)
 
 		switch strings.ToUpper(args[i]) {
@@ -278,6 +287,7 @@ func (s *Store) expireat(args []string) string {
 		return zeroReply
 	}
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	held.expireAt, _ = strconv.ParseInt(args[2], 10, 64)
 	if held.expireAt <= s.now().Unix() {
 		delete(s.data, args[1]) // a time in the past deletes the key, as on a real server
@@ -310,6 +320,7 @@ func (s *Store) zadd(args []string) string {
 	added := 0
 
 	for i := 3; i+1 < len(args); i += 2 {
+		//nolint:errcheck // in-memory valkey fake validates args upstream
 		score, _ := strconv.ParseInt(args[i], 10, 64)
 
 		old, exists := held.zset[args[i+1]]
@@ -335,6 +346,7 @@ func (s *Store) zremrange(args []string) string {
 		return "-ERR the fake takes -inf and an exclusive bound only\r\n"
 	}
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	limit, _ := strconv.ParseInt(args[3][1:], 10, 64)
 	removed := 0
 
@@ -382,6 +394,7 @@ func (s *Store) hmget(args []string) string {
 
 // scanReply pages the sorted members: the cursor is the index of the next member.
 func scanReply(args, members []string, value func(string) string) string {
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	cursor, _ := strconv.Atoi(args[2])
 	end := min(cursor+ScanPage, len(members))
 	next := end
@@ -422,6 +435,7 @@ func (s *Store) scan(args []string) string {
 
 	slices.Sort(keys)
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	cursor, _ := strconv.Atoi(args[1])
 	end := min(cursor+ScanPage, len(keys))
 
@@ -508,12 +522,6 @@ func scoreBound(text string) (int64, bool, bool) {
 	return value, strings.HasPrefix(text, "("), err == nil
 }
 
-// scoreRange is the bounds of a ZRANGEBYSCORE.
-type scoreRange struct {
-	low, high         int64
-	lowOpen, highOpen bool
-}
-
 // has reports that the score is inside the bounds.
 func (r scoreRange) has(score int64) bool {
 	return (score > r.low || (score == r.low && !r.lowOpen)) && (score < r.high || (score == r.high && !r.highOpen))
@@ -527,7 +535,9 @@ func limitOf(args []string) (int, int) {
 		return 0, math.MaxInt
 	}
 
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	offset, _ := strconv.Atoi(args[6])
+	//nolint:errcheck // in-memory valkey fake validates args upstream
 	count, _ := strconv.Atoi(args[7])
 
 	return offset, count

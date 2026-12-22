@@ -20,6 +20,8 @@ const (
 	errNotADate   = "not a date"
 )
 
+const flagF = `flag "f"`
+
 // flagWithDate is a flag file with one scheduled step whose date is written as literal, in the given format.
 func flagWithDate(format, literal string) string {
 	switch format {
@@ -164,8 +166,6 @@ func TestConvertToFlagStruct_TOMLInlineDate(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `not a date: "yesterday"`)
 }
-
-const flagF = `flag "f"`
 
 // TestConvertToFlagStruct_TOMLDateFlag is the flag that a TOML date failure names: the one that holds the text, and
 // none when two flags write the same text.

@@ -28,11 +28,30 @@ const (
 	percentageMultiplier = 1000
 )
 
+const typeNumber = "number"
+
+// NamePattern is the rule for the name of a flag set, a connection, an exporter, a notifier, a listener and an
+// object.
+const NamePattern = "^[a-z][a-z0-9-]{0,62}$"
+
 // ValidateOption changes how a Validate function checks.
 type ValidateOption func(*validateConfig)
 
 type validateConfig struct {
 	maxObjects int
+}
+
+// objectNames are the names of the objects of a Document that flag sets can reference, by kind.
+type objectNames struct {
+	flags    map[string]struct{}
+	segments map[string]struct{}
+}
+
+// flagCheck validates one flag; variations are the ones rules are checked against.
+type flagCheck struct {
+	probs      *problems
+	variations map[string]any
+	owner      entry
 }
 
 // WithMaxObjects sets the largest number of objects a Document may list (default DefaultMaxObjects). A value
@@ -214,12 +233,6 @@ func ValidateFlagSets(sets []*FlagSetFile, doc *Document) error {
 	return probs.err()
 }
 
-// objectNames are the names of the objects of a Document that flag sets can reference, by kind.
-type objectNames struct {
-	flags    map[string]struct{}
-	segments map[string]struct{}
-}
-
 func objectNamesOf(doc *Document) objectNames {
 	names := objectNames{flags: map[string]struct{}{}, segments: map[string]struct{}{}}
 
@@ -369,13 +382,6 @@ func ValidateFlags(flags Flags) error {
 	return probs.err()
 }
 
-// flagCheck validates one flag; variations are the ones rules are checked against.
-type flagCheck struct {
-	probs      *problems
-	variations map[string]any
-	owner      entry
-}
-
 func (c *flagCheck) flag(name string, flag *Flag) {
 	c.variations = flag.Variations
 
@@ -425,10 +431,8 @@ func (c *flagCheck) variationTypes(path string, variations map[string]any) {
 	expected := ""
 
 	for _, name := range names {
-		kind := variationType(variations[name])
+		kind := c.variationKind(path, name, variations[name])
 		if kind == "" {
-			c.probs.addf(c.owner, CodeInvalidValue, path+"."+name, "must have a value of a supported type, not null")
-
 			continue
 		}
 
@@ -444,7 +448,45 @@ func (c *flagCheck) variationTypes(path string, variations map[string]any) {
 	}
 }
 
-const typeNumber = "number"
+// supportedValues runs the check of the type of each value, and no other check of the variations.
+func (c *flagCheck) supportedValues(path string, variations map[string]any) {
+	for _, name := range slices.Sorted(maps.Keys(variations)) {
+		c.variationKind(path, name, variations[name])
+	}
+}
+
+// variationKind is the one check of the type of a variation value, for the loader and for the validation of the
+// endpoint and the CLI (see [ValidateVariationValues]): the JSON type of the value, or "" and a problem when the
+// relay cannot serve it.
+func (c *flagCheck) variationKind(path, name string, value any) string {
+	kind := variationType(value)
+	if kind == "" {
+		c.probs.addf(c.owner, CodeInvalidValue, path+"."+name, "must have a value of a supported type, not null")
+	}
+
+	return kind
+}
+
+// ValidateVariationValues reports the variation values (of the flags and of their scheduled steps) that the loader
+// refuses for their type: the same check as [ValidateFlags] makes, and no other. A caller whose own validation
+// accepts a value the loader refuses (an integer above the int64 range) calls it, so that the two cannot drift.
+func ValidateVariationValues(flags Flags) error {
+	var probs problems
+
+	for _, name := range slices.Sorted(maps.Keys(flags)) {
+		check := flagCheck{probs: &probs, owner: entry{kind: EntryFlag, name: name, index: NoIndex}, variations: nil}
+		flag := flags[name]
+
+		check.supportedValues(name+".variations", flag.Variations)
+
+		for i := range flag.ScheduledRollout {
+			path := name + ".scheduledRollout[" + strconv.Itoa(i) + "].variations"
+			check.supportedValues(path, flag.ScheduledRollout[i].Variations)
+		}
+	}
+
+	return probs.err()
+}
 
 // isJSONNumber reports whether text is exactly a JSON number (no sign other than "-", no leading zeros, not a
 // string, list or literal).
@@ -601,19 +643,28 @@ func (c *flagCheck) progressive(path string, rollout *ProgressiveRollout, partia
 		return
 	}
 
-	if rollout.Initial == nil || rollout.End == nil {
+	// A scheduled step may bring one half: it merges field by field into the rollout of the rule it names, as GO
+	// Feature Flag merges a step at evaluation. The merged check, which is this project's own (GO Feature Flag
+	// validates the base flag only), refuses a result that lacks a half.
+	if !partial && (rollout.Initial == nil || rollout.End == nil) {
 		c.probs.addf(c.owner, CodeMissingValue, path, "needs initial and end")
 
 		return
 	}
 
-	c.rolloutStep(path+".initial", rollout.Initial, partial)
-	c.rolloutStep(path+".end", rollout.End, partial)
+	if rollout.Initial != nil {
+		c.rolloutStep(path+".initial", rollout.Initial, partial)
+	}
+
+	if rollout.End != nil {
+		c.rolloutStep(path+".end", rollout.End, partial)
+	}
 
 	// An end date that is not after the initial one is accepted, as GO Feature Flag accepts it: the rule then has no
 	// rollout to follow and an evaluation of it fails. The engine warns about it when it validates the flag.
 	initial, end := rollout.Initial, rollout.End
-	if initial.Percentage != nil && end.Percentage != nil && *end.Percentage < *initial.Percentage {
+	if initial != nil && end != nil && initial.Percentage != nil && end.Percentage != nil &&
+		*end.Percentage < *initial.Percentage {
 		c.probs.addf(c.owner, CodeInvalidValue, path+".end.percentage", "must not be lower than the initial percentage")
 	}
 }
@@ -635,10 +686,6 @@ func (c *flagCheck) rolloutStep(path string, step *ProgressiveRolloutStep, parti
 		c.probs.addf(c.owner, CodeInvalidValue, path+".percentage", "must be a finite number, not negative")
 	}
 }
-
-// NamePattern is the rule for the name of a flag set, a connection, an exporter, a notifier, a listener and an
-// object.
-const NamePattern = "^[a-z][a-z0-9-]{0,62}$"
 
 // ValidName reports whether text matches [NamePattern].
 func ValidName(text string) bool {

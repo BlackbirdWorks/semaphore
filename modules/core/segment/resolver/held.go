@@ -11,6 +11,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
+// readsPerTTL is how many times a held set is read within its TTL at the least.
+const readsPerTTL = 2
+
 // heldSet is the whole set of a lookup segment that the resolver holds in memory: while a segment has one, every
 // lookup of it is answered from the set, with no call to the store, for a member and a non-member alike.
 type heldSet struct {
@@ -27,9 +30,6 @@ type heldSet struct {
 // TTL under 200 ms the set can expire before the next step, and the lookups go to the store one id at a time, which is
 // slower and never wrong.
 func (o *SegmentOptions) holdPeriod() time.Duration { return min(o.TTL/readsPerTTL, o.NegativeTTL) }
-
-// readsPerTTL is how many times a held set is read within its TTL at the least.
-const readsPerTTL = 2
 
 // answer is what the segment knows of a normalised id without the store: the held set while it is younger than the TTL,
 // else the cache.

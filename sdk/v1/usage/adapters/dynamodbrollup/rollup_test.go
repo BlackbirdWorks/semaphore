@@ -31,7 +31,21 @@ const (
 )
 
 var errWrite = errors.New("write refused")
+
 var errCancelCause = errors.New("shutting down")
+
+// rollWorld is a one-region table with a clock at the end of the hour of the tests.
+type rollWorld struct {
+	table  *ddbglobal.Table
+	client *ddbglobal.Client
+}
+
+// batchFault replaces the BatchWriteItem of the client.
+type batchFault struct {
+	*ddbglobal.Client
+
+	answer func(*dynamodb.BatchWriteItemInput) (*dynamodb.BatchWriteItemOutput, error)
+}
 
 func rollHour() time.Time { return time.Date(2099, 6, 15, 10, 0, 0, 0, time.UTC) }
 
@@ -42,12 +56,6 @@ func nattr(n int64) *types.AttributeValueMemberN {
 }
 
 func sattr(s string) *types.AttributeValueMemberS { return &types.AttributeValueMemberS{Value: s} }
-
-// rollWorld is a one-region table with a clock at the end of the hour of the tests.
-type rollWorld struct {
-	table  *ddbglobal.Table
-	client *ddbglobal.Client
-}
 
 func newRollWorld() *rollWorld {
 	table := ddbglobal.New(rollEnd(), rollRegn)
@@ -134,8 +142,8 @@ func (w *rollWorld) counts(t *testing.T, keys ...string) map[string]int64 {
 	return out
 }
 
-func (*rollWorld) window() *dynamodbrollup.RollUpOptions {
-	return &dynamodbrollup.RollUpOptions{
+func (*rollWorld) window() *store.RollUpOptions {
+	return &store.RollUpOptions{
 		From: rollHour(), Until: rollEnd(), FlagSets: []string{rollSet}, Kinds: []store.Granularity{store.Hour},
 	}
 }
@@ -177,33 +185,33 @@ func TestRoller_RollUp_Options(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		opts    func(w *rollWorld) *dynamodbrollup.RollUpOptions
+		opts    func(w *rollWorld) *store.RollUpOptions
 		wantErr error
 		name    string
-		want    dynamodbrollup.RollUpReport
+		want    store.RollUpReport
 	}{
 		{
 			name:    "no flag set",
-			opts:    func(*rollWorld) *dynamodbrollup.RollUpOptions { return &dynamodbrollup.RollUpOptions{From: rollHour()} },
+			opts:    func(*rollWorld) *store.RollUpOptions { return &store.RollUpOptions{From: rollHour()} },
 			wantErr: dynamodbrollup.ErrNoFlagSets,
 		},
 		{
 			name: "no start",
-			opts: func(*rollWorld) *dynamodbrollup.RollUpOptions {
-				return &dynamodbrollup.RollUpOptions{FlagSets: []string{rollSet}}
+			opts: func(*rollWorld) *store.RollUpOptions {
+				return &store.RollUpOptions{FlagSets: []string{rollSet}}
 			},
 			wantErr: store.ErrInvalidPeriod,
 		},
 		{
 			name: "a start after the end",
-			opts: func(*rollWorld) *dynamodbrollup.RollUpOptions {
-				return &dynamodbrollup.RollUpOptions{From: rollEnd(), Until: rollHour(), FlagSets: []string{rollSet}}
+			opts: func(*rollWorld) *store.RollUpOptions {
+				return &store.RollUpOptions{From: rollEnd(), Until: rollHour(), FlagSets: []string{rollSet}}
 			},
 			wantErr: store.ErrInvalidPeriod,
 		},
 		{
 			name: "a kind that does not exist",
-			opts: func(w *rollWorld) *dynamodbrollup.RollUpOptions {
+			opts: func(w *rollWorld) *store.RollUpOptions {
 				opts := w.window()
 				opts.Kinds = []store.Granularity{store.Granularity(99)}
 
@@ -213,7 +221,7 @@ func TestRoller_RollUp_Options(t *testing.T) {
 		},
 		{
 			name: "a flag set that cannot be held is refused",
-			opts: func(w *rollWorld) *dynamodbrollup.RollUpOptions {
+			opts: func(w *rollWorld) *store.RollUpOptions {
 				opts := w.window()
 				opts.FlagSets = []string{"\xff"}
 
@@ -223,7 +231,7 @@ func TestRoller_RollUp_Options(t *testing.T) {
 		},
 		{
 			name: "one flag set that cannot be held among good ones refuses the call before anything is folded",
-			opts: func(w *rollWorld) *dynamodbrollup.RollUpOptions {
+			opts: func(w *rollWorld) *store.RollUpOptions {
 				opts := w.window()
 				opts.FlagSets = []string{rollSet, strings.Repeat("s", 1025)}
 
@@ -233,7 +241,7 @@ func TestRoller_RollUp_Options(t *testing.T) {
 		},
 		{
 			name: "a bad kind after a good one refuses the call before anything is folded",
-			opts: func(w *rollWorld) *dynamodbrollup.RollUpOptions {
+			opts: func(w *rollWorld) *store.RollUpOptions {
 				opts := w.window()
 				opts.Kinds = []store.Granularity{store.Hour, store.Granularity(99)}
 
@@ -243,10 +251,10 @@ func TestRoller_RollUp_Options(t *testing.T) {
 		},
 		{
 			name: "until now, both kinds: the hour is young, the day starts before From and is left out",
-			opts: func(*rollWorld) *dynamodbrollup.RollUpOptions {
-				return &dynamodbrollup.RollUpOptions{From: rollHour(), FlagSets: []string{rollSet}}
+			opts: func(*rollWorld) *store.RollUpOptions {
+				return &store.RollUpOptions{From: rollHour(), FlagSets: []string{rollSet}}
 			},
-			want: dynamodbrollup.RollUpReport{BucketsWaiting: 1},
+			want: store.RollUpReport{BucketsWaiting: 1},
 		},
 	}
 
@@ -275,10 +283,10 @@ func TestRoller_Markers(t *testing.T) {
 	w := newRollWorld()
 	roller := w.roller(t, w.client)
 
-	_, err := roller.Markers(t.Context(), []dynamodbrollup.BucketRef{{FlagSet: rollSet, Kind: store.Granularity(7)}})
+	_, err := roller.Markers(t.Context(), []store.BucketRef{{FlagSet: rollSet, Kind: store.Granularity(7)}})
 	require.ErrorIs(t, err, store.ErrInvalidGranularity)
 
-	_, err = roller.Markers(t.Context(), []dynamodbrollup.BucketRef{{FlagSet: "\xff", Kind: store.Hour}})
+	_, err = roller.Markers(t.Context(), []store.BucketRef{{FlagSet: "\xff", Kind: store.Hour}})
 	require.ErrorIs(t, err, store.ErrInvalidPeriod)
 
 	w.packed(t, store.Hour, "w1", map[string]int64{rollFlag: 3})
@@ -287,7 +295,7 @@ func TestRoller_Markers(t *testing.T) {
 	_, err = roller.RollUp(t.Context(), w.window())
 	require.NoError(t, err)
 
-	got, err := roller.Markers(t.Context(), []dynamodbrollup.BucketRef{
+	got, err := roller.Markers(t.Context(), []store.BucketRef{
 		{FlagSet: rollSet, Kind: store.Hour, Start: rollHour().Add(-time.Hour)},
 		{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()},
 	})
@@ -300,7 +308,7 @@ func TestRoller_Markers(t *testing.T) {
 	assert.False(t, got[1].Confirmed)
 	assert.Equal(t, w.table.Now().Unix(), got[1].At.Unix())
 
-	peeked, err := roller.PeekMarkers(t.Context(), []dynamodbrollup.BucketRef{
+	peeked, err := roller.PeekMarkers(t.Context(), []store.BucketRef{
 		{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()},
 	})
 	require.NoError(t, err)
@@ -347,7 +355,7 @@ func TestRoller_RollUp_Passes(t *testing.T) {
 
 	report, err = roller.RollUp(t.Context(), w.window())
 	require.NoError(t, err)
-	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsDone: 1, Reads: 1}, report, "the marker covers the pass")
+	assert.Equal(t, store.RollUpReport{BucketsDone: 1, Reads: 1}, report, "the marker covers the pass")
 
 	// a late record: it waits for the next pass, whether its flag was in the fold or not (documented)
 	w.packed(t, store.Hour, "w3", map[string]int64{rollFlag: 2, rollLate: 9})
@@ -404,7 +412,7 @@ func TestRoller_RollUp_Day(t *testing.T) {
 	w.packed(t, store.Day, "w1", map[string]int64{rollFlag: 6})
 	w.advanceTo(dynamoschema.FirstPassAt(day.Add(24 * time.Hour)).Add(time.Minute))
 
-	report, err := w.roller(t, w.client).RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	report, err := w.roller(t, w.client).RollUp(t.Context(), &store.RollUpOptions{
 		From: day, Until: day.Add(24 * time.Hour), FlagSets: []string{rollSet}, Kinds: []store.Granularity{store.Day},
 	})
 	require.NoError(t, err)
@@ -415,13 +423,6 @@ func TestRoller_RollUp_Day(t *testing.T) {
 	series, err := w.reader(t).Counts(t.Context(), rollSet, store.Day, day, day.Add(24*time.Hour), []string{rollFlag})
 	require.NoError(t, err)
 	assert.Equal(t, int64(6), series[0].Buckets[0].Count)
-}
-
-// batchFault replaces the BatchWriteItem of the client.
-type batchFault struct {
-	*ddbglobal.Client
-
-	answer func(*dynamodb.BatchWriteItemInput) (*dynamodb.BatchWriteItemOutput, error)
 }
 
 func (f batchFault) BatchWriteItem(
@@ -493,10 +494,10 @@ func TestRoller_RollUp_CancelCauseDuringRepeatWait(t *testing.T) {
 }
 
 // markerOf is the marker of the bucket of the rows.
-func markerOf(t *testing.T, roller *dynamodbrollup.Roller) dynamodbrollup.Marker {
+func markerOf(t *testing.T, roller *dynamodbrollup.Roller) store.Marker {
 	t.Helper()
 
-	got, err := roller.Markers(t.Context(), []dynamodbrollup.BucketRef{
+	got, err := roller.Markers(t.Context(), []store.BucketRef{
 		{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()},
 	})
 	require.NoError(t, err)

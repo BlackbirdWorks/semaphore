@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http"
@@ -28,16 +28,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// usageEpoch is the start of the first window of the tests, the one instant the others derive from: the static instant
-// of the package (clocktest.Instant) moved a century on. The docker tests run against a real server, which drops a key
-// whose expiry is already past on the clock of the machine, so the instant lies far in the future.
-func usageEpoch() time.Time { return clocktest.Instant().AddDate(100, 0, 0) }
-
 // usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
 const usageLayout = "2006-01-02T15:04:05.000Z07:00"
-
-// stamp is the text of an instant of a usage record.
-func stamp(at time.Time) string { return at.UTC().Format(usageLayout) }
 
 // The keys of the records of the flags of a flag set called tenant.
 const (
@@ -46,6 +38,38 @@ const (
 	keyFlag2 = "tenant/flag-2"
 	keyFlag3 = "tenant/flag-3"
 )
+
+// The flags of the rig of the public flag set test.
+const (
+	keyZero = "flag-0"
+	keyOne  = "flag-1"
+)
+
+// usageRecorder is the exporter manager of the usage records: it keeps the records it is given.
+type usageRecorder struct {
+	exporter.NoDrops
+
+	got chan *exporter.UsageEvent
+}
+
+// usageClock is the clock of the core of a usage rig: the instants of the answers and the end of each window.
+type usageClock struct{ ns atomic.Int64 }
+
+// usageRig is a rig whose core has an exporter of usage records, a clock the test sets and windows the test ends.
+type usageRig struct {
+	*v2
+
+	clk   *usageClock
+	ticks chan time.Time
+}
+
+// usageEpoch is the start of the first window of the tests, the one instant the others derive from: the static instant
+// of the package (clocktest.Instant) moved a century on. The docker tests run against a real server, which drops a key
+// whose expiry is already past on the clock of the machine, so the instant lies far in the future.
+func usageEpoch() time.Time { return clocktest.Instant().AddDate(100, 0, 0) }
+
+// stamp is the text of an instant of a usage record.
+func stamp(at time.Time) string { return at.UTC().Format(usageLayout) }
 
 // exporters is the entry of the exporter of usage records, as lines of the exporters block; none for no options.
 func (o *usageOptions) exporters() string {
@@ -71,13 +95,6 @@ func (o *usageOptions) tune(deps *relaycore.Deps) {
 	deps.UsageTicks = o.ticks
 }
 
-// usageRecorder is the exporter manager of the usage records: it keeps the records it is given.
-type usageRecorder struct {
-	exporter.NoDrops
-
-	got chan *exporter.UsageEvent
-}
-
 // QueueEvents adds the events one by one.
 func (r *usageRecorder) QueueEvents(batch []events.Event) { exporter.AddEach(r, batch) }
 
@@ -88,24 +105,14 @@ func (r *usageRecorder) AddEvent(event events.Event) {
 	}
 }
 
-func (*usageRecorder) Start()                     {}
-func (*usageRecorder) Stop(context.Context) error { return nil }
+func (*usageRecorder) Start() {}
 
-// usageClock is the clock of the core of a usage rig: the instants of the answers and the end of each window.
-type usageClock struct{ ns atomic.Int64 }
+func (*usageRecorder) Stop(context.Context) error { return nil }
 
 func (c *usageClock) Now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
 
 // at sets the clock to the epoch of the tests plus offset.
 func (c *usageClock) at(offset time.Duration) { c.ns.Store(usageEpoch().Add(offset).UnixNano()) }
-
-// usageRig is a rig whose core has an exporter of usage records, a clock the test sets and windows the test ends.
-type usageRig struct {
-	*v2
-
-	clk   *usageClock
-	ticks chan time.Time
-}
 
 func newUsageRig(tb testing.TB, flags string) *usageRig {
 	tb.Helper()
@@ -158,11 +165,14 @@ func (u *usageRig) receive(tb testing.TB, count int) map[string]*exporter.UsageE
 
 	out := make(map[string]*exporter.UsageEvent, count)
 
+	deadline := time.NewTimer(waitBound)
+	defer deadline.Stop()
+
 	for range count {
 		select {
 		case record := <-u.usage.got:
 			out[record.FlagSet+"/"+record.Key] = record
-		case <-time.After(waitBound):
+		case <-deadline.C:
 			require.FailNow(tb, "a usage record did not reach the exporter", "got %d of %d", len(out), count)
 		}
 	}
@@ -213,7 +223,7 @@ func bulkKeys(tb testing.TB, body string) []string {
 		} `json:"flags"`
 	}
 
-	require.NoError(tb, jsonv2.Unmarshal([]byte(body), &answer, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal([]byte(body), &answer, jsonkit.Lenient()))
 
 	keys := make([]string, 0, len(answer.Flags))
 	for _, flag := range answer.Flags {
@@ -718,13 +728,16 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	got := map[string]int64{}
 	records := 0
 
+	deadline := time.NewTimer(waitBound)
+	defer deadline.Stop()
+
 	// the exporter has every record the ledger counted as taken: wait for them rather than read a snapshot of the queue
 	for int64(records) < rig.core.Usage().Stats().Queued {
 		select {
 		case record := <-rig.usage.got:
 			got[record.FlagSet+"/"+record.Key] += record.Count
 			records++
-		case <-time.After(waitBound):
+		case <-deadline.C:
 			require.FailNow(t, "a usage record did not reach the exporter", "got %d", records)
 		}
 	}
@@ -733,12 +746,6 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	assert.Equal(t, int64(records), rig.core.Usage().Stats().Queued, "every record that was made reached the exporter")
 	assert.Zero(t, rig.core.Usage().Stats().Pending, "nothing is left in the counters")
 }
-
-// The flags of the rig of the public flag set test.
-const (
-	keyZero = "flag-0"
-	keyOne  = "flag-1"
-)
 
 // The usage of the public flag set (keyless requests count under its name) is looked up by that name: the ops routes
 // need the flag keys of the set to list the flags that were never used.

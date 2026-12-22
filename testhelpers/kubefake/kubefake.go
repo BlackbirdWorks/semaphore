@@ -7,7 +7,7 @@ package kubefake
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"net/http"
 	"strconv"
@@ -24,6 +24,12 @@ import (
 
 // openedBuffer is the number of stream openings that [Server.WatchOpened] holds.
 const openedBuffer = 64
+
+// The kind and the status of the document of a failed answer.
+const (
+	kindStatus    = "Status"
+	statusFailure = "Failure"
+)
 
 // Request is what one request carried.
 type Request struct {
@@ -65,12 +71,6 @@ type configMapDoc struct {
 	APIVersion string            `json:"apiVersion"`
 	Metadata   metadata          `json:"metadata"`
 }
-
-// The kind and the status of the document of a failed answer.
-const (
-	kindStatus    = "Status"
-	statusFailure = "Failure"
-)
 
 // statusDoc is the document of a failed answer.
 type statusDoc struct {
@@ -344,7 +344,7 @@ func (s *Server) publish(namespace, name string, entry *state) {
 
 // render stores the document of the ConfigMap as it is now. The caller holds the lock.
 func (s *Server) render(namespace, name string, entry *state) {
-	doc, err := jsonv2.Marshal(configMapDoc{
+	doc, err := json.Marshal(configMapDoc{
 		Kind: "ConfigMap", APIVersion: "v1", Data: entry.data, BinaryData: entry.binaryData,
 		Metadata: metadata{
 			Name: name, Namespace: namespace, UID: entry.uid, ResourceVersion: entry.resourceVersion,
@@ -365,7 +365,7 @@ func status(w http.ResponseWriter, code int, reason, echo string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 
-	body, err := jsonv2.Marshal(statusDoc{
+	body, err := json.Marshal(statusDoc{
 		Kind:       "Status",
 		APIVersion: "v1",
 		Status:     statusFailure,
@@ -374,6 +374,7 @@ func status(w http.ResponseWriter, code int, reason, echo string) {
 		Code:       code,
 	}, jsonkit.Wire())
 	if err == nil { // the document holds strings and an integer only: it always encodes
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = w.Write(body)
 	}
 }
@@ -395,6 +396,7 @@ func (s *Server) answer(
 	}
 
 	w.Header().Set("Content-Length", strconv.Itoa(len(doc)))
+	//nolint:errcheck // best-effort write in test fake server
 	_, _ = w.Write(doc[:len(doc)/2])
 
 	if flusher, ok := w.(http.Flusher); ok {
@@ -402,6 +404,7 @@ func (s *Server) answer(
 	}
 
 	if stall(r.Context()) == nil {
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = w.Write(doc[len(doc)/2:])
 	}
 }

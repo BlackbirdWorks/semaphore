@@ -14,6 +14,23 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+const (
+	// DefaultMaxInlinedSegmentIDs is the default most ids of a segment that is written into the rules of a flag.
+	DefaultMaxInlinedSegmentIDs = 1000
+	// DefaultMaxInlinedSegmentBytes is the default most bytes of the ids of a segment that is written into the rules.
+	DefaultMaxInlinedSegmentBytes = 64 << 10
+	// DefaultMaxInlinedFlagBytes is the default most bytes that the segments of one flag write into its rules, counted
+	// as emitted in the rewritten rules, over all its rules and all the uses of its segments.
+	DefaultMaxInlinedFlagBytes = 256 << 10
+	// DefaultMaxInlinedFlagSetBytes is the default most bytes that the segments of all the flags of one flag set write
+	// into their rules. It bounds what one flag set holds (the rewritten rules of its flags, in the running state and in
+	// the answer that is served): 8 MiB is thirty flags of the default bound of a flag, or many more small ones.
+	DefaultMaxInlinedFlagSetBytes = 8 << 20
+)
+
+// DefaultWithdrawnCap is the default size of the list of withdrawn flag sets in the status.
+const DefaultWithdrawnCap = 256
+
 // ParseEvent tells that an object was parsed. It is delivered to [BuilderOptions.OnParse].
 type ParseEvent struct {
 	// Name is the object name.
@@ -76,6 +93,9 @@ type BuilderOptions struct {
 	// Segments binds the served dynamic segments to the providers of the process. The zero value serves none: they
 	// answer not a member, NOT_CONFIGURED.
 	Segments *segmentruntime.Env
+	// Inline bounds the segments that the configuration answer writes into the rules of a flag for an in-process
+	// client (see [InlineLimits]). Nil, or a zero field, means the default.
+	Inline *InlineLimits
 	// OnParse is called once for every object that is parsed (not for an object served from the cache).
 	OnParse func(ParseEvent)
 	// Now returns the time of a build: when an object left the state ok. Nil means
@@ -89,10 +109,10 @@ type BuilderOptions struct {
 	// that the caller hands over with an object is checked with the limit it was read with: hand trees read with the
 	// same limit.
 	MaxSteps int
+	// DisableInProcess skips in-process-only work (wide-number scans, snapshot member capture, and lazy segment
+	// inlining).
+	DisableInProcess bool
 }
-
-// DefaultWithdrawnCap is the default size of the list of withdrawn flag sets in the status.
-const DefaultWithdrawnCap = 256
 
 // Builder turns a [Content] into the candidate of a [Runtime], with structural sharing against the last
 // committed build. It is not safe for concurrent use: the engine goroutine owns it.
@@ -102,48 +122,10 @@ type Builder struct {
 	flags refCache[*parsedFlags]
 	docs  refCache[*parsedDoc]
 	opts  BuilderOptions
+	// inline are the bounds of the segments written into the rules, with the defaults applied.
+	inline InlineLimits
 	// committedGeneration is the generation of the last candidate that was committed.
 	committedGeneration uint64
-}
-
-// NewBuilder returns a Builder that validates flags with svc, which the caller owns.
-func NewBuilder(svc *flagdef.Service, opts BuilderOptions) *Builder {
-	if opts.WithdrawnCap <= 0 {
-		opts.WithdrawnCap = DefaultWithdrawnCap
-	}
-
-	return &Builder{
-		svc:   svc,
-		cur:   emptyState(),
-		flags: newRefCache[*parsedFlags](),
-		docs:  newRefCache[*parsedDoc](),
-		opts:  opts,
-	}
-}
-
-// CachedParses returns the number of parse results held (flags objects plus documents).
-func (b *Builder) CachedParses() int { return b.flags.len() + b.docs.len() }
-
-// Commit makes a candidate the base of the next build: the parse caches drop what the content no longer
-// references, and the dynamic segments swap in the objects of the candidate (a cache of a changed segment starts
-// empty, the others are kept). A candidate that was not stored must not be committed.
-//
-// The newest state wins: the engine builds and commits one generation at a time, in order, and a candidate of an older
-// generation than the last one committed would put the running state back, so it is ignored.
-func (b *Builder) Commit(built *Built) {
-	if built.Runtime.Generation < b.committedGeneration {
-		return
-	}
-
-	for _, seg := range built.next.segs {
-		seg.binds.Commit()
-	}
-
-	b.committedGeneration = built.Runtime.Generation
-
-	b.flags.apply(built.flagSet, built.incF, built.decF)
-	b.docs.apply(built.docSet, built.incD, built.decD)
-	b.cur = built.next
 }
 
 // stage is the working state of one Build.
@@ -173,6 +155,69 @@ type stage struct {
 	cloneS  bool
 	segGood bool // a segments object became resolvable or stopped being so
 	docsChg bool
+}
+
+// scanSums are the counts found by a scan, and whether it met a name that the running state does not have.
+type scanSums struct {
+	nFlags     int
+	nDocs      int
+	nSegs      int
+	addedSegs  bool
+	addedFlags bool
+	addedDocs  bool
+}
+
+// NewBuilder returns a Builder that validates flags with svc, which the caller owns.
+func NewBuilder(svc *flagdef.Service, opts BuilderOptions) *Builder {
+	inline := InlineLimits{
+		IDs: DefaultMaxInlinedSegmentIDs, Bytes: DefaultMaxInlinedSegmentBytes, FlagBytes: DefaultMaxInlinedFlagBytes,
+		FlagSetBytes: DefaultMaxInlinedFlagSetBytes,
+	}
+
+	if given := opts.Inline; given != nil {
+		inline.IDs = cmp.Or(max(given.IDs, 0), inline.IDs)
+		inline.Bytes = cmp.Or(max(given.Bytes, 0), inline.Bytes)
+		inline.FlagBytes = cmp.Or(max(given.FlagBytes, 0), inline.FlagBytes)
+		inline.FlagSetBytes = cmp.Or(max(given.FlagSetBytes, 0), inline.FlagSetBytes)
+	}
+
+	if opts.WithdrawnCap <= 0 {
+		opts.WithdrawnCap = DefaultWithdrawnCap
+	}
+
+	return &Builder{
+		svc:    svc,
+		cur:    emptyState(),
+		flags:  newRefCache[*parsedFlags](),
+		docs:   newRefCache[*parsedDoc](),
+		opts:   opts,
+		inline: inline,
+	}
+}
+
+// CachedParses returns the number of parse results held (flags objects plus documents).
+func (b *Builder) CachedParses() int { return b.flags.len() + b.docs.len() }
+
+// Commit makes a candidate the base of the next build: the parse caches drop what the content no longer
+// references, and the dynamic segments swap in the objects of the candidate (a cache of a changed segment starts
+// empty, the others are kept). A candidate that was not stored must not be committed.
+//
+// The newest state wins: the engine builds and commits one generation at a time, in order, and a candidate of an older
+// generation than the last one committed would put the running state back, so it is ignored.
+func (b *Builder) Commit(built *Built) {
+	if built.Runtime.Generation < b.committedGeneration {
+		return
+	}
+
+	for _, seg := range built.next.segs {
+		seg.binds.Commit()
+	}
+
+	b.committedGeneration = built.Runtime.Generation
+
+	b.flags.apply(built.flagSet, built.incF, built.decF)
+	b.docs.apply(built.docSet, built.incD, built.decD)
+	b.cur = built.next
 }
 
 func (st *stage) putObj(name string, held *objState) {
@@ -253,8 +298,7 @@ func (b *Builder) buildUnindexed(ctx context.Context, content *Content) (*Built,
 
 	stg.stamps = stampsOf(content)
 
-	//nolint:contextcheck // flag validation logs undefined segments without an operation context
-	sums := stg.scan(content)
+	sums := stg.scan(ctx, content)
 
 	// The set of names changed when a name was added or removed, whatever its kind. Names are compared exactly:
 	// when no name of the content is new and the counts equal those of the running state, the sets are equal.
@@ -305,18 +349,8 @@ func (b *Builder) buildUnindexed(ctx context.Context, content *Content) (*Built,
 	return stg.built, nil
 }
 
-// scanSums are the counts found by a scan, and whether it met a name that the running state does not have.
-type scanSums struct {
-	nFlags     int
-	nDocs      int
-	nSegs      int
-	addedSegs  bool
-	addedFlags bool
-	addedDocs  bool
-}
-
 // scan reads every object of the content once: it detects the changed ones and parses what is new.
-func (st *stage) scan(content *Content) scanSums {
+func (st *stage) scan(ctx context.Context, content *Content) scanSums {
 	var sums scanSums
 
 	for name := range content.Objects {
@@ -329,7 +363,7 @@ func (st *stage) scan(content *Content) scanSums {
 			prev, known := st.prev.objects[name]
 			sums.addedFlags = sums.addedFlags || !known
 
-			next := st.flagObject(name, &obj, prev)
+			next := st.flagObject(ctx, name, &obj, prev)
 			if next != prev {
 				st.putObj(name, next)
 				st.changed = append(st.changed, name)
@@ -641,17 +675,19 @@ func (st *stage) redate(next *state) {
 // that must not be copied.
 func withDate(old *FlagSet, date time.Time) *FlagSet {
 	return &FlagSet{
-		Flags:      old.Flags,
-		Segments:   old.Segments,
-		flagSigs:   old.flagSigs,
-		enc:        old.enc,
-		uses:       old.uses,
-		dynTerms:   old.dynTerms,
-		Name:       old.Name,
-		State:      old.State,
-		Hash:       old.Hash,
-		APIKeys:    old.APIKeys,
-		Rejected:   old.Rejected,
-		ModifiedAt: date,
+		Flags:            old.Flags,
+		Segments:         old.Segments,
+		flagSigs:         old.flagSigs,
+		enc:              old.enc,
+		uses:             old.uses,
+		dynTerms:         old.dynTerms,
+		inlineLimits:     old.inlineLimits,
+		hasPendingInline: old.hasPendingInline,
+		Name:             old.Name,
+		State:            old.State,
+		Hash:             old.Hash,
+		APIKeys:          old.APIKeys,
+		Rejected:         old.Rejected,
+		ModifiedAt:       date,
 	}
 }

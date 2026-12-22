@@ -7,7 +7,7 @@ package folderloader
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -90,6 +90,13 @@ type Loader struct {
 	last   lastResult
 	prefix string
 	opts   Options
+}
+
+// lastResult is what the last successful Load returned, and the files it was made from.
+type lastResult struct {
+	content []byte
+	format  string
+	keys    []string
 }
 
 // New creates a Loader reading the files from store.
@@ -191,7 +198,7 @@ func (l *Loader) Load(ctx context.Context) ([]byte, error) {
 	if !changed && l.last.content != nil && l.last.format == format && slices.Equal(l.last.keys, keys) {
 		l.format.Store(&format)
 
-		return l.last.content, nil
+		return slices.Clone(l.last.content), nil // a copy: the caller may write into what it gets
 	}
 
 	merged, err := l.mergeFlags(keys)
@@ -210,16 +217,9 @@ func (l *Loader) Load(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 
-	l.last = lastResult{content: content, format: format, keys: keys}
+	l.last = lastResult{content: slices.Clone(content), format: format, keys: keys}
 
 	return content, nil
-}
-
-// lastResult is what the last successful Load returned, and the files it was made from.
-type lastResult struct {
-	content []byte
-	format  string
-	keys    []string
 }
 
 // from returns " from <Provider>" for the error messages, or "" if there is no provider.
@@ -336,7 +336,7 @@ func marshalFlags(format string, flags map[string]dto.DTO) ([]byte, error) {
 		err = toml.NewEncoder(buf).Encode(flags)
 		out = buf.Bytes()
 	default:
-		out, err = jsonv2.Marshal(flags, jsonkit.Wire())
+		out, err = json.Marshal(flags, jsonkit.Wire())
 	}
 
 	if err != nil {
@@ -404,6 +404,7 @@ func (l *Loader) isEligible(key string) bool {
 		return true
 	}
 
+	//nolint:errcheck // pattern validated at load time; invalid pattern yields false
 	ok, _ := path.Match(l.opts.Pattern, path.Base(key))
 
 	return ok

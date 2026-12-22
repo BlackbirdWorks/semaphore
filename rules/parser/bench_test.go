@@ -22,6 +22,32 @@ const (
 	yInOneToFive = `y IN [1, 2, 3, 4, 5]`
 )
 
+const (
+	zEqAsdada      = `z eq "asdada"`
+	jhGtOneTwoZero = `jh gt 1.2.0`
+)
+
+const (
+	attrAppVersion = "appVersion"
+	attrAddress    = "address"
+	attrCountry    = "country"
+	attrBeta       = "beta"
+	versionOneZero = "1.0.0"
+)
+
+const (
+	str = "str"
+)
+
+const (
+	benchPrereleaseVersion = "1.2.3-beta.1"
+	benchProbeHit          = "hit"
+	benchProbeMiss         = "miss"
+	benchNobody            = "nobody"
+)
+
+type benchOpCase struct{ name, rule string }
+
 func benchConditions() []string {
 	return []string{
 		xEqOne,
@@ -320,11 +346,6 @@ func TestBenchmarkRules(t *testing.T) {
 	}
 }
 
-const (
-	zEqAsdada      = `z eq "asdada"`
-	jhGtOneTwoZero = `jh gt 1.2.0`
-)
-
 // BenchmarkComplexProcess measures one Process call of a complex query, as a staged rollout writes it, for a context
 // that matches and one that does not.
 func BenchmarkComplexProcess(b *testing.B) {
@@ -339,6 +360,7 @@ func BenchmarkComplexProcess(b *testing.B) {
 			b.ReportAllocs()
 
 			for range b.N {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = eval.Process(tt.items)
 			}
 		})
@@ -356,14 +378,6 @@ func BenchmarkComplexCompile(b *testing.B) {
 		require.NoError(b, err)
 	}
 }
-
-const (
-	attrAppVersion = "appVersion"
-	attrAddress    = "address"
-	attrCountry    = "country"
-	attrBeta       = "beta"
-	versionOneZero = "1.0.0"
-)
 
 // complexQuery is a rule as a customer-tier staged rollout writes it: nested groups of 3 to 4 terms, a list of 20
 // countries, a version, a nested attribute and a negation.
@@ -392,10 +406,6 @@ func complexMiss() map[string]any {
 		attrUser: map[string]any{attrAddress: map[string]any{attrCountry: "JP"}},
 	}
 }
-
-const (
-	str = "str"
-)
 
 func inBenchSizes() []int { return []int{8, 16, 32, 64, 1000, 10000, 300000} }
 
@@ -501,13 +511,6 @@ func BenchmarkInCompile(b *testing.B) {
 	}
 }
 
-const (
-	benchPrereleaseVersion = "1.2.3-beta.1"
-	benchProbeHit          = "hit"
-	benchProbeMiss         = "miss"
-	benchNobody            = "nobody"
-)
-
 // benchOpsInput is the context of the operator benchmarks: one attribute of each type that the operators read.
 func benchOpsInput() map[string]any {
 	return map[string]any{
@@ -529,8 +532,6 @@ func benchOpsInput() map[string]any {
 		},
 	}
 }
-
-type benchOpCase struct{ name, rule string }
 
 // benchOpCases is one rule for each operator and each shape of failure, so that a row that allocates is found.
 func benchOpCases() []benchOpCase {
@@ -590,12 +591,14 @@ func BenchmarkOps(b *testing.B) {
 		eval, err := parser.NewEvaluator(tt.rule)
 		require.NoError(b, err)
 
+		//nolint:errcheck // benchmark measures steady-state call
 		_, _ = eval.Process(input)
 
 		b.Run(tt.name, func(b *testing.B) {
 			b.ReportAllocs()
 
 			for range b.N {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = eval.Process(input)
 			}
 		})
@@ -649,6 +652,7 @@ func BenchmarkOpsIn(b *testing.B) {
 					b.ReportAllocs()
 
 					for range b.N {
+						//nolint:errcheck // benchmark measures steady-state call
 						_, _ = eval.Process(input)
 					}
 				})
@@ -686,6 +690,7 @@ func BenchmarkProcessSegments(b *testing.B) {
 			b.ResetTimer()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = evaluator.ProcessSegments(items, bench.states)
 			}
 		})
@@ -697,6 +702,7 @@ func BenchmarkProcessSegments(b *testing.B) {
 // statistics, so it is only meaningful in a benchmark, which runs alone.
 func retainedHeapKiB(tb testing.TB, rule string) (float64, *parser.Evaluator) {
 	tb.Helper()
+	//nolint:revive // forced GC before capturing baseline MemStats for retained heap measurement
 	runtime.GC()
 
 	var memBefore, memAfter runtime.MemStats
@@ -708,6 +714,7 @@ func retainedHeapKiB(tb testing.TB, rule string) (float64, *parser.Evaluator) {
 	require.NoError(tb, err)
 
 	for range 3 {
+		//nolint:revive // forces GC passes before measuring retained heap MemStats
 		runtime.GC()
 	}
 

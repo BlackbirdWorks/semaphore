@@ -70,6 +70,7 @@ func TestE2E_FlagSourcesMongoDBRealWatch(t *testing.T) {
 		return len(watches) == 1 && watches[0].Watch.State == mongostore.WatchWatching
 	}, waitBound, time.Millisecond)
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	start := time.Now()
 
 	// the document is replaced in place: dropping the collection first would make the flag file missing for a moment

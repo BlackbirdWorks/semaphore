@@ -399,6 +399,7 @@ func TestLogs_TheStartDeadlineTellsWhatIsStillWrong(t *testing.T) {
 		go func() {
 			defer close(done)
 
+			//nolint:errcheck // test checks concurrency or faults; return error not under test
 			_ = cons.Run(ctx, events)
 		}()
 

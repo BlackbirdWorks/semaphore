@@ -24,12 +24,24 @@ const (
 	segBroken = "broken" // the store failed its call
 )
 
+// callTimeout is the deadline of the shared calls of the store in these tests.
+const callTimeout = 2 * time.Second
+
 // modeStore answers by the name of the segment, when the gate of that segment opens: segHeld answers, segLeft ends as
 // cancelled, segBroken fails.
 type modeStore struct {
 	segment.NoCapabilities
 
 	gates map[string]chan struct{}
+}
+
+// joinerObserver records the reason of each segment for the call that joined the calls of others (the only one that
+// coalesced lookups).
+type joinerObserver struct {
+	*resolver.Counters
+
+	reasons map[string]resolver.Reason
+	mu      sync.Mutex
 }
 
 func (s *modeStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
@@ -56,15 +68,6 @@ func (s *modeStore) Contains(ctx context.Context, lookups []segment.Lookup) erro
 	return nil
 }
 
-// joinerObserver records the reason of each segment for the call that joined the calls of others (the only one that
-// coalesced lookups).
-type joinerObserver struct {
-	*resolver.Counters
-
-	reasons map[string]resolver.Reason
-	mu      sync.Mutex
-}
-
 func (o *joinerObserver) ObserveSegment(seg resolver.SegmentObservation) {
 	o.Counters.ObserveSegment(seg)
 
@@ -77,9 +80,6 @@ func (o *joinerObserver) ObserveSegment(seg resolver.SegmentObservation) {
 
 	o.reasons[seg.Segment] = seg.Failure
 }
-
-// callTimeout is the deadline of the shared calls of the store in these tests.
-const callTimeout = 2 * time.Second
 
 // leave runs a caller whose lookups join the calls of other callers, one for each name, and leaves while the call of
 // segHeld still waits, after the others ended. It returns the observer of the segments.
@@ -100,6 +100,7 @@ func leave(t *testing.T, order []string) (*joinerObserver, *resolver.Counters) {
 
 	// the call of the segment that ignores its context starts first, so that it passes its deadline before the others
 	if slices.Contains(order, segDeaf) {
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(segDeaf, idAlice)}) })
 		synctest.Wait()
 		time.Sleep(callTimeout * 4 / 5)
@@ -107,6 +108,7 @@ func leave(t *testing.T, order []string) (*joinerObserver, *resolver.Counters) {
 
 	for _, name := range order {
 		if name != segDeaf {
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(name, idAlice)}) })
 		}
 	}

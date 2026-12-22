@@ -25,6 +25,13 @@ const (
 	tagETagABC       = `etag:"abc"`
 )
 
+// The keys and bodies the tests of the store use.
+const (
+	helloBody       = "hello"
+	keyBackslash    = "a\\b"
+	keyParentInside = "a/../b"
+)
+
 // httpSeen is one request that reached a test server.
 type httpSeen struct {
 	header http.Header
@@ -36,6 +43,23 @@ type httpSeen struct {
 type httpLog struct {
 	seen []httpSeen
 	mu   sync.Mutex
+}
+
+// httpWant is what a Get must give. Exactly one of the results is set.
+type httpWant struct {
+	// cause is an error that errors.Is must find in a failure.
+	cause error
+	// reason, retryable, throttled and retryAfter are the fields of the [*objectstore.FetchError].
+	reason     string
+	body       string
+	retryAfter time.Duration
+	// fetchError says that the result is a [*objectstore.FetchError].
+	fetchError  bool
+	retryable   bool
+	throttled   bool
+	notFound    bool
+	notModified bool
+	tooLarge    bool
 }
 
 func (l *httpLog) record(r *http.Request) {
@@ -100,23 +124,6 @@ func getHTTP(
 	return got, nil
 }
 
-// httpWant is what a Get must give. Exactly one of the results is set.
-type httpWant struct {
-	// cause is an error that errors.Is must find in a failure.
-	cause error
-	// reason, retryable, throttled and retryAfter are the fields of the [*objectstore.FetchError].
-	reason     string
-	body       string
-	retryAfter time.Duration
-	// fetchError says that the result is a [*objectstore.FetchError].
-	fetchError  bool
-	retryable   bool
-	throttled   bool
-	notFound    bool
-	notModified bool
-	tooLarge    bool
-}
-
 func assertHTTP(t *testing.T, want *httpWant, obj *objectstore.Object, err error) {
 	t.Helper()
 
@@ -147,10 +154,3 @@ func assertHTTP(t *testing.T, want *httpWant, obj *objectstore.Object, err error
 		assert.Equal(t, want.body, string(obj.Bytes))
 	}
 }
-
-// The keys and bodies the tests of the store use.
-const (
-	helloBody       = "hello"
-	keyBackslash    = "a\\b"
-	keyParentInside = "a/../b"
-)

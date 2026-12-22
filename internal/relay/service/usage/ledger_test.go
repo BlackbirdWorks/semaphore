@@ -16,23 +16,32 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
+// usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
+const usageLayout = "2006-01-02T15:04:05.000Z07:00"
+
+// The keys of the counts of the flags a, b and c of the flag set s.
+const (
+	keyA = "s/a"
+	keyB = "s/b"
+	keyC = "s/c"
+)
+
+// stepClock is a clock the test sets: nothing reads the wall clock.
+type stepClock struct{ ns atomic.Int64 }
+
 func TestMain(m *testing.M) {
 	clocktest.Freeze()
 	m.Run()
 }
 
-// stepClock is a clock the test sets: nothing reads the wall clock.
-type stepClock struct{ ns atomic.Int64 }
+func (c *stepClock) Now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
 
-func (c *stepClock) Now() time.Time          { return time.Unix(0, c.ns.Load()).UTC() }
-func (c *stepClock) Set(at time.Time)        { c.ns.Store(at.UnixNano()) }
+func (c *stepClock) Set(at time.Time) { c.ns.Store(at.UnixNano()) }
+
 func (c *stepClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
 
 // epoch is the start of the first window of the tests: the static instant of the package.
 func epoch() time.Time { return clocktest.Instant() }
-
-// usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
-const usageLayout = "2006-01-02T15:04:05.000Z07:00"
 
 // stamp is the text of an instant of a usage record.
 func stamp(at time.Time) string { return at.UTC().Format(usageLayout) }
@@ -64,13 +73,6 @@ func counts(recs []usage.Record) map[string]int64 {
 }
 
 func names(keys ...string) []string { return keys }
-
-// The keys of the counts of the flags a, b and c of the flag set s.
-const (
-	keyA = "s/a"
-	keyB = "s/b"
-	keyC = "s/c"
-)
 
 func TestSet_CountList(t *testing.T) {
 	t.Parallel()
@@ -137,11 +139,11 @@ func TestSet_Count(t *testing.T) {
 	set := ledger.Retain("s", 2, slices.Values(names("a", "b")))
 
 	clk.Set(epoch().Add(5 * time.Second))
-	assert.True(t, set.Count("a"))
-	assert.False(t, set.Count("nope"), "a missing flag is not usage")
+	set.Count("a")
+	set.Count("nope") // a missing flag is not usage: the records below hold no row for it
 
 	clk.Set(epoch().Add(9 * time.Second))
-	assert.True(t, set.Count("a"))
+	set.Count("a")
 
 	recs := ledger.Drain(epoch().Add(time.Minute))
 	require.Len(t, recs, 1)
@@ -179,7 +181,7 @@ func TestLedger_Disabled(t *testing.T) {
 	ledger := usage.NewLedger(nil)
 	set := ledger.Retain("s", 1, slices.Values(names("a")))
 
-	assert.True(t, set.Count("a"), "the flag is held: the answer is the same with the counting off")
+	set.Count("a")
 	set.CountList(names("a"))
 	set.CountAll()
 
@@ -198,7 +200,7 @@ func TestLedger_NilCountsNothing(t *testing.T) {
 
 	ledger.SetEnabled(true)
 	assert.Nil(t, ledger.Retain("s", 1, slices.Values(names("a"))))
-	assert.False(t, set.Count("a"))
+	set.Count("a")
 	assert.False(t, set.Holds("a"))
 	assert.Zero(t, set.Len())
 
@@ -523,9 +525,9 @@ func TestSet_Count_LateCountOfAPrunedSlot(t *testing.T) {
 	require.Equal(t, 1, back.Len())
 
 	clk.Advance(time.Second)
-	assert.True(t, old.Count("x"), "a request that still holds the old generation")
-	assert.True(t, old.Count("x"))
-	assert.True(t, back.Count("x"))
+	old.Count("x") // a request that still holds the old generation
+	old.Count("x")
+	back.Count("x")
 
 	recs := ledger.Drain(clk.Now())
 	assert.Equal(t, map[string]int64{"s/x": 3}, counts(recs))
@@ -642,7 +644,7 @@ func TestSet_Count_InFlightWhileTurnedOffAndReleased(t *testing.T) {
 
 	ledger.SetEnabled(true)
 	// the same set counts again (the request that began before the release)
-	assert.True(t, set.Count("a"))
+	set.Count("a")
 
 	clk.Advance(time.Minute)
 	assert.Equal(t, map[string]int64{keyA: 1}, counts(ledger.Drain(clk.Now())))

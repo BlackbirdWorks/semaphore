@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -19,6 +20,13 @@ import (
 var (
 	errBoom = errors.New("boom")
 )
+
+type notifierMock struct {
+	err   error
+	calls atomic.Int32
+}
+
+type panicNotifier struct{}
 
 func TestNotificationServiceNotify(t *testing.T) {
 	t.Parallel()
@@ -50,7 +58,7 @@ func TestNotificationServiceNotify(t *testing.T) {
 			c := notification.NewDispatcher([]notifier.Notifier{mockNotifier})
 
 			c.Notify(logctx.With(t.Context(), logger), tt.oldCache, tt.newCache)
-			c.Close() // waits for the notifier goroutines
+			require.NoError(t, c.Close(t.Context())) // waits for the notifier goroutines
 
 			assert.Equal(t, tt.wantCalls, mockNotifier.calls.Load())
 
@@ -72,18 +80,11 @@ func TestNotificationServiceNotify(t *testing.T) {
 	}
 }
 
-type notifierMock struct {
-	err   error
-	calls atomic.Int32
-}
-
 func (n *notifierMock) Notify(context.Context, notifier.DiffCache) error {
 	n.calls.Add(1)
 
 	return n.err
 }
-
-type panicNotifier struct{}
 
 func (panicNotifier) Notify(context.Context, notifier.DiffCache) error { panic("the notifier panics") }
 
@@ -100,7 +101,7 @@ func TestNotificationServiceNotify_NotifierPanic(t *testing.T) {
 
 	c.Notify(logctx.With(t.Context(), logger), oldCache, newCache)
 	c.Notify(logctx.With(t.Context(), logger), newCache, oldCache)
-	c.Close()
+	require.NoError(t, c.Close(t.Context()))
 
 	assert.Equal(t, int32(2), good.calls.Load())
 }

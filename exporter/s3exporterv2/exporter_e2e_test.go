@@ -4,7 +4,7 @@ package s3exporterv2_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"os"
@@ -31,6 +31,23 @@ const (
 	formatJSON            = "json"
 	jsonFileSuffixPattern = `-[0-9]+\.json$`
 )
+
+// e2eExportCase is a row of TestE2E_Export.
+type e2eExportCase struct {
+	check        func(t *testing.T, content []byte, nbEvents int)
+	name         string
+	format       string
+	s3Path       string
+	filename     string
+	csvTemplate  string
+	wantKeyRegex string
+	// batches, when set, replaces nbEvents: one Export call per batch, all inside the frozen clock of the package.
+	batches [][]exporter.ExportableEvent
+	// wantLines are all the lines of all the objects of a row with batches (in any order).
+	wantLines []string
+	nbEvents  int
+	wantKeys  int
+}
 
 func events(n int) []exporter.ExportableEvent {
 	res := make([]exporter.ExportableEvent, 0, n)
@@ -71,6 +88,7 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 				Version:   "",
 				Metadata:  nil,
 			}
+			//nolint:errcheck // controlled fixture event formatting in test
 			line, _ := event.FormatInJSON()
 
 			batch = append(batch, event)
@@ -83,26 +101,10 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 	return batches, lines
 }
 
-// e2eExportCase is a row of TestE2E_Export.
-type e2eExportCase struct {
-	check        func(t *testing.T, content []byte, nbEvents int)
-	name         string
-	format       string
-	s3Path       string
-	filename     string
-	csvTemplate  string
-	wantKeyRegex string
-	// batches, when set, replaces nbEvents: one Export call per batch, all inside the frozen clock of the package.
-	batches [][]exporter.ExportableEvent
-	// wantLines are all the lines of all the objects of a row with batches (in any order).
-	wantLines []string
-	nbEvents  int
-	wantKeys  int
-}
-
 func TestE2E_Export(t *testing.T) {
 	t.Parallel()
 	srv := gopherstack.Connect(t)
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 
 	flushes, flushLines := flushedEvents(6, 3)
@@ -177,12 +179,17 @@ func TestE2E_Export(t *testing.T) {
 				t.Helper()
 				f := filepath.Join(t.TempDir(), "out.parquet")
 				require.NoError(t, os.WriteFile(f, content, 0o600))
-				fr, err := local.NewLocalFileReader(f)
+				fileReader, err := local.NewLocalFileReader(f)
 				require.NoError(t, err)
 
-				defer func() { _ = fr.Close() }()
+				//nolint:errcheck // best-effort cleanup in defer
+				defer func() { _ = fileReader.Close() }()
 
-				parquetReader, err := reader.NewParquetReader(fr, new(exporter.FeatureEvent), int64(runtime.NumCPU()))
+				parquetReader, err := reader.NewParquetReader(
+					fileReader,
+					new(exporter.FeatureEvent),
+					int64(runtime.NumCPU()),
+				)
 				require.NoError(t, err)
 
 				defer parquetReader.ReadStop()
@@ -260,7 +267,7 @@ func checkJSON(t *testing.T, content []byte, n int) {
 
 	for i, l := range lines {
 		var e *exporter.FeatureEvent
-		require.NoError(t, jsonv2.Unmarshal([]byte(l), &e, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal([]byte(l), &e, jsonkit.Lenient()))
 		assert.Equal(t, fmt.Sprintf(fixtures.UserKeyFormat, i), e.UserKey)
 		assert.Equal(t, fixtures.FlagKeyMy, e.Key)
 		assert.Equal(t, fmt.Sprintf("value-%d", i), e.Value)

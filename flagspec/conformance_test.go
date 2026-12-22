@@ -1,7 +1,7 @@
 package flagspec_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -24,6 +24,17 @@ import (
 )
 
 const vectors = "testdata/v1"
+
+// The names of the frozen documents, spelled as the files spell them.
+const (
+	frozenKindManifest = "Manifest"
+	frozenSource       = "checkout-flags"
+	frozenYAML         = "yaml"
+	frozenSetCheckout  = "checkout"
+	frozenSetEmpty     = "no-keys-yet"
+	frozenFlagCheckout = "new-checkout"
+	frozenOff          = "off"
+)
 
 // vector is a decoded conformance vector.
 type vector struct {
@@ -506,17 +517,6 @@ func readFlags(format string) func([]byte) (any, []byte, []string, error) {
 	}
 }
 
-// The names of the frozen documents, spelled as the files spell them.
-const (
-	frozenKindManifest = "Manifest"
-	frozenSource       = "checkout-flags"
-	frozenYAML         = "yaml"
-	frozenSetCheckout  = "checkout"
-	frozenSetEmpty     = "no-keys-yet"
-	frozenFlagCheckout = "new-checkout"
-	frozenOff          = "off"
-)
-
 // The expectations below are literals, on purpose: they must not move with the live fixtures or constants.
 
 func frozenTime(day int) *time.Time {
@@ -889,13 +889,13 @@ func TestEngineEquivalence(t *testing.T) {
 			}
 
 			// The JSON form loads the same flags: compare with the engine's own JSON form of the expected flags.
-			j, err := jsonv2.Marshal(tt.flags, jsonkit.Wire())
+			j, err := json.Marshal(tt.flags, jsonkit.Wire())
 			require.NoError(t, err)
 
 			viaJSON, err := dto.ConvertToFlagStruct(j, flagspec.FormatJSON)
 			require.NoError(t, err)
 
-			wantJSON, err := jsonv2.Marshal(tt.want, jsonkit.Wire())
+			wantJSON, err := json.Marshal(tt.want, jsonkit.Wire())
 			require.NoError(t, err)
 
 			wantViaJSON, err := dto.ConvertToFlagStruct(wantJSON, flagspec.FormatJSON)
@@ -961,7 +961,7 @@ func TestEngineFlagFilesRoundTrip(t *testing.T) {
 			require.NoError(t, convertErr)
 			assert.Equal(t, engine, again)
 
-			outJSON, jsonErr := jsonv2.Marshal(flags, jsonkit.Wire())
+			outJSON, jsonErr := json.Marshal(flags, jsonkit.Wire())
 			require.NoError(t, jsonErr)
 
 			viaJSON, convertJSONErr := dto.ConvertToFlagStruct(outJSON, flagspec.FormatJSON)

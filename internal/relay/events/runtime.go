@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // RuntimeConfig configures a [Runtime]. Zero values take the defaults of the dispatcher and the notifications.
@@ -26,9 +27,10 @@ type RuntimeConfig struct {
 	Broadcast func(flagruntime.Change)
 	// NewManager builds the manager of one exporter, see [DispatcherConfig.NewManager].
 	NewManager NewManagerFunc
-	// After and Rand are the timer and the source of jitter of the block deadline and of the retries, see
-	// [DispatcherConfig.After].
-	After func(time.Duration) <-chan time.Time
+	// After, Wait and Rand are the timer of the block deadline, the pause of the retries and the source of their
+	// jitter, see [DispatcherConfig.After].
+	After func(time.Duration) (<-chan time.Time, func())
+	Wait  poller.Waiter
 	Now   func() time.Time
 	Rand  func() float64
 	// Usage is the ledger of the per-flag usage counters. The runtime turns it on while an exporter takes usage
@@ -75,6 +77,20 @@ type Runtime struct {
 	shut bool
 }
 
+// ReloadReport says what a reload did with the exporters and the notifiers.
+type ReloadReport struct {
+	Exporters ReloadSet
+	Notifiers ReloadSet
+}
+
+// swapped is what the swap of both sides gives: the report so far and what left, to wait for.
+type swapped struct {
+	report           ReloadReport
+	leavingExporters []*managed
+	leavingNotifiers []*notifierRun
+	leavingReaders   []*lazyReader
+}
+
 // NewRuntime returns a runtime with no exporter and no notifier.
 func NewRuntime(cfg *RuntimeConfig) *Runtime {
 	runtime := &Runtime{
@@ -82,7 +98,7 @@ func NewRuntime(cfg *RuntimeConfig) *Runtime {
 		logger: nilguard.LoggerOrDiscard(cfg.Logger),
 		Dispatcher: NewDispatcher(&DispatcherConfig{
 			Logger: cfg.Logger, NewManager: cfg.NewManager, Builder: cfg.Builder, QueueSize: cfg.QueueSize,
-			BatchSize: cfg.BatchSize, DrainTimeout: cfg.DrainTimeout, After: cfg.After,
+			BatchSize: cfg.BatchSize, DrainTimeout: cfg.DrainTimeout, After: cfg.After, Wait: cfg.Wait,
 			Now: cfg.Now, Rand: cfg.Rand, DrainContext: cfg.ExporterDrainContext,
 		}),
 		Notifications: NewNotifications(&NotificationsConfig{
@@ -124,12 +140,6 @@ func (r *Runtime) CollectClient(event Event) bool { return r.Dispatcher.CollectC
 
 // DropNotPublic counts events of a caller without a key that were refused for a flag that is not public.
 func (r *Runtime) DropNotPublic(count int) { r.Dispatcher.DropNotPublic(count) }
-
-// ReloadReport says what a reload did with the exporters and the notifiers.
-type ReloadReport struct {
-	Exporters ReloadSet
-	Notifiers ReloadSet
-}
 
 // Reload builds the exporters and the notifiers of the specs, checks that both sides are open, and applies both
 // in place. When an entry fails to build, or one side is closed, nothing is changed and the error says why (every
@@ -221,14 +231,6 @@ func (r *Runtime) Status() Status {
 	return status
 }
 
-// swapped is what the swap of both sides gives: the report so far and what left, to wait for.
-type swapped struct {
-	report           ReloadReport
-	leavingExporters []*managed
-	leavingNotifiers []*notifierRun
-	leavingReaders   []*lazyReader
-}
-
 // Apply publishes the two sets of definitions, in one operation, and waits for the drains of what left: the part of a
 // [Runtime.Reload] that comes after the build, for a caller that builds definitions of its own (see
 // [NewExporterDef] and [NewNotifierDef]). When one side is closed nothing is changed and the error says so.
@@ -255,12 +257,12 @@ func (r *Runtime) Apply(ctx context.Context, expDefs []ExporterDef, notDefs []No
 
 	// the drains of the sets that left run at runtime, on a reload: a panic in one is logged and ends that drain only
 	wg.Go(func() {
-		_ = panicguard.Call(expCtx, "reload: drain the exporters that left", func() {
+		panicguard.Run(expCtx, "reload: drain the exporters that left", func() {
 			r.Dispatcher.finishReload(expCtx, &set.report.Exporters, set.leavingExporters)
 		})
 	})
 	wg.Go(func() {
-		_ = panicguard.Call(notCtx, "reload: drain the notifiers that left", func() {
+		panicguard.Run(notCtx, "reload: drain the notifiers that left", func() {
 			r.Notifications.finishReload(notCtx, &set.report.Notifiers, set.leavingNotifiers)
 		})
 	})

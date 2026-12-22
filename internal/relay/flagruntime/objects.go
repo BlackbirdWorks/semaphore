@@ -2,17 +2,25 @@ package flagruntime
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+// parseKey identifies one parse: the checksum of the bytes, the cache key (format plus checksum), and whether the
+// parse was made for this object just now.
+type parseKey struct {
+	sum, key string
+	fresh    bool
+}
+
 // flagObject computes the state of one flags object; it returns prev itself when nothing changed.
-func (st *stage) flagObject(name string, obj *Object, prev *objState) *objState {
+func (st *stage) flagObject(ctx context.Context, name string, obj *Object, prev *objState) *objState {
 	state := obj.state()
 	if state == ObjectStale && adoptsStale(obj, prev != nil && prev.loaded) {
-		return st.staleFlagObject(name, obj, prev)
+		return st.staleFlagObject(ctx, name, obj, prev)
 	}
 
 	if state != ObjectOK {
@@ -25,7 +33,7 @@ func (st *stage) flagObject(name string, obj *Object, prev *objState) *objState 
 	}
 
 	key := obj.Format + "\x00" + sum
-	parsed, fresh := st.parsedFlags(name, obj, st.donorOf(obj, prev), sum, key)
+	parsed, fresh := st.parsedFlags(ctx, name, obj, st.donorOf(obj, prev), sum, key)
 	next, encoded := flagNext(name, obj, prev, parsed, parseKey{sum: sum, key: key, fresh: fresh})
 	st.built.Stats.Encoded += encoded
 
@@ -49,11 +57,11 @@ func adoptsStale(obj *Object, held bool) bool {
 }
 
 // staleFlagObject reads the bytes of a stale object as its last good content and reports the object as stale.
-func (st *stage) staleFlagObject(name string, obj *Object, prev *objState) *objState {
+func (st *stage) staleFlagObject(ctx context.Context, name string, obj *Object, prev *objState) *objState {
 	fresh := *obj
 	fresh.State, fresh.Reason = ObjectOK, ""
 
-	next := st.flagObject(name, &fresh, prev)
+	next := st.flagObject(ctx, name, &fresh, prev)
 	if next.state != ObjectOK {
 		return next
 	}
@@ -66,10 +74,19 @@ func (st *stage) staleFlagObject(name string, obj *Object, prev *objState) *objS
 }
 
 // parsedFlags returns the parse result of an object, from the cache or by parsing it once.
-func (st *stage) parsedFlags(name string, obj *Object, prev *objState, sum, key string) (*parsedFlags, bool) {
+func (st *stage) parsedFlags(
+	ctx context.Context,
+	name string,
+	obj *Object,
+	prev *objState,
+	sum, key string,
+) (*parsedFlags, bool) {
 	parsed, cached := st.lookupFlags(key)
 	if !cached {
-		parsed = parseFlags(st.b.svc, obj, prev, st.b.opts.MaxSteps)
+		parsed = parseFlags(ctx, st.b.svc, obj, prev, parseConfig{
+			maxSteps:  st.b.opts.MaxSteps,
+			inProcess: !st.b.opts.DisableInProcess,
+		})
 		st.built.flagSet[key] = parsed
 		st.built.Stats.FlagsReused += parsed.reused
 		st.built.Stats.ChecksReused += parsed.checksReused
@@ -82,13 +99,6 @@ func (st *stage) parsedFlags(name string, obj *Object, prev *objState, sum, key 
 	}
 
 	return parsed, !cached
-}
-
-// parseKey identifies one parse: the checksum of the bytes, the cache key (format plus checksum), and whether the
-// parse was made for this object just now.
-type parseKey struct {
-	sum, key string
-	fresh    bool
 }
 
 // flagNext is the state of an object whose bytes changed. It returns prev when an undecodable object stays so:
@@ -126,6 +136,7 @@ func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, att
 		hashes:        table.hashes,
 		enc:           table.enc,
 		refs:          table.refs,
+		wide:          table.wide,
 		rejected:      table.rejected,
 		sources:       parsed.sources,
 		unknownFields: parsed.unknownFields,
@@ -153,6 +164,7 @@ func keepFrom(name string, prev *objState) *objState {
 		next.rejected, next.hashes, next.content, next.loaded = prev.rejected, prev.hashes, prev.content, true
 		next.enc = prev.enc
 		next.refs = prev.refs
+		next.wide = prev.wide
 		next.sources = prev.sources
 		next.unknownFields, next.unknownCount = prev.unknownFields, prev.unknownCount
 	}

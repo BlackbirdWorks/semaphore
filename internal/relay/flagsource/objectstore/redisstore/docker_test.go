@@ -25,6 +25,36 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const (
+	aclGetRange = "+getrange"
+	aclExists   = "+exists"
+	aclStrlen   = "+strlen"
+	aclNone     = "-@all"
+	aclCmd      = "ACL"
+	aclSetUser  = "SETUSER"
+
+	aclScan     = "+scan"
+	aclReaderPW = ">readerpw"
+	aclReader   = "reader"
+)
+
+const reasonOneServer = "a real server cannot be made to fail, hold or throttle the read of one key: the stub rows do"
+
+// namespaced is a store whose keys all live under a prefix of its own, so that the cases of a suite, which run together
+// on one server and each expect an empty server, do not see each other. A key that no store accepts is passed as it is,
+// so that the refusal is the store's.
+type namespaced struct {
+	*redisstore.Store
+
+	ns string
+}
+
+// realBackend writes the keys of the namespace of a fixture.
+type realBackend struct {
+	admin *redis.Client
+	ns    string
+}
+
 // The servers the rows run against: a real Redis, and a Valkey (the connection of type redis speaks to both).
 func serverImages() []struct{ name, image string } {
 	return []struct{ name, image string }{
@@ -66,18 +96,10 @@ func adminOn(t *testing.T, address string) *redis.Client {
 
 	admin := redis.NewClient(&redis.Options{Addr: address, DisableIdentity: true})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = admin.Close() })
 
 	return admin
-}
-
-// namespaced is a store whose keys all live under a prefix of its own, so that the cases of a suite, which run together
-// on one server and each expect an empty server, do not see each other. A key that no store accepts is passed as it is,
-// so that the refusal is the store's.
-type namespaced struct {
-	*redisstore.Store
-
-	ns string
 }
 
 func (n namespaced) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
@@ -131,12 +153,6 @@ func (n namespaced) key(key string) string {
 	return n.ns + key
 }
 
-// realBackend writes the keys of the namespace of a fixture.
-type realBackend struct {
-	admin *redis.Client
-	ns    string
-}
-
 func (b realBackend) Put(key string, content []byte) error {
 	err := b.admin.Set(context.Background(), b.ns+key, content, 0).Err()
 	if err != nil {
@@ -164,21 +180,6 @@ func (realBackend) Hang(string) (*storetest.Hang, error) { return nil, storetest
 func (realBackend) HangBody(string) (*storetest.Hang, error) { return nil, storetest.ErrUnsupported }
 
 func (realBackend) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }
-
-const (
-	aclGetRange = "+getrange"
-	aclExists   = "+exists"
-	aclStrlen   = "+strlen"
-	aclNone     = "-@all"
-	aclCmd      = "ACL"
-	aclSetUser  = "SETUSER"
-
-	aclScan     = "+scan"
-	aclReaderPW = ">readerpw"
-	aclReader   = "reader"
-)
-
-const reasonOneServer = "a real server cannot be made to fail, hold or throttle the read of one key: the stub rows do"
 
 func realWaivers() storetest.Waivers {
 	return waivers().With(storetest.CapDeny, reasonOneServer).With(storetest.CapTransient, reasonOneServer).

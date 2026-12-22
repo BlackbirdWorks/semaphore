@@ -36,6 +36,24 @@ type RemoveCmd struct {
 	Verbose     bool `help:"${helpSegVerbose}" name:"verbose"`
 }
 
+// editArgs are what an add or a remove works on.
+type editArgs struct {
+	com     *Common
+	from    string
+	ids     []string
+	lockTTL time.Duration
+	batch   int
+	workers int
+	verbose bool
+	remove  bool
+}
+
+// applied is what a write gave back: the report, which is set after a partial write too, and the error.
+type applied struct {
+	rep *segments.Report
+	err error
+}
+
 // Run adds the ids.
 func (cmd *AddCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Streams, deps *Deps) error {
 	args := &editArgs{com: &cmd.Common, from: cmd.From, ids: cmd.IDs, lockTTL: cmd.LockTTL, batch: cmd.BatchSize,
@@ -50,18 +68,6 @@ func (cmd *RemoveCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 		workers: cmd.Concurrency, verbose: cmd.Verbose, remove: true}
 
 	return edit(ctx, args, parent.Debug, streams, deps)
-}
-
-// editArgs are what an add or a remove works on.
-type editArgs struct {
-	com     *Common
-	from    string
-	ids     []string
-	lockTTL time.Duration
-	batch   int
-	workers int
-	verbose bool
-	remove  bool
 }
 
 // edit changes the members through the writer, so that the metadata and the pending mark agree with an import.
@@ -111,12 +117,6 @@ func edit(ctx context.Context, args *editArgs, debug bool, streams *helper.Strea
 	return wrapErr(sess.hint(ctx, err))
 }
 
-// applied is what a write gave back: the report, which is set after a partial write too, and the error.
-type applied struct {
-	rep *segments.Report
-	err error
-}
-
 // apply writes the ids. A store that can write without a lock gets the streamed calls: batches of --batch-size ids,
 // --concurrency of them at once, no lock while they run. DynamoDB cannot, so it keeps the locked call.
 func apply(
@@ -129,6 +129,7 @@ func apply(
 	locked := sess.res.conn.Cloud.DynamoDB() != nil
 	if args.verbose && !locked {
 		opts = append(opts, segments.WithOnBatch(func(res segments.BatchResult) {
+			//nolint:errcheck // best-effort CLI/report output write
 			_, _ = fmt.Fprintf(sess.out, "batch: %d\nsize: %d\npresent: %d\nmissing: %d\nfailed: %t\n", res.Index,
 				res.Size, res.Present, res.Missing, res.Err != nil)
 		}))

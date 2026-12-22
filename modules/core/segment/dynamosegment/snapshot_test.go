@@ -263,6 +263,7 @@ func TestProvider_Version(t *testing.T) {
 			})
 
 			if tt.refresh {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.RefreshMeta(context.Background())
 			}
 

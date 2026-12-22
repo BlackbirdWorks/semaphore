@@ -15,6 +15,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
+// Predefined errors of the statuses used without a message of their own. Their message is the text of the status.
+var (
+	ErrUnauthorized = StatusError(http.StatusUnauthorized)
+	ErrNotFound     = StatusError(http.StatusNotFound)
+)
+
+// errResponseSent marks an error of [WriteJSON] whose response is already on its way: the status is sent, so
+// [Handle] must not write an error body behind it.
+var errResponseSent = errors.New("the response is sent")
+
 // HTTPError is an error that carries the status code of the response and the message sent to the client. The
 // body sent for it is {"message": ...}, plus {"error": ...} when the relay proxy runs with the debug level.
 type HTTPError struct {
@@ -22,6 +32,21 @@ type HTTPError struct {
 	cause   error
 	Message string
 	Code    int
+}
+
+// ErrorBody is the JSON body sent for an error.
+type ErrorBody struct {
+	Message string `example:"Not Found"                                  json:"message"`
+	Error   string `example:"the wrapped error, only at the debug level" json:"error,omitempty"`
+}
+
+// StatusError is the error of a status that has no HTTPError: the body is the text of the status.
+type StatusError int
+
+// StatusCoder is an error that carries the HTTP status to answer with.
+type StatusCoder interface {
+	error
+	StatusCode() int
 }
 
 // NewHTTPError returns an HTTPError with the given status code and message.
@@ -33,6 +58,39 @@ func NewHTTPError(code int, message string) *HTTPError {
 // wrapped error (exposed in the body at the debug level only).
 func WrapHTTPError(code int, err error) *HTTPError {
 	return &HTTPError{Code: code, Message: http.StatusText(code), err: err}
+}
+
+// WrapHTTPErrorMessage is [WrapHTTPError] with a message of its own: the client always gets the message, and the
+// wrapped error (the text of the decoder, of a network read, of a lookup) only at the debug level.
+func WrapHTTPErrorMessage(code int, message string, err error) *HTTPError {
+	return &HTTPError{Code: code, Message: message, err: err}
+}
+
+// ErrorText is the text of err that a body that carries a free text (an errorDetails) may send. At the debug level it
+// is the whole text of the error. Otherwise it is the text without the error that an [HTTPError] wraps: the code and
+// the message, the same as before the wrapped error was added. An error that is not an HTTPError has no text that is
+// known to be safe, so it gives the text of its status.
+func ErrorText(err error, exposeError bool) string {
+	if exposeError {
+		return err.Error()
+	}
+
+	if httpErr, ok := errors.AsType[*HTTPError](err); ok {
+		if httpErr.err == nil {
+			return err.Error()
+		}
+
+		message := httpErr.Message
+		if message == "" {
+			message = http.StatusText(httpErr.Code)
+		}
+
+		return fmt.Sprintf("code=%d, message=%v", httpErr.Code, message)
+	}
+
+	code, _ := ErrorResponse(err, false)
+
+	return http.StatusText(code)
 }
 
 // WithCause records the error that made the response, for [errors.Is] and [errors.As]: unlike the wrapped error of
@@ -80,32 +138,11 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("code=%d, message=%v, err=%v", e.Code, msg, e.err.Error())
 }
 
-// ErrorBody is the JSON body sent for an error.
-type ErrorBody struct {
-	Message string `example:"Not Found"                                  json:"message"`
-	Error   string `example:"the wrapped error, only at the debug level" json:"error,omitempty"`
-}
-
-// StatusError is the error of a status that has no HTTPError: the body is the text of the status.
-type StatusError int
-
 // Error returns the text of the status.
 func (s StatusError) Error() string { return http.StatusText(int(s)) }
 
 // StatusCode returns the status code.
 func (s StatusError) StatusCode() int { return int(s) }
-
-// Predefined errors of the statuses used without a message of their own. Their message is the text of the status.
-var (
-	ErrUnauthorized = StatusError(http.StatusUnauthorized)
-	ErrNotFound     = StatusError(http.StatusNotFound)
-)
-
-// StatusCoder is an error that carries the HTTP status to answer with.
-type StatusCoder interface {
-	error
-	StatusCode() int
-}
 
 // ErrorResponse returns the status code and the body to send to the client for err: the status of the error
 // when it has one (500 otherwise) and its message. exposeError adds the wrapped error to the body.
@@ -139,10 +176,6 @@ func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 	return code, body
 }
 
-// errResponseSent marks an error of [WriteJSON] whose response is already on its way: the status is sent, so
-// [Handle] must not write an error body behind it.
-var errResponseSent = errors.New("the response is sent")
-
 // ResponseSent wraps the error of a write that failed after the status of the response was sent: [Handle] then sends
 // nothing behind it (a second status, a second body). The error is kept for the access log.
 func ResponseSent(err error) error {
@@ -163,6 +196,7 @@ func WriteJSON(w http.ResponseWriter, code int, body any) error {
 
 		failure, failed := jsonkit.MarshalWireLine(ErrorBody{Message: http.StatusText(http.StatusInternalServerError)})
 		if failed == nil {
+			//nolint:errcheck // best-effort HTTP response write; client may have disconnected
 			_, _ = w.Write(failure)
 		}
 
@@ -191,11 +225,13 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error, exposeError b
 	if r.Method == http.MethodHead {
 		w.WriteHeader(code)
 		// commit the response now: the router must not add a body of its own.
+		//nolint:errcheck // best-effort flush on client stream that may have disconnected
 		_ = http.NewResponseController(w).Flush()
 
 		return
 	}
 
+	//nolint:errcheck // best-effort HTTP error response write; connection may already be closed
 	_ = WriteJSON(w, code, body)
 }
 
@@ -255,6 +291,7 @@ func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string)
 
 	if r.Method == http.MethodHead {
 		w.WriteHeader(code)
+		//nolint:errcheck // best-effort flush on client stream that may have disconnected
 		_ = http.NewResponseController(w).Flush()
 
 		return
@@ -262,6 +299,7 @@ func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string)
 
 	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	w.WriteHeader(code)
+	//nolint:errcheck // best-effort HTTP error response write; connection may already be closed
 	_, _ = io.WriteString(w, body)
 }
 

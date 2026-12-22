@@ -88,6 +88,7 @@ func TestBuilder_PostgresExporter_Tracing(t *testing.T) {
 
 	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
 
+	//idioms:allow wallclock: usage event timestamp must fall within real retention window
 	used := time.Now().UTC()
 	flushCtx := logctx.With(ctx, slog.New(slog.DiscardHandler))
 
@@ -202,6 +203,7 @@ exporters:
 		require.NotNil(t, built[0].Usage, tt.name)
 		t.Cleanup(func() {
 			if built[0].Closer != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = built[0].Closer.Close()
 			}
 		})
@@ -215,6 +217,7 @@ exporters:
 			rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancelRollback()
 
+			//nolint:errcheck // best-effort rollback in test teardown
 			_ = lockTx.Rollback(rollbackCtx)
 		})
 
@@ -222,6 +225,7 @@ exporters:
 		require.NoError(t, lockErr, tt.name)
 
 		if tt.wantTimeout {
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			began := time.Now()
 			_, readErr := reader.LastUsed(ctx, "s", nil)
 			elapsed := time.Since(began)

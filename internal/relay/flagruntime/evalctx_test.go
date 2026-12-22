@@ -48,6 +48,48 @@ type holdStore struct {
 	calls   atomic.Int32
 }
 
+type holdBinder struct{ store *holdStore }
+
+// ctxRig is a flag set whose dynamic segment is served by a gated store.
+type ctxRig struct {
+	store    *holdStore
+	logs     *syncLog
+	counters *resolver.Counters
+	eval     *flagruntime.Evaluator
+	built    *flagruntime.Built
+	set      *flagruntime.FlagSet
+}
+
+// callObserver counts the calls of the resolver and runs a hook when a call of a request is over, before the rules run.
+type callObserver struct {
+	*resolver.Counters
+
+	after func()
+}
+
+// syncLog is a buffer of log lines that the goroutines of a test share.
+type syncLog struct {
+	sb strings.Builder
+	mu sync.Mutex
+}
+
+type evalEndpoint struct {
+	run  func(context.Context, *ctxRig) segment.Status
+	name string
+	// wantStatus is the status of the unanswered lookup. A typed call of another type than the flag answers its default
+	// without a segment status, but it asked the store all the same.
+	wantStatus segment.Status
+}
+
+type requestSpanCase struct {
+	name       string
+	wantParent trace.SpanID
+	wantTrace  trace.TraceID
+	wantSpans  int
+	flags      trace.TraceFlags
+	noRequest  bool
+}
+
 func newHoldStore(t *testing.T) *holdStore {
 	t.Helper()
 
@@ -84,8 +126,6 @@ func (g *holdStore) Contains(ctx context.Context, lookups []segment.Lookup) erro
 // open lets the calls answer.
 func (g *holdStore) open() { g.once.Do(func() { close(g.release) }) }
 
-type holdBinder struct{ store *holdStore }
-
 func (b holdBinder) Bind(
 	connection string, _ []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
@@ -96,35 +136,12 @@ func (b holdBinder) Bind(
 	return &segmentruntime.Binding{Provider: b.store, Versioner: b.store.inner, Source: b.store.inner}, nil
 }
 
-// ctxRig is a flag set whose dynamic segment is served by a gated store.
-type ctxRig struct {
-	store    *holdStore
-	logs     *syncLog
-	counters *resolver.Counters
-	eval     *flagruntime.Evaluator
-	built    *flagruntime.Built
-	set      *flagruntime.FlagSet
-}
-
-// callObserver counts the calls of the resolver and runs a hook when a call of a request is over, before the rules run.
-type callObserver struct {
-	*resolver.Counters
-
-	after func()
-}
-
 func (o *callObserver) ObserveSegment(seg resolver.SegmentObservation) {
 	o.Counters.ObserveSegment(seg)
 
 	if o.after != nil {
 		o.after()
 	}
-}
-
-// syncLog is a buffer of log lines that the goroutines of a test share.
-type syncLog struct {
-	sb strings.Builder
-	mu sync.Mutex
 }
 
 func (l *syncLog) Write(p []byte) (int, error) {
@@ -205,14 +222,6 @@ func awaitStatus(t *testing.T, out <-chan segment.Status) segment.Status {
 	return segment.StatusNone
 }
 
-type evalEndpoint struct {
-	run  func(context.Context, *ctxRig) segment.Status
-	name string
-	// wantStatus is the status of the unanswered lookup. A typed call of another type than the flag answers its default
-	// without a segment status, but it asked the store all the same.
-	wantStatus segment.Status
-}
-
 func evalEndpoints() []evalEndpoint {
 	target := ffcontext.NewEvaluationContext(memberAlice)
 
@@ -220,6 +229,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "raw variation (OFREP single, eval)", wantStatus: segment.StatusStoreError,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.RawVariation(ctx, r.set, flagAudience, target, nil)
 
 				return res.SegmentStatus
@@ -227,6 +237,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "bool variation", wantStatus: segment.StatusStoreError,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.BoolVariationDetails(ctx, r.set, flagAudience, target, false)
 
 				return res.SegmentStatus
@@ -234,6 +245,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "int variation", wantStatus: segment.StatusNone,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.IntVariationDetails(ctx, r.set, flagAudience, target, 0)
 
 				return res.SegmentStatus
@@ -241,6 +253,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "float variation", wantStatus: segment.StatusNone,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.Float64VariationDetails(ctx, r.set, flagAudience, target, 0)
 
 				return res.SegmentStatus
@@ -248,6 +261,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "string variation", wantStatus: segment.StatusNone,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.StringVariationDetails(ctx, r.set, flagAudience, target, "")
 
 				return res.SegmentStatus
@@ -255,6 +269,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "json variation", wantStatus: segment.StatusNone,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.JSONVariationDetails(ctx, r.set, flagAudience, target, nil)
 
 				return res.SegmentStatus
@@ -262,6 +277,7 @@ func evalEndpoints() []evalEndpoint {
 		{
 			name: "json array variation", wantStatus: segment.StatusNone,
 			run: func(ctx context.Context, r *ctxRig) segment.Status {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := r.eval.JSONArrayVariationDetails(ctx, r.set, flagAudience, target, nil)
 
 				return res.SegmentStatus
@@ -336,6 +352,7 @@ func TestCancelledRequestsAreNotStoreFailures(t *testing.T) {
 				}
 
 				out := evaluate(ctx, func(ctx context.Context) segment.Status {
+					//nolint:errcheck // test asserts returned value or details directly
 					res, _ := rig.eval.RawVariation(ctx, rig.set, flagAudience, target, nil)
 
 					return res.SegmentStatus
@@ -370,6 +387,7 @@ func TestCancelledRequestDoesNotCancelTheSharedCall(t *testing.T) {
 	rig := newCtxRig(t, tracing.Providers{})
 	target := ffcontext.NewEvaluationContext(memberAlice)
 	run := func(ctx context.Context) segment.Status {
+		//nolint:errcheck // test asserts returned value or details directly
 		res, _ := rig.eval.BoolVariationDetails(ctx, rig.set, flagAudience, target, false)
 		if res.Value {
 			return segment.StatusHealthy
@@ -412,15 +430,6 @@ func TestSegmentLookupsSpanIsAChildOfTheRequest(t *testing.T) {
 	for i := range tests {
 		checkRequestSpan(t, &tests[i])
 	}
-}
-
-type requestSpanCase struct {
-	name       string
-	wantParent trace.SpanID
-	wantTrace  trace.TraceID
-	wantSpans  int
-	flags      trace.TraceFlags
-	noRequest  bool
 }
 
 func checkRequestSpan(t *testing.T, tt *requestSpanCase) {

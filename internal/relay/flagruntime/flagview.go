@@ -2,7 +2,7 @@ package flagruntime
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"hash/fnv"
 	"maps"
@@ -14,35 +14,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// Configuration returns the flags of the flag set as the flag configuration endpoint lists them. A name in keys that
-// the flag set does not hold is left out; with no keys every flag is returned. The map is new for each call, never
-// nil, and the caller may change it; the flags in it are the flags of the flag set itself, shared with every other
-// flag set that lists the same object and with the next generation, and are READ-ONLY: encode them, do not change
-// them. A caller that must change a flag takes a copy with its DeepCopy method.
-func (f *FlagSet) Configuration(keys []string) map[string]flagdef.Flag {
-	if f == nil {
-		return map[string]flagdef.Flag{}
-	}
+// configTagScheme is part of every configuration tag: a change of what the body looks like for the same flags must
+// change it.
+const configTagScheme = "config-v2"
 
-	if len(keys) == 0 {
-		out := make(map[string]flagdef.Flag, len(f.Flags))
-		for key, flag := range f.Flags {
-			out[key] = flag
-		}
+// configRefusedForm marks, in the tag, a flag that the configuration answer serves in its refused form. The tag hashes
+// the content of the flags (not the served bytes, which are built later and once per flag set), so every change of the
+// served form of a flag needs its own marker here or a new scheme above.
+const configRefusedForm = "in-process-refused-v3"
 
-		return out
-	}
-
-	out := make(map[string]flagdef.Flag, len(keys))
-
-	for _, key := range keys {
-		if flag, ok := f.Flags[key]; ok {
-			out[key] = flag
-		}
-	}
-
-	return out
-}
+// configInlinedForm marks, in the tag, a flag that the configuration answer serves with the members of its segments
+// written in its rules.
+const configInlinedForm = "in-process-inlined-v1"
 
 // FlagChange is the answer of the flag change endpoint: a hash of the flag set and one of every flag.
 type FlagChange struct {
@@ -82,6 +65,36 @@ type changeBody struct {
 type changeTag struct {
 	err error
 	tag string
+}
+
+// Configuration returns the flags of the flag set as the flag configuration endpoint lists them. A name in keys that
+// the flag set does not hold is left out; with no keys every flag is returned. The map is new for each call, never
+// nil, and the caller may change it; the flags in it are the flags of the flag set itself, shared with every other
+// flag set that lists the same object and with the next generation, and are READ-ONLY: encode them, do not change
+// them. A caller that must change a flag takes a copy with its DeepCopy method.
+func (f *FlagSet) Configuration(keys []string) map[string]flagdef.Flag {
+	if f == nil {
+		return map[string]flagdef.Flag{}
+	}
+
+	if len(keys) == 0 {
+		out := make(map[string]flagdef.Flag, len(f.Flags))
+		for key, flag := range f.Flags {
+			out[key] = flag
+		}
+
+		return out
+	}
+
+	out := make(map[string]flagdef.Flag, len(keys))
+
+	for _, key := range keys {
+		if flag, ok := f.Flags[key]; ok {
+			out[key] = flag
+		}
+	}
+
+	return out
 }
 
 // Change returns the flag change answer: the hashes are those of the JSON encoding of the flags, byte for byte as
@@ -132,12 +145,12 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		flagBuf.Reset()
 		keyBuf.Reset()
 
-		err := jsonv2.MarshalWrite(&flagBuf, flags[key], jsonkit.Wire())
+		err := json.MarshalWrite(&flagBuf, flags[key], jsonkit.Wire())
 		if err != nil {
 			return &changeMemo{err: fmt.Errorf("encoding the flag %q: %w", key, err)}
 		}
 
-		err = jsonv2.MarshalWrite(&keyBuf, key, jsonkit.Wire())
+		err = json.MarshalWrite(&keyBuf, key, jsonkit.Wire())
 		if err != nil {
 			return &changeMemo{err: fmt.Errorf("encoding the flag key %q: %w", key, err)}
 		}
@@ -203,7 +216,7 @@ func (f *FlagSet) ChangeBody() ([]byte, error) {
 			return
 		}
 
-		body, err := jsonv2.Marshal(memo.change, jsonkit.Wire())
+		body, err := json.Marshal(memo.change, jsonkit.Wire())
 		if err != nil {
 			memo.body = changeBody{err: fmt.Errorf("encoding the flag change: %w", err)}
 
@@ -285,30 +298,12 @@ func (e *Evaluator) ConfigTag(set *FlagSet, keys []string) (uint64, bool) {
 		return sum, true
 	}
 
-	if !isStrictlyAscending(keys) {
-		keys = sortedUnique(keys)
-	}
-
 	for _, key := range keys {
 		sum = set.mixConfigFlag(sum, memo, key)
 	}
 
 	return sum, true
 }
-
-func isStrictlyAscending(keys []string) bool {
-	for i := 1; i < len(keys); i++ {
-		if keys[i-1] >= keys[i] {
-			return false
-		}
-	}
-
-	return true
-}
-
-// configTagScheme is part of every configuration tag: a change of what the body looks like for the same flags must
-// change it.
-const configTagScheme = "config-v1"
 
 // mixConfigFlag mixes a flag of the configuration answer into the hash; a key the flag set does not hold is not in the
 // answer, so it adds nothing.
@@ -321,6 +316,16 @@ func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64
 	sum = mixUint(mixString(sum, key), plain)
 
 	use := f.uses[key]
+
+	if use.wide != "" {
+		// the body shows the flag refused for a number a 32-bit client reads wrongly: the reason is what it shows
+		sum = mixString(mixString(sum, configRefusedForm), use.wide)
+	}
+
+	if len(use.names) > 0 {
+		sum = f.mixSegmentConfig(sum, key, &use)
+	}
+
 	for _, name := range use.names {
 		sum = mixString(sum, name)
 	}
@@ -330,4 +335,36 @@ func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64
 	}
 
 	return mixUint(sum, uint64(len(use.names)))
+}
+
+// mixSegmentConfig mixes the in-process form (inlined or refused) of a flag that uses segments into the config tag.
+func (f *FlagSet) mixSegmentConfig(sum uint64, key string, use *segUse) uint64 {
+	var (
+		inlined *flagdef.InternalFlag
+		refusal string
+	)
+
+	if use.staticRefusal != "" {
+		refusal = use.staticRefusal
+	} else {
+		out := f.inlineOutcomeOf(key)
+		inlined, refusal = out.inlined, out.refusal
+	}
+
+	if inlined != nil {
+		// the body shows the flag with the members of its segments in its rules: it follows them (the signature of the
+		// flag holds their hashes)
+		return mixUint(mixString(sum, configInlinedForm), f.flagSigs[key])
+	}
+
+	// the body shows such a flag in its refused form (see [flagdef.InternalFlag.RefusedInProcess]), not the
+	// plain one that the hash above stands for: a tag made before the refusal existed must not match
+	// the kind of the segments picks the reason text of that form: a change of kind changes the body
+	sum = mixUint(mixString(sum, configRefusedForm), uint64(use.kind))
+
+	if refusal != use.kind.Refusal() {
+		sum = mixString(sum, refusal) // a segment above a bound: the reason says which and by how much
+	}
+
+	return sum
 }

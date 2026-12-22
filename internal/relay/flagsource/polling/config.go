@@ -109,15 +109,6 @@ type Scheduler interface {
 
 type timerScheduler struct{}
 
-func (timerScheduler) Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
-	err := poller.Wait(ctx, d, wake)
-	if err != nil {
-		return fmt.Errorf("polling: %w", err)
-	}
-
-	return nil
-}
-
 // Config configures a [Source].
 type Config struct {
 	// Tracing are the OpenTelemetry providers of the source: with them enabled every pass has a span of its own
@@ -166,8 +157,20 @@ type Config struct {
 	// abandoned: its requests are cancelled, the previous state stays and the next pass runs after the backoff. Zero
 	// means the larger of five minutes and five poll intervals.
 	PassTimeout time.Duration
+	// RefreshInterval is the shortest time between two passes that [Source.RefreshFiles] asks of one place; zero
+	// asks without a limit. The relay sets it to server.configSync.minInterval.
+	RefreshInterval time.Duration
 	// DisableJitter turns the spread of the interval and the start phase off.
 	DisableJitter bool
+}
+
+func (timerScheduler) Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
+	err := poller.Wait(ctx, d, wake)
+	if err != nil {
+		return fmt.Errorf("polling: %w", err)
+	}
+
+	return nil
 }
 
 func (c *Config) withDefaults() {

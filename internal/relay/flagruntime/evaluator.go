@@ -2,7 +2,7 @@ package flagruntime
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -21,12 +21,29 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// envKey is the evaluation context attribute that carries the environment.
+const envKey = "env"
+
+// The metadata keys that tell a provider that a value can be cached: the Semaphore name and the legacy one, which
+// the upstream providers read.
+const (
+	// MetadataCacheable is the Semaphore key.
+	MetadataCacheable = "semaphore_cacheable"
+	// MetadataSegmentStatus is the Semaphore key of the health of the segment lookups of an evaluation: STALE,
+	// NOT_CONFIGURED or STORE_ERROR, the worst of the segments of the evaluation (the names of LaunchDarkly's
+	// bigSegmentsStatus). A healthy evaluation, and one that looked at no segment, do not carry it.
+	MetadataSegmentStatus = "semaphore_segmentStatus"
+	// LegacyMetadataCacheable is the legacy key, always sent.
+	LegacyMetadataCacheable = "gofeatureflag_cacheable"
+)
+
+// responseMetadataRoom is the number of keys that ResponseMetadata adds at most: the two cacheable keys and the
+// segment status.
+const responseMetadataRoom = 3
+
 // ErrFlagNotPresent is wrapped by the error of an evaluation of a flag that the flag set does not hold. Its
 // text is the one of the version 1 client ("flag <key> is not present or disabled").
 var ErrFlagNotPresent = errors.New("is not present or disabled")
-
-// envKey is the evaluation context attribute that carries the environment.
-const envKey = "env"
 
 // EvaluatorConfig is the configuration of an [Evaluator]. It is read once, by [NewEvaluator]; the Evaluator keeps
 // no reference to the maps.
@@ -72,49 +89,6 @@ type enrichment struct {
 	configuredEncodable bool
 }
 
-// newEnrichment copies the configured enrichment deeply: the caller keeps its map, and nothing it changes later
-// reaches the evaluations.
-func newEnrichment(configured map[string]any, environment string) *enrichment {
-	values := flagdef.CloneMetadata(configured)
-	if environment != "" {
-		if values == nil {
-			values = make(map[string]any, 1)
-		}
-
-		values[envKey] = environment
-	}
-
-	_, anonymous := values["anonymous"]
-
-	id, hashable := hashEnrichment(values)
-
-	shown := flagdef.CloneMetadata(configured)
-	shownID, shownHashable := hashEnrichment(shown)
-
-	var shownJSON []byte
-
-	encodable := true
-
-	if len(shown) > 0 {
-		var err error
-
-		shownJSON, err = jsonv2.Marshal(shown, jsonkit.Wire())
-		encodable = err == nil
-	}
-
-	return &enrichment{
-		configuredJSON:      shownJSON,
-		configuredEncodable: encodable,
-		values:              values,
-		configured:          shown,
-		eventFields:         ffcontext.HasReservedKey(values) || anonymous,
-		id:                  id,
-		configuredID:        shownID,
-		hashable:            hashable,
-		configuredHashable:  shownHashable,
-	}
-}
-
 // Evaluator evaluates the flags of a [FlagSet]. It is the replacement of the evaluation methods of the version 1
 // client, with the same results, and it is created once per process: it owns the [flagdef.Service] of the
 // evaluations (the caches of parsed queries and scheduled rollouts), which is the service the [Engine] validates
@@ -155,6 +129,72 @@ type missingFlag struct {
 	trackEvents bool
 }
 
+// StateVisitor receives the states of [Evaluator.EachFlagState].
+type StateVisitor interface {
+	// Expect is called once, before the first Visit, with the most states that will be visited.
+	Expect(count int)
+	// Visit receives the state of one flag. The state is valid during the call only (the next flag reuses it): the
+	// visitor copies what it keeps. The metadata map of the state is READ-ONLY: it can be the map that the flag shares
+	// with all its answers, so a visitor reads it, encodes it or keeps it, and copies it (flagstate.CopyMetadata)
+	// before it adds or deletes a key.
+	Visit(key string, state *flagstate.FlagState)
+}
+
+// orderedFlag is a flag of a flag set with what the evaluation of a whole flag set looks up for it.
+type orderedFlag struct {
+	flag    *flagdef.InternalFlag
+	catalog *segment.Catalog
+	// served is the view of the dynamic segments that the flag uses, nil for none: the prefetch of that view is given
+	// to the flag.
+	served *segmentruntime.View
+	key    string
+	// dynamic says that the flag uses a dynamic segment, so its metadata drops the cacheable keys.
+	dynamic bool
+}
+
+// newEnrichment copies the configured enrichment deeply: the caller keeps its map, and nothing it changes later
+// reaches the evaluations.
+func newEnrichment(configured map[string]any, environment string) *enrichment {
+	values := flagdef.CloneMetadata(configured)
+	if environment != "" {
+		if values == nil {
+			values = make(map[string]any, 1)
+		}
+
+		values[envKey] = environment
+	}
+
+	_, anonymous := values["anonymous"]
+
+	id, hashable := hashEnrichment(values)
+
+	shown := flagdef.CloneMetadata(configured)
+	shownID, shownHashable := hashEnrichment(shown)
+
+	var shownJSON []byte
+
+	encodable := true
+
+	if len(shown) > 0 {
+		var err error
+
+		shownJSON, err = json.Marshal(shown, jsonkit.Wire())
+		encodable = err == nil
+	}
+
+	return &enrichment{
+		configuredJSON:      shownJSON,
+		configuredEncodable: encodable,
+		values:              values,
+		configured:          shown,
+		eventFields:         ffcontext.HasReservedKey(values) || anonymous,
+		id:                  id,
+		configuredID:        shownID,
+		hashable:            hashable,
+		configuredHashable:  shownHashable,
+	}
+}
+
 // NewEvaluator returns an Evaluator. svc is the service that the Engine of the same runtime is built with.
 func NewEvaluator(svc *flagdef.Service, cfg *EvaluatorConfig) *Evaluator {
 	if cfg == nil {
@@ -182,23 +222,6 @@ func NewEvaluator(svc *flagdef.Service, cfg *EvaluatorConfig) *Evaluator {
 
 	return eval
 }
-
-// The metadata keys that tell a provider that a value can be cached: the Semaphore name and the legacy one, which
-// the upstream providers read.
-const (
-	// MetadataCacheable is the Semaphore key.
-	MetadataCacheable = "semaphore_cacheable"
-	// MetadataSegmentStatus is the Semaphore key of the health of the segment lookups of an evaluation: STALE,
-	// NOT_CONFIGURED or STORE_ERROR, the worst of the segments of the evaluation (the names of LaunchDarkly's
-	// bigSegmentsStatus). A healthy evaluation, and one that looked at no segment, do not carry it.
-	MetadataSegmentStatus = "semaphore_segmentStatus"
-	// LegacyMetadataCacheable is the legacy key, always sent.
-	LegacyMetadataCacheable = "gofeatureflag_cacheable"
-)
-
-// responseMetadataRoom is the number of keys that ResponseMetadata adds at most: the two cacheable keys and the
-// segment status.
-const responseMetadataRoom = 3
 
 // ResponseMetadata returns the metadata of the OFREP response of an evaluation: the metadata of the result plus, for
 // a cacheable result, the legacy key and (unless DisableSemaphoreMetadata is set) the Semaphore key, as the version 1
@@ -301,6 +324,7 @@ func (e *Evaluator) JSONArrayVariationDetails(
 	notify(ctx, e, set, flagKey, evalCtx, &res, !shared)
 
 	if res.Value != nil && shared {
+		//nolint:errcheck // CloneValue preserves the concrete container type
 		res.Value, _ = flagdef.CloneValue(res.Value).([]any)
 	}
 
@@ -318,6 +342,7 @@ func (e *Evaluator) JSONVariationDetails(
 	notify(ctx, e, set, flagKey, evalCtx, &res, !shared)
 
 	if res.Value != nil && shared {
+		//nolint:errcheck // CloneValue preserves the concrete container type
 		res.Value, _ = flagdef.CloneValue(res.Value).(map[string]any)
 	}
 
@@ -616,17 +641,6 @@ func (e *Evaluator) GetFlagStates(
 	return states
 }
 
-// StateVisitor receives the states of [Evaluator.EachFlagState].
-type StateVisitor interface {
-	// Expect is called once, before the first Visit, with the most states that will be visited.
-	Expect(count int)
-	// Visit receives the state of one flag. The state is valid during the call only (the next flag reuses it): the
-	// visitor copies what it keeps. The metadata map of the state is READ-ONLY: it can be the map that the flag shares
-	// with all its answers, so a visitor reads it, encodes it or keeps it, and copies it (flagstate.CopyMetadata)
-	// before it adds or deletes a key.
-	Visit(key string, state *flagstate.FlagState)
-}
-
 // EachFlagState evaluates the flags named in keys, or every flag when there are none, and hands the state of each to
 // visit, in ascending key order, each flag once: it is [Evaluator.GetFlagStates] without the table of the states, for a
 // caller that wants them sorted. A name that the flag set does not hold is left out. The values and the nested metadata
@@ -693,18 +707,6 @@ func (e *Evaluator) EachFlagState(
 		state = evalFlag(&flagCtx, prefetch, &item, evaluatedAt, evalCtx)
 		visit.Visit(key, &state)
 	}
-}
-
-// orderedFlag is a flag of a flag set with what the evaluation of a whole flag set looks up for it.
-type orderedFlag struct {
-	flag    *flagdef.InternalFlag
-	catalog *segment.Catalog
-	// served is the view of the dynamic segments that the flag uses, nil for none: the prefetch of that view is given
-	// to the flag.
-	served *segmentruntime.View
-	key    string
-	// dynamic says that the flag uses a dynamic segment, so its metadata drops the cacheable keys.
-	dynamic bool
 }
 
 // evalFlag evaluates one flag of a request.

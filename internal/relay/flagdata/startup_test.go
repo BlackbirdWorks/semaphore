@@ -53,6 +53,28 @@ type seenRequest struct {
 	kind     string
 }
 
+// startRig is a change source with a lane for each place, and a consumer that runs on what the lanes send, both on the
+// fake clock of a synctest bubble.
+type startRig struct {
+	src    *polling.Source
+	cons   *flagdata.Consumer
+	rec    *recorder
+	logs   *syncLogs
+	cancel context.CancelFunc
+	// written are the generations that the consumer handed to the cache directory.
+	written []*flagdata.Generation
+	wg      sync.WaitGroup
+	wmu     sync.Mutex
+	// startFailed counts the calls of OnStartFailed.
+	startFailed atomic.Int32
+}
+
+// syncLogs is a log that the goroutines of a rig write to.
+type syncLogs struct {
+	sb strings.Builder
+	mu sync.Mutex
+}
+
 func newHeldStore(files map[string]string) *heldStore {
 	return &heldStore{chainStore: newChainStore(files), holds: map[string]chan struct{}{}}
 }
@@ -136,28 +158,6 @@ func (h *heldStore) requests() []seenRequest {
 	return slices.Clone(h.seen)
 }
 
-// startRig is a change source with a lane for each place, and a consumer that runs on what the lanes send, both on the
-// fake clock of a synctest bubble.
-type startRig struct {
-	src    *polling.Source
-	cons   *flagdata.Consumer
-	rec    *recorder
-	logs   *syncLogs
-	cancel context.CancelFunc
-	// written are the generations that the consumer handed to the cache directory.
-	written []*flagdata.Generation
-	wg      sync.WaitGroup
-	wmu     sync.Mutex
-	// startFailed counts the calls of OnStartFailed.
-	startFailed atomic.Int32
-}
-
-// syncLogs is a log that the goroutines of a rig write to.
-type syncLogs struct {
-	sb strings.Builder
-	mu sync.Mutex
-}
-
 func (l *syncLogs) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -236,7 +236,9 @@ func startUp(
 	rig.src, rig.cons, rig.rec, rig.logs, rig.cancel = src, cons, rec, logs, cancel
 	events := make(chan flagsource.Event)
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	rig.wg.Go(func() { _ = cons.Run(ctx, events) })
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	rig.wg.Go(func() { _ = src.Run(ctx, events) })
 
 	synctest.Wait()

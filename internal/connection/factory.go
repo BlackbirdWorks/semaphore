@@ -32,42 +32,20 @@ import (
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const fieldCABundle = "caBundleFile"
+
+const (
+	defaultConnectTimeout = 30 * time.Second
+	dialKeepAlive         = 30 * time.Second
+	tlsHandshakeTimeout   = 10 * time.Second
+	idleConnTimeout       = 90 * time.Second
+	maxIdleConns          = 100
+)
+
+var errNoCertificate = errors.New("the bundle holds no PEM certificate")
+
 // Option configures a [Factory].
 type Option func(*Factory)
-
-// WithHTTPClient makes every client use client instead of one HTTP client per connection (tests). The
-// timeouts of the specs and the redirect policy are then the business of client: to keep the request
-// metric exact, it must not follow redirects (see [NoRedirect]). The factory never closes it.
-func WithHTTPClient(client aws.HTTPClient) Option {
-	return func(f *Factory) { f.httpClient = client }
-}
-
-// WithRoundTripper makes every client use rt as the transport of an HTTP client of its own (tests). That
-// client does not follow redirects. The timeouts of the specs do not apply (they configure the transport
-// the factory builds itself), and when a connection is dropped or replaced the factory calls
-// CloseIdleConnections on rt if it has the method.
-func WithRoundTripper(rt http.RoundTripper) Option {
-	return func(f *Factory) { f.roundTripper = rt }
-}
-
-// WithReadFile sets the function that reads the CA bundle files of the specs (default [os.ReadFile]).
-func WithReadFile(readFile func(string) ([]byte, error)) Option {
-	return func(f *Factory) { f.readFile = readFile }
-}
-
-// WithObserver reports every HTTP attempt of the AWS clients to obs.
-func WithObserver(obs RequestObserver) Option {
-	return func(f *Factory) { f.observer = obs }
-}
-
-// WithLogger sets the logger of the factory (client builds, at debug level). It never receives a secret.
-func WithLogger(logger *slog.Logger) Option {
-	return func(f *Factory) { f.logger = logger }
-}
-
-// NoRedirect is the [http.Client.CheckRedirect] of every client the factory builds: a 3xx answer is
-// returned to the SDK instead of followed, so a redirect never turns one SDK attempt into several requests.
-func NoRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // Factory holds the specs of the connections by name and builds exactly one AWS configuration (and S3
 // client) per connection and identity. It is safe for concurrent use.
@@ -112,6 +90,54 @@ type entry struct {
 	lock lease.Lock
 }
 
+// prepared is a spec that passed validation, with what was read once to accept it.
+type prepared struct {
+	spec     Spec
+	roots    *x509.CertPool
+	kind     string
+	identity string
+}
+
+// httpChoice is the HTTP client of a connection, and the client the factory built (and so closes), if any.
+type httpChoice struct {
+	client aws.HTTPClient
+	owned  *http.Client
+}
+
+// WithHTTPClient makes every client use client instead of one HTTP client per connection (tests). The
+// timeouts of the specs and the redirect policy are then the business of client: to keep the request
+// metric exact, it must not follow redirects (see [NoRedirect]). The factory never closes it.
+func WithHTTPClient(client aws.HTTPClient) Option {
+	return func(f *Factory) { f.httpClient = client }
+}
+
+// WithRoundTripper makes every client use rt as the transport of an HTTP client of its own (tests). That
+// client does not follow redirects. The timeouts of the specs do not apply (they configure the transport
+// the factory builds itself), and when a connection is dropped or replaced the factory calls
+// CloseIdleConnections on rt if it has the method.
+func WithRoundTripper(rt http.RoundTripper) Option {
+	return func(f *Factory) { f.roundTripper = rt }
+}
+
+// WithReadFile sets the function that reads the CA bundle files of the specs (default [os.ReadFile]).
+func WithReadFile(readFile func(string) ([]byte, error)) Option {
+	return func(f *Factory) { f.readFile = readFile }
+}
+
+// WithObserver reports every HTTP attempt of the AWS clients to obs.
+func WithObserver(obs RequestObserver) Option {
+	return func(f *Factory) { f.observer = obs }
+}
+
+// WithLogger sets the logger of the factory (client builds, at debug level). It never receives a secret.
+func WithLogger(logger *slog.Logger) Option {
+	return func(f *Factory) { f.logger = logger }
+}
+
+// NoRedirect is the [http.Client.CheckRedirect] of every client the factory builds: a 3xx answer is
+// returned to the SDK instead of followed, so a redirect never turns one SDK attempt into several requests.
+func NoRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 // retire marks the entry as gone and closes the idle connections of the HTTP client the factory built for
 // it. It waits for a build in progress, whose result is then closed too.
 func (e *entry) retire() {
@@ -121,17 +147,10 @@ func (e *entry) retire() {
 		}
 
 		if e.dax != nil {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = e.dax.Close() // the client only stops its background refresh and drops its connections
 		}
 	})
-}
-
-// prepared is a spec that passed validation, with what was read once to accept it.
-type prepared struct {
-	spec     Spec
-	roots    *x509.CertPool
-	kind     string
-	identity string
 }
 
 // New returns an empty factory; load its connections with [Factory.Replace] or [Factory.Set].
@@ -297,6 +316,7 @@ func (f *Factory) S3(ctx context.Context, name string) (*s3.Client, error) {
 				opts.UsePathStyle = spec.PathStyle
 
 				// the section was checked when the spec was accepted
+				//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 				section, _ := decodeClient(KindS3, spec.Client)
 				opts.UseAccelerate = section.settings.UseAccelerate
 				opts.UseARNRegion = section.settings.UseARNRegion
@@ -679,12 +699,6 @@ func stsEndpoint(creds *Credentials) func(*sts.Options) {
 	}
 }
 
-// httpChoice is the HTTP client of a connection, and the client the factory built (and so closes), if any.
-type httpChoice struct {
-	client aws.HTTPClient
-	owned  *http.Client
-}
-
 // newHTTPClient returns the HTTP client of one connection. The client built from scratch has its own
 // connection pool and a transport bounding the TCP connect (ConnectTimeout), the TLS handshake and the wait
 // for the response headers (RequestTimeout); the reading of the body is bounded by the context of the caller
@@ -727,10 +741,6 @@ func (f *Factory) newHTTPClient(com *Common, roots *x509.CertPool, section clien
 	return httpChoice{client: client, owned: client}, nil
 }
 
-const fieldCABundle = "caBundleFile"
-
-var errNoCertificate = errors.New("the bundle holds no PEM certificate")
-
 // parseRoots returns the system roots plus the PEM certificates of data.
 func parseRoots(data []byte) (*x509.CertPool, error) {
 	pool, err := tlsroots.Pool(data)
@@ -740,11 +750,3 @@ func parseRoots(data []byte) (*x509.CertPool, error) {
 
 	return pool, nil
 }
-
-const (
-	defaultConnectTimeout = 30 * time.Second
-	dialKeepAlive         = 30 * time.Second
-	tlsHandshakeTimeout   = 10 * time.Second
-	idleConnTimeout       = 90 * time.Second
-	maxIdleConns          = 100
-)

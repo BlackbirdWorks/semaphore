@@ -14,10 +14,6 @@ import (
 	"time"
 )
 
-// Granularity is the size of the buckets of a [Store.Counts] call, of a series and of a total. It is the one bucket
-// size type of the package family.
-type Granularity int
-
 // The granularities.
 const (
 	// Hour buckets cover one UTC hour.
@@ -25,6 +21,38 @@ const (
 	// Day buckets cover one UTC day.
 	Day
 )
+
+// dayStep is the length of a daily bucket.
+const dayStep = 24 * time.Hour
+
+// Paging of [Store.Scan].
+const (
+	// DefaultPageLimit is the page size when [Page.Limit] is zero.
+	DefaultPageLimit = 100
+	// MaxPageLimit is the largest page: a larger [Page.Limit] is clamped to it (never refused), so a page can never
+	// ask a store for an unbounded list.
+	MaxPageLimit = 1000
+)
+
+// cursorSep splits the parts of a cursor.
+const cursorSep = ":"
+
+// Parts of the longest cursor. Every adapter stores flag keys of at most 1,024 bytes (the flag-file bound; some hold
+// fewer), and a cursor carries one.
+const (
+	maxCursorKey  = 1024 // longest flag key in a cursor
+	maxCursorTag  = 8    // hex digits of a 32-bit tag
+	maxCursorSecs = 20   // digits and sign of the lowest int64: -9223372036854775808
+	cursorSeps    = 2    // two separators
+	byteBits      = 8    // bits of a byte
+	sextetBits    = 6    // bits of a base64 character
+)
+
+// MaxCursorLen is the longest cursor that [ParseCursor] reads (in bytes); a longer one is [ErrInvalidPage]. It is the
+// base64 length without padding of the longest cursor [EncodeCursor] makes, so a cursor that an adapter hands out is
+// always read back: raw bytes = 8 (tag) + 20 (seconds) + 2 (separators) + 1,024 (key) = 1,054; encoded =
+// ceil(1,054 * 8 / 6) = 1,406.
+const MaxCursorLen = (byteBits*(maxCursorTag+maxCursorSecs+cursorSeps+maxCursorKey) + sextetBits - 1) / sextetBits
 
 // ErrInvalidGranularity is returned for a granularity that is neither [Hour] nor [Day].
 var ErrInvalidGranularity = errors.New("usage: unknown granularity")
@@ -49,54 +77,12 @@ var (
 	ErrScanMoved = errors.New("usage: the last-use set kept changing under the scan, retry")
 )
 
-// String is the name used in APIs: "hour" or "day".
-func (g Granularity) String() string {
-	switch g {
-	case Hour:
-		return "hour"
-	case Day:
-		return "day"
-	}
+// ErrInvalidPage is returned for a negative limit or a cursor that no store handed out.
+var ErrInvalidPage = errors.New("usage: invalid page: negative limit or malformed cursor")
 
-	return fmt.Sprintf("granularity(%d)", int(g))
-}
-
-// ParseGranularity reads "hour" or "day".
-func ParseGranularity(text string) (Granularity, error) {
-	switch text {
-	case "hour":
-		return Hour, nil
-	case "day":
-		return Day, nil
-	}
-
-	return 0, fmt.Errorf("%w: %q", ErrInvalidGranularity, text)
-}
-
-// dayStep is the length of a daily bucket.
-const dayStep = 24 * time.Hour
-
-// Step is the length of one bucket.
-func (g Granularity) Step() time.Duration {
-	if g == Day {
-		return dayStep
-	}
-
-	return time.Hour
-}
-
-// Align rounds [from, to) outward to whole buckets of the granularity (UTC): from down, to up.
-func (g Granularity) Align(from, to time.Time) (time.Time, time.Time) {
-	step := g.Step()
-	from, to = from.UTC().Truncate(step), to.UTC()
-
-	end := to.Truncate(step)
-	if end.Before(to) {
-		end = end.Add(step)
-	}
-
-	return from, end
-}
+// Granularity is the size of the buckets of a [Store.Counts] call, of a series and of a total. It is the one bucket
+// size type of the package family.
+type Granularity int
 
 // Bucket is the count of one bucket.
 type Bucket struct {
@@ -122,23 +108,83 @@ type KeyLastUsed struct {
 	Seen bool
 }
 
-// Paging of [Store.Scan].
-const (
-	// DefaultPageLimit is the page size when [Page.Limit] is zero.
-	DefaultPageLimit = 100
-	// MaxPageLimit is the largest page: a larger [Page.Limit] is clamped to it (never refused), so a page can never
-	// ask a store for an unbounded list.
-	MaxPageLimit = 1000
-)
-
-// ErrInvalidPage is returned for a negative limit or a cursor that no store handed out.
-var ErrInvalidPage = errors.New("usage: invalid page: negative limit or malformed cursor")
-
 // Page selects a window of a list. Cursor is empty for the first page, else the Next of the previous page. Limit zero
 // means [DefaultPageLimit]; above [MaxPageLimit] it is clamped.
 type Page struct {
 	Cursor string
 	Limit  int
+}
+
+// KeyPage is a page of flags last used before an instant, oldest use first (then by key).
+type KeyPage struct {
+	// Next is the cursor of the following page; empty when the list ends with this page.
+	Next string
+	Keys []KeyLastUsed
+}
+
+// Store is the port of a usage store. Every method is read-only, safe for concurrent use and gets the flag set name
+// as the caller wrote it (an adapter escapes it as its layout needs). The caller never passes duplicate keys.
+type Store interface {
+	// Counts returns the buckets of the granularity that cover [from, to). Bounds in any zone are read as UTC and
+	// rounded outward to whole buckets ([Granularity.Align]), so the first bucket starts at or before from. With keys,
+	// the result holds one entry per key, in the order of keys, zero-filled. With no keys (nil or empty), it holds
+	// every key that has a count in any bucket of the range, sorted by key.
+	Counts(ctx context.Context, flagSet string, res Granularity, from, to time.Time, keys []string) ([]KeySeries, error)
+	// LastUsed returns the last use of the keys, one entry per key in the order of keys (Seen false when unknown).
+	// With no keys it returns every key with a last use, sorted by key.
+	LastUsed(ctx context.Context, flagSet string, keys []string) ([]KeyLastUsed, error)
+	// Scan returns flags last used before the instant, oldest first, then by key (bytewise), as one page, after the
+	// entry that the cursor names; so a write between two pages never makes a page skip or repeat an entry that stays.
+	// A malformed cursor or a negative limit is [ErrInvalidPage]. Last uses have whole-second precision in every
+	// store (a sub-second part is cut off), and before is cut to the second too: a flag last used at second S is
+	// listed when S is before the cut instant.
+	Scan(ctx context.Context, flagSet string, before time.Time, page Page) (KeyPage, error)
+}
+
+// String is the name used in APIs: "hour" or "day".
+func (g Granularity) String() string {
+	switch g {
+	case Hour:
+		return "hour"
+	case Day:
+		return "day"
+	}
+
+	return fmt.Sprintf("granularity(%d)", int(g))
+}
+
+// ParseGranularity reads "hour" or "day".
+func ParseGranularity(text string) (Granularity, error) {
+	switch text {
+	case "hour":
+		return Hour, nil
+	case "day":
+		return Day, nil
+	}
+
+	return 0, fmt.Errorf("%w: %q", ErrInvalidGranularity, text)
+}
+
+// Step is the length of one bucket.
+func (g Granularity) Step() time.Duration {
+	if g == Day {
+		return dayStep
+	}
+
+	return time.Hour
+}
+
+// Align rounds [from, to) outward to whole buckets of the granularity (UTC): from down, to up.
+func (g Granularity) Align(from, to time.Time) (time.Time, time.Time) {
+	step := g.Step()
+	from, to = from.UTC().Truncate(step), to.UTC()
+
+	end := to.Truncate(step)
+	if end.Before(to) {
+		end = end.Add(step)
+	}
+
+	return from, end
 }
 
 // Size is the number of entries of the page: [DefaultPageLimit] for zero, at most [MaxPageLimit]; a negative limit is
@@ -153,26 +199,6 @@ func (p Page) Size() (int, error) {
 
 	return min(p.Limit, MaxPageLimit), nil
 }
-
-// cursorSep splits the parts of a cursor.
-const cursorSep = ":"
-
-// Parts of the longest cursor. Every adapter stores flag keys of at most 1,024 bytes (the flag-file bound; some hold
-// fewer), and a cursor carries one.
-const (
-	maxCursorKey  = 1024 // longest flag key in a cursor
-	maxCursorTag  = 8    // hex digits of a 32-bit tag
-	maxCursorSecs = 20   // digits and sign of the lowest int64: -9223372036854775808
-	cursorSeps    = 2    // two separators
-	byteBits      = 8    // bits of a byte
-	sextetBits    = 6    // bits of a base64 character
-)
-
-// MaxCursorLen is the longest cursor that [ParseCursor] reads (in bytes); a longer one is [ErrInvalidPage]. It is the
-// base64 length without padding of the longest cursor [EncodeCursor] makes, so a cursor that an adapter hands out is
-// always read back: raw bytes = 8 (tag) + 20 (seconds) + 2 (separators) + 1,024 (key) = 1,054; encoded =
-// ceil(1,054 * 8 / 6) = 1,406.
-const MaxCursorLen = (byteBits*(maxCursorTag+maxCursorSecs+cursorSeps+maxCursorKey) + sextetBits - 1) / sextetBits
 
 // setTag is the short tag of a flag set name that a cursor carries, so that a cursor works for the flag set that
 // made it only.
@@ -220,30 +246,4 @@ func ParseCursor(flagSet, cursor string) (int64, string, error) {
 	}
 
 	return at, key, nil
-}
-
-// KeyPage is a page of flags last used before an instant, oldest use first (then by key).
-type KeyPage struct {
-	// Next is the cursor of the following page; empty when the list ends with this page.
-	Next string
-	Keys []KeyLastUsed
-}
-
-// Store is the port of a usage store. Every method is read-only, safe for concurrent use and gets the flag set name
-// as the caller wrote it (an adapter escapes it as its layout needs). The caller never passes duplicate keys.
-type Store interface {
-	// Counts returns the buckets of the granularity that cover [from, to). Bounds in any zone are read as UTC and
-	// rounded outward to whole buckets ([Granularity.Align]), so the first bucket starts at or before from. With keys,
-	// the result holds one entry per key, in the order of keys, zero-filled. With no keys (nil or empty), it holds
-	// every key that has a count in any bucket of the range, sorted by key.
-	Counts(ctx context.Context, flagSet string, res Granularity, from, to time.Time, keys []string) ([]KeySeries, error)
-	// LastUsed returns the last use of the keys, one entry per key in the order of keys (Seen false when unknown).
-	// With no keys it returns every key with a last use, sorted by key.
-	LastUsed(ctx context.Context, flagSet string, keys []string) ([]KeyLastUsed, error)
-	// Scan returns flags last used before the instant, oldest first, then by key (bytewise), as one page, after the
-	// entry that the cursor names; so a write between two pages never makes a page skip or repeat an entry that stays.
-	// A malformed cursor or a negative limit is [ErrInvalidPage]. Last uses have whole-second precision in every
-	// store (a sub-second part is cut off), and before is cut to the second too: a flag last used at second S is
-	// listed when S is before the cut instant.
-	Scan(ctx context.Context, flagSet string, before time.Time, page Page) (KeyPage, error)
 }

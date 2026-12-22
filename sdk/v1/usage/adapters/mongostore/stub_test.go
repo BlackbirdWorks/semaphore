@@ -19,17 +19,17 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/mongostore"
 )
 
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
-
-var errRefused = errors.New("dial tcp secret-host:27017: refused")
-
 const (
 	fieldID     = "_id"
 	flagSetName = "default"
 	flagA       = "a"
 	flagB       = "b"
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+var errRefused = errors.New("dial tcp secret-host:27017: refused")
 
 // call is one find the stub received.
 type call struct {
@@ -54,6 +54,9 @@ type stub struct {
 	calls   []call
 	mu      sync.Mutex
 }
+
+// testClock is a clock a test steps.
+type testClock struct{ nanos atomic.Int64 }
 
 func newStub(replies ...reply) *stub {
 	fake := &stub{replies: replies}
@@ -144,9 +147,6 @@ func ext(t *testing.T, doc any) string {
 
 	return string(raw)
 }
-
-// testClock is a clock a test steps.
-type testClock struct{ nanos atomic.Int64 }
 
 func newClock(at time.Time) *testClock {
 	c := &testClock{}

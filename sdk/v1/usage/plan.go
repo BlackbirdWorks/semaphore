@@ -32,6 +32,15 @@ type segment struct {
 	res      Granularity
 }
 
+// plan is the buckets that answer a window.
+type plan struct {
+	period   Period
+	segments []segment
+	gran     Granularity
+	partial  bool
+	mixed    bool
+}
+
 // count is the number of buckets of the segment.
 func (s segment) count() int { return int(s.to.Sub(s.from) / s.res.Step()) }
 
@@ -45,15 +54,6 @@ func (s segment) starts() []time.Time {
 	}
 
 	return out
-}
-
-// plan is the buckets that answer a window.
-type plan struct {
-	period   Period
-	segments []segment
-	gran     Granularity
-	partial  bool
-	mixed    bool
 }
 
 // ret is the told retention of a granularity.

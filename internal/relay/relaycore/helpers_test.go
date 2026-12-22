@@ -3,7 +3,7 @@ package relaycore_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -47,6 +47,28 @@ const (
 	hookEnv  = "HOOK_URL"
 )
 
+// labelKey is the key of the profiler label that the tests put on the goroutines of a core.
+const labelKey = "relaycore-test"
+
+// azureKeyEnv is the variable that holds the account key in the bootstrap files of the Azure tests.
+const azureKeyEnv = "AZKEY"
+
+const (
+	flagSetOne = "one"
+	flagSetTwo = "two"
+	hostHome   = "home.test"
+	// portOther is the port of the other origin of the redirect tests: the same host on another port is another
+	// origin (another host is refused by an earlier rule of the policy).
+	portOther     = ":8443"
+	hostGitHub    = "gh.test"
+	hostRepo      = "repo.test"
+	typeHTTP      = "http"
+	typeBitbucket = "bitbucket"
+	typeGitLab    = "gitlab"
+	// problemKept is the reason of a flag set file that the store stopped serving.
+	problemKept = "the object does not exist; the last version is kept"
+)
+
 // tickScheduler is the scheduler of the reader that the test drives: a round per tick, no timer.
 //
 // The change source runs a loop for each source. Each loop that waits is named by its wake channel (one for each
@@ -57,6 +79,57 @@ type tickScheduler struct {
 	entered chan struct{}
 	waiting map[<-chan struct{}]chan struct{}
 	mu      sync.Mutex
+}
+
+// recorder is the exporter manager of the tests: it keeps the events it is given.
+type recorder struct {
+	exporter.NoDrops
+
+	got chan *exporter.FeatureEvent
+}
+
+// publication is what a test writes into the store: flag files by name, segments files by name, and one flag set file
+// for each flag set.
+type publication struct {
+	t     *testing.T
+	put   func(key string, data []byte)
+	flags map[string][]byte
+	// segments are the segments files, by name; none by default.
+	segments map[string][]byte
+	sets     []flagspec.FlagSet
+	gen      uint64
+}
+
+// rig is a core that runs on a bootstrap file, with the reader driven by the test.
+type rig struct {
+	wantShutdownErr error
+	core            *relaycore.Core
+	sched           *tickScheduler
+	rounds          chan flagruntime.RoundResult
+	exports         *recorder
+	runDone         chan error
+	cancel          context.CancelFunc
+	// seen says what settle and refresh found, in order, for the dump of a failed test: see [rig.observed].
+	seen  []string
+	lanes int
+	// bubble says that the rig lives in a synctest bubble: it waits for the whole bubble to be idle, on the fake
+	// clock, and never polls.
+	bubble bool
+}
+
+// syncBuffer is a log destination that several goroutines write.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+// steppedClock is the clock of the request limits: it moves when the test moves it.
+type steppedClock struct{ at atomic.Int64 }
+
+// prefixCase is one row of the flag source tests of a cloud store: the connection has no prefix, or this one.
+type prefixCase struct {
+	name   string
+	prefix string
 }
 
 func newTickScheduler() *tickScheduler {
@@ -133,13 +206,6 @@ func (s *tickScheduler) tick() {
 	}
 }
 
-// recorder is the exporter manager of the tests: it keeps the events it is given.
-type recorder struct {
-	exporter.NoDrops
-
-	got chan *exporter.FeatureEvent
-}
-
 // QueueEvents adds the events one by one.
 func (r *recorder) QueueEvents(batch []events.Event) { exporter.AddEach(r, batch) }
 
@@ -150,20 +216,9 @@ func (r *recorder) AddEvent(event events.Event) {
 	}
 }
 
-func (*recorder) Start()                     {}
-func (*recorder) Stop(context.Context) error { return nil }
+func (*recorder) Start() {}
 
-// publication is what a test writes into the store: flag files by name, segments files by name, and one flag set file
-// for each flag set.
-type publication struct {
-	t     *testing.T
-	put   func(key string, data []byte)
-	flags map[string][]byte
-	// segments are the segments files, by name; none by default.
-	segments map[string][]byte
-	sets     []flagspec.FlagSet
-	gen      uint64
-}
+func (*recorder) Stop(context.Context) error { return nil }
 
 // publish writes every file, then the flag set files. The relay finds them on its next pass.
 func (p *publication) publish() {
@@ -272,23 +327,6 @@ func parse(t *testing.T, doc string, opts bootstrap.LoadOptions) *bootstrap.Conf
 	require.NoError(t, err)
 
 	return cfg
-}
-
-// rig is a core that runs on a bootstrap file, with the reader driven by the test.
-type rig struct {
-	wantShutdownErr error
-	core            *relaycore.Core
-	sched           *tickScheduler
-	rounds          chan flagruntime.RoundResult
-	exports         *recorder
-	runDone         chan error
-	cancel          context.CancelFunc
-	// seen says what settle and refresh found, in order, for the dump of a failed test: see [rig.observed].
-	seen  []string
-	lanes int
-	// bubble says that the rig lives in a synctest bubble: it waits for the whole bubble to be idle, on the fake
-	// clock, and never polls.
-	bubble bool
 }
 
 // newDeps are the dependencies of a rig; the caller can adjust them before New.
@@ -401,9 +439,6 @@ func (r *rig) settle(t *testing.T) {
 		require.FailNow(t, "the reader did not end its round")
 	}
 }
-
-// observed is what settle and refresh found so far, one line each.
-func (r *rig) observed() string { return strings.Join(r.seen, "\n") }
 
 // poll ticks the reader once and waits for its round to end.
 func (r *rig) poll(t *testing.T) {
@@ -531,19 +566,18 @@ func (r *rig) value(key string) (any, flagruntime.Route) {
 		return nil, route
 	}
 
+	//nolint:errcheck // test asserts returned value or details directly
 	res, _ := r.core.Evaluator().
 		RawVariation(context.Background(), set, flagName, ffcontext.NewEvaluationContext("user"), nil)
 
 	return res.Value, route
 }
 
-// labelKey is the key of the profiler label that the tests put on the goroutines of a core.
-const labelKey = "relaycore-test"
-
 // goroutinesLabelled counts the goroutines that carry the label.
 func goroutinesLabelled(key, value string) []string {
 	var profile bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&profile, 1)
 
 	var out []string
@@ -556,7 +590,7 @@ func goroutinesLabelled(key, value string) []string {
 			}
 
 			var labels map[string]string
-			if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil && labels[key] == value {
+			if json.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil && labels[key] == value {
 				out = append(out, group)
 			}
 		}
@@ -604,12 +638,6 @@ func (r *rig) awaitRun(t *testing.T) {
 	require.NoError(t, awaitResult(t, r.runDone))
 }
 
-// syncBuffer is a log destination that several goroutines write.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
-
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -629,26 +657,14 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
-// steppedClock is the clock of the request limits: it moves when the test moves it.
-type steppedClock struct{ at atomic.Int64 }
-
 func (c *steppedClock) Now() time.Time { return time.Unix(0, c.at.Load()).UTC() }
 
 func (c *steppedClock) Advance(d time.Duration) { c.at.Add(int64(d)) }
-
-// prefixCase is one row of the flag source tests of a cloud store: the connection has no prefix, or this one.
-type prefixCase struct {
-	name   string
-	prefix string
-}
 
 // prefixCases are the rows of the flag source tests of the cloud stores.
 func prefixCases() []prefixCase {
 	return []prefixCase{{name: "no connection prefix"}, {name: "a connection prefix", prefix: "teams/a"}}
 }
-
-// azureKeyEnv is the variable that holds the account key in the bootstrap files of the Azure tests.
-const azureKeyEnv = "AZKEY"
 
 // hookNetwork is an in-memory network with the endpoint of the webhook notifier ([hookURL]) on it.
 func hookNetwork() *memhttp.Net {
@@ -683,19 +699,3 @@ func hostRequests(network *memhttp.Net, host string) []string {
 
 	return urls
 }
-
-const (
-	flagSetOne = "one"
-	flagSetTwo = "two"
-	hostHome   = "home.test"
-	// portOther is the port of the other origin of the redirect tests: the same host on another port is another
-	// origin (another host is refused by an earlier rule of the policy).
-	portOther     = ":8443"
-	hostGitHub    = "gh.test"
-	hostRepo      = "repo.test"
-	typeHTTP      = "http"
-	typeBitbucket = "bitbucket"
-	typeGitLab    = "gitlab"
-	// problemKept is the reason of a flag set file that the store stopped serving.
-	problemKept = "the object does not exist; the last version is kept"
-)

@@ -35,6 +35,15 @@ const (
 	lateStranger = "zed"
 )
 
+const (
+	modeScript     = "script"
+	existsGhostKey = "exists semaphore:segment:{ghost}"
+)
+
+var errClientPanic = errors.New("client panic")
+
+var errNoPrimaries = errors.New("no primaries in this test")
+
 // respServer is a loopback store that speaks enough RESP for the provider: SMISMEMBER and EXISTS over its sets,
 // MULTI and EXEC, and the refusal of HELLO. between runs when a data command has been served, or queued in a
 // transaction (before EXEC runs it): a test creates a set there, between the two commands of a lookup.
@@ -47,6 +56,9 @@ type respServer struct {
 	mu      sync.Mutex
 }
 
+// noPrimaries is the finder of a cluster whose primaries are never asked: these rows read no snapshot.
+type noPrimaries struct{}
+
 func newRespServer(t *testing.T) *respServer {
 	t.Helper()
 
@@ -58,6 +70,7 @@ func newRespServer(t *testing.T) *respServer {
 	srv.wg.Go(srv.accept)
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = lis.Close()
 
 		srv.wg.Wait()
@@ -74,7 +87,8 @@ func (s *respServer) accept() {
 		}
 
 		s.wg.Go(func() {
-			defer conn.Close()
+			//nolint:errcheck // best-effort cleanup in defer
+			defer func() { _ = conn.Close() }() // Stop may have closed it first
 
 			s.serve(conn)
 		})
@@ -142,6 +156,7 @@ func (s *respServer) serve(conn net.Conn) {
 			}
 		}
 
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = writer.WriteString(reply)
 
 		if reader.Buffered() == 0 && writer.Flush() != nil {
@@ -218,6 +233,7 @@ func dialRespServer(t *testing.T, srv *respServer, opts *redissegment.Options) *
 	}, opts)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = prov.Close() })
 
 	return prov
@@ -347,13 +363,6 @@ func TestAtomicExistenceOnTheWire(t *testing.T) {
 		})
 	}
 }
-
-const (
-	modeScript     = "script"
-	existsGhostKey = "exists semaphore:segment:{ghost}"
-)
-
-var errClientPanic = errors.New("client panic")
 
 func atomicData() *fakeStore {
 	return &fakeStore{
@@ -1284,11 +1293,6 @@ func TestDocumentedDefaults(t *testing.T) {
 		})
 	}
 }
-
-var errNoPrimaries = errors.New("no primaries in this test")
-
-// noPrimaries is the finder of a cluster whose primaries are never asked: these rows read no snapshot.
-type noPrimaries struct{}
 
 func (noPrimaries) MasterForKey(context.Context, string) (*redis.Client, error) {
 	return nil, errNoPrimaries

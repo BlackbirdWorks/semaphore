@@ -15,6 +15,40 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	reasonInvalidJSON = "invalid JSON"
+	reasonTooDeep     = "the document is too deep or too large"
+	reasonNoMatch     = "the document does not match the format"
+
+	maxDepth = 200
+)
+
+// DefaultMaxSteps is the work that the check of a flag file may take: one step for each node it visits. A file that
+// takes more is too large to check: the Unmarshal readers return a [*DecodeError] ("the document is too deep or too
+// large") and give no flags, and the relay, which serves the flags through its engine parser, reports no unknown
+// fields for the file. Pass [WithMaxSteps] to a reader to change it.
+const DefaultMaxSteps = 1_000_000
+
+// reasonTimestamp is the reason of a date that is not read, and says which forms are: what GO Feature Flag reads. JSON
+// and a quoted YAML or TOML value take RFC 3339 with a time zone.
+const reasonTimestamp = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
+	"2030-01-01T12:00:00+02:00"
+
+// reasonYAMLTimestamp is the reason for an unquoted YAML value, which is also read as a YAML timestamp (a date, or a
+// date and time without a zone, which is UTC). JSON values and quoted values are never unquoted, so they never get it.
+const reasonYAMLTimestamp = reasonTimestamp +
+	" (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC)"
+
+// keySetSmall is how many keys a keySet holds in a list before it builds a map: most mappings are small, and a scan of
+// a few strings is cheaper than a map.
+const keySetSmall = 8
+
+// keyPair is the number of nodes of a mapping entry: the key and its value.
+const keyPair = 2
+
+// decimalBase is the base of an index in a path.
+const decimalBase = 10
+
 // DecodeInfo reports what a decoder noticed besides the document.
 type DecodeInfo struct {
 	// UnknownFields lists the paths of fields that the structs of this package do not know, for example
@@ -23,11 +57,68 @@ type DecodeInfo struct {
 	UnknownFields []string
 }
 
+// flagsRead is a flag file that [readFlags] read: the flags, what the check of the format found, and the node tree.
+type flagsRead struct {
+	flags Flags
+	root  *yaml.Node
+	info  DecodeInfo
+}
+
+// formatError wraps ErrUnsupportedFormat with the format name.
+type formatError struct{ format string }
+
+// document is the node tree of one document; node is nil for an empty one.
+type document struct{ node *yaml.Node }
+
+// ReadOption changes how a reader of flag files works.
+type ReadOption func(*readConfig)
+
+type readConfig struct{ maxSteps int }
+
+// walker checks a node tree against the Go types it will be decoded into. It is the place of every format rule
+// of the readers, and it collects the unknown fields.
+type walker struct {
+	unknown []string
+	// fields holds the field tables of the struct types met so far, see fieldsOf.
+	fields map[reflect.Type]map[string]reflect.Type
+	// stack holds the path elements of the nodes being visited, one for each level, so that visiting a node
+	// allocates nothing for its path.
+	stack   []pathElem
+	steps   int
+	merging int
+	// limit is the largest number of steps, zero for [DefaultMaxSteps].
+	limit int
+}
+
+// entry is one key and value of a mapping, merge keys expanded.
+type mapEntry struct {
+	value *yaml.Node
+	key   string
+	line  int
+}
+
+// keySet is a set of keys that costs nothing to make and no allocation for a small mapping.
+type keySet struct {
+	big   map[string]struct{}
+	small [keySetSmall]string
+	count int
+}
+
+// pathElem is the position of a node in the document, as a chain from the node to the root. It is built on the stack
+// for every node the walker visits and turned into text only for an error or an unknown field.
+type pathElem struct {
+	parent  *pathElem
+	key     string
+	index   int
+	indexed bool
+}
+
 // Unmarshal reads a Document from YAML or JSON. It rejects another kind or an unsupported apiVersion
 // whole (*KindError, *UnsupportedVersionError) and reports unknown fields in DecodeInfo. It does not validate;
 // call Validate. The rules of every Unmarshal function:
-//   - YAML and JSON go through one reader: field names are case sensitive, duplicate keys, non-string keys,
-//     NaN, infinity, a second YAML document and trailing JSON data are a *DecodeError;
+//   - YAML and JSON go through one reader: field names are case sensitive; duplicate keys, null keys, keys of a
+//     free-form value that are no strings, NaN, infinity, a second YAML document and trailing JSON data are a
+//     *DecodeError (a boolean, number or date key of a string-keyed map is its source text);
 //   - an integer field rejects a fraction and an overflow; an integer value keeps its type (int, or uint64 above
 //     the int64 range) and a float keeps float64, in both formats;
 //   - anchors, aliases and merge keys are accepted on read (and never written);
@@ -88,13 +179,6 @@ func UnmarshalFlagsTree(data []byte, format string, opts ...ReadOption) (Flags, 
 	return read.flags, &FlagsTree{doc: doc, maxSteps: limit}, nil
 }
 
-// flagsRead is a flag file that [readFlags] read: the flags, what the check of the format found, and the node tree.
-type flagsRead struct {
-	flags Flags
-	root  *yaml.Node
-	info  DecodeInfo
-}
-
 // readFlags is [UnmarshalFlags] with the node tree it read.
 func readFlags(data []byte, format string, limit int) (*flagsRead, error) {
 	requireJSON := false
@@ -107,10 +191,12 @@ func readFlags(data []byte, format string, limit int) (*flagsRead, error) {
 		return nil, &formatError{format: format}
 	}
 
-	root, err := parse(data, requireJSON)
+	parsed, err := parse(data, requireJSON)
 	if err != nil {
 		return nil, err
 	}
+
+	root := parsed.node
 
 	flags := Flags{}
 
@@ -122,9 +208,6 @@ func readFlags(data []byte, format string, limit int) (*flagsRead, error) {
 	return &flagsRead{flags: flags, info: info, root: root}, nil
 }
 
-// formatError wraps ErrUnsupportedFormat with the format name.
-type formatError struct{ format string }
-
 func (e *formatError) Error() string {
 	return ErrUnsupportedFormat.Error() + ": " + strconv.Quote(e.format)
 }
@@ -132,10 +215,12 @@ func (e *formatError) Error() string {
 func (*formatError) Is(target error) bool { return target == ErrUnsupportedFormat }
 
 func decodeDocument(data []byte, wantKind string, out any) (DecodeInfo, error) {
-	root, err := parse(data, false)
+	parsed, err := parse(data, false)
 	if err != nil {
 		return DecodeInfo{}, err
 	}
+
+	root := parsed.node
 
 	apiVersion, kind, readable := headerOf(root)
 	if !readable {
@@ -195,14 +280,16 @@ func validJSON(data []byte) bool {
 	return jsontext.Value(data).IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
 }
 
-// parse reads one YAML or JSON document into a node tree. A nil root is an empty document.
-func parse(data []byte, requireJSON bool) (*yaml.Node, error) {
+// parse reads one YAML or JSON document into a node tree. the node of the result is nil for an empty document.
+func parse(data []byte, requireJSON bool) (document, error) {
 	if validJSON(data) {
-		return jsonTree(data)
+		root, err := jsonTree(data)
+
+		return document{node: root}, err
 	}
 
 	if requireJSON {
-		return nil, &DecodeError{Reason: reasonInvalidJSON}
+		return document{}, &DecodeError{Reason: reasonInvalidJSON}
 	}
 
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -211,21 +298,21 @@ func parse(data []byte, requireJSON bool) (*yaml.Node, error) {
 
 	err := guardYAML(func() error { return dec.Decode(&doc) })
 	if errors.Is(err, io.EOF) {
-		return nil, nil //nolint:nilnil // a nil root is an empty document
+		return document{}, nil
 	}
 
 	if err != nil {
-		return nil, &DecodeError{Reason: "syntax error", Line: errorLine(err)}
+		return document{}, &DecodeError{Reason: "syntax error", Line: errorLine(err)}
 	}
 
 	var extra yaml.Node
 
 	err = guardYAML(func() error { return dec.Decode(&extra) })
 	if !errors.Is(err, io.EOF) {
-		return nil, &DecodeError{Reason: "only one YAML document is allowed", Line: extra.Line}
+		return document{}, &DecodeError{Reason: "only one YAML document is allowed", Line: extra.Line}
 	}
 
-	return &doc, nil
+	return document{node: &doc}, nil
 }
 
 // errorLine extracts the line number of a yaml.v3 syntax error ("yaml: line 3: ...") and nothing else.
@@ -259,7 +346,7 @@ func headerOf(root *yaml.Node) (string, string, bool) {
 	// The entries include the ones that a merge key brings in.
 	walk := walker{}
 
-	list, err := walk.entries(nil, node)
+	list, err := walk.entries(nil, node, false)
 	if err != nil {
 		return "", "", false
 	}
@@ -302,25 +389,6 @@ func resolve(node *yaml.Node) *yaml.Node {
 	return node
 }
 
-const (
-	reasonInvalidJSON = "invalid JSON"
-	reasonTooDeep     = "the document is too deep or too large"
-	reasonNoMatch     = "the document does not match the format"
-
-	maxDepth = 200
-)
-
-// DefaultMaxSteps is the work that the check of a flag file may take: one step for each node it visits. A file that
-// takes more is too large to check: the Unmarshal readers return a [*DecodeError] ("the document is too deep or too
-// large") and give no flags, and the relay, which serves the flags through its engine parser, reports no unknown
-// fields for the file. Pass [WithMaxSteps] to a reader to change it.
-const DefaultMaxSteps = 1_000_000
-
-// ReadOption changes how a reader of flag files works.
-type ReadOption func(*readConfig)
-
-type readConfig struct{ maxSteps int }
-
 // WithMaxSteps sets the work that the check of a flag file may take (default [DefaultMaxSteps]). A value of zero or
 // less keeps the default.
 func WithMaxSteps(limit int) ReadOption {
@@ -340,21 +408,6 @@ func readLimit(opts []ReadOption) int {
 	}
 
 	return cfg.maxSteps
-}
-
-// walker checks a node tree against the Go types it will be decoded into. It is the place of every format rule
-// of the readers, and it collects the unknown fields.
-type walker struct {
-	unknown []string
-	// fields holds the field tables of the struct types met so far, see fieldsOf.
-	fields map[reflect.Type]map[string]reflect.Type
-	// stack holds the path elements of the nodes being visited, one for each level, so that visiting a node
-	// allocates nothing for its path.
-	stack   []pathElem
-	steps   int
-	merging int
-	// limit is the largest number of steps, zero for [DefaultMaxSteps].
-	limit int
 }
 
 func (w *walker) maxSteps() int {
@@ -438,16 +491,6 @@ func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth i
 		return w.walkScalar(path, node, typ)
 	}
 }
-
-// reasonTimestamp is the reason of a date that is not read, and says which forms are: what GO Feature Flag reads. JSON
-// and a quoted YAML or TOML value take RFC 3339 with a time zone.
-const reasonTimestamp = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
-	"2030-01-01T12:00:00+02:00"
-
-// reasonYAMLTimestamp is the reason for an unquoted YAML value, which is also read as a YAML timestamp (a date, or a
-// date and time without a zone, which is UTC). JSON values and quoted values are never unquoted, so they never get it.
-const reasonYAMLTimestamp = reasonTimestamp +
-	" (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC)"
 
 // timestampReason picks the reason for a node: the YAML hint only for a plain (unquoted) YAML scalar.
 func timestampReason(node *yaml.Node) string {
@@ -559,15 +602,47 @@ func (w *walker) strictString(path *pathElem, original *yaml.Node) error {
 	return nil
 }
 
-// entry is one key and value of a mapping, merge keys expanded.
-type mapEntry struct {
-	value *yaml.Node
-	key   string
-	line  int
+// textKey tells whether a key node is a scalar that a string-keyed map takes by its source text, as the YAML library
+// reads GO Feature Flag's string-keyed maps: a boolean (True), a number (1, 1.0, 0x10, 1e3) or a date key is the text
+// as written. A null key, a binary or custom-tagged scalar, and a mapping or list as key are not.
+func textKey(key *yaml.Node) bool {
+	if key.Kind != yaml.ScalarNode {
+		return false
+	}
+
+	switch key.Tag {
+	case tagStr, tagBool, tagInt, tagFloat, tagTimestamp:
+		return true
+	default:
+		return false
+	}
 }
 
-// entries lists the entries of a mapping, rejecting non-string and duplicate keys.
-func (w *walker) entries(path *pathElem, node *yaml.Node) ([]mapEntry, error) {
+// acceptKey tells whether a key node is a string or a merge key, or, with textKeys, a scalar that [textKey] takes.
+func acceptKey(key *yaml.Node, textKeys bool) bool {
+	if key == nil || key.Kind != yaml.ScalarNode {
+		return false
+	}
+
+	return key.Tag == tagStr || key.Tag == tagMerge || textKeys && textKey(key)
+}
+
+// notStringReason is the message for a key that is not read as a string here: it names the key text and says what to
+// do, as a null key, a key inside a free-form value or at a field position is refused where a boolean, number or date
+// key of a string-keyed map is taken by its text.
+func notStringReason(key *yaml.Node) string {
+	if key == nil || key.Kind != yaml.ScalarNode {
+		return "keys must be strings: this key is a mapping or a list, write a scalar key"
+	}
+
+	return "keys must be strings: the key " + key.Value + " is not a string here, quote it (" +
+		strconv.Quote(key.Value) + ")"
+}
+
+// entries lists the entries of a mapping, rejecting non-string and duplicate keys. With textKeys (the mapping is read
+// into a string-keyed Go map, such as variations, percentage or metadata), a boolean, numeric or date key is taken by
+// its source text; the entries of a free-form value (any) keep to string keys, as such a map cannot be written as JSON.
+func (w *walker) entries(path *pathElem, node *yaml.Node, textKeys bool) ([]mapEntry, error) {
 	list := make([]mapEntry, 0, len(node.Content)/keyPair)
 
 	var explicit keySet
@@ -577,12 +652,12 @@ func (w *walker) entries(path *pathElem, node *yaml.Node) ([]mapEntry, error) {
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key := resolve(node.Content[i])
 
-		if key == nil || key.Kind != yaml.ScalarNode || key.Tag != tagStr && key.Tag != tagMerge {
-			return nil, w.fail(path, node.Content[i], "keys must be strings")
+		if !acceptKey(key, textKeys) {
+			return nil, w.fail(path, node.Content[i], notStringReason(node.Content[i]))
 		}
 
 		if key.Tag == tagMerge {
-			more, err := w.mergeEntries(path, node.Content[i+1])
+			more, err := w.mergeEntries(path, node.Content[i+1], textKeys)
 			if err != nil {
 				return nil, err
 			}
@@ -608,23 +683,6 @@ func (w *walker) entries(path *pathElem, node *yaml.Node) ([]mapEntry, error) {
 	slices.SortStableFunc(list, func(a, b mapEntry) int { return strings.Compare(a.key, b.key) })
 
 	return list, nil
-}
-
-// keySetSmall is how many keys a keySet holds in a list before it builds a map: most mappings are small, and a scan of
-// a few strings is cheaper than a map.
-const keySetSmall = 8
-
-// keyPair is the number of nodes of a mapping entry: the key and its value.
-const keyPair = 2
-
-// decimalBase is the base of an index in a path.
-const decimalBase = 10
-
-// keySet is a set of keys that costs nothing to make and no allocation for a small mapping.
-type keySet struct {
-	big   map[string]struct{}
-	small [keySetSmall]string
-	count int
 }
 
 // add puts a key in the set and tells whether it was not in it yet.
@@ -661,7 +719,7 @@ func (k *keySet) add(key string) bool {
 }
 
 // mergeEntries expands the value of a "<<" merge key: a mapping or a list of mappings.
-func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, error) {
+func (w *walker) mergeEntries(path *pathElem, value *yaml.Node, textKeys bool) ([]mapEntry, error) {
 	target := resolve(value)
 	if target == nil {
 		return nil, nil
@@ -681,12 +739,12 @@ func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, err
 			return nil, &DecodeError{Path: path.String(), Reason: reasonTooDeep, Line: target.Line}
 		}
 
-		return w.entries(path, target)
+		return w.entries(path, target, textKeys)
 	case yaml.SequenceNode:
 		var all []mapEntry
 
 		for _, item := range target.Content {
-			more, err := w.mergeEntries(path, item)
+			more, err := w.mergeEntries(path, item, textKeys)
 			if err != nil {
 				return nil, err
 			}
@@ -712,7 +770,7 @@ func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, 
 		return w.fail(path, node, "expected a mapping")
 	}
 
-	list, err := w.entries(path, node)
+	list, err := w.entries(path, node, typ.Kind() == reflect.Map)
 	if err != nil {
 		return err
 	}
@@ -821,8 +879,8 @@ func (w *walker) walkInteger(path *pathElem, node *yaml.Node, typ reflect.Type, 
 	return nil
 }
 
-// checkNumber rejects NaN and infinity, and an integer beyond 64 bits that a float64 does not hold exactly (see
-// [exactFloat]).
+// checkNumber rejects NaN and infinity. An integer beyond 64 bits is read as a float64, rounded if it must be, as GO
+// Feature Flag reads it (yaml.v3 and encoding/json both do), so a flag file with one is not refused.
 func (w *walker) checkNumber(path *pathElem, node *yaml.Node) error {
 	if node.Tag != tagFloat {
 		return nil
@@ -833,27 +891,7 @@ func (w *walker) checkNumber(path *pathElem, node *yaml.Node) error {
 		return w.fail(path, node, "NaN and infinity are not allowed")
 	}
 
-	if isDigits(node.Value) && !exactFloat(node.Value) {
-		return w.fail(path, node, "integer out of range")
-	}
-
 	return nil
-}
-
-// exactFloat reports whether the digits of an integer beyond 64 bits are the shortest digits of a finite float64, as
-// the JSON encoder writes a float such as 1.5e+20 (150000000000000000000): that number is read as the float64 (as GO
-// Feature Flag reads it) and what the encoder wrote reads back. An integer that a float64 would round (an id of 30
-// digits) stays refused, so that no digit is lost without a word.
-func exactFloat(text string) bool {
-	text = strings.ReplaceAll(text, "_", "")
-	text = strings.TrimPrefix(text, "+")
-
-	number, err := strconv.ParseFloat(text, 64)
-	if err != nil || number-number != 0 {
-		return false
-	}
-
-	return strconv.FormatFloat(number, 'f', -1, 64) == text
 }
 
 // isDigits reports whether a number is spelled as an integer (no fraction, no exponent).
@@ -885,7 +923,7 @@ func (w *walker) walkAny(path *pathElem, node *yaml.Node, depth int) error {
 
 		return nil
 	case yaml.MappingNode:
-		list, err := w.entries(path, node)
+		list, err := w.entries(path, node, false)
 		if err != nil {
 			return err
 		}
@@ -903,15 +941,6 @@ func (w *walker) walkAny(path *pathElem, node *yaml.Node, depth int) error {
 	default:
 		return w.fail(path, node, "unsupported value")
 	}
-}
-
-// pathElem is the position of a node in the document, as a chain from the node to the root. It is built on the stack
-// for every node the walker visits and turned into text only for an error or an unknown field.
-type pathElem struct {
-	parent  *pathElem
-	key     string
-	index   int
-	indexed bool
 }
 
 func childPath(path *pathElem, key string) *pathElem {
@@ -1045,10 +1074,7 @@ func jsonNumber(text string) (*yaml.Node, error) {
 		_, uintErr := strconv.ParseUint(text, 10, 64)
 
 		if intErr != nil && uintErr != nil {
-			if !exactFloat(text) {
-				return nil, &DecodeError{Reason: "integer out of range"}
-			}
-
+			// beyond 64 bits: a float64, as encoding/json reads it in GO Feature Flag
 			return floatNode(text)
 		}
 

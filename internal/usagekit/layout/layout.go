@@ -33,9 +33,6 @@ const DefaultPrefix = "semaphore:usage"
 // Version is the layout version segment that follows the prefix in every key.
 const Version = "v1"
 
-// ErrInvalidKeyPrefix is returned for a key prefix that holds a brace: the braces of the hash tag would be ambiguous.
-var ErrInvalidKeyPrefix = errors.New("usage: key prefix must not hold a brace")
-
 const (
 	hour = time.Hour
 	day  = 24 * time.Hour
@@ -44,9 +41,20 @@ const (
 	dayLayout  = "2006-01-02"
 )
 
+// ErrInvalidKeyPrefix is returned for a key prefix that holds a brace: the braces of the hash tag would be ambiguous.
+var ErrInvalidKeyPrefix = errors.New("usage: key prefix must not hold a brace")
+
 // Layout builds the keys of the store.
 type Layout struct {
 	prefix string
+}
+
+// BucketKey is one counter hash: its key and the instants it covers.
+type BucketKey struct {
+	// Start is the first instant of the bucket (UTC); End the first instant after it.
+	Start, End time.Time
+	// Key is the hash key; its fields are flag keys.
+	Key string
 }
 
 // New returns the layout for a key prefix; empty takes [DefaultPrefix]. A prefix with a brace is [ErrInvalidKeyPrefix].
@@ -64,14 +72,6 @@ func New(prefix string) (Layout, error) {
 
 // Prefix is the key prefix of the layout.
 func (l Layout) Prefix() string { return l.prefix }
-
-// BucketKey is one counter hash: its key and the instants it covers.
-type BucketKey struct {
-	// Start is the first instant of the bucket (UTC); End the first instant after it.
-	Start, End time.Time
-	// Key is the hash key; its fields are flag keys.
-	Key string
-}
 
 // HourBucket is the hourly bucket of the flag set that holds the instant (UTC).
 func (l Layout) HourBucket(flagSet string, at time.Time) BucketKey {

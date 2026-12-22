@@ -93,6 +93,35 @@ scheduled-flag:
   also for a step that falls in the first second after the relay starts. A step whose date passed before the relay started
   is no news: it is already part of what the relay serves.
 - A step cannot set `spanAttributes`, and steps cannot be nested.
+- A step may set `trackEvents` and `version`. After the date, the evaluation answer and the exported events carry the
+  effective values, not the base values of the flag. A step with `trackEvents: false` stops the export of the evaluation
+  events from its date. GO Feature Flag keeps exporting them, and keeps the base `version`.
+- A step may set only `initial` or only `end` of a [progressive rollout](#progressive), in YAML, JSON and TOML files.
+  The missing half comes from the rule the step merges into.
+  - Why: the relay checks the rollout once the steps are merged, not each step alone.
+  - A flag is refused when a rollout is incomplete once the steps are applied: a missing `initial` or `end`, or a half
+    without a `date` or a `variation`.
+  - A flag is refused when a rollout it holds after the steps breaks a rule of the table below.
+  - A rollout whose end date is not after the initial date loads with a warning, with or without steps. Its
+    evaluation fails from then on and the caller gets its own default value.
+  - The relay judges the result after each date, in date order, wherever the steps stand in the file.
+  - Steps with the same date apply together, so two steps on one date may bring one half each.
+  - A first step that leaves the rollout incomplete is refused, even when a later step completes it.
+  - Why: between the two dates the rule could not be served.
+  - The error names a step: when several steps share a date, the last of them.
+  - A YAML or JSON file with such a flag is refused as a whole, and the relay serves the last good version of the
+    file. In a TOML file the flag is refused alone and the other flags load.
+
+| Setting after the steps | Result |
+| --- | --- |
+| `initial` percentage below 0 or above 100 | Refused |
+| `end` percentage below 0 | Refused |
+| `end` percentage lower than the `initial` one | Refused |
+| `end` percentage above 100 | Accepted, served as 100 |
+| `end` percentage 0, with the `initial` percentage 0 | Accepted, served as 100 |
+| `end` percentage 0, with the `initial` percentage above 0 | Refused (end lower than initial) |
+| `variation` that the flag does not declare | Refused |
+| `end` date not after the `initial` date | Accepted with a warning |
 
 ## Experimentation
 
@@ -131,8 +160,12 @@ A date is read the same way in YAML, JSON and TOML. Without a time zone it is UT
 
 ## Limits
 
+- A bare TOML time of day, such as `12:00:00`, is accepted in a date field and read as `0000-01-01T12:00:00Z`. It is
+  not refused. A scheduled step with such a date applies at once.
+- A TOML file that has two keys of one table that differ only in case (`Start` and `START`, `disable` and `Disable`) is
+  refused.
 - A date that is not read (a number, or text that is no date) is refused, and the error says where it is. In the logs of the loader it names the flag, the field or the line, and the text. The relay status and `semaphore-cli lint` give the flag, the field path or the line and the forms that are read, never the text of the value. For TOML, only the flag is named (and none when two flags write the same text).
-- The relay clock decides. To test a date, send `semaphore.currentDateTime` in the evaluation context.
+- The relay clock decides. To test a date, send `semaphore.currentDateTime` in the evaluation context. `server.allowContextDateTime: false` turns this off for relays exposed to untrusted callers.
 - For time-based changes use polling clients or a short cache TTL. A client may keep an answer for a while when the
   relay marks it cacheable (safe to reuse). See [caching in an SDK](../openfeature/client-caching.md).
 

@@ -3,7 +3,7 @@ package semaphore
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -22,27 +22,25 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const emptyObject = "{}"
+
+const (
+	// FlagConfigErrorInvalidRequest is the error code of a request that cannot be parsed.
+	FlagConfigErrorInvalidRequest FlagConfigurationError = "INVALID_REQUEST"
+	// FlagConfigErrorRetrievingFlags is the error code returned when the flags cannot be retrieved.
+	FlagConfigErrorRetrievingFlags FlagConfigurationError = "RETRIEVING_FLAGS_ERROR"
+)
+
+var errNotAnObject = errors.New("the flag is not encoded as a JSON object")
+
 // FlagConfigurationAPICtrl serves the flag configuration API of the relay proxy.
 type FlagConfigurationAPICtrl struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
 	tracing        tracing.Providers
+	// exposeErrors puts the text of a read or decode error in the answer (the debug level).
+	exposeErrors bool
 }
-
-// NewAPIFlagConfiguration returns the controller that serves the flag configuration API.
-func NewAPIFlagConfiguration(
-	flagsetManager service.FlagSetResolver, metrics *metric.Metrics, opts ...Option,
-) *FlagConfigurationAPICtrl {
-	return &FlagConfigurationAPICtrl{
-		flagsetManager: flagsetManager,
-		metrics:        metrics,
-		tracing:        TracingOf(opts),
-	}
-}
-
-const emptyObject = "{}"
-
-var errNotAnObject = errors.New("the flag is not encoded as a JSON object")
 
 // FlagConfigurationRequest is the request body of the flag configuration API.
 type FlagConfigurationRequest struct {
@@ -51,13 +49,6 @@ type FlagConfigurationRequest struct {
 
 // FlagConfigurationError is the error code returned by the flag configuration API.
 type FlagConfigurationError = string
-
-const (
-	// FlagConfigErrorInvalidRequest is the error code of a request that cannot be parsed.
-	FlagConfigErrorInvalidRequest FlagConfigurationError = "INVALID_REQUEST"
-	// FlagConfigErrorRetrievingFlags is the error code returned when the flags cannot be retrieved.
-	FlagConfigErrorRetrievingFlags FlagConfigurationError = "RETRIEVING_FLAGS_ERROR"
-)
 
 // FlagConfigurationResponse is the response body of the flag configuration API.
 type FlagConfigurationResponse struct {
@@ -68,6 +59,43 @@ type FlagConfigurationResponse struct {
 	// stored is the encoded body, assembled from the encodings the flag set keeps; empty when the response is encoded
 	// from its fields.
 	stored []byte
+}
+
+// flagWithSegments is a flag of the configuration that uses segments: the flag as it is encoded, with the names of the
+// segments its rules use and whether one is dynamic. No member and no key pattern is ever listed.
+type flagWithSegments struct {
+	flagdef.Flag
+
+	segments       []string
+	requiresServer bool
+}
+
+// FlagConfigurationInput is the request of the flag configuration endpoint.
+type FlagConfigurationInput struct {
+	Request
+
+	IfNoneMatch string `doc:"The request will be processed only if ETag doesn't match." header:"If-None-Match"`
+	// RawBody is the JSON document of a FlagConfigurationRequest, the handler decodes it.
+	RawBody []byte `contentType:"application/json"`
+}
+
+// FlagConfigurationOutput is the response of the flag configuration endpoint.
+type FlagConfigurationOutput struct {
+	LastModified string `header:"Last-Modified"`
+	Body         FlagConfigurationResponse
+	Status       int
+}
+
+// NewAPIFlagConfiguration returns the controller that serves the flag configuration API.
+func NewAPIFlagConfiguration(
+	flagsetManager service.FlagSetResolver, metrics *metric.Metrics, opts ...Option,
+) *FlagConfigurationAPICtrl {
+	return &FlagConfigurationAPICtrl{
+		flagsetManager: flagsetManager,
+		metrics:        metrics,
+		tracing:        TracingOf(opts),
+		exposeErrors:   ExposeErrorsOf(opts),
+	}
 }
 
 // StoredJSON returns the encoded body that was assembled for the request, or nil.
@@ -82,7 +110,7 @@ func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
 			ErrorDetails string `json:"errorDetails,omitempty"`
 		}
 
-		out, err := jsonv2.Marshal(failure{ErrorCode: r.ErrorCode, ErrorDetails: r.ErrorDetails}, jsonkit.Wire())
+		out, err := json.Marshal(failure{ErrorCode: r.ErrorCode, ErrorDetails: r.ErrorDetails}, jsonkit.Wire())
 		if err != nil {
 			return nil, fmt.Errorf("encoding the configuration error: %w", err)
 		}
@@ -95,7 +123,7 @@ func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
 		flags = map[string]flagdef.Flag{}
 	}
 
-	out, err := jsonv2.Marshal(struct {
+	out, err := json.Marshal(struct {
 		Flags                       map[string]flagdef.Flag `json:"flags"`
 		EvaluationContextEnrichment map[string]any          `json:"evaluationContextEnrichment,omitempty"`
 	}{Flags: flags, EvaluationContextEnrichment: r.EvaluationContextEnrichment}, jsonkit.Wire())
@@ -106,23 +134,14 @@ func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
 	return out, nil
 }
 
-// flagWithSegments is a flag of the configuration that uses segments: the flag as it is encoded, with the names of the
-// segments its rules use and whether one is dynamic. No member and no key pattern is ever listed.
-type flagWithSegments struct {
-	flagdef.Flag
-
-	segments       []string
-	requiresServer bool
-}
-
 // MarshalJSON encodes the flag with its two fields added at the end.
 func (f flagWithSegments) MarshalJSON() ([]byte, error) {
-	data, err := jsonv2.Marshal(f.Flag, jsonkit.Wire())
+	data, err := json.Marshal(f.Flag, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag: %w", err)
 	}
 
-	extra, err := jsonv2.Marshal(struct {
+	extra, err := json.Marshal(struct {
 		Segments                 []string `json:"segments"`
 		RequiresServerEvaluation bool     `json:"requiresServerEvaluation"`
 	}{Segments: f.segments, RequiresServerEvaluation: f.requiresServer}, jsonkit.Wire())
@@ -176,6 +195,37 @@ func withTrackEvents(flags map[string]flagdef.Flag) map[string]flagdef.Flag {
 	return out
 }
 
+// withWideNumbers serves, in its refused form, every flag that holds an integer outside the 32-bit range (see
+// [flagdef.InternalFlag.WideNumberRefusal]): a client built for 32 bits reads it wrongly. The map it is given is not
+// changed: a map that holds a changed flag is a copy.
+func withWideNumbers(flags map[string]flagdef.Flag) map[string]flagdef.Flag {
+	var out map[string]flagdef.Flag
+
+	for key, flag := range flags {
+		internal, ok := flag.(*flagdef.InternalFlag)
+		if !ok {
+			continue
+		}
+
+		reason := internal.WideNumberRefusal()
+		if reason == "" {
+			continue
+		}
+
+		if out == nil {
+			out = maps.Clone(flags)
+		}
+
+		out[key] = internal.RefusedInProcess(reason)
+	}
+
+	if out == nil {
+		return flags
+	}
+
+	return out
+}
+
 // withSegments marks the flags that use segments. The map it is given is not changed: a map that holds a marked
 // flag is a copy.
 func withSegments(flags map[string]flagdef.Flag, user service.SegmentUser) map[string]flagdef.Flag {
@@ -191,6 +241,15 @@ func withSegments(flags map[string]flagdef.Flag, user service.SegmentUser) map[s
 			out = maps.Clone(flags)
 		}
 
+		if internal, ok := flag.(*flagdef.InternalFlag); ok {
+			inlined, refusal := user.FlagInProcess(key)
+			if inlined != nil {
+				flag = inlined.WithDefaultTracking()
+			} else {
+				flag = internal.WithDefaultTracking().RefusedInProcess(refusal)
+			}
+		}
+
 		out[key] = flagWithSegments{Flag: flag, segments: names, requiresServer: requires}
 	}
 
@@ -199,22 +258,6 @@ func withSegments(flags map[string]flagdef.Flag, user service.SegmentUser) map[s
 	}
 
 	return out
-}
-
-// FlagConfigurationInput is the request of the flag configuration endpoint.
-type FlagConfigurationInput struct {
-	Request
-
-	IfNoneMatch string `doc:"The request will be processed only if ETag doesn't match." header:"If-None-Match"`
-	// RawBody is the JSON document of a FlagConfigurationRequest, the handler decodes it.
-	RawBody []byte `contentType:"application/json"`
-}
-
-// FlagConfigurationOutput is the response of the flag configuration endpoint.
-type FlagConfigurationOutput struct {
-	LastModified string `header:"Last-Modified"`
-	Body         FlagConfigurationResponse
-	Status       int
 }
 
 // Handle is the endpoint to poll if you want to get the configuration of the flags. A request that can not be
@@ -239,13 +282,13 @@ func (h *FlagConfigurationAPICtrl) Handle(
 				Flags:                       nil,
 				EvaluationContextEnrichment: nil,
 				ErrorCode:                   FlagConfigErrorInvalidRequest,
-				ErrorDetails:                fmt.Sprintf("impossible to read request body: %s", err),
+				ErrorDetails:                h.readDetails(err),
 				stored:                      nil,
 			},
 		}, nil
 	}
 
-	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, input.APIKey())
+	flagset, httpErr := helper.AuthenticatedFlagSet(h.flagsetManager, input.APIKey(), input.KeySource())
 	if httpErr != nil {
 		return nil, fmt.Errorf("getting the flag set of the flag configuration: %w", httpErr)
 	}
@@ -283,7 +326,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 				Flags:                       nil,
 				EvaluationContextEnrichment: nil,
 				ErrorCode:                   FlagConfigErrorRetrievingFlags,
-				ErrorDetails:                fmt.Sprintf("impossible to retrieve flag configuration: %s", err),
+				ErrorDetails:                h.retrievalDetails(err),
 				stored:                      nil,
 			},
 		}, nil
@@ -303,6 +346,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 	}
 
 	flags = withTrackEvents(flags)
+	flags = withWideNumbers(flags)
 
 	if user := flagset.Capabilities().Segments; user != nil {
 		flags = withSegments(flags, user)
@@ -389,4 +433,19 @@ func httpDate(when time.Time) string {
 	}
 
 	return when.UTC().Format(http.TimeFormat)
+}
+
+// retrievalDetails is the errorDetails of a flag configuration that could not be read from the cache: the cause only
+// at the debug level.
+func (h *FlagConfigurationAPICtrl) retrievalDetails(err error) string {
+	if h.exposeErrors {
+		return fmt.Sprintf("impossible to retrieve flag configuration: %s", err)
+	}
+
+	return "impossible to retrieve flag configuration"
+}
+
+// readDetails is the errorDetails of a request body that could not be read: the cause only at the debug level.
+func (h *FlagConfigurationAPICtrl) readDetails(err error) string {
+	return "impossible to read request body: " + helper.ErrorText(err, h.exposeErrors)
 }

@@ -22,6 +22,13 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// poisoning fails the first query of the fold of the buckets it names, with the code of the bucket.
+type poisoning struct {
+	*ddbglobal.Client
+
+	codes map[string]string
+}
+
 // idleRelay is a relay with the roll-up on that counted once, in a flag set that then went idle for days: every
 // bucket in the horizon is empty, and the first round has folded each one for the pass that is due.
 func idleRelay(t *testing.T) (*world, *relay) {
@@ -51,7 +58,9 @@ func passSum(w *world, region string) int {
 	sum := 0
 
 	for _, held := range w.table.Items(region) {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		sortKey, _ := held["sk"].(*types.AttributeValueMemberS)
+		//nolint:errcheck // optional type assertion in test fake or helper
 		pass, _ := held["pass"].(*types.AttributeValueMemberN)
 
 		if sortKey == nil || pass == nil || sortKey.Value != dynamoschema.MarkerSK {
@@ -116,16 +125,10 @@ func TestExporter_RollUpDuty_MarkerReadsOverADay(t *testing.T) {
 	assert.Less(t, asked, 24*12*50/10)
 }
 
-// poisoning fails the first query of the fold of the buckets it names, with the code of the bucket.
-type poisoning struct {
-	*ddbglobal.Client
-
-	codes map[string]string
-}
-
 func (p poisoning) Query(
 	ctx context.Context, input *dynamodb.QueryInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
+	//nolint:errcheck // optional type assertion in test fake or helper
 	partition, _ := input.ExpressionAttributeValues[":p"].(*types.AttributeValueMemberS)
 	if partition != nil {
 		if code, bad := p.codes[partition.Value]; bad {

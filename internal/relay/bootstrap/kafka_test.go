@@ -10,8 +10,59 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
+const saslVersionPath = "exporters.e.kafka.net.sasl.version"
+
 const kafkaHead = "version: 2\nexporters:\n  e:\n    kind: kafka\n    kafka:\n      topic: t\n" +
 	"      addresses: [\"h:9092\"]\n"
+
+const kafkaEverything = `      version: 3.6.0
+      clientId: relay
+      rackId: r1
+      channelBufferSize: 256
+      apiVersionsRequest: true
+      net:
+        maxOpenRequests: 5
+        dialTimeout: 10s
+        readTimeout: 20s
+        writeTimeout: 30s
+        keepAlive: 1m
+        resolveCanonicalBootstrapServers: true
+        tls: {enable: true, insecureSkipVerify: false, serverName: b.example, caFile: /ca, certFile: /c, keyFile: /k}
+        sasl:
+          enable: true
+          handshake: true
+          mechanism: SCRAM-SHA-512
+          user: u
+          password: {fromEnv: PASS}
+          authIdentity: i
+          scramAuthzId: z
+          version: 1
+          gssapi:
+            {authType: keytab, keyTabPath: /kt, kerberosConfigPath: /kc, serviceName: s, username: u, realm: R,
+             password: {fromEnv: PASS}, disablePafxfast: true}
+      metadata:
+        retry: {max: 3, backoff: 2s}
+        refreshFrequency: 5m
+        timeout: 30s
+        full: true
+        allowAutoTopicCreation: false
+        singleFlight: true
+      producer:
+        maxMessageBytes: 1000000
+        requiredAcks: all
+        timeout: 10s
+        compression: snappy
+        compressionLevel: 2
+        partitioner: hash
+        idempotent: true
+        retry: {max: 5, backoff: 100ms, maxBufferLength: 10, maxBufferBytes: 20}
+        flush: {bytes: 1, messages: 2, frequency: 3s, maxMessages: 4}
+        transaction: {id: tx, timeout: 1m, retry: {max: 1, backoff: 1s}}
+`
+
+const pathInitialBackoff = "exporters.e.retry.initialBackoff"
+
+const pipelineDoc = "version: 2\nexporters:\n  e: {kind: log, "
 
 // TestKafkaSettings checks that the producer settings of the kafka exporter are accepted, with the values they
 // give, and that a bad one is rejected with the path of the key.
@@ -68,11 +119,25 @@ func TestKafkaSettings(t *testing.T) {
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: "exporters.e.kafka.net.sasl.mechanism",
 		},
+		{name: "sasl version 0", extra: "      net: {sasl: {version: 0}}\n"},
+		{name: "sasl version 1", extra: "      net: {sasl: {version: 1}}\n"},
+		{
+			name:     "sasl version 2",
+			extra:    "      net: {sasl: {version: 2}}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: saslVersionPath,
+		},
 		{
 			name:     "a negative sasl version",
 			extra:    "      net: {sasl: {version: -1}}\n",
 			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: "exporters.e.kafka.net.sasl.version",
+			wantPath: saslVersionPath,
+		},
+		{
+			name:     "a large sasl version",
+			extra:    "      net: {sasl: {version: 40000}}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: saslVersionPath,
 		},
 		{
 			name:     "an inline password",
@@ -219,51 +284,6 @@ func TestKafkaSettings(t *testing.T) {
 	}
 }
 
-const kafkaEverything = `      version: 3.6.0
-      clientId: relay
-      rackId: r1
-      channelBufferSize: 256
-      apiVersionsRequest: true
-      net:
-        maxOpenRequests: 5
-        dialTimeout: 10s
-        readTimeout: 20s
-        writeTimeout: 30s
-        keepAlive: 1m
-        resolveCanonicalBootstrapServers: true
-        tls: {enable: true, insecureSkipVerify: false, serverName: b.example, caFile: /ca, certFile: /c, keyFile: /k}
-        sasl:
-          enable: true
-          handshake: true
-          mechanism: SCRAM-SHA-512
-          user: u
-          password: {fromEnv: PASS}
-          authIdentity: i
-          scramAuthzId: z
-          version: 1
-          gssapi:
-            {authType: keytab, keyTabPath: /kt, kerberosConfigPath: /kc, serviceName: s, username: u, realm: R,
-             password: {fromEnv: PASS}, disablePafxfast: true}
-      metadata:
-        retry: {max: 3, backoff: 2s}
-        refreshFrequency: 5m
-        timeout: 30s
-        full: true
-        allowAutoTopicCreation: false
-        singleFlight: true
-      producer:
-        maxMessageBytes: 1000000
-        requiredAcks: all
-        timeout: 10s
-        compression: snappy
-        compressionLevel: 2
-        partitioner: hash
-        idempotent: true
-        retry: {max: 5, backoff: 100ms, maxBufferLength: 10, maxBufferBytes: 20}
-        flush: {bytes: 1, messages: 2, frequency: 3s, maxMessages: 4}
-        transaction: {id: tx, timeout: 1m, retry: {max: 1, backoff: 1s}}
-`
-
 // TestKafkaSettingsDecode checks the values that decode from a document that sets every key.
 func TestKafkaSettingsDecode(t *testing.T) {
 	t.Parallel()
@@ -347,10 +367,6 @@ func TestV1ExporterKeysThatV2Carries(t *testing.T) {
 		})
 	}
 }
-
-const pathInitialBackoff = "exporters.e.retry.initialBackoff"
-
-const pipelineDoc = "version: 2\nexporters:\n  e: {kind: log, "
 
 // TestExporterPipeline: the settings of the event pipeline of an exporter take their defaults, and a value that
 // the pipeline cannot run with is refused at its path.

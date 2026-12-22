@@ -10,6 +10,13 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
+// The reasons of semaphore_flag_rejected_total: a flag that failed validation either keeps the definition it had
+// (last known good) or, with none to fall back on, is dropped. They are the whole set; the flag set is no label.
+const (
+	RejectedKept    = "kept"
+	RejectedDropped = "dropped"
+)
+
 // Stats counts the rounds of the engine (the bootstrap round, every generation and every reload of
 // the file) by outcome, and keeps the last ones.
 type Stats struct {
@@ -39,13 +46,6 @@ type RoundSummary struct {
 	Code       string    `json:"code"`
 	Generation uint64    `json:"generation"`
 }
-
-// The reasons of semaphore_flag_rejected_total: a flag that failed validation either keeps the definition it had
-// (last known good) or, with none to fall back on, is dropped. They are the whole set; the flag set is no label.
-const (
-	RejectedKept    = "kept"
-	RejectedDropped = "dropped"
-)
 
 // rejection identifies a rejected flag of one version of an object.
 type rejection struct{ object, checksum, flag string }

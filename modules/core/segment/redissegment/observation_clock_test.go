@@ -34,6 +34,7 @@ func TestObservation_DurationIgnoresASteppedSystemClock(t *testing.T) {
 			Observer:   rec,
 		})
 
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		_ = prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
 
 		got := rec.all()

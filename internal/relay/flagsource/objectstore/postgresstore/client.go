@@ -14,6 +14,23 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 )
 
+// The ends of the ranges of the section.
+const (
+	poolMax        = 64
+	lifetimeMax    = 24 * time.Hour
+	jitterMax      = time.Hour
+	healthMax      = time.Hour
+	connectMax     = time.Minute
+	secondFloor    = time.Second
+	applicationMax = 63
+)
+
+// The values that the startup parameters of the section take, compiled once.
+var (
+	timeoutValue         = regexp.MustCompile(`^\d{1,9}(ms|s|min|h)?$`)
+	applicationNameValue = regexp.MustCompile(`^[\x20-\x7e]{1,` + strconv.Itoa(applicationMax) + `}$`)
+)
+
 // ClientSettings are the keys of the client section of a postgresql connection: the plain values of the pool of the
 // driver and the startup parameters of the session that are safe for a store that only reads. The section is decoded
 // into this struct, not into the driver configuration: the host, the port, the database, the user, the password, TLS,
@@ -37,23 +54,6 @@ type ClientSettings struct {
 	// ConnectTimeout bounds the opening of one connection.
 	ConnectTimeout time.Duration
 }
-
-// The ends of the ranges of the section.
-const (
-	poolMax        = 64
-	lifetimeMax    = 24 * time.Hour
-	jitterMax      = time.Hour
-	healthMax      = time.Hour
-	connectMax     = time.Minute
-	secondFloor    = time.Second
-	applicationMax = 63
-)
-
-// The values that the startup parameters of the section take, compiled once.
-var (
-	timeoutValue         = regexp.MustCompile(`^\d{1,9}(ms|s|min|h)?$`)
-	applicationNameValue = regexp.MustCompile(`^[\x20-\x7e]{1,` + strconv.Itoa(applicationMax) + `}$`)
-)
 
 // allowedRuntimeParams are the startup parameters that the section may set, with what each one takes.
 func allowedRuntimeParams() map[string]*regexp.Regexp {

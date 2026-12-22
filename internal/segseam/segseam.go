@@ -41,9 +41,11 @@ func With(ctx context.Context, hooks Hooks) context.Context {
 }
 
 func from(ctx context.Context) Hooks {
-	hooks, _ := ctx.Value(hooksKey{}).(Hooks)
+	if hooks, ok := ctx.Value(hooksKey{}).(Hooks); ok {
+		return hooks
+	}
 
-	return hooks
+	return Hooks{}
 }
 
 // Wait pauses for the delay on a timer, or as the hook of ctx does.

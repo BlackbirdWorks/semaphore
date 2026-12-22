@@ -3,7 +3,7 @@
 package mongostore_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -83,6 +83,7 @@ func scenarioGoff(t *testing.T, server *realMongo, reader string) {
 	old := &mongodbretriever.Retriever{URI: reader, Database: database, Collection: "goff"}
 	require.NoError(t, old.Init(logctx.With(t.Context(), nilguard.Discard()), nil))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = old.Shutdown(t.Context()) })
 
 	theirs, err := old.Retrieve(t.Context())
@@ -90,14 +91,14 @@ func scenarioGoff(t *testing.T, server *realMongo, reader string) {
 
 	var flags map[string]map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal(theirs, &flags, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(theirs, &flags, jsonkit.Lenient()))
 
 	for _, definition := range flags {
 		assert.Contains(t, definition, fieldID)
 		delete(definition, fieldID)
 	}
 
-	stripped, err := jsonv2.Marshal(flags, jsonkit.Wire())
+	stripped, err := json.Marshal(flags, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.JSONEq(t, string(stripped), string(obj.Bytes))
 }

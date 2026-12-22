@@ -404,7 +404,7 @@
             "examples": [
               {
                 "company": "Semaphore",
-                "email": "contact@gofeatureflag.org",
+                "email": "contact@example.com",
                 "firstname": "John",
                 "lastname": "Doe"
               }
@@ -3352,7 +3352,7 @@
                 }
               }
             },
-            "description": "Not ready: {\"ready\": false, \"reason\": \"starting|waiting-for-flag-sets|flag-source-unread|waiting-for-segment-stores|waiting-for-connections|shutting-down\"}"
+            "description": "Not ready: {\"ready\": false, \"reason\": \"starting|waiting-for-flag-sets|flag-source-unread|waiting-for-segment-stores|waiting-for-snapshot-segments|waiting-for-connections|shutting-down\"}"
           }
         },
         "summary": "Readiness",

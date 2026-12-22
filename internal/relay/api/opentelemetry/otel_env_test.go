@@ -138,6 +138,7 @@ func TestOtelService_Environment_SwitchOn(t *testing.T) {
 			assert.Equal(t, tt.wantTraces, svc.Enabled(&tt.settings))
 			assert.Equal(t, tt.wantMetrics, svc.MeterProvider() != nil)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = svc.Stop(t.Context())
 		})
 	}
@@ -390,6 +391,7 @@ func TestOtelService_Environment_Exporter(t *testing.T) {
 	)
 
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, r.Body)
 
 		mu.Lock()

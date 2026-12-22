@@ -16,6 +16,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 )
 
+var (
+	_ objectstore.ObjectStore = (*Store)(nil)
+	_ objectstore.Lister      = (*Store)(nil)
+)
+
 // FlagFile is a virtual flag file: the keys under Prefix are the flags of one flag file named Key, one flag for each
 // key, as GO Feature Flag lays them out in Redis (see [Store]).
 type FlagFile = storekit.KeyFlagFile
@@ -70,11 +75,6 @@ type Store struct {
 	noRole atomic.Bool
 }
 
-var (
-	_ objectstore.ObjectStore = (*Store)(nil)
-	_ objectstore.Lister      = (*Store)(nil)
-)
-
 // New checks the setting and returns the store. It sends no command.
 func New(cfg *Config) (*Store, error) {
 	if cfg.Client == nil {
@@ -118,6 +118,8 @@ func New(cfg *Config) (*Store, error) {
 }
 
 // Format implements [fmt.Formatter]: every verb prints the kind of the store and nothing of the setting.
+//
+//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 func (*Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("RedisStore{}")) }
 
 // Close closes the client.

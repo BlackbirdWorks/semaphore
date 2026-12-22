@@ -1,6 +1,8 @@
 package metric
 
-import "github.com/prometheus/client_golang/prometheus"
+import (
+	"github.com/prometheus/client_golang/prometheus"
+)
 
 // labelListener is the label of the listener a series belongs to.
 const labelListener = "listener"

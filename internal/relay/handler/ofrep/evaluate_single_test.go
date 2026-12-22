@@ -2,7 +2,7 @@ package ofrep_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -18,13 +18,20 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
+
+// swapFlagSet answers with the result that its holder points to now.
+type swapFlagSet struct {
+	service.FlagSet
+
+	current atomic.Pointer[model.RawVarResult]
+}
 
 // Every request that is answered counts its flag once for usage, whatever the shape of its body: a flat body, a body
 // of unknown length, and a body that the fast decoder hands to the general one.
@@ -44,7 +51,9 @@ func TestEvaluate_SingleAnswersCountUsageOnce(t *testing.T) {
 				},
 				usage: usage,
 			}
-			resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: set}, goldenKey: {Set: set}}}
+			resolver := &relaymock.Resolver{
+				Keyed: map[string]relaymock.KeyedAnswer{"": {Set: set}, goldenKey: {Set: set}},
+			}
 			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 			out := goldenSend(t, &ctrl, &request)
@@ -53,13 +62,6 @@ func TestEvaluate_SingleAnswersCountUsageOnce(t *testing.T) {
 			assert.Equal(t, []string{goldenFlagKey}, usage.all())
 		})
 	}
-}
-
-// swapFlagSet answers with the result that its holder points to now.
-type swapFlagSet struct {
-	service.FlagSet
-
-	current atomic.Pointer[model.RawVarResult]
 }
 
 func (s *swapFlagSet) RawVariation(
@@ -113,7 +115,7 @@ func TestEvaluate_SingleAnswerIsOneGenerationWhileReloading(t *testing.T) {
 			first := tt.build("gen-0")
 			set.current.Store(&first)
 
-			resolver := &mock.Resolver{Set: set, Default: true}
+			resolver := &relaymock.Resolver{Set: set, Default: true}
 			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 			swaps := runReloadingReaders(t, set, &ctrl, readers, requests, tt.build, tt.metaPath)
@@ -143,7 +145,7 @@ func assertOneGeneration(t *testing.T, ctrl *ofrep.EvaluateCtrl, metaKey string)
 		Value    string         `json:"value"`
 	}
 
-	if !assert.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient())) {
+	if !assert.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient())) {
 		return false
 	}
 
@@ -203,7 +205,7 @@ func TestEvaluate_SingleUnencodableValueIsNotAnOKAnswer(t *testing.T) {
 	set := &metadataFlagSet{result: goldenResult(flagdef.ReasonStatic, func(r *model.RawVarResult) {
 		r.VariationType, r.Value, r.Cacheable = "on", math.NaN(), true
 	})}
-	resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: set}}}
+	resolver := &relaymock.Resolver{Keyed: map[string]relaymock.KeyedAnswer{"": {Set: set}}}
 	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/"+goldenFlagKey,

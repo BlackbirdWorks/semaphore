@@ -79,7 +79,12 @@ func TestCORS_BrowserCallsOfTheRoutes(t *testing.T) {
 			code, header, _ = do(t, http.MethodPost, rig.url+tt.path, tt.body, headers)
 			assert.Equal(t, tt.wantStatus, code)
 			assert.Equal(t, "*", header.Get("Access-Control-Allow-Origin"), "the grant is on every answer")
-			assert.Contains(t, header.Values("Vary"), "Origin", "a cache keeps one answer per origin")
+			assert.Contains(
+				t,
+				strings.Join(header.Values("Vary"), ", "),
+				"Origin",
+				"a cache keeps one answer per origin",
+			)
 			assert.Equal(t, "nosniff", header.Get("X-Content-Type-Options"))
 		})
 	}
@@ -94,7 +99,7 @@ func TestCORS_NoOriginNoGrant(t *testing.T) {
 	code, header, _ := do(t, http.MethodPost, rig.url+pathOFREPBulk, plainBody, keyHeader(tenantKey))
 	assert.Equal(t, http.StatusOK, code)
 	assert.Empty(t, header.Get("Access-Control-Allow-Origin"))
-	assert.Contains(t, header.Values("Vary"), "Origin")
+	assert.Contains(t, strings.Join(header.Values("Vary"), ", "), "Origin")
 }
 
 // The preflight is refused, with no grant and no body, when it asks for more than the library accepts: more than 64
@@ -130,7 +135,7 @@ func TestCORS_RefusedPreflight(t *testing.T) {
 			assert.Empty(t, header.Get("Access-Control-Allow-Origin"))
 			assert.Empty(t, header.Get("Access-Control-Allow-Methods"))
 			assert.Empty(t, header.Get("Access-Control-Allow-Headers"))
-			assert.Contains(t, header.Values("Vary"), "Origin")
+			assert.Contains(t, strings.Join(header.Values("Vary"), ", "), "Origin")
 		})
 	}
 }
@@ -164,7 +169,7 @@ func TestCORS_Streams(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "*", resp.Header.Get("Access-Control-Allow-Origin"))
-		assert.Contains(t, resp.Header.Values("Vary"), "Origin")
+		assert.Contains(t, strings.Join(resp.Header.Values("Vary"), ", "), "Origin")
 		assert.True(t, bufio.NewScanner(resp.Body).Scan(), "the stream flushes its first line")
 		cancel()
 		require.NoError(t, resp.Body.Close())

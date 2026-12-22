@@ -44,13 +44,16 @@ func TestOwnership_TypedJSONResultsAreCopies(t *testing.T) {
 		{
 			name: kindObject, flag: objectFlag, wantValueKind: kindMap,
 			call: func() any {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.JSONVariationDetails(t.Context(), set, objectFlag, ctx, nil)
 
 				return res.Value
 			},
 			mutate: func(val any) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				obj, _ := val.(map[string]any)
 				obj[nameKey] = mutated
+				//nolint:errcheck // optional type assertion in test fake or helper
 				nested, _ := obj["nested"].(map[string]any)
 				nested["deep"] = []any{mutated}
 			},
@@ -58,11 +61,13 @@ func TestOwnership_TypedJSONResultsAreCopies(t *testing.T) {
 		{
 			name: kindArray, flag: arrayFlag, wantValueKind: kindList,
 			call: func() any {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.JSONArrayVariationDetails(t.Context(), set, arrayFlag, ctx, nil)
 
 				return res.Value
 			},
 			mutate: func(val any) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				arr, _ := val.([]any)
 				arr[0] = mutated
 
@@ -75,11 +80,13 @@ func TestOwnership_TypedJSONResultsAreCopies(t *testing.T) {
 			name: "scheduled object (the engine copies it already)", flag: scheduledObject,
 			wantValueKind: kindMap, wantScheduled: true,
 			call: func() any {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.JSONVariationDetails(t.Context(), set, scheduledObject, ctx, nil)
 
 				return res.Value
 			},
 			mutate: func(val any) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				obj, _ := val.(map[string]any)
 				obj["k"] = mutated
 			},
@@ -148,7 +155,9 @@ func TestOwnership_ResponseMetadataNeverWritesTheSharedMap(t *testing.T) {
 			before, err := set.Change()
 			require.NoError(t, err)
 
+			//nolint:errcheck // test asserts returned value or details directly
 			first, _ := eval.RawVariation(t.Context(), set, flag, ctx, nil)
+			//nolint:errcheck // test asserts returned value or details directly
 			second, _ := eval.RawVariation(t.Context(), set, flag, ctx, nil)
 
 			require.NotNil(t, first.Metadata)
@@ -164,6 +173,7 @@ func TestOwnership_ResponseMetadataNeverWritesTheSharedMap(t *testing.T) {
 			assert.NotContains(t, first.Metadata, "more", "the keys went into a copy")
 			assert.NotContains(t, second.Metadata, flagruntime.LegacyMetadataCacheable)
 
+			//nolint:errcheck // test asserts returned value or details directly
 			third, _ := eval.RawVariation(t.Context(), set, flag, ctx, nil)
 			assert.NotContains(t, third.Metadata, "more")
 			assert.NotContains(t, third.Metadata, flagruntime.MetadataCacheable)
@@ -193,21 +203,27 @@ func TestOwnership_SharedPartsAreTheFlags(t *testing.T) {
 	res, err := eval.RawVariation(t.Context(), set, objectFlag, ctx, nil)
 	require.NoError(t, err)
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	shared, _ := res.Value.(map[string]any)
 	require.NotNil(t, shared)
 
 	shared["marker"] = true
 
+	//nolint:errcheck // test asserts returned value or details directly
 	again, _ := eval.RawVariation(t.Context(), set, objectFlag, ctx, nil)
+	//nolint:errcheck // optional type assertion in test fake or helper
 	seen, _ := again.Value.(map[string]any)
 
 	assert.Equal(t, true, seen["marker"], "the value is the flag's own")
 
 	// the helper for a caller that must change a value takes a copy
+	//nolint:errcheck // optional type assertion in test fake or helper
 	own, _ := flagdef.CloneValue(again.Value).(map[string]any)
 	own["private"] = true
 
+	//nolint:errcheck // test asserts returned value or details directly
 	last, _ := eval.RawVariation(t.Context(), set, objectFlag, ctx, nil)
+	//nolint:errcheck // optional type assertion in test fake or helper
 	lastValue, _ := last.Value.(map[string]any)
 
 	assert.NotContains(t, lastValue, "private")
@@ -227,6 +243,7 @@ func TestOwnership_EnrichmentInputChangeDoesNotReachEvaluations(t *testing.T) {
 	before, err := eval.RawVariation(t.Context(), set, "pro-only", ffcontext.NewEvaluationContext("u"), nil)
 	require.NoError(t, err)
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	nested, _ := input[orgKey].(map[string]any)
 	nested["name"] = "other"
 
@@ -258,6 +275,7 @@ func TestOwnership_TypedResultIsNotTheValueOfTheEvent(t *testing.T) {
 		{
 			name: "flag value", flag: objectFlag, wantReason: flagdef.ReasonTargetingMatch,
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet) model.VariationResult[map[string]any] {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.JSONVariationDetails(t.Context(), set, objectFlag, ownedContext(), nil)
 
 				return res
@@ -269,6 +287,7 @@ func TestOwnership_TypedResultIsNotTheValueOfTheEvent(t *testing.T) {
 			name: "scheduled flag value", flag: "scheduled-tracked-object-flag", wantScheduled: true,
 			wantReason: flagdef.ReasonStatic,
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet) model.VariationResult[map[string]any] {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.JSONVariationDetails(
 					t.Context(),
 					set,
@@ -286,6 +305,7 @@ func TestOwnership_TypedResultIsNotTheValueOfTheEvent(t *testing.T) {
 			name: "default value of the caller", flag: missingKey, wantReason: flagdef.ReasonError,
 			wantErrorCode: flagdef.ErrorCodeFlagNotFound,
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet) model.VariationResult[map[string]any] {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.JSONVariationDetails(
 					t.Context(),
 					set,
@@ -401,11 +421,13 @@ func TestOwnership_TrackedDefaultIsSnapshottedForEveryEntryPoint(t *testing.T) {
 		{
 			name: "RawVariation",
 			cause: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string) (string, string) {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.RawVariation(t.Context(), set, flag, ownedContext(), nil)
 
 				return res.Reason, res.ErrorCode
 			},
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string, given any) any {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.RawVariation(t.Context(), set, flag, ownedContext(), given)
 
 				return res.Value
@@ -414,6 +436,7 @@ func TestOwnership_TrackedDefaultIsSnapshottedForEveryEntryPoint(t *testing.T) {
 				return map[string]any{"items": []any(nil), "obj": map[string]any(nil), "none": nil, listKey: []any{1}}
 			},
 			change: func(val any) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				obj, _ := val.(map[string]any)
 				obj[listKey] = mutated
 			},
@@ -424,12 +447,15 @@ func TestOwnership_TrackedDefaultIsSnapshottedForEveryEntryPoint(t *testing.T) {
 		{
 			name: "JSONVariationDetails",
 			cause: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string) (string, string) {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.JSONVariationDetails(t.Context(), set, flag, ownedContext(), nil)
 
 				return res.Reason, res.ErrorCode
 			},
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string, given any) any {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				def, _ := given.(map[string]any)
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.JSONVariationDetails(t.Context(), set, flag, ownedContext(), def)
 
 				return res.Value
@@ -438,6 +464,7 @@ func TestOwnership_TrackedDefaultIsSnapshottedForEveryEntryPoint(t *testing.T) {
 				return map[string]any{"items": []any(nil), "obj": map[string]any(nil), "none": nil, listKey: []any{1}}
 			},
 			change: func(val any) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				obj, _ := val.(map[string]any)
 				obj[listKey] = mutated
 			},
@@ -447,18 +474,22 @@ func TestOwnership_TrackedDefaultIsSnapshottedForEveryEntryPoint(t *testing.T) {
 		{
 			name: "JSONArrayVariationDetails",
 			cause: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string) (string, string) {
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.JSONArrayVariationDetails(t.Context(), set, flag, ownedContext(), nil)
 
 				return res.Reason, res.ErrorCode
 			},
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string, given any) any {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				def, _ := given.([]any)
+				//nolint:errcheck // test asserts returned value or details directly
 				res, _ := eval.JSONArrayVariationDetails(t.Context(), set, flag, ownedContext(), def)
 
 				return res.Value
 			},
 			newGiven: func() any { return []any{[]any(nil), map[string]any(nil), nil, []any{1}} },
 			change: func(val any) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				arr, _ := val.([]any)
 				arr[3] = mutated
 			},
@@ -592,6 +623,7 @@ func TestOwnership_SnapshotKeepsTypesAndNils(t *testing.T) {
 			})
 
 			given := tt.given()
+			//nolint:errcheck // test asserts returned value or details directly
 			res, _ := eval.RawVariation(t.Context(), shapesSet(t), missingKey, ownedContext(), given)
 			require.Len(t, events, 1)
 
@@ -661,6 +693,7 @@ func assertSameShape(t *testing.T, want, got any, path string) {
 
 		switch typed := want.(type) {
 		case map[string]any:
+			//nolint:errcheck // optional type assertion in test fake or helper
 			gotMap, _ := got.(map[string]any)
 
 			assert.NotEqual(t, wantVal.Pointer(), gotVal.Pointer(), path+" is a copy")
@@ -669,6 +702,7 @@ func assertSameShape(t *testing.T, want, got any, path string) {
 				assertSameShape(t, elem, gotMap[key], path+"."+key)
 			}
 		case map[any]any:
+			//nolint:errcheck // optional type assertion in test fake or helper
 			gotMap, _ := got.(map[any]any)
 
 			assert.NotEqual(t, wantVal.Pointer(), gotVal.Pointer(), path+" is a copy")
@@ -677,6 +711,7 @@ func assertSameShape(t *testing.T, want, got any, path string) {
 				assertSameShape(t, elem, gotMap[key], fmt.Sprintf("%s.%v", path, key))
 			}
 		case []any:
+			//nolint:errcheck // optional type assertion in test fake or helper
 			gotSlice, _ := got.([]any)
 
 			if len(typed) > 0 {
@@ -816,16 +851,20 @@ func TestOwnership_ScheduledFlagValueIsNotTheMemo(t *testing.T) {
 			require.True(t, found)
 			assert.NotNil(t, flag.Scheduled, "the flag has scheduled steps")
 
+			//nolint:errcheck // test asserts returned value or details directly
 			first, _ := eval.JSONVariationDetails(t.Context(), set, tt.flag, ownedContext(), nil)
 			assert.JSONEq(t, tt.wantValue, mustJSON(t, first.Value), "the step state of the row")
 
 			// change the returned value deeply: the top level and the list in it
 			first.Value["added"] = mutated
 
+			//nolint:errcheck // optional type assertion in test fake or helper
 			list, _ := first.Value["k"].([]any)
 			list[0] = mutated
 
+			//nolint:errcheck // test asserts returned value or details directly
 			typed, _ := eval.JSONVariationDetails(t.Context(), set, tt.flag, ownedContext(), nil)
+			//nolint:errcheck // test asserts returned value or details directly
 			raw, _ := eval.RawVariation(t.Context(), set, tt.flag, ownedContext(), nil)
 
 			assert.JSONEq(t, tt.wantValue, mustJSON(t, typed.Value), "the next typed evaluation")

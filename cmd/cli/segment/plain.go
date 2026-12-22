@@ -27,6 +27,8 @@ func wrapPlainStoreErr(action string, err error) error {
 	return fmt.Errorf("%s: %w: %w", action, segmentadmin.ErrStore, err)
 }
 
+var _ segmentadmin.RoundStore = (*plainRounds)(nil)
+
 // plainRounds is what a sync round reads on a store that has no admin port: the stamp that the last import stored, and
 // the metadata of the segment as the fields version and pending. The keys that a round names belong to the Redis shape
 // and are not used: the segment is the one of the session.
@@ -35,8 +37,6 @@ type plainRounds struct {
 	seg   store.Store
 	name  string
 }
-
-var _ segmentadmin.RoundStore = (*plainRounds)(nil)
 
 // Value implements [segmentadmin.RoundStore].
 func (p *plainRounds) Value(ctx context.Context, _ string) (string, bool, error) {

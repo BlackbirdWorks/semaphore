@@ -3,7 +3,7 @@ package flagruntime_test
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,6 +21,32 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
+
+// bootstrapBase is the configuration the process started with in the pendingRestart tests.
+// socketLine is the unix socket line of bootstrapBase.
+const socketLine = "unixSocketPath: /run/a.sock"
+
+const bootstrapBase = `
+version: 2
+auth:
+  adminKeys: [admin-1]
+server:
+  unixSocketPath: /run/a.sock
+  listeners:
+    - {name: api, address: ":8080"}
+connections:
+  main: {type: s3, bucket: b}
+  cache: {type: valkey, addresses: ["h:1"], client: {maxFlushDelay: 20us}}
+  web: {type: http, url: "https://flags.example.com", client: {maxIdleConns: 4}}
+  db: {type: postgresql, uri: {fromEnv: PG_URI}, client: {maxConns: 4}}
+flagSets:
+  sources: [{connection: main}]
+  pollInterval: 30s
+cacheDir: /var/a
+`
+
+// valueNeverLogged stands for a value of a setting that needs a restart (a path, a connection string).
+const valueNeverLogged = "value-that-must-stay-out-of-the-log"
 
 // errRefused is what the veto hook of the tests returns.
 var errRefused = errors.New("refused by the hook")
@@ -379,29 +405,6 @@ func TestEngineContentAndBootstrapInOneRound(t *testing.T) {
 	assert.Len(t, current.FlagSets, 1)
 }
 
-// bootstrapBase is the configuration the process started with in the pendingRestart tests.
-// socketLine is the unix socket line of bootstrapBase.
-const socketLine = "unixSocketPath: /run/a.sock"
-
-const bootstrapBase = `
-version: 2
-auth:
-  adminKeys: [admin-1]
-server:
-  unixSocketPath: /run/a.sock
-  listeners:
-    - {name: api, address: ":8080"}
-connections:
-  main: {type: s3, bucket: b}
-  cache: {type: valkey, addresses: ["h:1"], client: {maxFlushDelay: 20us}}
-  web: {type: http, url: "https://flags.example.com", client: {maxIdleConns: 4}}
-  db: {type: postgresql, uri: {fromEnv: PG_URI}, client: {maxConns: 4}}
-flagSets:
-  sources: [{connection: main}]
-  pollInterval: 30s
-cacheDir: /var/a
-`
-
 func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 	t.Parallel()
 
@@ -530,6 +533,22 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			},
 		},
 		{
+			name: "a change of the client clock setting is reported",
+			edits: [][2]string{
+				{socketLine, socketLine + "\n  allowContextDateTime: false"},
+			},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingServerDateTime},
+		},
+		{
+			name: "a change of the flag source check settings is reported",
+			edits: [][2]string{
+				{socketLine, socketLine + "\n  configSync: {minInterval: 2s}"},
+			},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingServerConfigSync},
+		},
+		{
 			name: "a change of the collector event limit alone is reported",
 			edits: [][2]string{
 				{socketLine, socketLine + "\n  collector: {maxEvents: 5000}"},
@@ -651,17 +670,17 @@ func TestStoredStatusHasNoEventCount(t *testing.T) {
 
 	round := harness.feed(content(1, simpleObjs(t, 1)))
 
-	stored, err := jsonv2.Marshal(harness.holder.Load().Status, jsonkit.Wire())
+	stored, err := json.Marshal(harness.holder.Load().Status, jsonkit.Wire())
 	require.NoError(t, err)
 
 	var status map[string]jsontext.Value
 
-	require.NoError(t, jsonv2.Unmarshal(stored, &status, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(stored, &status, jsonkit.Lenient()))
 
 	assert.JSONEq(t, `{"outcome":"applied","code":"applied","detail":"","generation":1,"snapshot":1}`,
 		string(status["lastReload"]), "the status carries the reload, and no event count")
 
-	reported, err := jsonv2.Marshal(round, jsonkit.Wire())
+	reported, err := json.Marshal(round, jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.JSONEq(t,
@@ -1087,11 +1106,14 @@ func TestEngineAwaitsTheRevision(t *testing.T) {
 
 	close(gate)
 
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+
 	for name, ch := range map[string]chan flagruntime.Reload{"2": waited, "3": third, "4": fourth} {
 		select {
 		case got := <-ch:
 			assert.Equal(t, flagruntime.OutcomeApplied, got.Outcome, "revision "+name)
-		case <-time.After(5 * time.Second):
+		case <-deadline.C:
 			require.FailNow(t, "a call did not return", "revision %s", name)
 		}
 	}
@@ -1137,7 +1159,7 @@ func TestEngineAwaitDecisionHoldsTheGenerationOfTheDecision(t *testing.T) {
 	gate := make(chan struct{})
 	entered := make(chan struct{}, 8)
 
-	harness := newRig(t, flagruntime.Hooks{AfterSwap: func(candidate *flagruntime.Runtime) {
+	harness := newRig(t, flagruntime.Hooks{AfterSwap: func(_ context.Context, candidate *flagruntime.Runtime) {
 		if candidate.Generation >= 2 {
 			entered <- struct{}{}
 
@@ -1283,9 +1305,6 @@ func TestWithdrawnSetsEmitARemovedEventAndFreeTheirKeys(t *testing.T) {
 	require.True(t, routed)
 	assert.Equal(t, "c", owner.Name, "the freed key goes to the new flag set")
 }
-
-// valueNeverLogged stands for a value of a setting that needs a restart (a path, a connection string).
-const valueNeverLogged = "value-that-must-stay-out-of-the-log"
 
 // A change that needs a restart is logged once, by name, at warn level; the same change in the next reload, and a
 // change of the admin keys alone, say nothing more.

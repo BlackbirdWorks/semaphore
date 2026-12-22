@@ -24,6 +24,29 @@ const mib = 1 << 20
 
 var errBoom = errors.New("boom")
 
+// fakeTarget evaluates instantly; every failEv-th evaluation fails (0 = never). milestone gets a value each time
+// the number of evaluations reaches a multiple of 100, so that a test knows that the workers are at it.
+type fakeTarget struct {
+	loadtest.OneFlagPerCall
+
+	milestone chan struct{}
+	evals     atomic.Int64
+	failEv    int
+	closed    atomic.Bool
+}
+
+// weightedTarget is a target whose call evaluates n flags.
+type weightedTarget struct {
+	*fakeTarget
+
+	n int
+}
+
+// sampleLines is a writer that signals each line that Run writes: the header and one line per sample.
+type sampleLines struct {
+	lines chan struct{}
+}
+
 func samples(heap []uint64, gor []int) []loadtest.Sample {
 	out := make([]loadtest.Sample, len(heap))
 	for i := range heap {
@@ -208,17 +231,6 @@ func TestExporter_Export(t *testing.T) {
 	})
 }
 
-// fakeTarget evaluates instantly; every failEv-th evaluation fails (0 = never). milestone gets a value each time
-// the number of evaluations reaches a multiple of 100, so that a test knows that the workers are at it.
-type fakeTarget struct {
-	loadtest.OneFlagPerCall
-
-	milestone chan struct{}
-	evals     atomic.Int64
-	failEv    int
-	closed    atomic.Bool
-}
-
 func newFakeTarget(failEv int) *fakeTarget {
 	return &fakeTarget{failEv: failEv, milestone: make(chan struct{}, 1)}
 }
@@ -238,15 +250,10 @@ func (f *fakeTarget) Eval(_, _ int) error {
 
 	return nil
 }
+
 func (f *fakeTarget) Extra() map[string]int64 { return map[string]int64{"evals": f.evals.Load()} }
-func (f *fakeTarget) Close()                  { f.closed.Store(true) }
 
-// weightedTarget is a target whose call evaluates n flags.
-type weightedTarget struct {
-	*fakeTarget
-
-	n int
-}
+func (f *fakeTarget) Close() { f.closed.Store(true) }
 
 func (w weightedTarget) FlagsPerCall() int { return w.n }
 
@@ -268,7 +275,7 @@ func runSampled(
 	for range count {
 		<-milestone
 
-		ticks <- time.Now()
+		ticks <- time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 	}
 
 	close(ticks)
@@ -327,11 +334,6 @@ func TestRun_StopsWhenContextIsCancelled(t *testing.T) {
 	rep := <-done
 	assert.False(t, rep.Pass, "no measured sample: no verdict")
 	assert.Positive(t, rep.TotalEval)
-}
-
-// sampleLines is a writer that signals each line that Run writes: the header and one line per sample.
-type sampleLines struct {
-	lines chan struct{}
 }
 
 func (w sampleLines) Write(p []byte) (int, error) {

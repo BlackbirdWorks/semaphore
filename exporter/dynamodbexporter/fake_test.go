@@ -21,6 +21,27 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 )
 
+// writerMask hides the random part of a writer key, which differs in each run: what stays is its generation.
+var writerMask = regexp.MustCompile(`^[0-9a-f]{24}([0-9a-f]{8})(#\d+)?$`)
+
+var placeholder = regexp.MustCompile(`[#:][A-Za-z0-9_]+`)
+
+// fake is a [dynamodbexporter.Client] that records the calls and answers from a script.
+type fake struct {
+	// answer gives the error of the call, the attempt being the number of the call of that item, from 1; nil is none.
+	answer   func(key string, attempt int) error
+	reached  chan struct{}
+	attempts map[string]int
+	calls    []*dynamodb.UpdateItemInput
+	// barrier, when above zero, holds each call until that many are in flight at once (or the context ends).
+	barrier  int
+	mu       sync.Mutex
+	inflight atomic.Int32
+	peak     atomic.Int32
+	// unbounded is set when a call arrives with a context that has no deadline.
+	unbounded atomic.Bool
+}
+
 // now is the one instant of the tests.
 func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
 
@@ -51,9 +72,6 @@ func dayKey(flag string) string {
 	return "u3#d#2099-06-15#a#" + dynamoschema.Shard(flag) + " | <writer>/00000000"
 }
 
-// writerMask hides the random part of a writer key, which differs in each run: what stays is its generation.
-var writerMask = regexp.MustCompile(`^[0-9a-f]{24}([0-9a-f]{8})(#\d+)?$`)
-
 func attr(value types.AttributeValue) string {
 	switch got := value.(type) {
 	case *types.AttributeValueMemberS:
@@ -74,22 +92,6 @@ func attr(value types.AttributeValue) string {
 
 // withBarrier makes a fake that holds each call until n are in flight at once.
 func withBarrier(n int) *fake { return &fake{barrier: n, reached: make(chan struct{})} }
-
-// fake is a [dynamodbexporter.Client] that records the calls and answers from a script.
-type fake struct {
-	// answer gives the error of the call, the attempt being the number of the call of that item, from 1; nil is none.
-	answer   func(key string, attempt int) error
-	reached  chan struct{}
-	attempts map[string]int
-	calls    []*dynamodb.UpdateItemInput
-	// barrier, when above zero, holds each call until that many are in flight at once (or the context ends).
-	barrier  int
-	mu       sync.Mutex
-	inflight atomic.Int32
-	peak     atomic.Int32
-	// unbounded is set when a call arrives with a context that has no deadline.
-	unbounded atomic.Bool
-}
 
 func (f *fake) UpdateItem(
 	ctx context.Context, input *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options),
@@ -222,8 +224,6 @@ func (f *fake) render() string {
 	return strings.Join(blocks, "\n")
 }
 
-var placeholder = regexp.MustCompile(`[#:][A-Za-z0-9_]+`)
-
 // unbound is what the service says to an update whose placeholders and the names and values it defines differ: a
 // placeholder with no definition, and a definition that no expression uses, are both refused (ValidationException).
 func unbound(input *dynamodb.UpdateItemInput) string {
@@ -272,6 +272,7 @@ func newExporter(t *testing.T, client dynamodbexporter.Client) *dynamodbexporter
 		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	return exp

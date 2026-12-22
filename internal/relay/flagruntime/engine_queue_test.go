@@ -27,15 +27,15 @@ const (
 	flagsOthFile  = "otherflags"
 )
 
-// content of a flag set of a step.
-type flagSetKind int
-
 const (
 	kindGone  flagSetKind = iota // the flag set is withdrawn
 	kindEmpty                    // the flag set has no flag
 	kindX                        // the flag set has the flag x
 	kindY                        // the flag set has the flag y
 )
+
+// content of a flag set of a step.
+type flagSetKind int
 
 // queueStep is one generation fed to an engine whose consumer does not read unless the step says so.
 type queueStep struct {
@@ -45,6 +45,17 @@ type queueStep struct {
 	other      flagSetKind
 	wantEvents int
 	fill       bool
+}
+
+// queueRig feeds generations to an engine with a change channel of one: the first change that nobody reads fills the
+// channel, and every later change waits in the queue of the engine, where it can be merged or cancelled.
+type queueRig struct {
+	*rig
+
+	generation uint64
+	fillValue  int
+	delivered  int
+	emitted    int
 }
 
 func (k flagSetKind) object() flagruntime.Object {
@@ -81,17 +92,6 @@ func describe(change flagruntime.Change) string {
 	}
 
 	return change.FlagSet + ":" + strings.Join(parts, ",")
-}
-
-// queueRig feeds generations to an engine with a change channel of one: the first change that nobody reads fills the
-// channel, and every later change waits in the queue of the engine, where it can be merged or cancelled.
-type queueRig struct {
-	*rig
-
-	generation uint64
-	fillValue  int
-	delivered  int
-	emitted    int
 }
 
 func newQueueRig(t *testing.T) *queueRig {

@@ -9,7 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -54,6 +54,28 @@ type appClock struct {
 	now atomic.Int64
 }
 
+// appEnv is a store on a fake that exchanges JWTs for installation tokens that last an hour.
+type appEnv struct {
+	store *httpstore.Store
+	fake  *githubfake.Server
+	key   *rsa.PrivateKey
+	clock *appClock
+	// slow, when set, makes a refusal of the exchange send its status at once and its body when release closes.
+	slow      atomic.Pointer[slowAnswer]
+	pem       string
+	exchanged atomic.Int64
+	fail      atomic.Int64
+	lifetime  time.Duration
+	// slowPosts counts the exchanges that reached the fake while slow was set.
+	slowPosts atomic.Int64
+}
+
+// slowAnswer is a refusal whose body comes late: sent is closed when the status went out.
+type slowAnswer struct {
+	sent    chan struct{}
+	release chan struct{}
+}
+
 func newAppClock() *appClock {
 	c := &appClock{}
 	c.now.Store(time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC).UnixNano())
@@ -84,28 +106,6 @@ func appKey(t *testing.T, pkcs8 bool) (*rsa.PrivateKey, string) {
 	return key, string(pem.EncodeToMemory(block))
 }
 
-// appEnv is a store on a fake that exchanges JWTs for installation tokens that last an hour.
-type appEnv struct {
-	store *httpstore.Store
-	fake  *githubfake.Server
-	key   *rsa.PrivateKey
-	clock *appClock
-	// slow, when set, makes a refusal of the exchange send its status at once and its body when release closes.
-	slow      atomic.Pointer[slowAnswer]
-	pem       string
-	exchanged atomic.Int64
-	fail      atomic.Int64
-	lifetime  time.Duration
-	// slowPosts counts the exchanges that reached the fake while slow was set.
-	slowPosts atomic.Int64
-}
-
-// slowAnswer is a refusal whose body comes late: sent is closed when the status went out.
-type slowAnswer struct {
-	sent    chan struct{}
-	release chan struct{}
-}
-
 // handler is the fake, except that an exchange answered while slow is set sends its body late.
 func (e *appEnv) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -124,11 +124,13 @@ func (e *appEnv) handler() http.Handler {
 
 		w.Header().Set("Content-Length", "1000")
 		w.WriteHeader(http.StatusUnauthorized)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = http.NewResponseController(w).Flush()
 
 		close(slow.sent)
 		<-slow.release
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(strings.Repeat("x", 1000)))
 	})
 }
@@ -1140,6 +1142,7 @@ func TestStore_Authorize(t *testing.T) {
 
 	log := &httpLog{}
 	srv := httptest.NewServer(logged(log, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("x"))
 	})))
 	t.Cleanup(srv.Close)
@@ -1204,6 +1207,7 @@ func TestStore_Reject(t *testing.T) {
 					return
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte("x"))
 			})))
 			t.Cleanup(srv.Close)
@@ -1290,7 +1294,7 @@ func TestGitHubAppTokens_NeverPrints(t *testing.T) {
 	require.Equal(t, "Bearer "+appToken(1), auth, "the token is held")
 
 	// a type with no exported field is refused by the encoder: nothing is written
-	_, err = jsonv2.Marshal(tokens, jsonkit.Wire())
+	_, err = json.Marshal(tokens, jsonkit.Wire())
 	require.Error(t, err)
 
 	asYAML, err := yaml.Marshal(tokens)

@@ -33,6 +33,12 @@ type crashing struct {
 	fail bool
 }
 
+type rig struct {
+	backend *dynamodbstore.Store
+	crash   *crashing
+	writer  *segments.Writer
+}
+
 func (c *crashing) WriteMeta(
 	ctx context.Context, lease *store.Lease, key string, meta *store.MetaWrite,
 ) (int64, error) {
@@ -46,12 +52,6 @@ func (c *crashing) WriteMeta(
 	}
 
 	return version, nil
-}
-
-type rig struct {
-	backend *dynamodbstore.Store
-	crash   *crashing
-	writer  *segments.Writer
 }
 
 func newRig(t *testing.T) *rig {

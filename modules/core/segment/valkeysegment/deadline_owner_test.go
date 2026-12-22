@@ -14,20 +14,23 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
+const ownerBound = 100 * time.Millisecond
+
 // observed hands each observation of the provider to the test.
 type observed chan valkeysegment.Observation
-
-func (o observed) Observe(obs valkeysegment.Observation) { o <- obs }
 
 // tripped hands each change of a breaker to the test.
 type tripped chan resolver.BreakerEvent
 
-func (tripped) ObserveCall(resolver.CallObservation)       {}
-func (tripped) ObserveSegment(resolver.SegmentObservation) {}
-func (b tripped) ObserveBreaker(ev resolver.BreakerEvent)  { b <- ev }
-func (tripped) ObserveStoreFailure()                       {}
+func (o observed) Observe(obs valkeysegment.Observation) { o <- obs }
 
-const ownerBound = 100 * time.Millisecond
+func (tripped) ObserveCall(resolver.CallObservation) {}
+
+func (tripped) ObserveSegment(resolver.SegmentObservation) {}
+
+func (b tripped) ObserveBreaker(ev resolver.BreakerEvent) { b <- ev }
+
+func (tripped) ObserveStoreFailure() {}
 
 // The deadline of a lookup through the resolver belongs to the relay, whichever of the timeouts is the shorter: a store
 // that does not answer within it is a timeout of the store (class, status, breaker), also when the timeout of the
@@ -72,6 +75,7 @@ func TestResolver_SlowStore_IsATimeoutWhicheverTimerFires(t *testing.T) {
 					})
 					require.NoError(t, err)
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					t.Cleanup(func() { _ = res.Shutdown(context.Background()) })
 
 					srv.Hang()

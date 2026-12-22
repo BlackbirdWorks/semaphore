@@ -29,23 +29,6 @@ type shard struct {
 	max        int
 }
 
-func newShard(maxEntries int) *shard {
-	shd := &shard{m: make(map[string]*entry), max: maxEntries}
-	shd.head.next, shd.tail.prev = &shd.tail, &shd.head
-
-	return shd
-}
-
-func (ent *entry) unlink() {
-	ent.prev.next, ent.next.prev = ent.next, ent.prev
-}
-
-func (shd *shard) pushFront(ent *entry) {
-	ent.prev, ent.next = &shd.head, shd.head.next
-	shd.head.next.prev = ent
-	shd.head.next = ent
-}
-
 // Cache is a bounded LRU of the answers of one segment, with a TTL for members and one for non members.
 type Cache struct {
 	version atomic.Pointer[string] // the current version token, nil until one is learned (for status)
@@ -68,6 +51,23 @@ type Config struct {
 	TTL time.Duration
 	// NegativeTTL is how long a NotMember is kept.
 	NegativeTTL time.Duration
+}
+
+func newShard(maxEntries int) *shard {
+	shd := &shard{m: make(map[string]*entry), max: maxEntries}
+	shd.head.next, shd.tail.prev = &shd.tail, &shd.head
+
+	return shd
+}
+
+func (ent *entry) unlink() {
+	ent.prev.next, ent.next.prev = ent.next, ent.prev
+}
+
+func (shd *shard) pushFront(ent *entry) {
+	ent.prev, ent.next = &shd.head, shd.head.next
+	shd.head.next.prev = ent
+	shd.head.next = ent
 }
 
 // New returns an empty cache. MaxEntries and Shards must be positive.

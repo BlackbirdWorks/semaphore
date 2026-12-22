@@ -1,7 +1,7 @@
 package schemadoc
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"slices"
@@ -33,6 +33,13 @@ type Key struct {
 
 type object = map[string]any
 
+type walker struct {
+	defs object
+	keys map[string]*Key
+	// order keeps the first sight of a path.
+	order []string
+}
+
 // leafType returns the type name of the definitions that are values with a format, not objects to descend into.
 func leafType(name string) (string, bool) {
 	switch name {
@@ -47,22 +54,16 @@ func leafType(name string) (string, bool) {
 	}
 }
 
-type walker struct {
-	defs object
-	keys map[string]*Key
-	// order keeps the first sight of a path.
-	order []string
-}
-
 // Keys returns the keys of the schema, in the order of first sight.
 func Keys(raw []byte) ([]Key, error) {
 	var doc object
 
-	err := jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient())
+	err := json.Unmarshal(raw, &doc, jsonkit.Lenient())
 	if err != nil {
 		return nil, fmt.Errorf("decode schema: %w", err)
 	}
 
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	defs, _ := doc["$defs"].(object)
 	w := &walker{defs: defs, keys: map[string]*Key{}}
 
@@ -85,6 +86,7 @@ func (w *walker) resolve(node object) (object, string) {
 		}
 
 		name := ref[strings.LastIndex(ref, "/")+1:]
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		target, _ := w.defs[name].(object)
 		node = overlay(target, node)
 
@@ -119,20 +121,24 @@ func (w *walker) node(raw object, path string, kinds []string) {
 	}
 
 	for _, field := range []string{"oneOf", "anyOf"} {
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		branches, _ := node[field].([]any)
 		for _, branch := range branches {
+			//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 			member, _ := branch.(object)
 			resolved, _ := w.resolve(member)
 			w.node(member, path, memberKinds(resolved))
 		}
 	}
 
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	props, _ := node["properties"].(object)
 	required := stringList(node["required"])
 	discriminator, discKinds := discriminatorOf(node)
 	forbidden, requiredBy := conditions(node, discriminator, discKinds)
 
 	for _, name := range slices.Sorted(maps.Keys(props)) {
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		childNode, _ := props[name].(object)
 		childPath := join(path, name)
 		key := w.emit(childPath, childNode)
@@ -177,6 +183,7 @@ func (w *walker) descend(raw object, path string) {
 }
 
 func hasProperties(node object) bool {
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	props, _ := node["properties"].(object)
 
 	return len(props) > 0 || hasBranches(node)
@@ -195,6 +202,7 @@ func (w *walker) emit(path string, raw object) *Key {
 	entry := &Key{Path: path, Type: w.typeOf(node, leaf), Allowed: allowedOf(node, leaf), Default: defaultOf(node)}
 
 	if leaf == "" {
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		entry.Description, _ = node["description"].(string)
 	}
 
@@ -228,8 +236,10 @@ func (w *walker) typeOf(node object, leaf string) string {
 	var parts []string
 
 	for _, field := range []string{"oneOf", "anyOf"} {
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		branches, _ := node[field].([]any)
 		for _, branch := range branches {
+			//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 			member, _ := branch.(object)
 			resolved, memberLeaf := w.resolve(member)
 			parts = unionList(parts, []string{w.typeOf(resolved, memberLeaf)})
@@ -240,10 +250,12 @@ func (w *walker) typeOf(node object, leaf string) string {
 		return strings.Join(parts, " or ")
 	}
 
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	kind, _ := node["type"].(string)
 
 	switch kind {
 	case "array":
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		items, _ := node["items"].(object)
 		resolved, itemLeaf := w.resolve(items)
 
@@ -268,6 +280,7 @@ func (w *walker) typeOf(node object, leaf string) string {
 }
 
 func properties(node object) object {
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	props, _ := node["properties"].(object)
 
 	return props
@@ -293,20 +306,24 @@ func allowedOf(node object, leaf string) string {
 
 	parts = append(parts, boundsOf(node)...)
 
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	if unique, _ := node["uniqueItems"].(bool); unique {
 		parts = append(parts, "no duplicate")
 	}
 
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	if format, _ := node["format"].(string); format != "" {
 		parts = append(parts, "format "+format)
 	}
 
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	pattern, _ := node["pattern"].(string)
 	if pattern != "" && leaf == "" && len(pattern) <= 70 && !strings.Contains(pattern, "(?") {
 		parts = append(parts, "matches `"+pattern+"`")
 	}
 
 	if names, isObject := node["propertyNames"].(object); isObject {
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		if namePattern, _ := names["pattern"].(string); namePattern != "" {
 			parts = append(parts, "names match `"+namePattern+"`")
 		}
@@ -347,7 +364,7 @@ func scalar(value any) string {
 	case float64:
 		return strconv.FormatFloat(typed, 'f', -1, 64)
 	default:
-		raw, err := jsonv2.Marshal(value, jsonkit.Wire())
+		raw, err := json.Marshal(value, jsonkit.Wire())
 		if err != nil {
 			return ""
 		}
@@ -361,6 +378,7 @@ func discriminatorOf(node object) (string, []string) {
 	props := properties(node)
 
 	for _, name := range []string{"kind", "type"} {
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		prop, _ := props[name].(object)
 
 		values := stringList(prop["enum"])
@@ -375,11 +393,15 @@ func discriminatorOf(node object) (string, []string) {
 // conditions reads the if/then pairs of allOf: the kinds that forbid a key and the kinds that require it.
 func conditions(node object, discriminator string, all []string) (map[string][]string, map[string][]string) {
 	forbidden, required := map[string][]string{}, map[string][]string{}
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	branches, _ := node["allOf"].([]any)
 
 	for _, branch := range branches {
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		item, _ := branch.(object)
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		cond, _ := item["if"].(object)
+		//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 		then, _ := item["then"].(object)
 		values := conditionValues(cond, discriminator, all)
 
@@ -405,6 +427,7 @@ func conditionValues(cond object, discriminator string, all []string) []string {
 		return subtract(all, listed)
 	}
 
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	value, _ := propertyOf(cond, discriminator)["const"].(string)
 	if value == "" {
 		return nil
@@ -414,6 +437,7 @@ func conditionValues(cond object, discriminator string, all []string) []string {
 }
 
 func propertyOf(node object, name string) object {
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	prop, _ := properties(node)[name].(object)
 
 	return prop
@@ -425,6 +449,7 @@ func memberKinds(member object) []string {
 }
 
 func stringList(value any) []string {
+	//nolint:errcheck // optional JSON Schema field; zero value means absent or non-matching type
 	items, _ := value.([]any)
 	out := make([]string, 0, len(items))
 

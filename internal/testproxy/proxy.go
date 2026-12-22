@@ -31,22 +31,6 @@ type Clock struct {
 // Option changes how [Start] builds the proxy.
 type Option func(*Proxy)
 
-// WithClock replaces the real clock that holds the delayed chunks.
-func WithClock(clock Clock) Option {
-	return func(p *Proxy) { p.clock = clock }
-}
-
-func realClock() Clock {
-	return Clock{
-		Now: time.Now,
-		After: func(d time.Duration) (<-chan time.Time, func() bool) {
-			timer := time.NewTimer(d)
-
-			return timer.C, timer.Stop
-		},
-	}
-}
-
 // Proxy forwards the connections that reach Addr to the target.
 type Proxy struct {
 	listener net.Listener
@@ -62,6 +46,34 @@ type Proxy struct {
 	delay    atomic.Int64
 	refuse   bool
 	closed   bool
+}
+
+// link is the state that the two directions of one proxied connection share.
+type link struct {
+	gate atomic.Pointer[chan struct{}]
+}
+
+// held is a chunk that waits for its time: due is zero when no delay was set when it was read.
+type held struct {
+	due  time.Time
+	data []byte
+}
+
+// WithClock replaces the real clock that holds the delayed chunks.
+func WithClock(clock Clock) Option {
+	return func(p *Proxy) { p.clock = clock }
+}
+
+func realClock() Clock {
+	return Clock{
+		//nolint:forbidigo // testproxy default real clock; tests inject WithClock
+		Now: time.Now,
+		After: func(d time.Duration) (<-chan time.Time, func() bool) {
+			timer := time.NewTimer(d)
+
+			return timer.C, timer.Stop
+		},
+	}
 }
 
 // Start listens on a free loopback port and forwards to target.
@@ -135,17 +147,13 @@ func (p *Proxy) HoldReplies(after string) func() {
 	}
 }
 
-// link is the state that the two directions of one proxied connection share.
-type link struct {
-	gate atomic.Pointer[chan struct{}]
-}
-
 // Cut closes every open connection. New connections are still accepted.
 func (p *Proxy) Cut() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	for conn := range p.conns {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = conn.Close()
 	}
 
@@ -177,6 +185,7 @@ func (p *Proxy) Close() {
 	close(p.done)
 	p.mu.Unlock()
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	_ = p.listener.Close()
 
 	p.Cut()
@@ -258,6 +267,7 @@ func (p *Proxy) accept() {
 		}
 
 		if p.refusing() {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = client.Close()
 
 			continue
@@ -265,9 +275,11 @@ func (p *Proxy) accept() {
 
 		upstream, err := (&net.Dialer{Timeout: dialTimeout}).DialContext(context.Background(), "tcp", p.currentTarget())
 		if err != nil || !p.track(client, upstream) {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = client.Close()
 
 			if upstream != nil {
+				//nolint:errcheck // best-effort close during teardown or error rollback
 				_ = upstream.Close()
 			}
 
@@ -279,12 +291,6 @@ func (p *Proxy) accept() {
 		p.wg.Go(func() { p.pump(upstream, client, conn, false) })
 		p.wg.Go(func() { p.pump(client, upstream, conn, true) })
 	}
-}
-
-// held is a chunk that waits for its time: due is zero when no delay was set when it was read.
-type held struct {
-	due  time.Time
-	data []byte
 }
 
 // pump copies src to dst chunk by chunk, and closes both ends at the end; replies is true when dst is a client. Each
@@ -299,7 +305,9 @@ func (p *Proxy) pump(dst, src net.Conn, conn *link, replies bool) {
 		defer func() {
 			close(stopped)
 
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = dst.Close()
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = src.Close()
 
 			p.untrack(dst, src)

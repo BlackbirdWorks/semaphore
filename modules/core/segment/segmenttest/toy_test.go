@@ -19,8 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-var errToy = errors.New("toy failure")
-
 const (
 	slowSpins     = 3000
 	reasonNoStore = "no store"
@@ -58,6 +56,8 @@ const (
 	defectTornExistence   = "reads the membership and the existence apart"
 )
 
+var errToy = errors.New("toy failure")
+
 // toy is a correct in-memory provider with one defect that a test switches on.
 type toy struct {
 	segment.NoCapabilities
@@ -75,6 +75,12 @@ type toy struct {
 	closed   bool
 	failAll  bool
 	released bool
+}
+
+type toyConfig struct {
+	gate    chan struct{}
+	failSeg map[string]bool
+	failAll bool
 }
 
 func newToy(data segmenttest.Data, defect string) *toy {
@@ -137,12 +143,6 @@ func (p *toy) Heal() {
 
 	p.failAll = false
 	p.failSeg = map[string]bool{}
-}
-
-type toyConfig struct {
-	gate    chan struct{}
-	failSeg map[string]bool
-	failAll bool
 }
 
 func (p *toy) Contains(ctx context.Context, lookups []segment.Lookup) error {
@@ -450,7 +450,8 @@ func TestTheGoroutinesOfAnEarlierRunAreNotCountedByALaterOne(t *testing.T) {
 	const laterRuns = 300
 
 	for range laterRuns {
-		runtime.GC() // frees the values of the earlier run, so that their addresses are given out again
+		//nolint:revive // frees values of the earlier run so their addresses can be reused
+		runtime.GC()
 
 		report := segmenttest.Check(func(data segmenttest.Data) (segmenttest.Fixture, error) {
 			return segmenttest.Fixture{
@@ -837,7 +838,18 @@ func assertUnsupported(t *testing.T, report segmenttest.Report, want map[string]
 func TestASlowProviderThatAnswersInTimePasses(t *testing.T) {
 	t.Parallel()
 
-	report := segmenttest.Check(toyFactory(t, defectSlowButRight), nil)
+	// The provider is slow by a count of yields, not by a time, and its timer never fires: the case is "a slow answer
+	// within the bound passes", so no wall clock may decide it (a loaded machine starves the goroutines for longer
+	// than any fixed bound).
+	base := toyFactory(t, defectSlowButRight)
+	factory := func(data segmenttest.Data) (segmenttest.Fixture, error) {
+		fixture, err := base(data)
+		fixture.After = func(time.Duration) <-chan time.Time { return make(chan time.Time) }
+
+		return fixture, err
+	}
+
+	report := segmenttest.Check(factory, nil)
 
 	assert.Empty(t, report.Failed)
 	assert.Equal(t, segmenttest.CaseNames(), report.Ran)

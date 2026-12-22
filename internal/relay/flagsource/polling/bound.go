@@ -21,6 +21,23 @@ const (
 	maxReadBound = 30 * time.Second
 )
 
+const (
+	// admitRead: a read of the object may start; the object is marked as read until it ends.
+	admitRead admission = iota
+	// admitInline: the object needs no request (its marker is held, it is known to be missing or too large): the
+	// pass answers it from what it holds.
+	admitInline
+	// admitLate: a slow read answered since the last pass, and its answer is the state of the object.
+	admitLate
+	// admitRunning: a slow read of the object still runs, so no other read of it starts.
+	admitRunning
+)
+
+// latePasses is how many passes after the one that began it the answer of a slow read is kept for an object that the
+// passes in between did not ask for (a flag set file that was unusable in them): the answer waits for the pass that
+// asks for the object, and is dropped after that, so nothing piles up for an object that left the configuration.
+const latePasses = 4
+
 // errReadBound is the cause of a read that the pass stopped waiting for at its bound.
 var errReadBound = errors.New("polling: the read reached its bound")
 
@@ -30,20 +47,6 @@ var errReadEnded = errors.New("polling: the lane stopped")
 // errNoSlot is the cause of a read that was not started because no reader of the lane came free within the bound: the
 // readers are busy with reads that still run. It wraps [errReadBound].
 var errNoSlot = fmt.Errorf("%w: the readers are busy", errReadBound)
-
-// readBound is how long the pass waits for the read of one object, and for a reader to start it: the poll interval, at
-// least [minReadBound] and at most [maxReadBound]. It bounds the wait of the pass, never the read: see
-// [lane.boundedRead]. Zero while the first pass runs before the start deadline: nothing is served yet, so the pass
-// waits as long as the requests live, and they end at the start deadline (see [lane.request]). Every object has this
-// bound, a flag set file that was never served too: once the relay started, a hung file is left out of the pass at the
-// bound and the other flag sets go on.
-func (s *lane) readBound() time.Duration {
-	if s.starting.Load() {
-		return 0
-	}
-
-	return min(max(s.cfg.PollInterval, minReadBound), maxReadBound)
-}
 
 // readResult is what a read hands over.
 type readResult struct {
@@ -63,17 +66,25 @@ type flight struct {
 // admission is what [lane.admit] decides for the read of an object.
 type admission int
 
-const (
-	// admitRead: a read of the object may start; the object is marked as read until it ends.
-	admitRead admission = iota
-	// admitInline: the object needs no request (its marker is held, it is known to be missing or too large): the
-	// pass answers it from what it holds.
-	admitInline
-	// admitLate: a slow read answered since the last pass, and its answer is the state of the object.
-	admitLate
-	// admitRunning: a slow read of the object still runs, so no other read of it starts.
-	admitRunning
-)
+// lateEntry is the good answer of a slow read, with the number of the last pass that began when it arrived.
+type lateEntry struct {
+	ent  *entry
+	pass uint64
+}
+
+// readBound is how long the pass waits for the read of one object, and for a reader to start it: the poll interval, at
+// least [minReadBound] and at most [maxReadBound]. It bounds the wait of the pass, never the read: see
+// [lane.boundedRead]. Zero while the first pass runs before the start deadline: nothing is served yet, so the pass
+// waits as long as the requests live, and they end at the start deadline (see [lane.request]). Every object has this
+// bound, a flag set file that was never served too: once the relay started, a hung file is left out of the pass at the
+// bound and the other flag sets go on.
+func (s *lane) readBound() time.Duration {
+	if s.starting.Load() {
+		return 0
+	}
+
+	return min(max(s.cfg.PollInterval, minReadBound), maxReadBound)
+}
 
 // admit decides, under the lock, what the read of one object is, and takes the snapshot the read works on.
 //
@@ -369,17 +380,6 @@ func (s *lane) setLife(done <-chan struct{}) {
 	s.mu.Unlock()
 }
 
-// latePasses is how many passes after the one that began it the answer of a slow read is kept for an object that the
-// passes in between did not ask for (a flag set file that was unusable in them): the answer waits for the pass that
-// asks for the object, and is dropped after that, so nothing piles up for an object that left the configuration.
-const latePasses = 4
-
-// lateEntry is the good answer of a slow read, with the number of the last pass that began when it arrived.
-type lateEntry struct {
-	ent  *entry
-	pass uint64
-}
-
 // forgetLate drops the answers of slow reads that no pass asked for in [latePasses] passes.
 func (s *lane) forgetLate() {
 	s.mu.Lock()
@@ -417,6 +417,7 @@ func (s *lane) timedOut() *entry {
 // startEnded tells that the first pass of the lane runs and the start deadline has passed: a deadline error of a read
 // is the one of [lane.request] then.
 func (s *lane) startEnded() bool {
+	//nolint:forbidigo // compares against runtime-clock StartDeadline
 	return s.starting.Load() && !time.Now().Before(s.cfg.StartDeadline)
 }
 

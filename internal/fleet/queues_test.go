@@ -59,6 +59,15 @@ type record struct {
 	mu  sync.Mutex
 }
 
+// forwardWriter records what it is given and forwards it to the broker; a write that the broker side refuses is taken
+// out of the record again, so that the record holds only forwarded requests. The lock of the record is held for the
+// edits of the buffer, not for the write: a broker that stops reading blocks this connection only. The writes of one
+// connection are serial (io.Copy), so the length that the failed write cuts back to is still the end of its data.
+type forwardWriter struct {
+	rec    *record
+	server io.Writer
+}
+
 func newTap(t *testing.T, upstream string) *tap {
 	t.Helper()
 
@@ -82,6 +91,7 @@ func (p *tap) accept(ctx context.Context) {
 
 		server, err := (&net.Dialer{}).DialContext(ctx, "tcp", p.upstream)
 		if err != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = client.Close()
 
 			return
@@ -98,23 +108,18 @@ func (p *tap) accept(ctx context.Context) {
 			// the tap records a request before the broker sees it: a broker that has answered a request (the relay then
 			// counts it as sent) has no request that events() cannot read yet. A request that could not be forwarded is
 			// taken back, so that events() holds only what reached the broker
+			//nolint:errcheck // best-effort proxy copy in test helper
 			_, _ = io.Copy(&forwardWriter{rec: sent, server: server}, client)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = server.Close()
 		})
 		p.wg.Go(func() {
+			//nolint:errcheck // best-effort proxy copy in test helper
 			_, _ = io.Copy(client, server)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = client.Close()
 		})
 	}
-}
-
-// forwardWriter records what it is given and forwards it to the broker; a write that the broker side refuses is taken
-// out of the record again, so that the record holds only forwarded requests. The lock of the record is held for the
-// edits of the buffer, not for the write: a broker that stops reading blocks this connection only. The writes of one
-// connection are serial (io.Copy), so the length that the failed write cuts back to is still the end of its data.
-type forwardWriter struct {
-	rec    *record
-	server io.Writer
 }
 
 func (w *forwardWriter) Write(data []byte) (int, error) {
@@ -137,6 +142,7 @@ func (w *forwardWriter) Write(data []byte) (int, error) {
 
 // close ends the proxy and its connections.
 func (p *tap) close() {
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = p.listener.Close()
 
 	p.mu.Lock()
@@ -144,6 +150,7 @@ func (p *tap) close() {
 	p.mu.Unlock()
 
 	for _, conn := range conns {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 	}
 
@@ -248,6 +255,7 @@ func pubsubSink(t *testing.T) *eventSink {
 
 			return out
 		},
+		//nolint:errcheck // best-effort cleanup in test teardown
 		release: func() { _ = srv.Close() },
 	}
 }

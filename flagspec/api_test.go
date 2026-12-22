@@ -21,6 +21,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
+const decodeError = "DecodeError"
+
+const docsPage = "../docs/userguide/go-module/flagspec.md"
+
 // TestPublicAPISnapshot pins the exported Go API of the flagspec packages. The declarations (signatures,
 // types, exported fields, constants with their values; no bodies or comments) of every non-test file of the build
 // for linux/amd64 are printed in a stable order and compared with testdata/fixtures/api.txt. A type of another
@@ -101,8 +105,6 @@ func TestStructTagSnapshot(t *testing.T) {
 
 	fixture.Assert(t, fixturesFS, "tags.txt", out.String())
 }
-
-const decodeError = "DecodeError"
 
 // notConfiguration are the exported structs of the package that no file is decoded from: the errors and the results
 // of the checks. Every other exported struct is a type of the wire (yaml decodes a field with no tag by its lowercased
@@ -247,8 +249,6 @@ func TestDependencyClosure(t *testing.T) {
 	}, got)
 }
 
-const docsPage = "../docs/go-module/flagspec.md"
-
 // docFlags is the flag file of the example of the documentation page.
 func docFlags() flagspec.Flags {
 	return flagspec.Flags{"new-checkout": {
@@ -305,9 +305,9 @@ func TestSegmentsDocsExamples(t *testing.T) {
 	assert.Equal(t, wantSegmentsV1(), got)
 
 	pages := []string{
-		"../docs/configure-flags/segments-static.md", "../docs/configure-flags/segments-dynamic.md",
-		"../docs/configure-flags/segments-choosing.md",
-		"../docs/configure-flags/segments-redis.md", "../docs/configure-flags/segments-valkey.md",
+		"../docs/userguide/reference/segments-static-formats.md", "../docs/userguide/reference/segments-store-setup.md",
+		"../docs/userguide/reference/segments-choosing.md",
+		"../docs/userguide/reference/segments-redis.md", "../docs/userguide/reference/segments-valkey.md",
 	}
 
 	for _, page := range pages {

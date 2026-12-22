@@ -44,10 +44,6 @@ const (
 	StateCut = "cut"
 )
 
-// ErrorClass is the closed class of the last error of an exporter or notifier. It never holds a message: a
-// message could carry a secret.
-type ErrorClass string
-
 // Error classes.
 const (
 	ErrorNone     ErrorClass = "none"
@@ -59,6 +55,10 @@ const (
 	ErrorReadOnly ErrorClass = "readOnly"
 	ErrorOther    ErrorClass = "other"
 )
+
+// ErrorClass is the closed class of the last error of an exporter or notifier. It never holds a message: a
+// message could carry a secret.
+type ErrorClass string
 
 // Drops counts dropped events by reason.
 type Drops struct {
@@ -77,12 +77,6 @@ type Drops struct {
 	RetryExhausted uint64 `json:"retryExhausted"`
 	// Skipped is the events an exporter skipped as it delivered the rest of their batch, see [ReasonSkipped].
 	Skipped uint64 `json:"skipped"`
-}
-
-// Total is the sum of every reason.
-func (d *Drops) Total() uint64 {
-	return d.QueueFull + d.Shutdown + d.NoExporter + d.Overflow + d.Drain + d.NotPublic + d.Panic + d.Oversized +
-		d.BlockTimeout + d.RetryExhausted + d.Skipped
 }
 
 // QueueStatus is the state of the event channel.
@@ -166,4 +160,10 @@ type Status struct {
 // StatusReader is implemented by [Dispatcher], [Notifications] and [Runtime].
 type StatusReader interface {
 	Status() Status
+}
+
+// Total is the sum of every reason.
+func (d *Drops) Total() uint64 {
+	return d.QueueFull + d.Shutdown + d.NoExporter + d.Overflow + d.Drain + d.NotPublic + d.Panic + d.Oversized +
+		d.BlockTimeout + d.RetryExhausted + d.Skipped
 }

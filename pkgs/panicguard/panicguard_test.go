@@ -17,11 +17,14 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+const typeString = "string"
+
 var errBad = errors.New("bad")
 
 type custom struct{ code int }
 
-const typeString = "string"
+// panicHandler is a log handler that panics when it writes a record.
+type panicHandler struct{ slog.Handler }
 
 func TestCall(t *testing.T) {
 	t.Parallel()
@@ -103,9 +106,6 @@ func TestGo(t *testing.T) {
 	}
 }
 
-// panicHandler is a log handler that panics when it writes a record.
-type panicHandler struct{ slog.Handler }
-
 func (panicHandler) Enabled(context.Context, slog.Level) bool { return true }
 
 func (panicHandler) Handle(context.Context, slog.Record) error { panic("handler") }
@@ -126,9 +126,40 @@ func TestCall_StackSkipsTheGuard(t *testing.T) {
 
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
 
-	_ = panicguard.Call(logctx.With(t.Context(), logger), "work", func() { panic("boom") })
+	panicguard.Run(logctx.With(t.Context(), logger), "work", func() { panic("boom") })
 
 	entries := logs.All()
 	require.Len(t, entries, 1)
 	assert.NotContains(t, fmt.Sprint(entries[0].ContextMap()["stack"]), "panicguard.stack")
+}
+
+func TestRun(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		run       func()
+		name      string
+		wantPanic string
+		wantLogs  int
+	}{
+		{name: "no panic", run: func() {}},
+		{name: "recovers and logs panic", run: func() { panic("boom") }, wantLogs: 1, wantPanic: typeString},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+
+			panicguard.Run(logctx.With(t.Context(), logger), "work", tt.run)
+
+			entries := logs.All()
+			require.Len(t, entries, tt.wantLogs)
+
+			if tt.wantLogs > 0 {
+				assert.Equal(t, tt.wantPanic, entries[0].ContextMap()["panicType"])
+			}
+		})
+	}
 }

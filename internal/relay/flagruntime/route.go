@@ -6,10 +6,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime/keyindex"
 )
 
-// Route is what an API key resolves to in one [Runtime]. The HTTP layer maps it to a status code; this package
-// never imports HTTP.
-type Route uint8
-
 // The routes of an API key.
 const (
 	// RouteUnknown: no flag set and no admin key has this key (HTTP 401). A key of a removed flag set is
@@ -34,6 +30,22 @@ var (
 	// set uses it to say "flag set is not available" in the error details of a single evaluation.
 	ErrFlagSetUnavailable = errors.New("runtime: flag set is not available")
 )
+
+// Route is what an API key resolves to in one [Runtime]. The HTTP layer maps it to a status code; this package
+// never imports HTTP.
+type Route uint8
+
+// keyRoute is what a key of the index routes to.
+type keyRoute struct {
+	set   *FlagSet
+	admin bool
+}
+
+// keyTable is the index of the keys of a runtime, with what the position of a key in it routes to.
+type keyTable struct {
+	index  *keyindex.Index
+	routes []keyRoute
+}
 
 // String returns the name of the route.
 func (r Route) String() string {
@@ -111,18 +123,6 @@ func (r *Runtime) Route(key string) (*FlagSet, Route) {
 	}
 
 	return nil, RouteUnknown
-}
-
-// keyRoute is what a key of the index routes to.
-type keyRoute struct {
-	set   *FlagSet
-	admin bool
-}
-
-// keyTable is the index of the keys of a runtime, with what the position of a key in it routes to.
-type keyTable struct {
-	index  *keyindex.Index
-	routes []keyRoute
 }
 
 // indexKeys builds the key index from ByKey and AdminKeys: call it once both are final.

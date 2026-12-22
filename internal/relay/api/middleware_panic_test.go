@@ -30,6 +30,9 @@ type panicOnLog struct {
 	armed *atomic.Bool
 }
 
+// emptySSE is a stream service that answers 200 with nothing.
+type emptySSE struct{ stream.SSEService }
+
 func (h panicOnLog) Enabled(ctx context.Context, level slog.Level) bool {
 	if level >= slog.LevelInfo && level < slog.LevelError && h.armed.Load() {
 		panic("boom")
@@ -45,9 +48,6 @@ func (h panicOnLog) WithAttrs(attrs []slog.Attr) slog.Handler {
 func (h panicOnLog) WithGroup(name string) slog.Handler {
 	return panicOnLog{Handler: h.Handler.WithGroup(name), armed: h.armed}
 }
-
-// emptySSE is a stream service that answers 200 with nothing.
-type emptySSE struct{ stream.SSEService }
 
 func (emptySSE) ServeHTTP(http.ResponseWriter, *http.Request) {}
 
@@ -116,6 +116,7 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 	// after the handlers, outside the recovery
 	resp, err := get("/ws/v1/flag/change")
 	if err == nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 	}
 
@@ -130,6 +131,7 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 	resp, err = get(streamV1Sse)
 	require.NoError(t, err, "the next request, on a new connection, is served")
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)

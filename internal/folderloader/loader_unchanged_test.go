@@ -15,8 +15,9 @@ const (
 	flagAName  = "flagA"
 )
 
-// An unchanged poll hands on the result of the last one (the same bytes), and any change of the files is seen on the
-// next poll: new content (even of the same length), an added file, a removed file, a renamed file, a switch of format.
+// An unchanged poll hands on the result of the last one (a copy of the same bytes), and any change of the files is
+// seen on the next poll: new content (even of the same length), an added file, a removed file, a renamed file, a
+// switch of format.
 func TestLoader_Load_UnchangedPollKeepsTheResult(t *testing.T) {
 	t.Parallel()
 
@@ -71,7 +72,7 @@ func TestLoader_Load_UnchangedPollKeepsTheResult(t *testing.T) {
 			second, err := ldr.Load(t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, first, second)
-			assert.Same(t, &first[0], &second[0], "an unchanged poll hands on the same bytes")
+			assert.NotSame(t, &first[0], &second[0], "an unchanged poll hands on a copy: the caller owns what it gets")
 			assert.Equal(t, 1, store.calls(fixtures.FileAYAML), "and downloads nothing")
 
 			tt.change(store)
@@ -135,4 +136,35 @@ func TestLoader_Load_ResetAndFailureDropTheKeptResult(t *testing.T) {
 	healed, err := ldr.Load(t.Context())
 	require.NoError(t, err)
 	assert.Contains(t, string(healed), "flagB")
+}
+
+// What a caller does to the bytes it gets never reaches the next poll: neither the first answer nor the one of an
+// unchanged poll is the slice that the loader keeps.
+func TestLoader_Load_TheCallerOwnsTheBytes(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeStore{}
+	store.put(fixtures.FileAYAML, yamlA)
+	store.put("f/b.yaml", yamlB)
+
+	opts := options("f/")
+	ldr := folderloader.New(store, &opts)
+
+	first, err := ldr.Load(t.Context())
+	require.NoError(t, err)
+
+	want := string(first)
+
+	clear(first) // the caller writes into the first answer
+
+	second, err := ldr.Load(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, want, string(second), "the poll after a write into the first answer")
+
+	clear(second) // and into the answer of an unchanged poll
+
+	third, err := ldr.Load(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, want, string(third), "the poll after a write into an unchanged answer")
+	assert.Equal(t, 1, store.calls(fixtures.FileAYAML), "and nothing was downloaded again")
 }

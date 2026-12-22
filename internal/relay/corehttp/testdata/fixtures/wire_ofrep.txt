@@ -1,8 +1,9 @@
 ## single boolean
 status: 200 OK
+header Cache-Control: private, no-store
 header Content-Length: 238
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -11,9 +12,10 @@ body: "{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"va
 
 ## single string
 status: 200 OK
+header Cache-Control: private, no-store
 header Content-Length: 141
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -22,9 +24,10 @@ body: "{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"vari
 
 ## single integer
 status: 200 OK
+header Cache-Control: private, no-store
 header Content-Length: 175
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -33,9 +36,10 @@ body: "{\"key\":\"number-flag\",\"value\":1,\"reason\":\"TARGETING_MATCH\",\"var
 
 ## single float
 status: 200 OK
+header Cache-Control: private, no-store
 header Content-Length: 136
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -44,9 +48,10 @@ body: "{\"key\":\"float-flag\",\"value\":1.5,\"reason\":\"STATIC\",\"variant\":\
 
 ## single object
 status: 200 OK
+header Cache-Control: private, no-store
 header Content-Length: 183
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -55,9 +60,10 @@ body: "{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"neste
 
 ## single flag not found
 status: 404 Not Found
+header Cache-Control: private, no-store
 header Content-Length: 115
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -66,9 +72,10 @@ body: "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluati
 
 ## single unauthorised
 status: 401 Unauthorized
+header Cache-Control: private, no-store
 header Content-Length: 46
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -77,9 +84,10 @@ body: "{\"message\":\"missing value in request header\"}\n"
 
 ## single wrong key
 status: 401 Unauthorized
+header Cache-Control: private, no-store
 header Content-Length: 27
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -88,9 +96,10 @@ body: "{\"message\":\"Unauthorized\"}\n"
 
 ## single wrong content type
 status: 400 Bad Request
+header Cache-Control: private, no-store
 header Content-Length: 125
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -99,20 +108,22 @@ body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=415, message=U
 
 ## single invalid JSON
 status: 400 Bad Request
-header Content-Length: 180
+header Cache-Control: private, no-store
+header Content-Length: 114
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 180
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 11\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+content length: 114
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
 
 ## single over the limit, declared
 status: 400 Bad Request
+header Cache-Control: private, no-store
 header Content-Length: 134
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -121,9 +132,10 @@ body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is
 
 ## single over the limit, chunked
 status: 400 Bad Request
+header Cache-Control: private, no-store
 header Content-Length: 134
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -132,32 +144,35 @@ body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is
 
 ## single declared longer than sent
 status: 400 Bad Request
-header Content-Length: 134
+header Cache-Control: private, no-store
+header Content-Length: 114
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 134
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=unexpected EOF\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+content length: 114
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
 
 ## single declared shorter than sent
 status: 400 Bad Request
-header Content-Length: 180
+header Cache-Control: private, no-store
+header Content-Length: 114
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 180
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 40\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+content length: 114
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
 
 ## bulk success
 status: 200 OK
+header Cache-Control: private, no-store
 header Content-Length: 919
 header Content-Type: application/json
 header Etag: "919-7a36bddd16ecd9cb3161080fa7b517408d69356e"
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -166,10 +181,11 @@ body: "{\"flags\":[{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_
 
 ## bulk success plain
 status: 200 OK
+header Cache-Control: private, no-store
 header Content-Length: 924
 header Content-Type: application/json
 header Etag: "924-b04644723ec84ea781047335f75994c68163edf4"
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -178,9 +194,10 @@ body: "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"TARGETING
 
 ## bulk over the limit, declared
 status: 400 Bad Request
+header Cache-Control: private, no-store
 header Content-Length: 116
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -189,9 +206,10 @@ body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is
 
 ## bulk over the limit, chunked
 status: 400 Bad Request
+header Cache-Control: private, no-store
 header Content-Length: 116
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
@@ -200,23 +218,25 @@ body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is
 
 ## bulk declared longer than sent
 status: 400 Bad Request
-header Content-Length: 116
+header Cache-Control: private, no-store
+header Content-Length: 96
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 116
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=unexpected EOF\",\"reason\":\"ERROR\"}\n"
+content length: 96
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\"}\n"
 
 ## bulk declared shorter than sent
 status: 400 Bad Request
-header Content-Length: 162
+header Cache-Control: private, no-store
+header Content-Length: 96
 header Content-Type: application/json
-header Vary: Origin
+header Vary: Authorization, X-API-Key, Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 162
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 40\",\"reason\":\"ERROR\"}\n"
+content length: 96
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\"}\n"
 

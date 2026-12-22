@@ -30,6 +30,9 @@ const (
 	token      = "t"
 )
 
+// errStopScan is what a page callback returns to end a scan.
+var errStopScan = errors.New("stop")
+
 func commitOf(want int64) *segmentadmin.Commit {
 	return &segmentadmin.Commit{
 		Lock:      lock,
@@ -66,8 +69,11 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "swaps and keeps the old set",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = store.Lock(ctx, lock, token, time.Hour)
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _, _ = store.StageAdd(
 					ctx,
 					&segmentadmin.Stage{
@@ -86,7 +92,9 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "refuses a lock that is not the run's",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = store.Lock(ctx, lock, "other", time.Hour)
 			},
 			commit: commitOf(1), wantResult: segmentadmin.LockLost, wantLive: []string{"a"},
@@ -94,7 +102,9 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "refuses a missing temporary key",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = store.Lock(ctx, lock, token, time.Hour)
 			},
 			commit: commitOf(1), wantResult: segmentadmin.TempGone, wantLive: []string{"a"},
@@ -102,8 +112,11 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "refuses another cardinality",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = store.Lock(ctx, lock, token, time.Hour)
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _, _ = store.StageAdd(
 					ctx,
 					&segmentadmin.Stage{
@@ -122,7 +135,9 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "an empty import removes the live set",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				_, _ = store.Lock(ctx, lock, token, time.Hour)
 			},
 			commit: commitEmpty(),
@@ -179,7 +194,9 @@ func TestFake_lock(t *testing.T) {
 
 	require.NoError(t, store.Unlock(ctx, lock, last, committed, token))
 
+	//nolint:errcheck // test helper sets up or probes fake/backend store state
 	_, afterLock, _ := store.Value(ctx, lock)
+	//nolint:errcheck // test helper sets up or probes fake/backend store state
 	_, afterLast, _ := store.Value(ctx, last)
 
 	assert.Equal(t, []any{true, false, token, true, false, false},
@@ -192,6 +209,7 @@ func TestFake_stageAdd(t *testing.T) {
 	store := admintest.New()
 	ctx := t.Context()
 
+	//nolint:errcheck // test helper sets up or probes fake/backend store state
 	_, _ = store.Lock(ctx, lock, token, time.Hour)
 
 	added, held, err := store.StageAdd(
@@ -375,9 +393,6 @@ func TestFake_scans(t *testing.T) {
 
 	assert.Equal(t, []string{memberKey1, memberKey2, memberKey3, live, "q:1"}, fake.Keys())
 }
-
-// errStopScan is what a page callback returns to end a scan.
-var errStopScan = errors.New("stop")
 
 // TestFake_lockTTL: the lock of the fake records the ttl that it is taken with, a refresh by the stage step records the
 // new one, and another holder is refused: no lock of the fake lives for ever.

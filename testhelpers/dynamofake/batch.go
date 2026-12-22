@@ -15,10 +15,22 @@ type batchTable struct {
 	ConsistentRead       bool
 }
 
+// batchAnswer is the body of a BatchGetItem answer.
+type batchAnswer struct {
+	Responses       map[string][]jsontext.Value
+	UnprocessedKeys map[string]unprocessedTable
+}
+
 // unprocessedTable is the part of a BatchGetItem answer for the keys that were not read.
 type unprocessedTable struct {
 	Keys           []map[string]jsontext.Value
 	ConsistentRead bool
+}
+
+// batchKey is one key of a BatchGetItem, in the order of the request.
+type batchKey struct {
+	key   map[string]jsontext.Value
+	table string
 }
 
 // lookup finds the item of a key of the request.
@@ -29,12 +41,6 @@ func (t *keyedTable) lookup(key map[string]jsontext.Value) (*row, error) {
 	}
 
 	return t.rows[probe.id()], nil
-}
-
-// batchKey is one key of a BatchGetItem, in the order of the request.
-type batchKey struct {
-	key   map[string]jsontext.Value
-	table string
 }
 
 // LeaveUnprocessed scripts BatchGetItem: for each of the next calls, the last n keys of the request come back in
@@ -118,6 +124,7 @@ func (s *Server) readBatch(names []string, keys []batchKey, req *input) any {
 	}
 
 	for _, key := range slices.Backward(read) {
+		//nolint:errcheck // missing table item yields nil
 		if item, _ := s.keyed[key.table].lookup(key.key); item != nil {
 			responses[key.table] = append(responses[key.table], item.raw)
 		}
@@ -132,5 +139,5 @@ func (s *Server) readBatch(names []string, keys []batchKey, req *input) any {
 		unprocessed[key.table] = entry
 	}
 
-	return map[string]any{"Responses": responses, "UnprocessedKeys": unprocessed}
+	return batchAnswer{Responses: responses, UnprocessedKeys: unprocessed}
 }

@@ -33,6 +33,17 @@ else
 end
 return 1`
 
+const (
+	raceFlags  = 10
+	racePasses = 150
+	raceValues = 1000
+	// raceBurst is how many writes run while one pass reads. A write spoils at most one attempt of the read of a
+	// batch, and the store reads a batch four times (the first attempt and the three retries of the default), so a
+	// burst of three can never use up the attempts: every pass must succeed. A writer with no pause is ErrChanged by
+	// design (a hot key, read again at the next poll), which a test must not require to be absent.
+	raceBurst = 3
+)
+
 // scriptWrite changes a flag with the script: the key and the set of its prefix must be in one slot of a cluster.
 func scriptWrite(ctx context.Context, admin *admin, prefix, name, value string) error {
 	key := prefix + name
@@ -181,17 +192,6 @@ func TestDocker_ValkeyStore_IncrementalKeyLandsAfterItsMember(t *testing.T) {
 		assert.JSONEq(t, `{"alpha":`+flagTwo+`,"ghost":`+flagOne+`}`, string(third.Bytes))
 	})
 }
-
-const (
-	raceFlags  = 10
-	racePasses = 150
-	raceValues = 1000
-	// raceBurst is how many writes run while one pass reads. A write spoils at most one attempt of the read of a
-	// batch, and the store reads a batch four times (the first attempt and the three retries of the default), so a
-	// burst of three can never use up the attempts: every pass must succeed. A writer with no pause is ErrChanged by
-	// design (a hot key, read again at the next poll), which a test must not require to be absent.
-	raceBurst = 3
-)
 
 // A writer that adds, rewrites and deletes flags with the script while the store reads: every pass succeeds with whole
 // values, and after the writer stops, the file equals the keys within two passes, and the race left no offset, no

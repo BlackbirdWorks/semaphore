@@ -138,6 +138,7 @@ func TestClient_MetadataIsTheCallers(t *testing.T) {
 			first, err := client.BoolVariationDetails(tt.flag, user, false)
 			require.NoError(t, err)
 
+			//nolint:errcheck // optional type assertion; zero value fails assertion
 			want, _ := deepCopy(first.Metadata).(map[string]any)
 
 			// the caller changes what it was given in every way

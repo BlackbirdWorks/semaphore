@@ -25,6 +25,13 @@ type panicExporter struct {
 	calls  atomic.Int64
 }
 
+// passingExporter lets a second pass on the clock in every export.
+type passingExporter struct {
+	*nopExporter
+
+	ctl *clocktest.Control
+}
+
 func (*panicExporter) IsBulk() bool { return true }
 
 func (p *panicExporter) Export(context.Context, []exporter.ExportableEvent) error {
@@ -172,6 +179,7 @@ func TestRuntimeReloadIsAtomicAcrossBothSides(t *testing.T) {
 	runtime := newRuntime(t, &events.RuntimeConfig{Builder: events.Builder{Secrets: opts}})
 
 	require.NoError(t, runtime.Start(context.Background(), nil))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _, _ = runtime.Shutdown(canceled()) })
 
 	// only the notifier side is closed
@@ -237,13 +245,6 @@ func TestFlushDurationIsMeasuredWithTheClock(t *testing.T) {
 
 		runFlushDuration(t, ctl)
 	})
-}
-
-// passingExporter lets a second pass on the clock in every export.
-type passingExporter struct {
-	*nopExporter
-
-	ctl *clocktest.Control
 }
 
 func (p *passingExporter) Export(ctx context.Context, batch []exporter.ExportableEvent) error {
@@ -328,6 +329,7 @@ func TestRuntimeShutdownClosesHealthyExportersWhileANotifierIsStuck(t *testing.T
 	finished := make(chan events.ShutdownReport, 1)
 
 	go func() {
+		//nolint:errcheck // shutdown error is secondary to the report under test
 		report, _ := runtime.Shutdown(ctx)
 		finished <- report
 	}()

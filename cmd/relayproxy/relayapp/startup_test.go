@@ -2,7 +2,7 @@ package relayapp_test
 
 import (
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,7 +28,7 @@ func flagSourcesOf(t *testing.T, rig *relayRig) *model.FlagSourceInfo {
 
 	var info model.InfoResponse
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 	require.NotNil(t, info.Config.FlagSources)
 

@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -55,27 +56,6 @@ type callingSource struct {
 	downstream string
 }
 
-func (s *callingSource) Refresh(ctx context.Context) (relaycore.RefreshResult, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.downstream, http.NoBody)
-	if err != nil {
-		return relaycore.RefreshResult{}, fmt.Errorf("downstream request: %w", err)
-	}
-
-	resp, err := s.client.Do(req)
-	if err != nil {
-		return relaycore.RefreshResult{}, fmt.Errorf("downstream call: %w", err)
-	}
-
-	_ = resp.Body.Close()
-
-	result, err := s.Source.Refresh(ctx)
-	if err != nil {
-		return result, fmt.Errorf("refresh: %w", err)
-	}
-
-	return result, nil
-}
-
 // trustRig is a relay behind a real HTTP server, with an in-memory span recorder and a downstream server that records
 // what the relay sends it.
 type trustRig struct {
@@ -91,6 +71,34 @@ type trustRigOptions struct {
 	sampler       sdktrace.Sampler
 	logger        *slog.Logger
 	trustedCaller bool
+}
+
+// syncBuffer is a log destination that the server goroutine and the test can use together.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (s *callingSource) Refresh(ctx context.Context) (relaycore.RefreshResult, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.downstream, http.NoBody)
+	if err != nil {
+		return relaycore.RefreshResult{}, fmt.Errorf("downstream request: %w", err)
+	}
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return relaycore.RefreshResult{}, fmt.Errorf("downstream call: %w", err)
+	}
+
+	//nolint:errcheck // best-effort cleanup in test teardown
+	_ = resp.Body.Close()
+
+	result, err := s.Source.Refresh(ctx)
+	if err != nil {
+		return result, fmt.Errorf("refresh: %w", err)
+	}
+
+	return result, nil
 }
 
 func newTrustRig(t *testing.T, opts *trustRigOptions) *trustRig {
@@ -122,9 +130,7 @@ func newTrustRig(t *testing.T, opts *trustRigOptions) *trustRig {
 	metrics, err := metric.NewMetrics()
 	require.NoError(t, err)
 
-	// The base transport is wrapped by the span transport under test and only calls a loopback test server, so no
-	// timeout is needed.
-	base := http.DefaultTransport //nolint:forbidigo // reason in the comment above
+	base := testclient.New(t).Transport
 	source := &callingSource{
 		Source: rig.core, client: providers.HTTPClient(waitBound, base), downstream: down.URL,
 	}
@@ -260,12 +266,6 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 	}
 }
 
-// syncBuffer is a log destination that the server goroutine and the test can use together.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
-
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -336,4 +336,9 @@ func TestTracing_CallerSampling(t *testing.T) {
 				"the trace id of the caller is in the log only when the caller is trusted")
 		})
 	}
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (s *callingSource) RefreshFlagSet(ctx context.Context, _ string) (relaycore.RefreshResult, error) {
+	return s.Refresh(ctx)
 }

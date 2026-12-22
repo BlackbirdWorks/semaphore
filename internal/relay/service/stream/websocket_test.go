@@ -1,11 +1,10 @@
 package stream_test
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -30,6 +29,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
+const (
+	anonBound = 5 * time.Second
+	setA      = "a"
+	setB      = "b"
+)
+
 var errErrorWebsocketConnection = errors.New("error websocket connection")
 
 // mockConn is a websocket client that counts what it is sent. A write waits for its gate when there is one.
@@ -42,6 +47,47 @@ type mockConn struct {
 	writes       atomic.Int64
 	closes       atomic.Int64
 	closeOnce    sync.Once
+}
+
+// liveConn is a websocket connection of a real upgrade: the service writes to the server side, the test reads the
+// client side.
+type liveConn struct {
+	server *websocket.Conn
+	client *websocket.Conn
+	mu     sync.Mutex
+}
+
+// blockedCloseConn is a client whose transport blocks: its write waits for writeGate and its Close for closeGate.
+type blockedCloseConn struct {
+	// entered tells the test that a write began.
+	entered      chan<- struct{}
+	writeGate    <-chan struct{}
+	closeGate    <-chan struct{}
+	closeEntered chan<- struct{}
+	closes       atomic.Int64
+	// started is set when a write began.
+	started atomic.Bool
+}
+
+// budgetConn is a client of a group that shares a budget of stalls: a write that takes a unit of the budget does not
+// read until the test ends the deadline (expire), then fails with a timeout; the others take their messages at once.
+type budgetConn struct {
+	budget *atomic.Int64
+	expire <-chan struct{}
+	// stalled is told when a write starts to stall.
+	stalled chan<- struct{}
+	writes  atomic.Int64
+	closed  atomic.Int64
+}
+
+// flagsetServerConn is the relay side of a real websocket connection.
+type flagsetServerConn struct{ conn *websocket.Conn }
+
+// closableConn counts what a websocket connection is told and whether it is closed.
+type closableConn struct {
+	mu     sync.Mutex
+	writes int
+	closed int
 }
 
 func newMockConn() *mockConn {
@@ -103,6 +149,7 @@ func closeBounded(tb testing.TB, svc *stream.WebsocketBroker, release func()) {
 	done := make(chan struct{})
 
 	go func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = svc.Close(context.Background())
 
 		close(done)
@@ -116,19 +163,13 @@ func closeBounded(tb testing.TB, svc *stream.WebsocketBroker, release func()) {
 	}
 }
 
-// liveConn is a websocket connection of a real upgrade: the service writes to the server side, the test reads the
-// client side.
-type liveConn struct {
-	server *websocket.Conn
-	client *websocket.Conn
-	mu     sync.Mutex
-}
-
 func (c *liveConn) WritePrepared(msg *websocket.PreparedMessage, timeout time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	// real time on purpose: a network deadline is enforced by the runtime, not by a clock of the program
+	//idioms:allow wallclock: socket deadline uses Go runtime poller clock
+	//nolint:errcheck // best-effort socket deadline update
 	_ = c.server.SetWriteDeadline(time.Now().Add(timeout))
 
 	err := c.server.WritePreparedMessage(msg)
@@ -179,8 +220,10 @@ func dial(tb testing.TB) *liveConn {
 	)
 	require.NoError(tb, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	tb.Cleanup(func() { _ = client.Close() })
 
 	var server *websocket.Conn
@@ -191,6 +234,7 @@ func dial(tb testing.TB) *liveConn {
 		require.FailNow(tb, "the server did not accept the connection")
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	tb.Cleanup(func() { _ = server.Close() })
 
 	return &liveConn{server: server, client: client}
@@ -203,7 +247,7 @@ func encoded(tb testing.TB, payload any) []byte {
 
 	var buf bytes.Buffer
 
-	require.NoError(tb, jsonv2.MarshalWrite(&buf, payload, jsonkit.Wire()))
+	require.NoError(tb, json.MarshalWrite(&buf, payload, jsonkit.Wire()))
 	_ = buf.WriteByte('\n')
 
 	return buf.Bytes()
@@ -213,6 +257,8 @@ func encoded(tb testing.TB, payload any) []byte {
 func (c *liveConn) next(tb testing.TB) []byte {
 	tb.Helper()
 
+	//idioms:allow wallclock: socket deadline uses Go runtime poller clock
+	//nolint:errcheck // best-effort socket deadline update
 	_ = c.client.SetReadDeadline(time.Now().Add(anonBound))
 
 	kind, data, err := c.client.ReadMessage()
@@ -292,6 +338,7 @@ func TestBroadcastFlagChangesPayload(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(tt.options...)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conn := dial(t)
@@ -324,6 +371,7 @@ func TestBroadcastFlagChangesOrderAndIsolation(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	mine := make([]*liveConn, clients)
@@ -388,6 +436,7 @@ func TestBroadcastFlagChangesPerFlagset(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conns := map[string]*mockConn{"a1": newMockConn(), "a2": newMockConn(), "b1": newMockConn()}
@@ -413,6 +462,7 @@ func TestDeregister(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conn := newMockConn()
@@ -461,6 +511,7 @@ func TestBroadcastFlagChangesDeadLock(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	good, bad := newMockConn(), newMockConn()
@@ -476,18 +527,6 @@ func TestBroadcastFlagChangesDeadLock(t *testing.T) {
 	assert.Equal(t, int64(1), bad.closes.Load(), "a client whose write failed is closed")
 	assert.Equal(t, 1, svc.Connections(), "and removed")
 	assert.Equal(t, uint64(1), svc.Stats().WriteErrors)
-}
-
-// blockedCloseConn is a client whose transport blocks: its write waits for writeGate and its Close for closeGate.
-type blockedCloseConn struct {
-	// entered tells the test that a write began.
-	entered      chan<- struct{}
-	writeGate    <-chan struct{}
-	closeGate    <-chan struct{}
-	closeEntered chan<- struct{}
-	closes       atomic.Int64
-	// started is set when a write began.
-	started atomic.Bool
 }
 
 func (c *blockedCloseConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
@@ -564,6 +603,7 @@ func TestWebsocketQueueFullCloseNeverBlocksTheBroadcast(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(8))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			writeGate, closeGate := make(chan struct{}), make(chan struct{})
@@ -632,17 +672,6 @@ func TestWebsocketQueueFullCloseNeverBlocksTheBroadcast(t *testing.T) {
 	}
 }
 
-// budgetConn is a client of a group that shares a budget of stalls: a write that takes a unit of the budget does not
-// read until the test ends the deadline (expire), then fails with a timeout; the others take their messages at once.
-type budgetConn struct {
-	budget *atomic.Int64
-	expire <-chan struct{}
-	// stalled is told when a write starts to stall.
-	stalled chan<- struct{}
-	writes  atomic.Int64
-	closed  atomic.Int64
-}
-
 func (c *budgetConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
 	for {
 		left := c.budget.Load()
@@ -685,6 +714,7 @@ func TestWebsocketFlagsetCapKeepsFlagsetsApart(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(writers))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	expire := make(chan struct{})
@@ -755,9 +785,6 @@ func TestWebsocketFlagsetCapKeepsFlagsetsApart(t *testing.T) {
 	assert.Equal(t, int64(capped), closed)
 }
 
-// flagsetServerConn is the relay side of a real websocket connection.
-type flagsetServerConn struct{ conn *websocket.Conn }
-
 func (c flagsetServerConn) WritePrepared(msg *websocket.PreparedMessage, _ time.Duration) error {
 	err := c.conn.WritePreparedMessage(msg)
 	if err != nil {
@@ -795,7 +822,7 @@ func readHammerChanges(t *testing.T, conn *websocket.Conn, flagset string, chang
 			Added map[string]jsontext.Value `json:"added"`
 		}
 
-		if !assert.NoError(t, jsonv2.Unmarshal(data, &payload, jsonkit.Lenient())) {
+		if !assert.NoError(t, json.Unmarshal(data, &payload, jsonkit.Lenient())) {
 			return
 		}
 
@@ -822,6 +849,7 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	registered := make(chan struct{}, clients)
@@ -866,6 +894,7 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 
 	t.Cleanup(func() {
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})
@@ -906,12 +935,6 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 	assert.Zero(t, svc.Connections())
 }
 
-const (
-	anonBound = 5 * time.Second
-	setA      = "a"
-	setB      = "b"
-)
-
 // budget is the time one wait of a test may take: a context of the test that ends after anonBound. Each wait makes its
 // own budget, so that no wait takes the time another one left; the wait itself ends on its signal.
 func budget(tb testing.TB) context.Context {
@@ -921,13 +944,6 @@ func budget(tb testing.TB) context.Context {
 	tb.Cleanup(cancel)
 
 	return ctx
-}
-
-// closableConn counts what a websocket connection is told and whether it is closed.
-type closableConn struct {
-	mu     sync.Mutex
-	writes int
-	closed int
 }
 
 func (c *closableConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
@@ -1038,34 +1054,27 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 
 			svc := stream.NewSSEBroker()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			subscribed := make(chan string, 3)
 
 			svc.SetOnSubscribe(func(id string) { subscribed <- id })
 
-			srv := httptest.NewServer(http.HandlerFunc(svc.ServeHTTP))
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if k := r.URL.Query().Get("key"); k != "" {
+					svc.ServeKeyed(w, r, k, func() bool { return true })
+
+					return
+				}
+
+				svc.ServeHTTP(w, r)
+			}))
 			t.Cleanup(srv.Close)
 
-			connect := func(streamID string) *bufio.Scanner {
-				req, err := http.NewRequestWithContext(
-					t.Context(),
-					http.MethodGet,
-					srv.URL+"?stream="+streamID,
-					http.NoBody,
-				)
-				require.NoError(t, err)
-
-				resp, err := testclient.New(t).Do(req)
-				require.NoError(t, err)
-				t.Cleanup(func() { _ = resp.Body.Close() })
-
-				return bufio.NewScanner(resp.Body)
-			}
-
-			connect(stream.AnonymousStreamPrefix + setA)
-			connect(stream.AnonymousStreamPrefix + setB)
-			keyed := connect(setA)
+			connectSSE(t, srv.URL, "", setA)
+			connectSSE(t, srv.URL, "", setB)
+			keyed := connectSSE(t, srv.URL, keyOne, setA)
 
 			for range 3 {
 				select {
@@ -1084,20 +1093,8 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 
 			require.NoError(t, svc.BroadcastFlagChanges(setA, notifier.DiffCache{}))
 
-			lines := make(chan string, 1)
-
-			go func() {
-				for keyed.Scan() {
-					if line := keyed.Text(); strings.HasPrefix(line, "data:") {
-						lines <- line
-
-						return
-					}
-				}
-			}()
-
 			select {
-			case got := <-lines:
+			case got := <-keyed.lines:
 				assert.Contains(t, got, "refetchEvaluation", "the client with a key gets its change")
 			case <-budget(t).Done():
 				require.FailNow(t, "the client with a key did not get its change")
@@ -1140,11 +1137,12 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 
 	for range clients {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
-			srv.URL+"?stream="+stream.AnonymousStreamPrefix+setA, http.NoBody)
+			srv.URL+"?stream="+setA, http.NoBody)
 		require.NoError(t, err)
 
 		resp, err := testclient.New(t).Do(req)
 		require.NoError(t, err)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = resp.Body.Close() })
 	}
 
@@ -1163,6 +1161,7 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 
 	srv.CloseClientConnections()
 	srv.Close()
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = svc.Close(context.Background())
 
 	assert.Eventually(t, func() bool { return libraryGoroutines() <= baseline }, anonBound, 10*time.Millisecond,

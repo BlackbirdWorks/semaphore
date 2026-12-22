@@ -1,5 +1,6 @@
 status: 400
 Content-Type: application/json
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 
-{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request, err=jsontext: unexpected EOF after offset 1","reason":"ERROR"}
+{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request","reason":"ERROR"}

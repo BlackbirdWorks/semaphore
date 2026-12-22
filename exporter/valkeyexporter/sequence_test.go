@@ -31,8 +31,6 @@ const (
 	clockBudget = 3 * time.Hour
 )
 
-type fault string
-
 const (
 	faultNone        fault = "none"
 	faultRefused     fault = "refused"
@@ -43,28 +41,13 @@ const (
 	faultReadSlow    fault = "read-slow"
 )
 
+type fault string
+
 // flakyReads is a client whose reads fail while mode is set: 1 like a broken connection, 2 like a missed deadline.
 type flakyReads struct {
 	valkey.Client
 
 	mode *atomic.Int32
-}
-
-func (c flakyReads) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
-	switch c.mode.Load() {
-	case 1:
-		dead, cancel := context.WithCancel(ctx)
-		cancel()
-
-		return c.Client.Do(dead, cmd)
-	case 2:
-		dead, cancel := context.WithDeadline(ctx, time.Unix(0, 0))
-		defer cancel()
-
-		return c.Client.Do(dead, cmd)
-	}
-
-	return c.Client.Do(ctx, cmd)
 }
 
 // sequence is one run: the exporter, the queue of the manager and the model.
@@ -105,6 +88,23 @@ type sequence struct {
 	evicted int64
 }
 
+func (c flakyReads) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
+	switch c.mode.Load() {
+	case 1:
+		dead, cancel := context.WithCancel(ctx)
+		cancel()
+
+		return c.Client.Do(dead, cmd)
+	case 2:
+		dead, cancel := context.WithDeadline(ctx, time.Unix(0, 0))
+		defer cancel()
+
+		return c.Client.Do(dead, cmd)
+	}
+
+	return c.Client.Do(ctx, cmd)
+}
+
 func newSequence(t *testing.T, seed uint64) *sequence {
 	t.Helper()
 
@@ -134,6 +134,7 @@ func newSequence(t *testing.T, seed uint64) *sequence {
 		seq.exp.MaxRemembered = 6
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = seq.exp.Close() })
 
 	return seq
@@ -268,6 +269,7 @@ func (s *sequence) flush(kind fault) {
 	}
 
 	for _, entry := range s.logs.FilterMessageSnippet("drops the counts of").All() {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		if n, _ := entry.ContextMap()["unconfirmed_sets"].(int64); n > 0 {
 			s.unconfirmed = true
 		}

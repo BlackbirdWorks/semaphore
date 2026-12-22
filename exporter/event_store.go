@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -19,16 +21,23 @@ const (
 	minEventStoreCapacity = 256
 )
 
+const minOffset = int64(math.MinInt64)
+
+// minRetainedCapacity is the capacity of the array of an empty store that is kept; a bigger one is released.
+const minRetainedCapacity = 1024
+
 var (
 	errConsumerWithName    = errors.New("consumer with name")
 	errInvalidOffsetOffset = errors.New("invalid offset: offset")
 )
 
-const minOffset = int64(math.MinInt64)
+var _ EventStore[*FeatureEvent] = (*memoryEventStore[*FeatureEvent])(nil)
 
 type memoryEventStore[T ExportableEvent] struct {
 	// consumers is a map of consumers with their name as key
 	consumers map[string]*consumer
+	// consumerList mirrors the values of consumers for allocation-free, hash-free iteration on hot paths.
+	consumerList []*consumer
 	// stopPeriodicCleaning is a channel to stop the periodic cleaning goroutine
 	stopPeriodicCleaning chan struct{}
 	// sizer gives the size of an event, for the byte limit of the consumers; nil when no consumer has one.
@@ -61,52 +70,6 @@ type memoryEventStore[T ExportableEvent] struct {
 	// cleaner joins the goroutine of the periodic cleaning: it only takes the lock of the store, which nobody holds
 	// while an exporter runs, so Stop waits for it without a deadline.
 	cleaner sync.WaitGroup
-}
-
-// NewEventStore creates an event store without any limit on the number of events it keeps.
-// Prefer NewEventStoreWithLimit for anything that must be memory stable.
-func NewEventStore[T ExportableEvent](cleanQueueInterval time.Duration) EventStore[T] {
-	return NewEventStoreWithLimit[T](cleanQueueInterval, 0, nil)
-}
-
-// NewEventStoreWithLimit creates an event store that keeps at most maxEvents events
-// (0 means unlimited).
-//
-// Drop policy: when the store is full the NEW event is dropped (drop-newest). Events already
-// stored are never discarded, so a batch that a consumer is exporting (or retrying) is never
-// invalidated and the order of the events is preserved; the cost of a drop is O(1) and does not
-// touch the consumers' offsets. Every drop is counted (see DroppedEvents) and reported to onDrop.
-// A store only fills up when a consumer is not able to keep up (exporter slow or failing): the
-// events lost are the ones that arrive while the exporter is unavailable, which is also what
-// would be lost with a drop-oldest policy, only the time range differs.
-func NewEventStoreWithLimit[T ExportableEvent](
-	cleanQueueInterval time.Duration, maxEvents int64, onDrop func(totalDropped int64),
-) EventStore[T] {
-	return NewEventStoreWithByteLimit[T](cleanQueueInterval, maxEvents, 0, onDrop)
-}
-
-// NewEventStoreWithByteLimit is [NewEventStoreWithLimit] with a hard limit on the size of what the store keeps, as
-// the sizer (see [BatchProcessor.SetSizer]) measures it: an event that would take the events kept to more than
-// maxBytes is dropped (the new one, as for the count) and counted, after the consumers that are behind gave up their
-// oldest events as for the count. 0 means no byte limit. The limit holds for every event: one larger than maxBytes by
-// itself is dropped and counted too, even by an empty store.
-func NewEventStoreWithByteLimit[T ExportableEvent](
-	cleanQueueInterval time.Duration, maxEvents, maxBytes int64, onDrop func(totalDropped int64),
-) EventStore[T] {
-	store := &memoryEventStore[T]{
-		maxEvents:            maxEvents,
-		maxBytes:             maxBytes,
-		onDrop:               onDrop,
-		events:               make([]EventStoreItem[T], 0),
-		mutex:                sync.RWMutex{},
-		lastOffset:           minOffset,
-		stopPeriodicCleaning: make(chan struct{}),
-		cleanQueueInterval:   cleanQueueInterval,
-		consumers:            make(map[string]*consumer),
-	}
-	store.cleaner.Go(store.periodicCleanQueue)
-
-	return store
 }
 
 // EventList is a list of evaluation events of type T.
@@ -202,8 +165,6 @@ type QueueKeeper interface {
 	HeldBytes() int64
 }
 
-var _ EventStore[*FeatureEvent] = (*memoryEventStore[*FeatureEvent])(nil)
-
 // EventStoreItem is an item of the event store that wraps one event of type T.
 type EventStoreItem[T ExportableEvent] struct {
 	Data   T
@@ -219,6 +180,8 @@ type EventStoreItem[T ExportableEvent] struct {
 // Never acquire consumer.mutex while holding memoryEventStore.mutex.
 type consumer struct {
 	Offset int64
+	// offsetBytes is the cumulative size of all events up to and including Offset, so PendingBytes is O(1).
+	offsetBytes int64
 	// limit is the maximum number of pending events of the consumer, 0 means no limit of its own
 	// (see SetConsumerLimit). The events of the batch being exported are not given up, so while a batch is in
 	// flight the consumer can hold its limit plus that batch.
@@ -232,13 +195,113 @@ type consumer struct {
 	mutex    sync.Mutex
 }
 
+// NewEventStore creates an event store without any limit on the number of events it keeps.
+// Prefer NewEventStoreWithLimit for anything that must be memory stable.
+func NewEventStore[T ExportableEvent](cleanQueueInterval time.Duration) EventStore[T] {
+	return NewEventStoreWithLimit[T](cleanQueueInterval, 0, nil)
+}
+
+// NewEventStoreWithLimit creates an event store that keeps at most maxEvents events
+// (0 means unlimited).
+//
+// Drop policy: when the store is full the NEW event is dropped (drop-newest). Events already
+// stored are never discarded, so a batch that a consumer is exporting (or retrying) is never
+// invalidated and the order of the events is preserved; the cost of a drop is O(1) and does not
+// touch the consumers' offsets. Every drop is counted (see DroppedEvents) and reported to onDrop.
+// A store only fills up when a consumer is not able to keep up (exporter slow or failing): the
+// events lost are the ones that arrive while the exporter is unavailable, which is also what
+// would be lost with a drop-oldest policy, only the time range differs.
+func NewEventStoreWithLimit[T ExportableEvent](
+	cleanQueueInterval time.Duration, maxEvents int64, onDrop func(totalDropped int64),
+) EventStore[T] {
+	return NewEventStoreWithByteLimit[T](cleanQueueInterval, maxEvents, 0, onDrop)
+}
+
+// NewEventStoreWithByteLimit is [NewEventStoreWithLimit] with a hard limit on the size of what the store keeps, as
+// the sizer (see [BatchProcessor.SetSizer]) measures it: an event that would take the events kept to more than
+// maxBytes is dropped (the new one, as for the count) and counted, after the consumers that are behind gave up their
+// oldest events as for the count. 0 means no byte limit. The limit holds for every event: one larger than maxBytes by
+// itself is dropped and counted too, even by an empty store.
+func NewEventStoreWithByteLimit[T ExportableEvent](
+	cleanQueueInterval time.Duration, maxEvents, maxBytes int64, onDrop func(totalDropped int64),
+) EventStore[T] {
+	return newMemoryEventStore[T](cleanQueueInterval, maxEvents, maxBytes, onDrop)
+}
+
+func newMemoryEventStore[T ExportableEvent](
+	cleanQueueInterval time.Duration, maxEvents, maxBytes int64, onDrop func(totalDropped int64),
+) *memoryEventStore[T] {
+	store := &memoryEventStore[T]{
+		maxEvents:            maxEvents,
+		maxBytes:             maxBytes,
+		onDrop:               onDrop,
+		events:               make([]EventStoreItem[T], 0),
+		mutex:                sync.RWMutex{},
+		lastOffset:           minOffset,
+		stopPeriodicCleaning: make(chan struct{}),
+		cleanQueueInterval:   cleanQueueInterval,
+		consumers:            make(map[string]*consumer),
+	}
+	store.cleaner.Go(store.periodicCleanQueue)
+
+	return store
+}
+
 // AddConsumer is adding a new consumer to the Event store.
 // note that you can't add a consumer after the Event store has been started.
 func (e *memoryEventStore[T]) AddConsumer(consumerID string) {
+	e.registerConsumer(consumerID)
+}
+
+// registerConsumer registers a consumer and returns its handle for direct hot-path pending checks.
+func (e *memoryEventStore[T]) registerConsumer(consumerID string) *consumer {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
 
-	e.consumers[consumerID] = &consumer{Offset: e.lastOffset, inFlight: minOffset}
+	cons := &consumer{Offset: e.lastOffset, offsetBytes: e.totalBytes, inFlight: minOffset}
+	if prev, exists := e.consumers[consumerID]; exists {
+		for i, item := range e.consumerList {
+			if item == prev {
+				e.consumerList[i] = cons
+
+				break
+			}
+		}
+	} else {
+		e.consumerList = append(e.consumerList, cons)
+	}
+
+	e.consumers[consumerID] = cons
+
+	return cons
+}
+
+// consumerPending returns a consumer's pending event count and pending byte count under one read lock.
+func (e *memoryEventStore[T]) consumerPending(cons *consumer) (int64, int64) {
+	e.mutex.RLock()
+	defer e.mutex.RUnlock()
+
+	return e.lastOffset - cons.Offset, e.totalBytes - cons.offsetBytes
+}
+
+// setConsumerOffsetLocked moves cons.Offset to newOffset while keeping cons.offsetBytes synchronized.
+// WARNING: please call this function only in a function that has locked the mutex first.
+func (e *memoryEventStore[T]) setConsumerOffsetLocked(cons *consumer, newOffset int64) {
+	cons.Offset = newOffset
+	if newOffset == e.lastOffset {
+		cons.offsetBytes = e.totalBytes
+
+		return
+	}
+
+	start := e.firstAfter(newOffset)
+	if start == len(e.events) {
+		cons.offsetBytes = e.totalBytes
+
+		return
+	}
+
+	cons.offsetBytes = e.events[start].Cum - int64(e.events[start].Size)
 }
 
 // SetConsumerLimit sets the maximum number of events that the consumer may have pending. When
@@ -510,16 +573,11 @@ func (e *memoryEventStore[T]) PendingBytes(consumerID string) int64 {
 	defer e.mutex.RUnlock()
 
 	currentConsumer, err := e.getConsumer(consumerID)
-	if err != nil || len(e.events) == 0 {
+	if err != nil {
 		return 0
 	}
 
-	start := e.firstAfter(currentConsumer.Offset)
-	if start == len(e.events) {
-		return 0
-	}
-
-	return e.events[len(e.events)-1].Cum - (e.events[start].Cum - int64(e.events[start].Size))
+	return e.totalBytes - currentConsumer.offsetBytes
 }
 
 // ProcessPendingBatches is ProcessPendingEvents in batches of at most maxBytes (an event larger than that goes
@@ -624,7 +682,7 @@ func (e *memoryEventStore[T]) nextBatch(currentConsumer *consumer, maxBytes, upT
 func (e *memoryEventStore[T]) enforceConsumerLimitsLocked() int64 {
 	var dropped int64
 
-	for _, consumer := range e.consumers {
+	for _, consumer := range e.consumerList {
 		if consumer.limit <= 0 {
 			continue
 		}
@@ -634,7 +692,7 @@ func (e *memoryEventStore[T]) enforceConsumerLimitsLocked() int64 {
 			// the events of the batch being exported are delivered: they are not given up
 			if floor := max(consumer.inFlight, consumer.Offset); target > floor {
 				dropped += target - floor
-				consumer.Offset = target
+				e.setConsumerOffsetLocked(consumer, target)
 			}
 		}
 	}
@@ -708,7 +766,7 @@ func (e *memoryEventStore[T]) roomLocked(want int) int {
 		room = min(room, e.maxEvents-int64(len(e.events)))
 	}
 
-	for _, c := range e.consumers {
+	for _, c := range e.consumerList {
 		if c.limit > 0 {
 			room = min(room, c.limit-(e.lastOffset-c.Offset))
 		}
@@ -725,12 +783,12 @@ func (e *memoryEventStore[T]) roomLocked(want int) int {
 // A store can therefore hold more than its limit while a batch is in flight (by that batch, at most maxBytes).
 // WARNING: please call this function only in a function that has locked the mutex first.
 func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
-	if len(e.events) == 0 || len(e.consumers) < 2 {
+	if len(e.events) == 0 || len(e.consumerList) < 2 {
 		return 0
 	}
 
 	lowest, highest := int64(math.MaxInt64), int64(math.MinInt64)
-	for _, c := range e.consumers {
+	for _, c := range e.consumerList {
 		lowest = min(lowest, c.Offset)
 		highest = max(highest, c.Offset)
 	}
@@ -749,7 +807,7 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 
 	moved := false
 
-	for _, laggard := range e.consumers {
+	for _, laggard := range e.consumerList {
 		// the oldest event of a batch that is being exported is not given up: it stays until the batch ends
 		if laggard.Offset != lowest || laggard.Offset >= oldest {
 			continue
@@ -757,13 +815,15 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 
 		switch {
 		case oldest > laggard.inFlight:
-			laggard.Offset = oldest
+			e.setConsumerOffsetLocked(laggard, oldest)
+
 			evicted++
 			moved = true
 		case laggard.pullsAll:
 			// the consumer exports all its backlog in one call: sparing it would pin the whole store behind a stuck
 			// exporter. The event is not counted now: the call settles it (delivered, or counted when it fails).
-			laggard.Offset = oldest
+			e.setConsumerOffsetLocked(laggard, oldest)
+
 			moved = true
 		}
 	}
@@ -782,7 +842,7 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 // batch), skipping it for the others would lose their delivery and free nothing.
 // WARNING: please call this function only in a function that has locked the mutex first.
 func (e *memoryEventStore[T]) reclaimableLocked(oldest, lowest int64) bool {
-	for _, laggard := range e.consumers {
+	for _, laggard := range e.consumerList {
 		if laggard.Offset < oldest && (laggard.Offset != lowest || oldest <= laggard.inFlight && !laggard.pullsAll) {
 			return false
 		}
@@ -834,7 +894,9 @@ func (e *memoryEventStore[T]) updateConsumerOffset(currentConsumer *consumer, of
 		)
 	}
 	// the offset may have been moved forward while the events were exported (see evictLaggardsLocked)
-	currentConsumer.Offset = max(currentConsumer.Offset, offset)
+	if next := max(currentConsumer.Offset, offset); next != currentConsumer.Offset {
+		e.setConsumerOffsetLocked(currentConsumer, next)
+	}
 
 	return nil
 }
@@ -853,9 +915,6 @@ func (e *memoryEventStore[T]) CleanQueue() {
 	e.purgeQueue()
 }
 
-// minRetainedCapacity is the capacity of the array of an empty store that is kept; a bigger one is released.
-const minRetainedCapacity = 1024
-
 // cleanQueueLocked is purgeQueue for a caller that holds the mutex.
 func (e *memoryEventStore[T]) cleanQueueLocked() {
 	if len(e.events) == 0 {
@@ -865,11 +924,11 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 	// minOffset is also the offset of a consumer that has not consumed anything yet, so it can not be
 	// used as the "not set" marker of the minimum.
 	consumerMinOffset := int64(math.MaxInt64)
-	for _, currentConsumer := range e.consumers {
+	for _, currentConsumer := range e.consumerList {
 		consumerMinOffset = min(consumerMinOffset, currentConsumer.Offset)
 	}
 
-	if len(e.consumers) == 0 {
+	if len(e.consumerList) == 0 {
 		return
 	}
 
@@ -917,19 +976,26 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 
 // periodicCleanQueue periodically cleans the queue.
 func (e *memoryEventStore[T]) periodicCleanQueue() {
-	// Fixed-period queue purge that ends when Stop closes stopPeriodicCleaning; it polls no source, so the jitter,
-	// backoff and context stop of pkgs/poller.Run do not fit.
-	ticker := time.NewTicker(e.cleanQueueInterval) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+	// Fixed-period queue purge on the ticker of pkgs/poller (no jitter, no backoff), first purge after one interval;
+	// it ends when Stop closes stopPeriodicCleaning (the wake of the loop), and a panicking purge is logged and the
+	// loop goes on.
+	ticks, stopTicks := poller.NewTicker(e.cleanQueueInterval)
+	defer stopTicks()
 
-	for {
+	cfg := &poller.Config{Ticks: ticks, Wake: e.stopPeriodicCleaning}
+
+	//nolint:errcheck // poller loop runs until context cancellation
+	_ = poller.Run(context.Background(), cfg, func(context.Context) error {
 		select {
-		case <-ticker.C:
-			e.purgeQueue()
 		case <-e.stopPeriodicCleaning:
-			return
+			return poller.ErrStop
+		default:
 		}
-	}
+
+		e.purgeQueue()
+
+		return nil
+	})
 }
 
 // Stop is closing the Event store and stop the periodic cleaning; it returns when that goroutine ended.

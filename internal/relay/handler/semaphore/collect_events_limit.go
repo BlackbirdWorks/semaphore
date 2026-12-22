@@ -2,7 +2,7 @@ package semaphore
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -17,13 +17,47 @@ import (
 // sends more.
 const DefaultCollectorMaxEvents = 20000
 
+// sourceProviderCache is the source of an event that has none.
+const sourceProviderCache = "PROVIDER_CACHE"
+
+// minEvents is the number of events the list of a request has room for at first.
+const minEvents = 64
+
+// The bits of the members in wrong, and the members of each kind of event.
+const (
+	bitKind uint32 = 1 << iota
+	bitContextKind
+	bitUserKey
+	bitKey
+	bitCreationDate
+	bitVariation
+	bitVersion
+	bitSource
+	bitDefault
+	bitMetadata
+	bitEvaluationContext
+	bitTrackingDetails
+
+	wrongCommon  = bitKind | bitContextKind | bitUserKey | bitKey | bitCreationDate
+	wrongFeature = bitVariation | bitVersion | bitSource | bitDefault | bitMetadata
+	wrongTracked = bitEvaluationContext | bitTrackingDetails
+)
+
+// kindTracking is the kind of a tracking event.
+const kindTracking = "tracking"
+
+// maxWholeDate is 2^63, the first float64 that is no int64.
+const maxWholeDate = 1 << 63
+
+// errEventsNotArray is the error of an events value that is neither null nor an array, when the decoder has none.
+var errEventsNotArray = errors.New("events must be an array")
+
+// errNumberRange is the refusal of a number out of range of a float64.
+var errNumberRange = fmt.Errorf("a number is out of range of a float64: %w", strconv.ErrRange)
+
 // tooManyEventsError is the error of a request that holds more events than the limit.
 type tooManyEventsError struct {
 	limit int
-}
-
-func (e *tooManyEventsError) Error() string {
-	return fmt.Sprintf("too many events in the request: the limit is %d", e.limit)
 }
 
 // Events is the list of events of a request. It reads the array one element at a time and stops at the first element
@@ -50,90 +84,12 @@ type collectedEvent struct {
 	isTracking bool
 }
 
-// sourceProviderCache is the source of an event that has none.
-const sourceProviderCache = "PROVIDER_CACHE"
-
-// errEventsNotArray is the error of an events value that is neither null nor an array, when the decoder has none.
-var errEventsNotArray = errors.New("events must be an array")
-
-// UnmarshalJSONFrom reads a JSON array of objects straight from the stream of the request body, and refuses an array
-// of more than the limit.
-func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	b.items, b.present = nil, false
-
-	kind := dec.PeekKind()
-	if kind == 'n' {
-		_, err := dec.ReadToken()
-		if err != nil {
-			return asIs(err)
-		}
-
-		return nil
-	}
-
-	if kind != '[' {
-		var list []eventObject
-
-		err := jsonv2.UnmarshalDecode(dec, &list)
-		if err != nil {
-			return asIs(err)
-		}
-
-		return errEventsNotArray
-	}
-
-	_, err := dec.ReadToken()
-	if err != nil {
-		return asIs(err)
-	}
-
-	var (
-		items  []collectedEvent
-		fields eventFields
-	)
-
-	for dec.PeekKind() != ']' {
-		// the limit is checked before the element is read: an array over the limit stops at its first element past it,
-		// and nothing of it is kept
-		if len(items) >= b.limit {
-			return &tooManyEventsError{limit: b.limit}
-		}
-
-		event, eventErr := readEvent(dec, &fields)
-		if eventErr != nil {
-			// a fault of the text is the decoder's own, with its place; a refusal of the element names the element
-			if _, syntax := errors.AsType[*jsontext.SyntacticError](eventErr); syntax {
-				return asIs(eventErr)
-			}
-
-			return fmt.Errorf("event %d: %w", len(items), eventErr)
-		}
-
-		// the list doubles: the count is not known before the array is read, and append grows a long list by a fourth
-		if len(items) == cap(items) {
-			items = slices.Grow(items, max(len(items), minEvents))
-		}
-
-		items = append(items, event)
-	}
-
-	// the closing bracket
-	_, err = dec.ReadToken()
-	if err != nil {
-		return asIs(err)
-	}
-
-	b.items, b.present = items, true
-
-	return nil
+// decodeError is the error of a body the decoder cannot read. Its text is the one of the library: v2 passes the syntax
+// error of the decoder on as it is, and words the others with the Go type and the path of the value, so the text a
+// client reads does not change. It unwraps to the error of the decoder.
+type decodeError struct {
+	cause error
 }
-
-// asIs returns err unchanged: v2 passes the syntax error of the decoder on as it is, and words the others with the Go
-// type and the path of the value, so the text a client reads is the one of the library.
-func asIs(err error) error { return err }
-
-// minEvents is the number of events the list of a request has room for at first.
-const minEvents = 64
 
 // eventObject is the Go type that names an element which is not an object, in the message of the decoder.
 type eventObject struct{}
@@ -155,28 +111,111 @@ type eventFields struct {
 	wrong uint32
 }
 
-// The bits of the members in wrong, and the members of each kind of event.
-const (
-	bitKind uint32 = 1 << iota
-	bitContextKind
-	bitUserKey
-	bitKey
-	bitCreationDate
-	bitVariation
-	bitVersion
-	bitSource
-	bitDefault
-	bitMetadata
-	bitEvaluationContext
-	bitTrackingDetails
+// CollectEvalDataRequest is the body of a request of the data collector, decoded with a limit on its events. Its name
+// is the one of the model: the decoder puts it in the text of an error, and a client may read it.
+type CollectEvalDataRequest struct {
+	Meta   exporter.FeatureEventMetadata `json:"meta"`
+	Events Events                        `json:"events"`
+}
 
-	wrongCommon  = bitKind | bitContextKind | bitUserKey | bitKey | bitCreationDate
-	wrongFeature = bitVariation | bitVersion | bitSource | bitDefault | bitMetadata
-	wrongTracked = bitEvaluationContext | bitTrackingDetails
-)
+func (e *tooManyEventsError) Error() string {
+	return fmt.Sprintf("too many events in the request: the limit is %d", e.limit)
+}
 
-// kindTracking is the kind of a tracking event.
-const kindTracking = "tracking"
+// UnmarshalJSONFrom reads a JSON array of objects straight from the stream of the request body, and refuses an array
+// of more than the limit.
+func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	b.items, b.present = nil, false
+
+	kind := dec.PeekKind()
+	if kind == 'n' {
+		_, err := dec.ReadToken()
+		if err != nil {
+			return decodeFailure(err)
+		}
+
+		return nil
+	}
+
+	if kind != '[' {
+		var list []eventObject
+
+		err := json.UnmarshalDecode(dec, &list)
+		if err != nil {
+			return decodeFailure(err)
+		}
+
+		return errEventsNotArray
+	}
+
+	_, err := dec.ReadToken()
+	if err != nil {
+		return decodeFailure(err)
+	}
+
+	var (
+		items  []collectedEvent
+		fields eventFields
+	)
+
+	for dec.PeekKind() != ']' {
+		// the limit is checked before the element is read: an array over the limit stops at its first element past it,
+		// and nothing of it is kept
+		if len(items) >= b.limit {
+			return &tooManyEventsError{limit: b.limit}
+		}
+
+		event, eventErr := readEvent(dec, &fields)
+		if eventErr != nil {
+			// a fault of the text is the decoder's own, with its place; a refusal of the element names the element
+			if _, syntax := errors.AsType[*jsontext.SyntacticError](eventErr); syntax {
+				return decodeFailure(eventErr)
+			}
+
+			// the cause is wrapped: the decode error of the element is not the one of the whole body
+			return fmt.Errorf("event %d: %w", len(items), decodeCause(eventErr))
+		}
+
+		// the list doubles: the count is not known before the array is read, and append grows a long list by a fourth
+		if len(items) == cap(items) {
+			items = slices.Grow(items, max(len(items), minEvents))
+		}
+
+		items = append(items, event)
+	}
+
+	// the closing bracket
+	_, err = dec.ReadToken()
+	if err != nil {
+		return decodeFailure(err)
+	}
+
+	b.items, b.present = items, true
+
+	return nil
+}
+
+func (e *decodeError) Error() string { return e.cause.Error() }
+
+func (e *decodeError) Unwrap() error { return e.cause }
+
+// decodeCause returns the error of the decoder inside a decode error, and err itself otherwise.
+func decodeCause(err error) error {
+	if failure, ok := errors.AsType[*decodeError](err); ok {
+		return failure.cause
+	}
+
+	return err
+}
+
+// decodeFailure returns the decode error of err, or nil when err is nil.
+func decodeFailure(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return &decodeError{cause: err}
+}
 
 // readEvent reads one element from the stream. The decoder does all the lexing, the checking of the text and the
 // decoding of strings; a member of the wrong type makes the event invalid (no feature, no tracking), which the handler
@@ -191,7 +230,7 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 		// null is the empty element, as the library reads null into a struct
 		_, err := dec.ReadToken()
 		if err != nil {
-			return event, asIs(err)
+			return event, decodeFailure(err)
 		}
 
 		*fields = eventFields{}
@@ -202,9 +241,9 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 	if kind != '{' {
 		var none eventObject
 
-		err := jsonv2.UnmarshalDecode(dec, &none)
+		err := json.UnmarshalDecode(dec, &none)
 		if err != nil {
-			return event, asIs(err)
+			return event, decodeFailure(err)
 		}
 
 		return event, nil
@@ -215,13 +254,13 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 
 	_, err := dec.ReadToken()
 	if err != nil {
-		return event, asIs(err)
+		return event, decodeFailure(err)
 	}
 
 	for dec.PeekKind() != '}' {
 		name, nameErr := dec.ReadToken()
 		if nameErr != nil {
-			return event, asIs(nameErr)
+			return event, decodeFailure(nameErr)
 		}
 
 		err = fields.readMember(dec, name.String())
@@ -232,7 +271,7 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 
 	_, err = dec.ReadToken()
 	if err != nil {
-		return event, asIs(err)
+		return event, decodeFailure(err)
 	}
 
 	return fields.build(), nil
@@ -417,7 +456,7 @@ func readString(dec *jsontext.Decoder, dst *string, wrong *uint32, bit uint32) e
 	if kind == '"' {
 		token, err := dec.ReadToken()
 		if err != nil {
-			return asIs(err)
+			return decodeFailure(err)
 		}
 
 		*wrong &^= bit
@@ -454,7 +493,7 @@ func readKnown(dec *jsontext.Decoder, dst *string, wrong *uint32, bit uint32) er
 
 	token, err := dec.ReadToken()
 	if err != nil {
-		return asIs(err)
+		return decodeFailure(err)
 	}
 
 	*wrong &^= bit
@@ -486,7 +525,7 @@ func readBool(dec *jsontext.Decoder, dst *bool, wrong *uint32, bit uint32) error
 	if kind == 't' || kind == 'f' {
 		token, err := dec.ReadToken()
 		if err != nil {
-			return asIs(err)
+			return decodeFailure(err)
 		}
 
 		*wrong &^= bit
@@ -505,7 +544,7 @@ func readNumber(dec *jsontext.Decoder, dst *float64, wrong *uint32, bit uint32) 
 	if kind == '0' {
 		token, err := dec.ReadToken()
 		if err != nil {
-			return asIs(err)
+			return decodeFailure(err)
 		}
 
 		number, err := token.Float()
@@ -529,9 +568,9 @@ func readMap(dec *jsontext.Decoder, wrong *uint32, bit uint32) (map[string]any, 
 	if kind == '{' {
 		var object map[string]any
 
-		err := jsonv2.UnmarshalDecode(dec, &object)
+		err := json.UnmarshalDecode(dec, &object)
 		if err != nil {
-			return nil, asIs(err)
+			return nil, decodeFailure(err)
 		}
 
 		*wrong &^= bit
@@ -546,14 +585,11 @@ func readMap(dec *jsontext.Decoder, wrong *uint32, bit uint32) (map[string]any, 
 func readNull(dec *jsontext.Decoder) error {
 	_, err := dec.ReadToken()
 	if err != nil {
-		return asIs(err)
+		return decodeFailure(err)
 	}
 
 	return nil
 }
-
-// errNumberRange is the refusal of a number out of range of a float64.
-var errNumberRange = fmt.Errorf("a number is out of range of a float64: %w", strconv.ErrRange)
 
 // skipChecked reads over a value that no field takes: a member of the wrong type, or one that no field names. A number
 // out of range of a float64 in it still refuses the request, as the decoder of GO Feature Flag does: it is looked for
@@ -564,7 +600,7 @@ func skipChecked(dec *jsontext.Decoder) error {
 	for {
 		token, err := dec.ReadToken()
 		if err != nil {
-			return asIs(err)
+			return decodeFailure(err)
 		}
 
 		kind := token.Kind()
@@ -590,9 +626,6 @@ func skipChecked(dec *jsontext.Decoder) error {
 	}
 }
 
-// maxWholeDate is 2^63, the first float64 that is no int64.
-const maxWholeDate = 1 << 63
-
 // wholeDate converts a creation date of a tracking event, which must be a whole number.
 func wholeDate(number float64) (int64, bool) {
 	if number <= -maxWholeDate || number >= maxWholeDate {
@@ -604,13 +637,6 @@ func wholeDate(number float64) (int64, bool) {
 	return date, float64(date) == number
 }
 
-// CollectEvalDataRequest is the body of a request of the data collector, decoded with a limit on its events. Its name
-// is the one of the model: the decoder puts it in the text of an error, and a client may read it.
-type CollectEvalDataRequest struct {
-	Meta   exporter.FeatureEventMetadata `json:"meta"`
-	Events Events                        `json:"events"`
-}
-
 // readValue reads the value of a feature event. A string, a boolean and null are read as tokens; a number, an object
 // and a list go through the default decoding, whose rules for them (the range of a number, the repeated names of an
 // object) are not repeated here.
@@ -619,26 +645,26 @@ func readValue(dec *jsontext.Decoder) (any, error) {
 	case '"':
 		token, err := dec.ReadToken()
 		if err != nil {
-			return nil, asIs(err)
+			return nil, decodeFailure(err)
 		}
 
 		return token.String(), nil
 	case 't', 'f':
 		token, err := dec.ReadToken()
 		if err != nil {
-			return nil, asIs(err)
+			return nil, decodeFailure(err)
 		}
 
 		return token.Bool(), nil
 	case 'n':
 		_, err := dec.ReadToken()
 
-		return nil, asIs(err)
+		return nil, decodeFailure(err)
 	}
 
 	var value any
 
-	err := jsonv2.UnmarshalDecode(dec, &value)
+	err := json.UnmarshalDecode(dec, &value)
 
-	return value, asIs(err)
+	return value, decodeFailure(err)
 }

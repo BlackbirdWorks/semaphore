@@ -23,10 +23,23 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// cutLatency is the time that the broker takes to answer in the rows where the context cuts the send.
+const cutLatency = 100 * time.Millisecond
+
 // headerRecorder is a producer interceptor that keeps the headers of the messages the producer sends.
 type headerRecorder struct {
 	headers [][]sarama.RecordHeader
 	mu      sync.Mutex
+}
+
+// cutter is a producer interceptor that ends the context of the export, with a cause, once the producer has taken the
+// last of the messages: the send is then cut while it waits for the broker, when the call into the producer has
+// nothing left to hand over (a cut before that would race with the close of the producer).
+type cutter struct {
+	cancel context.CancelCauseFunc
+	cause  error
+	taken  atomic.Int32
+	last   int32
 }
 
 func (r *headerRecorder) OnSend(msg *sarama.ProducerMessage) {
@@ -41,19 +54,6 @@ func (r *headerRecorder) sent() [][]sarama.RecordHeader {
 	defer r.mu.Unlock()
 
 	return append([][]sarama.RecordHeader(nil), r.headers...)
-}
-
-// cutLatency is the time that the broker takes to answer in the rows where the context cuts the send.
-const cutLatency = 100 * time.Millisecond
-
-// cutter is a producer interceptor that ends the context of the export, with a cause, once the producer has taken the
-// last of the messages: the send is then cut while it waits for the broker, when the call into the producer has
-// nothing left to hand over (a cut before that would race with the close of the producer).
-type cutter struct {
-	cancel context.CancelCauseFunc
-	cause  error
-	taken  atomic.Int32
-	last   int32
 }
 
 func (c *cutter) OnSend(*sarama.ProducerMessage) {
@@ -145,6 +145,7 @@ func TestExporter_Export_Tracing(t *testing.T) {
 				Topic: mockTopic, Addresses: []string{mock.Addr()}, Config: cfg,
 			}, Tracing: providers}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			err := exp.Export(exportCtx, []exporter.ExportableEvent{event("u1"), event("u2")})
@@ -220,6 +221,7 @@ func TestExporter_Export_HeadersCarryTraceContextOnly(t *testing.T) {
 	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
 		Topic: mockTopic, Addresses: []string{broker(t, 0).Addr()}, Config: cfg,
 	}, Tracing: tracing.New(provider, nil, nil)}
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	events := []exporter.ExportableEvent{event("u1")}

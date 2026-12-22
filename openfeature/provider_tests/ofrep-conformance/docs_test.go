@@ -2,7 +2,7 @@ package ofrepconformance_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,12 +21,27 @@ const (
 	tableEnd   = "<!-- compatibility-table:end -->"
 )
 
+const (
+	none          = "none"
+	oneByOne      = "none: one flag per call"
+	noTracking    = "none: OFREP has no tracking endpoint"
+	inProcess     = "in process evaluation from the bulk configuration"
+	goffTypes     = "bool, string, int, float and object; error codes; API key"
+	goffExtras    = "tracking and evaluation events; in process evaluation; flag change"
+	trackingEvent = "the event reaches an exporter of event type `tracking`"
+)
+
 var (
 	// exactVersion is a version that names one release: no range, no wildcard, no tag.
 	exactVersion = regexp.MustCompile(`^v?\d+\.\d+\.\d+([.+-][0-9A-Za-z.+-]*)?$`)
 	// notExpressible is an entry of the list NOT_EXPRESSIBLE of the web provider suite.
 	notExpressible = regexp.MustCompile(`(?m)^\s+\['[^\n]*', \d+, [A-Z_]+\],$`)
 )
+
+// clientRow is a row of the compatibility table.
+type clientRow struct {
+	client, pkg, sdk, covers, bulk, change, tracking string
+}
 
 func providerTests(parts ...string) string {
 	return filepath.Join(append([]string{"..", ""}, parts...)...)
@@ -71,7 +86,7 @@ func npm(t *testing.T, dir, name string) string {
 		DevDependencies map[string]string `json:"devDependencies"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(readFile(t, dir, "package.json")), &manifest, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(readFile(t, dir, "package.json")), &manifest, jsonkit.Lenient()))
 
 	version, ok := manifest.Dependencies[name]
 	require.True(t, ok, "%s: %s is not a dependency", dir, name)
@@ -100,25 +115,10 @@ func pip(t *testing.T, file, pkg string) string {
 	return pinned(t, file+" "+pkg, readFile(t, "ofrep-python", file), `(?m)^`+regexp.QuoteMeta(pkg)+`==(\S+?)(?: \\)?$`)
 }
 
-// clientRow is a row of the compatibility table.
-type clientRow struct {
-	client, pkg, sdk, covers, bulk, change, tracking string
-}
-
 func (r *clientRow) String() string {
 	return fmt.Sprintf("| %s | %s | %s | %s | %s | %s | %s |\n",
 		r.client, r.pkg, r.sdk, r.covers, r.bulk, r.change, r.tracking)
 }
-
-const (
-	none          = "none"
-	oneByOne      = "none: one flag per call"
-	noTracking    = "none: OFREP has no tracking endpoint"
-	inProcess     = "in process evaluation from the bulk configuration"
-	goffTypes     = "bool, string, int, float and object; error codes; API key"
-	goffExtras    = "tracking and evaluation events; in process evaluation; flag change"
-	trackingEvent = "the event reaches an exporter of event type `tracking`"
-)
 
 // ofrepRows are the rows of the OFREP providers.
 func ofrepRows(t *testing.T) []clientRow {
@@ -142,7 +142,7 @@ func ofrepRows(t *testing.T) []clientRow {
 
 	require.NoError(
 		t,
-		jsonv2.Unmarshal([]byte(readFile(t, "ofrep-scenarios", "provider-answers.json")), &answers, jsonkit.Lenient()),
+		json.Unmarshal([]byte(readFile(t, "ofrep-scenarios", "provider-answers.json")), &answers, jsonkit.Lenient()),
 	)
 
 	all := fmt.Sprintf("all %d scenarios", scenarios)
@@ -293,7 +293,9 @@ func compatibilityTable(t *testing.T) string {
 func TestClientCompatibilityPageHoldsTheTableOfTheSuites(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "relay-proxy", "client-compatibility.md"))
+	raw, err := os.ReadFile(
+		filepath.Join("..", "..", "..", "docs", "userguide", "reference", "client-compatibility.md"),
+	)
 	require.NoError(t, err)
 
 	page := string(raw)

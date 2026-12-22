@@ -22,6 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+// labelKey is the profiler label that tells the goroutines of one row of the test from the ones of another.
+const labelKey = "wsrow"
+
 // pingHold holds the first ping of the connections of a server inside its write, until the test lets it go, and says
 // when the connection was closed by the end of the request.
 type pingHold struct {
@@ -32,14 +35,20 @@ type pingHold struct {
 	closeOnce sync.Once
 }
 
-func newPingHold() *pingHold {
-	return &pingHold{entered: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
-}
-
 type holdConn struct {
 	net.Conn
 
 	hold *pingHold
+}
+
+type holdListener struct {
+	net.Listener
+
+	hold *pingHold
+}
+
+func newPingHold() *pingHold {
+	return &pingHold{entered: make(chan struct{}), release: make(chan struct{}), closed: make(chan struct{})}
 }
 
 // SetWriteDeadline is called right before each write of the connection: the first one is held.
@@ -70,12 +79,6 @@ func (c holdConn) Close() error {
 	return nil
 }
 
-type holdListener struct {
-	net.Listener
-
-	hold *pingHold
-}
-
 func (l holdListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
@@ -85,14 +88,12 @@ func (l holdListener) Accept() (net.Conn, error) {
 	return holdConn{Conn: conn, hold: l.hold}, nil
 }
 
-// labelKey is the profiler label that tells the goroutines of one row of the test from the ones of another.
-const labelKey = "wsrow"
-
 // handlerWaits tells whether the handler of the row (its goroutines carry the label of the row) is waiting for a group
 // of goroutines. The dump of the goroutines lists the labels, so one row never sees the handler of another.
 func handlerWaits(row string) bool {
 	var dump strings.Builder
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
 
 	for stack := range strings.SplitSeq(dump.String(), "\n\n") {
@@ -117,7 +118,8 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 	}{
 		{
 			name: "the client disconnects",
-			end:  func(client *websocket.Conn, _ context.CancelFunc) { _ = client.Close() },
+			//nolint:errcheck // best-effort cleanup in test teardown
+			end: func(client *websocket.Conn, _ context.CancelFunc) { _ = client.Close() },
 		},
 		{
 			name: "the server ends the request",
@@ -131,6 +133,7 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), semaphore.WithPingInterval(1))

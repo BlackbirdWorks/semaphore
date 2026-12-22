@@ -12,10 +12,16 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
+const (
+	// shapeNone is the shape of a reply that is never recovered from a failed pipeline: the probes of Init.
+	shapeNone = -2
+	// shapeInt is the shape of an integer reply that is 0 or 1. A shape of zero or more is a list of that length of
+	// such integers.
+	shapeInt = -1
+)
+
 // result accumulates the outcome of the commands of one call.
 type result struct {
-	ctx       context.Context //nolint:containedctx // the scratch of one call, never stored
-	callCtx   context.Context //nolint:containedctx // the scratch of one call, never stored
 	execErr   error
 	malformed error // the first parse or protocol error of the call: no reply of the call is trusted
 	answered  int
@@ -24,6 +30,12 @@ type result struct {
 	closed    bool // the provider was shut down when the call ended
 	// deadlineRace: the call ended as ClassCanceled by the deadline of the caller before its context reported it
 	deadlineRace bool
+}
+
+// keyCheck is what the EXISTS of a set key says.
+type keyCheck struct {
+	known  bool // false when the key was not checked or the check failed
+	exists bool
 }
 
 // isMalformed tells whether err is a parse or protocol error: not a transport, context or connection error and not
@@ -42,8 +54,8 @@ func isMalformed(err error) bool {
 // cannot be trusted, and nothing of the call is kept. The unit is the whole call, whatever the client: a cluster
 // client has one batch per node and returns the first error, and a standalone one stamps the error on the commands
 // that follow. Keeping the call whole makes both behave alike. See also scan.
-func newResult(ctx, callCtx context.Context, closed bool, execErr error) result {
-	res := result{ctx: ctx, callCtx: callCtx, execErr: execErr, closed: closed}
+func newResult(closed bool, execErr error) result {
+	res := result{execErr: execErr, closed: closed}
 	res.note(execErr)
 
 	return res
@@ -86,14 +98,6 @@ func (r *result) noteClass(class Class) {
 		r.class = class
 	}
 }
-
-const (
-	// shapeNone is the shape of a reply that is never recovered from a failed pipeline: the probes of Init.
-	shapeNone = -2
-	// shapeInt is the shape of an integer reply that is 0 or 1. A shape of zero or more is a list of that length of
-	// such integers.
-	shapeInt = -1
-)
 
 // validShape tells whether a reply value is the one a command of the shape returns.
 func validShape(val any, shape int) bool {
@@ -167,10 +171,10 @@ func (r *result) cmdErr(cmd *redis.Cmd, shape int) error {
 }
 
 // classify gives the class of an error of the call by the rule of [segmentcall.Classify].
-func (r *result) classify(err error) Class {
+func (r *result) classify(ctx, callCtx context.Context, err error) Class {
 	_, isReply := errors.AsType[redis.Error](err)
 
-	call := segmentcall.CallOf(r.ctx, r.callCtx, r.closed)
+	call := segmentcall.CallOf(ctx, callCtx, r.closed)
 	class := segmentcall.Classify(err, call, segmentcall.Reading{Protocol: errors.Is(err, ErrProtocol), Reply: isReply})
 
 	if class == ClassCanceled && call.Caller == nil && call.CallerBound && segmentcall.DeadlineError(err, call) {
@@ -182,19 +186,19 @@ func (r *result) classify(err error) Class {
 
 // callerDeadline tells that the call ended as a class of the caller (ClassCanceled) because its deadline passed. The
 // end of the budget of the relay is not the deadline of the caller.
-func (r *result) callerDeadline() bool {
-	return r.class == ClassCanceled && (segmentcall.CallerDeadline(segmentcall.CallerErr(r.ctx)) || r.deadlineRace)
+func (r *result) callerDeadline(ctx context.Context) bool {
+	return r.class == ClassCanceled && (segmentcall.CallerDeadline(segmentcall.CallerErr(ctx)) || r.deadlineRace)
 }
 
 // sentinel is the sentinel of the error of a failed class; a ClassCanceled call says whether the caller's deadline
 // passed.
-func (r *result) sentinel(class Class) error {
+func (r *result) sentinel(ctx context.Context, class Class) error {
 	if class == ClassCanceled {
 		if r.deadlineRace {
 			return ErrCallerDeadline
 		}
 
-		return contextSentinel(segmentcall.CallerErr(r.ctx))
+		return contextSentinel(segmentcall.CallerErr(ctx))
 	}
 
 	return (&LookupError{Class: class}).Unwrap()
@@ -219,22 +223,16 @@ func readInt(reply any) (int64, bool) {
 	return val, true
 }
 
-// keyCheck is what the EXISTS of a set key says.
-type keyCheck struct {
-	known  bool // false when the key was not checked or the check failed
-	exists bool
-}
-
 // checkKey reads the EXISTS of the key of a set. With MissingNotMember a missing key is an empty segment, so the
 // key counts as checked and existing: a non-member is a non-member whatever the key.
-func (r *result) checkKey(grp *group) keyCheck {
+func (r *result) checkKey(ctx, callCtx context.Context, grp *group) keyCheck {
 	if grp.exists == nil {
 		return keyCheck{known: true, exists: true}
 	}
 
 	err := r.cmdErr(grp.exists, shapeInt)
 	if err != nil {
-		r.noteClass(r.classify(err))
+		r.noteClass(r.classify(ctx, callCtx, err))
 
 		return keyCheck{}
 	}
@@ -249,10 +247,10 @@ func (r *result) checkKey(grp *group) keyCheck {
 	return keyCheck{known: true, exists: val == 1}
 }
 
-func (r *result) readGroup(grp *group, lookups []segment.Lookup) {
+func (r *result) readGroup(ctx, callCtx context.Context, grp *group, lookups []segment.Lookup) {
 	err := r.cmdErr(grp.members, len(grp.idx)+boolToInt(grp.scripted))
 	if err != nil {
-		r.fail(len(grp.idx), r.classify(err))
+		r.fail(len(grp.idx), r.classify(ctx, callCtx, err))
 
 		return
 	}
@@ -286,7 +284,7 @@ func (r *result) readGroup(grp *group, lookups []segment.Lookup) {
 		check = keyCheck{known: true, exists: exists == 1}
 		replies = replies[1:]
 	} else {
-		check = r.checkKey(grp)
+		check = r.checkKey(ctx, callCtx, grp)
 	}
 
 	r.assign(grp, replies, check, lookups)
@@ -305,17 +303,18 @@ func (r *result) assign(grp *group, replies []any, check keyCheck, lookups []seg
 			lookups[grp.idx[pos]].State = segment.NotMember
 			r.answered++
 		case check.known:
-			// the key is missing: the segment is not loaded, the lookup stays unknown
+			// the key is missing: the segment is not loaded, the lookup stays unknown and says why
+			lookups[grp.idx[pos]].Absent = true
 		default:
 			r.failed++
 		}
 	}
 }
 
-func (r *result) readKey(step *keyStep, lookups []segment.Lookup) {
+func (r *result) readKey(ctx, callCtx context.Context, step *keyStep, lookups []segment.Lookup) {
 	err := r.cmdErr(step.cmd, shapeInt)
 	if err != nil {
-		r.fail(1, r.classify(err))
+		r.fail(1, r.classify(ctx, callCtx, err))
 
 		return
 	}

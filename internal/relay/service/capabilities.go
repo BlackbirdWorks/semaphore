@@ -51,14 +51,13 @@ type FlagSetCapabilities struct {
 	// Usage is set for a flag set that counts the answers that hold its flags for the usage records, see
 	// [UsageCounter].
 	Usage UsageCounter
+	// Refresh is set for a flag set that names what a refresh for it looks at, see [RefreshScoped].
+	Refresh RefreshScoped
 }
 
 // NoFlagSetCapabilities is the default of the method Capabilities of [FlagSet]: a flag set that has no optional
 // behaviour embeds it. A type that has some defines the method itself, which wins over the embedded one.
 type NoFlagSetCapabilities struct{}
-
-// Capabilities returns none.
-func (NoFlagSetCapabilities) Capabilities() FlagSetCapabilities { return FlagSetCapabilities{} }
 
 // ResolverCapabilities is the optional behaviour of a [FlagSetResolver]: a nil field is a behaviour that the resolver
 // has not.
@@ -71,6 +70,9 @@ type ResolverCapabilities struct {
 
 // NoResolverCapabilities is the default of the method Capabilities of [FlagSetResolver].
 type NoResolverCapabilities struct{}
+
+// Capabilities returns none.
+func (NoFlagSetCapabilities) Capabilities() FlagSetCapabilities { return FlagSetCapabilities{} }
 
 // Capabilities returns none.
 func (NoResolverCapabilities) Capabilities() ResolverCapabilities { return ResolverCapabilities{} }

@@ -1,7 +1,7 @@
 package shared_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -26,17 +26,17 @@ func oldPipeline(raw string, objectOnly bool) ([]byte, error) {
 	if objectOnly {
 		var object map[string]any
 
-		err = jsonv2.Unmarshal([]byte(raw), &object, jsonkit.Lenient())
+		err = json.Unmarshal([]byte(raw), &object, jsonkit.Lenient())
 		tree = object
 	} else {
-		err = jsonv2.Unmarshal([]byte(raw), &tree, jsonkit.Lenient())
+		err = json.Unmarshal([]byte(raw), &tree, jsonkit.Lenient())
 	}
 
 	if err != nil {
 		return nil, fmt.Errorf("old pipeline: %w", err)
 	}
 
-	out, err := jsonv2.Marshal(tree, jsonkit.Wire())
+	out, err := json.Marshal(tree, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("old pipeline: %w", err)
 	}
@@ -119,8 +119,8 @@ func TestFlagDocument_SameTreeAsTheOldPipeline(t *testing.T) {
 
 		var want, have any
 
-		require.NoError(t, jsonv2.Unmarshal(wantBytes, &want, jsonkit.Lenient()))
-		require.NoError(t, jsonv2.Unmarshal(got, &have, jsonkit.Lenient()), "%q gave %q", doc, got)
+		require.NoError(t, json.Unmarshal(wantBytes, &want, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(got, &have, jsonkit.Lenient()), "%q gave %q", doc, got)
 		assert.Equal(t, want, have, "document %q", doc)
 
 		if string(got) == string(wantBytes) {
@@ -186,7 +186,7 @@ func shuffled(rng *rand.Rand, tree any) string {
 	case string:
 		return spell(rng, node)
 	default:
-		out, err := jsonv2.Marshal(node, jsonkit.Wire())
+		out, err := json.Marshal(node, jsonkit.Wire())
 		if err != nil {
 			panic(err)
 		}
@@ -231,7 +231,7 @@ func TestFlagDocument_LayoutIndependent(t *testing.T) {
 
 		var tree any
 
-		if jsonv2.Unmarshal([]byte(doc), &tree, jsonkit.Lenient()) != nil {
+		if json.Unmarshal([]byte(doc), &tree, jsonkit.Lenient()) != nil {
 			continue
 		}
 
@@ -246,7 +246,7 @@ func TestFlagDocument_LayoutIndependent(t *testing.T) {
 
 		var want any
 
-		require.NoError(t, jsonv2.Unmarshal(wantTree, &want, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(wantTree, &want, jsonkit.Lenient()))
 
 		var first []byte
 
@@ -264,7 +264,7 @@ func TestFlagDocument_LayoutIndependent(t *testing.T) {
 
 			var have any
 
-			require.NoError(t, jsonv2.Unmarshal(got, &have, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(got, &have, jsonkit.Lenient()))
 			assert.Equal(t, want, have, "variant %q of %q", variant, doc)
 		}
 

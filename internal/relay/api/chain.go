@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
@@ -20,15 +19,28 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
+// origURLKey carries the URL of a request around the tracing middleware. The server span records the query of
+// the URL (url.query), and the API key of a stream request is in its query: the middleware sees the URL without
+// secrets, the handlers the real one (Test_TracingAndLogsDoNotRecordTheAPIKey).
+type origURLKey struct{}
+
+// origURL is what the tracing middleware sees instead of the URL and the host of a request, and what the handlers get
+// back.
+type origURL struct {
+	url  *url.URL
+	host string
+}
+
 // This file is the one place where the middleware that wrap a whole listener are assembled. They are plain
 // http.Handler wrappers around the mux, the first one is the outermost:
 //
-//  1. tracing (OpenTelemetry server span, the library does it with otelhttp), only when OpenTelemetry is
+//  1. tracing (OpenTelemetry server span, started by the library's tracing middleware), only when OpenTelemetry is
 //     configured: without an exporter there is nothing to send and the middleware is not installed. It is outside
 //     the logging, so the request logger and the access log know the trace and span IDs;
 //  2. the request logger: the logger of the request, in the context of every request, with the request ID;
@@ -36,7 +48,9 @@ import (
 //     outside cleanpath: it logs the request as the client sent it, an unclean path included;
 //  4. cleanpath: the path is cleaned (double slash, dot segments) before the mux routes it;
 //  5. the version header and X-Content-Type-Options: nosniff (the library's nosniff middleware), so that every answer
-//     carries them, the 500 of a recovered panic included;
+//     carries them, the 500 of a recovered panic included; then Vary and, for a request with a credential or when
+//     keys are required, Cache-Control ([middleware.ProtectedResponses]), on the main listener for every answer and on
+//     the ops listener for the admin API and the manifest;
 //  6. the HTTP metrics (API listener only);
 //  7. CORS (the library's, see [browserPolicy]; it answers the preflight requests, so these are logged, traced and
 //     counted too, and it is outside the recovery, so the 500 of a panic carries the grant). The main listener only:
@@ -155,18 +169,6 @@ func (s *Server) accessLog() middleware.Func {
 // spans nobody receives.
 func (s *Server) tracingEnabled() bool {
 	return s.tracerProvider != nil || s.otelService.Enabled(&s.settings.Telemetry)
-}
-
-// origURLKey carries the URL of a request around the tracing middleware. The span of otelhttp records the query of
-// the URL (url.query), and the API key of a stream request is in its query: the middleware sees the URL without
-// secrets, the handlers the real one (Test_TracingAndLogsDoNotRecordTheAPIKey).
-type origURLKey struct{}
-
-// origURL is what the tracing middleware sees instead of the URL and the host of a request, and what the handlers get
-// back.
-type origURL struct {
-	url  *url.URL
-	host string
 }
 
 // tracedTooLong says that the path or the host of a request is longer than a span should carry: the caller of a
@@ -295,11 +297,42 @@ func cleanedPath(escapedPath string) string {
 	return strings.Join(segments, "/")
 }
 
+// isCleanHealthPath reports whether an already-cleaned path matches one of the health or probe endpoints.
+func isCleanHealthPath(cleaned string) bool {
+	switch cleaned {
+	case "/health", "/livez", "/readyz", "/startupz":
+		return true
+	default:
+		return false
+	}
+}
+
+// isSimplePath reports whether path contains no percent-escape, double slash, or dot segment prefix, so cleanpath
+// would return it unchanged.
+func isSimplePath(path string) bool {
+	if path == "" || path[0] != '/' {
+		return false
+	}
+
+	for i := range len(path) {
+		c := path[i]
+		if c == '%' {
+			return false
+		}
+
+		if c == '/' && i+1 < len(path) && (path[i+1] == '/' || path[i+1] == '.') {
+			return false
+		}
+	}
+
+	return true
+}
+
 // IsHealthPath reports whether the escaped path of a request is one of the health and probe endpoints, as the router
 // sees it ([cleanedPath]); a trailing slash is kept, so "/health/" is not the health endpoint (the router answers 404).
 // The router, the tracing filter and the access log skip ([IsQuietPath]) all decide with it.
 func IsHealthPath(escapedPath string) bool {
-	return slices.Contains(healthPaths(), cleanedPath(escapedPath))
+	return isCleanHealthPath(cleanedPath(escapedPath))
 }
 
 // IsQuietPath reports whether the access log skips a request for that escaped path: the health and probe endpoints
@@ -307,7 +340,7 @@ func IsHealthPath(escapedPath string) bool {
 func IsQuietPath(escapedPath string) bool {
 	cleaned := cleanedPath(escapedPath)
 
-	return slices.Contains(healthPaths(), cleaned) || cleaned == "/info" || cleaned == "/metrics"
+	return isCleanHealthPath(cleaned) || cleaned == "/info" || cleaned == "/metrics"
 }
 
 // IsAdminPath reports whether the escaped path of a request is under /admin/, once cleaned like the listener does
@@ -324,6 +357,22 @@ func IsAdminPath(escapedPath string) bool {
 	decoded, err := url.PathUnescape(first)
 
 	return err == nil && decoded == "admin"
+}
+
+// keyedOpsPath reports whether a request of the ops listener is for a route that a key protects: the admin API and the
+// manifest of the OpenFeature tooling.
+func keyedOpsPath(r *http.Request) bool {
+	return IsAdminPath(r.URL.EscapedPath()) || strings.HasPrefix(r.URL.Path, "/openfeature/")
+}
+
+// keyedMainPath reports whether a request of the main listener is for a route that a key may protect: every route but
+// the health and the probes, which stay plain.
+func keyedMainPath(r *http.Request) bool {
+	if r.URL.RawPath == "" && isSimplePath(r.URL.Path) {
+		return !isCleanHealthPath(r.URL.Path)
+	}
+
+	return !IsHealthPath(r.URL.EscapedPath())
 }
 
 // adminTracing traces the requests of the admin API of the ops listener, and no other: the probes, the scrapes and the
@@ -372,6 +421,9 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
 		nosniff.Handler(),
+		// every answer of the main listener is the answer of a route that a key may protect, but the health and the probes:
+		// no key protects them, and their answers stay as they were
+		middleware.ProtectedResponses(s.keys.AuthenticationEnabled, keyedMainPath, protocol.HeaderOrigin),
 	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)
@@ -425,6 +477,8 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
 		nosniff.Handler(),
+		// the admin API and the manifest are behind a key
+		middleware.ProtectedResponses(func() bool { return true }, keyedOpsPath),
 	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)

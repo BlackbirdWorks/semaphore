@@ -31,15 +31,7 @@ const (
 	segOther           = "other"
 )
 
-// boundedCtx returns a context that ends by itself, so a hung call or shutdown fails the test and does not block it.
-func boundedCtx(t *testing.T) context.Context {
-	t.Helper()
-
-	ctx, cancel := context.WithTimeout(context.Background(), boundTimeout)
-	t.Cleanup(cancel)
-
-	return ctx
-}
+const labelKey = "redissegment-test"
 
 // gate is a store hook that holds every pipeline until release, and says when one has entered. Its release is
 // registered in the cleanup of the test, so it runs before anything registered earlier.
@@ -48,6 +40,16 @@ type gate struct {
 	open    chan struct{}
 	passed  atomic.Int32
 	once    sync.Once
+}
+
+// boundedCtx returns a context that ends by itself, so a hung call or shutdown fails the test and does not block it.
+func boundedCtx(t *testing.T) context.Context {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), boundTimeout)
+	t.Cleanup(cancel)
+
+	return ctx
 }
 
 func newGate(t *testing.T) *gate {
@@ -404,8 +406,6 @@ func goroutinesLabeled(t *testing.T, value, function string) int {
 
 	return total
 }
-
-const labelKey = "redissegment-test"
 
 func TestShutdownCallsShareOneWaiter(t *testing.T) {
 	t.Parallel()

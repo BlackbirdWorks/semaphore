@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"reflect"
@@ -21,6 +21,31 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+var canaryTokenRE = regexp.MustCompile(`CANARY-[A-Za-z0-9]+`)
+
+// canaryReport is what checkResolvedCanary reached.
+type canaryReport struct {
+	err      error
+	loaded   bool
+	resolved int
+}
+
+// aliasBomb is a document that is small and expands enormously when its aliases are followed, with the sentinel
+// of the error the loader must return.
+type aliasBomb struct {
+	want error
+	doc  string
+}
+
+// fuzzSeed is a named document of the corpus of FuzzParseCanary, with what the check must reach on it.
+type fuzzSeed struct {
+	wantErr     error
+	name        string
+	doc         string
+	wantSecrets int
+	wantLoads   bool
+}
 
 // FuzzParse checks that no input panics the decoder and that every failure is a path-addressed error.
 func FuzzParse(f *testing.F) {
@@ -78,13 +103,6 @@ func resolvedOptions(canary string, inline bool) bootstrap.LoadOptions {
 	}
 }
 
-// canaryReport is what checkResolvedCanary reached.
-type canaryReport struct {
-	err      error
-	loaded   bool
-	resolved int
-}
-
 // checkResolvedCanary loads the document and checks that the canary derived from it is in no error, no print, no
 // formatting and no encoding of the loaded configuration, and in no resolve error. Every secret of the loaded
 // configuration is resolved: a reference must reveal the canary, which proves that the checks had something to
@@ -111,7 +129,7 @@ func checkResolvedCanary(tb testing.TB, doc []byte, inline, allowResolveErrors b
 		require.NotContains(tb, fmt.Sprintf(verb, cfg), canary)
 	}
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(tb, err)
 	require.NotContains(tb, string(asJSON), canary)
 
@@ -149,13 +167,6 @@ func checkResolvedCanary(tb testing.TB, doc []byte, inline, allowResolveErrors b
 	}
 
 	return report
-}
-
-// aliasBomb is a document that is small and expands enormously when its aliases are followed, with the sentinel
-// of the error the loader must return.
-type aliasBomb struct {
-	want error
-	doc  string
 }
 
 func aliasBombs() []aliasBomb {
@@ -205,8 +216,6 @@ func TestAliasBombsReturn(t *testing.T) {
 		})
 	}
 }
-
-var canaryTokenRE = regexp.MustCompile(`CANARY-[A-Za-z0-9]+`)
 
 // TestMalformedDocumentsNeverEchoTheirCanary writes sentinels inline in documents that a syntax error could
 // quote, and checks that none of them is in the error. Each case lists every sentinel its document contains.
@@ -266,15 +275,6 @@ func TestMalformedDocumentsNeverEchoTheirCanary(t *testing.T) {
 			}
 		})
 	}
-}
-
-// fuzzSeed is a named document of the corpus of FuzzParseCanary, with what the check must reach on it.
-type fuzzSeed struct {
-	wantErr     error
-	name        string
-	doc         string
-	wantSecrets int
-	wantLoads   bool
 }
 
 func fuzzSeeds() []fuzzSeed {

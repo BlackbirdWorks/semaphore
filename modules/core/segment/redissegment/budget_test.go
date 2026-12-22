@@ -14,6 +14,14 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 )
 
+// pastDeadline is the context of a caller whose deadline has passed while its Err() still reports nothing: the window
+// in which the socket and the context of the caller end at one instant and the client reports the socket first.
+type pastDeadline struct {
+	context.Context //nolint:containedctx // it wraps a context to report a deadline that Err() does not yet
+
+	at time.Time
+}
+
 // A deadline that the relay set ([segment.WithBudget]) is no affair of the caller: a store that does not answer within
 // it is a timeout of the store (class, status, error). The deadline of a caller is the caller's. The context is the
 // one end of the wait: the store holds the call until it ends.
@@ -126,14 +134,6 @@ func TestProvider_Contains_BudgetOwner(t *testing.T) {
 	}
 }
 
-// pastDeadline is the context of a caller whose deadline has passed while its Err() still reports nothing: the window
-// in which the socket and the context of the caller end at one instant and the client reports the socket first.
-type pastDeadline struct {
-	context.Context //nolint:containedctx // a test context
-
-	at time.Time
-}
-
 func (c pastDeadline) Deadline() (time.Time, bool) { return c.at, true }
 
 // A deadline of the caller that passed before its context says so is the caller's, whichever error the client
@@ -150,6 +150,7 @@ func TestProvider_Contains_CallerDeadlineBeforeItsContext(t *testing.T) {
 		MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Timeout: time.Minute,
 	})
 
+	//idioms:allow wallclock: matches Go runtime clock used by ctx.Deadline
 	ctx := pastDeadline{Context: context.Background(), at: time.Now().Add(-time.Second)}
 	err := prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
 
@@ -167,6 +168,7 @@ func TestProvider_Version_ShutdownDuringTheCall(t *testing.T) {
 
 	store := &fakeStore{values: map[string]string{}}
 	store.exec = func(ctx context.Context) error {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		go func() { _ = prov.Shutdown(ctx) }()
 
 		for !prov.Status().Closed {

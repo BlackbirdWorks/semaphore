@@ -29,6 +29,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 const (
@@ -49,6 +52,9 @@ const (
 	storeDir    = "store"
 	sinkEnv     = "LOADTEST_SINK_URL"
 )
+
+// healthRequestTimeout bounds one health request.
+const healthRequestTimeout = 5 * time.Second
 
 var (
 	errUnexpectedListenerAddr = errors.New("unexpected listener address type")
@@ -87,6 +93,8 @@ type StoreOptions struct {
 	Connections string
 	// Sections is more top-level sections of the bootstrap file (for example the segments resolver).
 	Sections string
+	// LookupEnv resolves the fromEnv secrets of Connections (nil: none).
+	LookupEnv func(string) (string, bool)
 	// SegmentsDoc is a Segments document that the flag set lists in its segmentSources. Empty: none.
 	SegmentsDoc string
 }
@@ -250,7 +258,11 @@ func (r *Relay) Close() {
 	defer cancel()
 
 	if r.streams != nil {
-		_ = r.streams.Close(ctx)
+		err := r.streams.Close(ctx)
+		if err != nil {
+			nilguard.LoggerOrDiscard(r.logger()).LogAttrs(ctx, slog.LevelWarn,
+				"the relay streams did not close cleanly", slogkit.Err(err))
+		}
 	}
 
 	if r.server != nil {
@@ -258,7 +270,11 @@ func (r *Relay) Close() {
 	}
 
 	if r.core != nil {
-		_ = r.core.Shutdown(ctx)
+		err := r.core.Shutdown(ctx)
+		if err != nil {
+			nilguard.LoggerOrDiscard(r.logger()).LogAttrs(ctx, slog.LevelWarn,
+				"the relay core did not shut down cleanly", slogkit.Err(err))
+		}
 	}
 
 	if r.cancel != nil {
@@ -273,6 +289,7 @@ func (r *Relay) Close() {
 	}
 
 	if r.dir != "" {
+		//nolint:errcheck // best-effort temp file/directory cleanup
 		_ = os.RemoveAll(r.dir)
 	}
 }
@@ -294,6 +311,7 @@ func (r *Relay) launch(cfg *bootstrap.Config, opts *Options, check func(context.
 
 	rounds := make(chan flagruntime.RoundResult, roundsBuffer)
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	host, _ := os.Hostname()
 
 	core, err := relaycore.New(ctx, cfg, &relaycore.Deps{
@@ -317,6 +335,7 @@ func (r *Relay) launch(cfg *bootstrap.Config, opts *Options, check func(context.
 	r.core = core
 	r.FlagSets = corehttp.NewAdapter(core)
 
+	//nolint:errcheck // loadtest relay run loop stops on context cancellation
 	r.loops.Go(func() { _ = core.Run(ctx) })
 
 	limit := readyTimeout
@@ -357,6 +376,7 @@ func (r *Relay) listen(ready *corehttp.Readiness, opts Options) error {
 
 	opsListener, opsPort, err := listenLoopback()
 	if err != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = listener.Close()
 
 		return err
@@ -375,7 +395,9 @@ func (r *Relay) listen(ready *corehttp.Readiness, opts Options) error {
 		Usage: r.core.Usage(),
 	}, api.WithListener(listener), api.WithMonitoringListener(opsListener))
 	if err != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = listener.Close()
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = opsListener.Close()
 
 		return fmt.Errorf("init relay server: %w", err)
@@ -400,6 +422,7 @@ func listenLoopback() (net.Listener, int, error) {
 
 	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
 	if !ok {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = listener.Close()
 
 		return nil, 0, fmt.Errorf("%w: %T", errUnexpectedListenerAddr, listener.Addr())
@@ -564,6 +587,10 @@ func (r *Relay) secrets() bootstrap.LoadOptions {
 			return r.sink.URL, true
 		}
 
+		if r.store != nil && r.store.LookupEnv != nil {
+			return r.store.LookupEnv(name)
+		}
+
 		return "", false
 	}}
 }
@@ -592,6 +619,7 @@ func waitApplied(rounds <-chan flagruntime.RoundResult, limit time.Duration) err
 
 func (r *Relay) sinkHandler(mode loadtest.ExporterMode) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
+		//nolint:errcheck // best-effort connection drain before close
 		n, _ := io.Copy(io.Discard, req.Body)
 
 		r.SinkRequests.Add(1)
@@ -614,32 +642,31 @@ func (r *Relay) sinkHandler(mode loadtest.ExporterMode) http.HandlerFunc {
 	}
 }
 
-// healthRequestTimeout bounds one health request.
-const healthRequestTimeout = 5 * time.Second
-
 // waitHealthy polls the relay proxy health endpoint until it answers or 15s elapse.
 func waitHealthy(baseURL string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), readyTimeout)
+	defer cancel()
+
 	client := &http.Client{Timeout: healthRequestTimeout}
-	deadline := time.Now().Add(readyTimeout)
 
 	for {
 		var resp *http.Response
 
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, baseURL+"/health", http.NoBody)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/health", http.NoBody)
 		if err == nil {
 			resp, err = client.Do(req)
 		}
 
 		if err == nil {
+			//nolint:errcheck // health check succeeded; body close error cannot change readiness result
 			_ = resp.Body.Close()
 
 			return nil
 		}
 
-		if time.Now().After(deadline) {
+		sleepErr := ctxwait.Sleep(ctx, readyPollInterval)
+		if sleepErr != nil {
 			return fmt.Errorf("relay proxy did not start: %w", err)
 		}
-
-		time.Sleep(readyPollInterval)
 	}
 }

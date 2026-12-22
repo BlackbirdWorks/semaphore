@@ -20,11 +20,6 @@ type FlagChangeAPICtrl struct {
 	flagsetManager service.FlagSetResolver
 }
 
-// NewAPIFlagChange is the constructor of the controller of the flag change endpoint.
-func NewAPIFlagChange(flagsetManager service.FlagSetResolver) *FlagChangeAPICtrl {
-	return &FlagChangeAPICtrl{flagsetManager: flagsetManager}
-}
-
 // FlagChangeResponse is the response of the flag change endpoint.
 type FlagChangeResponse struct {
 	Flags map[string]uint32 `json:"flags"`
@@ -34,14 +29,16 @@ type FlagChangeResponse struct {
 	Hash   uint32 `json:"hash"`
 }
 
-// StoredJSON returns the encoded body that the flag set keeps, or nil.
-func (r FlagChangeResponse) StoredJSON() []byte { return r.stored }
+// IfNoneMatchHeader is the conditional header of an endpoint that answers 304: it only documents the header, the tag
+// is compared by the etag middleware.
+type IfNoneMatchHeader struct {
+	IfNoneMatch string `doc:"The request will be processed only if ETag doesn't match." header:"If-None-Match"`
+}
 
 // FlagChangeInput is the request of the flag change endpoint.
 type FlagChangeInput struct {
+	IfNoneMatchHeader
 	Request
-
-	IfNoneMatch string `doc:"The request will be processed only if ETag doesn't match." header:"If-None-Match"`
 }
 
 // FlagChangeOutput is the response of the flag change endpoint.
@@ -50,9 +47,17 @@ type FlagChangeOutput struct {
 	Status int
 }
 
+// NewAPIFlagChange is the constructor of the controller of the flag change endpoint.
+func NewAPIFlagChange(flagsetManager service.FlagSetResolver) *FlagChangeAPICtrl {
+	return &FlagChangeAPICtrl{flagsetManager: flagsetManager}
+}
+
+// StoredJSON returns the encoded body that the flag set keeps, or nil.
+func (r FlagChangeResponse) StoredJSON() []byte { return r.stored }
+
 // Handle is the endpoint to poll if you want to know if there is a configuration change in the flags.
 func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*FlagChangeOutput, error) {
-	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, in.APIKey())
+	flagset, httpErr := helper.AuthenticatedFlagSet(h.flagsetManager, in.APIKey(), in.KeySource())
 	if httpErr != nil {
 		return nil, fmt.Errorf("getting the flag set of the flag change: %w", httpErr)
 	}
@@ -84,7 +89,7 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		if bodyErr != nil {
 			return nil, fmt.Errorf(
 				"reading the flag change: %w",
-				helper.NewHTTPError(http.StatusInternalServerError, bodyErr.Error()),
+				helper.WrapHTTPError(http.StatusInternalServerError, bodyErr),
 			)
 		}
 
@@ -97,7 +102,7 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 	if err != nil {
 		return nil, fmt.Errorf(
 			"reading the flag change: %w",
-			helper.NewHTTPError(http.StatusInternalServerError, err.Error()),
+			helper.WrapHTTPError(http.StatusInternalServerError, err),
 		)
 	}
 

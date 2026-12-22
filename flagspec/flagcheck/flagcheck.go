@@ -15,7 +15,7 @@ package flagcheck
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"regexp"
@@ -36,6 +36,15 @@ import (
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
+// maxKey is the longest flag key, in characters, that a message repeats.
+const maxKey = 80
+
+// maxPath is the longest field path, in characters, that a message repeats.
+const maxPath = 200
+
+// maxMessage is the longest message, in characters, that a TOML date failure repeats.
+const maxMessage = 400
+
 // The messages of this package are made of facts that do not depend on the content of the file: the key of a flag,
 // the line and column the decoder gives, the kind of value found and the type expected, and the category of the
 // engine's validation. They never repeat free text of the decoder or of the engine, which can quote a scalar (an API
@@ -46,8 +55,16 @@ import (
 // ErrInvalid is matched (errors.Is) by every *Error, and by the failure to decode the file.
 var ErrInvalid = errors.New("flagcheck: invalid flag file")
 
-// maxKey is the longest flag key, in characters, that a message repeats.
-const maxKey = 80
+var (
+	yamlDateFailure = regexp.MustCompile(
+		`(?m)^\s*(?:flag "(?:[^"\\]|\\.)*": )?line \d+: ` + regexp.QuoteMeta(flagspec.ErrNotADate.Error()),
+	)
+	tomlFlagLabel = regexp.MustCompile(`^flag "(?:[^"\\]|\\.)*": `)
+	yamlLine      = regexp.MustCompile(`^line (\d+):`)
+	yamlSyntax    = regexp.MustCompile(`yaml: line (\d+):`)
+	yamlTypeOf    = regexp.MustCompile(`^line (\d+): cannot unmarshal (!!\w+) `)
+	goTypeName    = regexp.MustCompile(`^[\w.*\[\]]+$`)
+)
 
 // FlagProblem is one flag that the engine rejects.
 type FlagProblem struct {
@@ -58,15 +75,32 @@ type FlagProblem struct {
 	Flag string
 }
 
+// Error lists the flags that the engine rejects, sorted by flag key.
+type Error struct {
+	Problems []FlagProblem
+}
+
+// Decoded is a flag file decoded with the loader of the relay, from a tree that was read once, and not yet checked.
+type Decoded struct{ flags map[string]dto.DTO }
+
+// decodeError is a failure to decode the file. Its text has the position and the kind of the failure only; Unwrap
+// gives the decoder's error, which can quote the file.
+type decodeError struct {
+	err    error
+	format string
+	body   []byte
+}
+
+// joinedError is an error that wraps several errors, as the one of [errors.Join] does.
+type joinedError interface {
+	error
+	Unwrap() []error
+}
+
 // Message is the text for one problem: "flag <key>: <category>". It is safe to print and to log: the key, and the
 // category of the engine's reason, never the text of the engine (see Err).
 func (p FlagProblem) Message() string {
 	return fmt.Sprintf("flag %s: %s", safeKey(p.Flag), category(p.Err))
-}
-
-// Error lists the flags that the engine rejects, sorted by flag key.
-type Error struct {
-	Problems []FlagProblem
 }
 
 // Error implements error. For each flag it gives the key (a name the operator wrote; made single-line and cut) and
@@ -101,9 +135,6 @@ func Check(body []byte, format string) error {
 
 	return problemsOf(flags)
 }
-
-// Decoded is a flag file decoded with the loader of the relay, from a tree that was read once, and not yet checked.
-type Decoded struct{ flags map[string]dto.DTO }
 
 // DecodeTree decodes the flags of a tree, as [Check] decodes the file, a chunk of flags at a time (see
 // [flagspec.FlagsTree.DecodeEntries]): the time grows with the number of flags. entries are the ones that
@@ -218,14 +249,6 @@ func safeText(key string) string {
 	}, key)), " ")
 }
 
-// decodeError is a failure to decode the file. Its text has the position and the kind of the failure only; Unwrap
-// gives the decoder's error, which can quote the file.
-type decodeError struct {
-	err    error
-	format string
-	body   []byte
-}
-
 func (d *decodeError) Unwrap() error { return d.err }
 
 func (d *decodeError) Error() string {
@@ -246,12 +269,6 @@ func (d *decodeError) isDateError() bool {
 
 	return yamlDateFailure.MatchString(d.err.Error())
 }
-
-// maxPath is the longest field path, in characters, that a message repeats.
-const maxPath = 200
-
-// maxMessage is the longest message, in characters, that a TOML date failure repeats.
-const maxMessage = 400
 
 // dateFacts says which date of which flag is not read, and which forms are. The file is read again by the strict
 // reader of the flagspec package, which knows the path of the field (the key of the flag, then field names and
@@ -283,17 +300,6 @@ func (d *decodeError) dateFacts() string {
 
 	return decodeFacts(d.format, d.err) + ": " + flagspec.DateForms
 }
-
-var (
-	yamlDateFailure = regexp.MustCompile(
-		`(?m)^\s*(?:flag "(?:[^"\\]|\\.)*": )?line \d+: ` + regexp.QuoteMeta(flagspec.ErrNotADate.Error()),
-	)
-	tomlFlagLabel = regexp.MustCompile(`^flag "(?:[^"\\]|\\.)*": `)
-	yamlLine      = regexp.MustCompile(`^line (\d+):`)
-	yamlSyntax    = regexp.MustCompile(`yaml: line (\d+):`)
-	yamlTypeOf    = regexp.MustCompile(`^line (\d+): cannot unmarshal (!!\w+) `)
-	goTypeName    = regexp.MustCompile(`^[\w.*\[\]]+$`)
-)
 
 // jsonKindName names the kind of the JSON value that a decoder could not read.
 func jsonKindName(kind jsontext.Kind) string {
@@ -352,7 +358,7 @@ func jsonFacts(err error) string {
 		return fmt.Sprintf("invalid JSON at byte %d", syntax.ByteOffset)
 	}
 
-	if typed, ok := errors.AsType[*jsonv2.SemanticError](err); ok {
+	if typed, ok := errors.AsType[*json.SemanticError](err); ok {
 		kind := jsonKindName(typed.JSONKind)
 
 		return fmt.Sprintf("invalid JSON at byte %d: a %s where %s is expected (field %s)",
@@ -488,13 +494,22 @@ func walk(err error, visit func(layer string)) {
 
 	visit(err.Error())
 
-	switch wrapper := err.(type) { //nolint:errorlint // the chain is walked on purpose, layer by layer
-	case interface{ Unwrap() []error }:
-		for _, inner := range wrapper.Unwrap() {
-			walk(inner, visit)
-		}
-	case interface{ Unwrap() error }:
-		walk(wrapper.Unwrap(), visit)
+	// errors.Unwrap answers for a wrapper of one error and is nil for a joined error and for a leaf, so for the
+	// joined error the first match of AsType is the error itself
+	single := errors.Unwrap(err)
+	if single != nil {
+		walk(single, visit)
+
+		return
+	}
+
+	joined, ok := errors.AsType[joinedError](err)
+	if !ok {
+		return
+	}
+
+	for _, inner := range joined.Unwrap() {
+		walk(inner, visit)
 	}
 }
 

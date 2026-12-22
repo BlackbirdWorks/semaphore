@@ -13,15 +13,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
-// requireUsageEvents refuses an entry that is not of event type usage: the exporters that write counters to a store
-// take usage records only. what names the exporter in the message.
-func requireUsageEvents(exp *bootstrap.Exporter, what string) error {
-	if exp.EventType != EventTypeUsage {
-		return settingsError("eventType", "must be usage for "+what)
-	}
-
-	return nil
-}
+// errNilClient is the error of a dial that returned a nil client and no error.
+var errNilClient = errors.New("events: usage store dial returned no client")
 
 // usageRetention is the retentions of an exporter that writes usage counters; zero is off for a kind of bucket, and
 // for the last use it is "never pruned".
@@ -31,6 +24,29 @@ type usageRetention struct {
 
 // openUsageStore is the Open of a [UsageSource]: it makes the reader store of an entry and what releases it.
 type openUsageStore func(ctx context.Context) (usage.Store, io.Closer, error)
+
+// closeFunc is an [io.Closer] made of a function.
+type closeFunc func() error
+
+// Dialed is the result of [DialWithin].
+type Dialed[C interface{ Close() }] struct {
+	Client C
+	Err    error
+}
+
+// panicError is the error of a dial or an open that panicked. It is [ErrUsageOpenPanic] for [errors.Is] and keeps the
+// type of the panic value, never the value: the value can hold anything.
+type panicError struct{ typ string }
+
+// requireUsageEvents refuses an entry that is not of event type usage: the exporters that write counters to a store
+// take usage records only. what names the exporter in the message.
+func requireUsageEvents(exp *bootstrap.Exporter, what string) error {
+	if exp.EventType != EventTypeUsage {
+		return settingsError("eventType", "must be usage for "+what)
+	}
+
+	return nil
+}
 
 // source is the reader source of an entry with these retentions: a builder of a kind gives it its open and the clock.
 func (r usageRetention) source(open openUsageStore, now func() time.Time, providers tracing.Providers) *UsageSource {
@@ -43,9 +59,6 @@ func (r usageRetention) source(open openUsageStore, now func() time.Time, provid
 		LastUsedRetention: r.lastUsed,
 	}
 }
-
-// closeFunc is an [io.Closer] made of a function.
-type closeFunc func() error
 
 func (f closeFunc) Close() error { return f() }
 
@@ -81,19 +94,6 @@ func retentionOf(on *bool, set *bootstrap.Duration, def time.Duration) time.Dura
 
 	return def
 }
-
-// Dialed is the result of [DialWithin].
-type Dialed[C interface{ Close() }] struct {
-	Client C
-	Err    error
-}
-
-// errNilClient is the error of a dial that returned a nil client and no error.
-var errNilClient = errors.New("events: usage store dial returned no client")
-
-// panicError is the error of a dial or an open that panicked. It is [ErrUsageOpenPanic] for [errors.Is] and keeps the
-// type of the panic value, never the value: the value can hold anything.
-type panicError struct{ typ string }
 
 func (*panicError) Error() string { return ErrUsageOpenPanic.Error() }
 
@@ -143,6 +143,7 @@ func DialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, err
 	case <-ctx.Done():
 		go func() {
 			// the dial that comes after the caller left has nobody to close its client
+			//nolint:errcheck // discards recovered panic value in defer
 			defer func() { _ = recover() }()
 
 			if got := <-done; got.Err == nil {

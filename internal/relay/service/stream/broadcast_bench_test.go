@@ -18,6 +18,12 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
+// countingConn is a client that takes every message at once and counts it.
+type countingConn struct {
+	total *atomic.Int64
+	count *atomic.Int64
+}
+
 // BenchmarkWebsocketBroadcast is the cost of one broadcast to 1, 100 and 10,000 connected clients of a flag set. A
 // client that connected with a key is registered like the others: revoking keys adds nothing to the path of a message.
 func BenchmarkWebsocketBroadcast(b *testing.B) {
@@ -25,6 +31,7 @@ func BenchmarkWebsocketBroadcast(b *testing.B) {
 		b.Run("clients="+strconv.Itoa(clients), func(b *testing.B) {
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // benchmark measures steady-state call
 			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			var total, count atomic.Int64
@@ -71,6 +78,7 @@ func BenchmarkWebsocketSwapOtherSets(b *testing.B) {
 		b.Run("others="+strconv.Itoa(others), func(b *testing.B) {
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // benchmark measures steady-state call
 			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			var total, count atomic.Int64
@@ -104,6 +112,7 @@ func BenchmarkWebsocketRegisterDeregister(b *testing.B) {
 		b.Run("others="+strconv.Itoa(others), func(b *testing.B) {
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // benchmark measures steady-state call
 			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			registerOthers(b, svc, others)
@@ -125,6 +134,7 @@ func BenchmarkWebsocketRegisterDeregister(b *testing.B) {
 
 // spinUntil waits, without allocating, until the counter reaches target; it reports false after anonBound.
 func spinUntil(counter *atomic.Int64, target int64) bool {
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	start := time.Now()
 
 	for counter.Load() < target {
@@ -136,12 +146,6 @@ func spinUntil(counter *atomic.Int64, target int64) bool {
 	}
 
 	return true
-}
-
-// countingConn is a client that takes every message at once and counts it.
-type countingConn struct {
-	total *atomic.Int64
-	count *atomic.Int64
 }
 
 func (c *countingConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {

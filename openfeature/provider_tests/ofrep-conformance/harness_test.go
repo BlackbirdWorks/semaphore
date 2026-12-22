@@ -34,24 +34,6 @@ type recorder struct {
 	mu   sync.Mutex
 }
 
-func (r *recorder) add(ids []string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	for _, id := range ids {
-		r.seen[id] = struct{}{}
-	}
-}
-
-func (r *recorder) has(id string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	_, ok := r.seen[id]
-
-	return ok
-}
-
 // harness is what a conformance case needs: the pinned document, the relays under test and the recorder.
 type harness struct {
 	spec *ofrepconformance.Spec
@@ -83,6 +65,24 @@ type response struct {
 	// observed are the requirements the exchange exercised, claimed one kind at a time by the assertions.
 	observed []string
 	status   int
+}
+
+func (r *recorder) add(ids []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, id := range ids {
+		r.seen[id] = struct{}{}
+	}
+}
+
+func (r *recorder) has(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	_, ok := r.seen[id]
+
+	return ok
 }
 
 // claim records the observed requirements of the kinds.
@@ -203,6 +203,7 @@ func (h *harness) send(t *testing.T, call *request) *response {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
@@ -234,8 +235,10 @@ func (h *harness) postRaw(
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", parsed.Host)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }()
 
 	var reqBuf bytes.Buffer
@@ -271,6 +274,7 @@ func (h *harness) postRaw(
 	resp, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(raw[:headerEnd+crlfPairLen])), req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	wireBody := raw[headerEnd+crlfPairLen:]

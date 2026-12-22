@@ -27,6 +27,13 @@ import (
 
 var errDial = errors.New("dial refused")
 
+// countingClient counts the calls of Close of the client it wraps.
+type countingClient struct {
+	valkey.Client
+
+	closes *atomic.Int32
+}
+
 func fakeEnv(t *testing.T) (env, *valkeyfake.Store) {
 	t.Helper()
 
@@ -272,7 +279,11 @@ func TestExporter_Export_Rejected(t *testing.T) {
 			name:     "an unreadable lastUsed",
 			wantText: `write usage records: valkeyexporter: unreadable usage record: lastUsed "yesterday"`,
 			events: []exporter.ExportableEvent{
-				&exporter.UsageEvent{Kind: "usage", FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday"},
+				&exporter.UsageEvent{Kind: "usage", FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday",
+					WindowStart:  "",
+					WindowEnd:    "",
+					CreationDate: 0,
+				},
 			},
 			wantErr: usagefold.ErrBadRecord,
 		},
@@ -401,13 +412,6 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 			}
 		})
 	}
-}
-
-// countingClient counts the calls of Close of the client it wraps.
-type countingClient struct {
-	valkey.Client
-
-	closes *atomic.Int32
 }
 
 func (c countingClient) Close() {

@@ -32,6 +32,28 @@ const (
 	flagBooleanSemverTargetingMatch = "boolean_semver_targeting_match"
 )
 
+// numberKind is what differs between the float and the integer evaluation: the flags, the values and the words of the
+// type mismatch.
+type numberKind[T float64 | int64] struct {
+	defaultValue T
+	flagValue    T
+	flag         string
+	disabledFlag string
+	typeWord     string
+	// nameWord is the word that the names of the cases use (the integer cases are named after the float ones).
+	nameWord string
+	flagType openfeature.Type
+}
+
+// numberCase is one case of the evaluation of a number: the flag, the default, and what the provider returns.
+type numberCase[T float64 | int64] struct {
+	wantValue    T
+	defaultValue T
+	want         openfeature.EvaluationDetails
+	name         string
+	flag         string
+}
+
 // newRemoteClient is a client of its own, named by the test, on a provider that evaluates on the relay proxy at the
 // endpoint with the API key.
 func newRemoteClient(t *testing.T, endpoint, apiKey string) *openfeature.Client {
@@ -370,28 +392,6 @@ func TestProvider_module_StringEvaluation(t *testing.T) {
 			assert.Equal(t, tt.want, value)
 		})
 	}
-}
-
-// numberKind is what differs between the float and the integer evaluation: the flags, the values and the words of the
-// type mismatch.
-type numberKind[T float64 | int64] struct {
-	defaultValue T
-	flagValue    T
-	flag         string
-	disabledFlag string
-	typeWord     string
-	// nameWord is the word that the names of the cases use (the integer cases are named after the float ones).
-	nameWord string
-	flagType openfeature.Type
-}
-
-// numberCase is one case of the evaluation of a number: the flag, the default, and what the provider returns.
-type numberCase[T float64 | int64] struct {
-	wantValue    T
-	defaultValue T
-	want         openfeature.EvaluationDetails
-	name         string
-	flag         string
 }
 
 // numberCases are the four cases that the float and the integer evaluation share: a flag that matches its targeting, a

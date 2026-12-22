@@ -22,7 +22,34 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
+// reply is what the server answers to a request of a validator case.
+type reply struct {
+	headers map[string]string
+	body    string
+	status  int
+}
+
+// validatorCase is a row of the tables of the validators: the tag the reader holds, the answer of the server, and
+// what the store must send and return.
+type validatorCase struct {
+	name string
+	// held is the tag the reader holds
+	held  string
+	reply reply
+	// wantIfNoneMatch and wantIfModifiedSince are the headers of the request
+	wantIfNoneMatch, wantIfModifiedSince string
+	wantTag                              string
+	want                                 httpWant
+}
+
+// deadlineProbe is a transport that records the deadline of the context of each request that goes through it.
+type deadlineProbe struct {
+	next      http.RoundTripper
+	deadlines chan time.Time
+}
+
 func serveBody(body string) http.Handler {
+	//nolint:errcheck // best-effort write in test handler or fake
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
 }
 
@@ -268,6 +295,7 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 				w.WriteHeader(tt.status)
 
 				if tt.status == http.StatusOK {
+					//nolint:errcheck // best-effort write in test handler or fake
 					_, _ = w.Write([]byte("payload"))
 				}
 			}))
@@ -364,6 +392,7 @@ func TestHTTPStore_Body(t *testing.T) {
 
 	chunked := func(body string) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(body[:len(body)/2]))
 
 			// no Content-Length: the answer is chunked
@@ -372,12 +401,14 @@ func TestHTTPStore_Body(t *testing.T) {
 				flusher.Flush()
 			}
 
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(body[len(body)/2:]))
 		})
 	}
 
 	short := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "20")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("only ten b"))
 	})
 
@@ -461,11 +492,13 @@ func TestHTTPStore_Compression(t *testing.T) {
 		srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 				w.Header().Set("Content-Encoding", "gzip")
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write(packed)
 
 				return
 			}
 
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(plain))
 		}))
 		store := storeOn(t, srv.URL, nil)
@@ -500,6 +533,7 @@ func TestHTTPStore_Compression(t *testing.T) {
 					w.Header().Set("Content-Encoding", tt.encoding)
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write(packed)
 			}))
 			store := storeOn(t, srv.URL, nil)
@@ -520,26 +554,6 @@ func TestHTTPStore_Compression(t *testing.T) {
 	}
 }
 
-// reply is what the server answers to a request of a validator case.
-type reply struct {
-	headers map[string]string
-	body    string
-	status  int
-}
-
-// validatorCase is a row of the tables of the validators: the tag the reader holds, the answer of the server, and
-// what the store must send and return.
-type validatorCase struct {
-	name string
-	// held is the tag the reader holds
-	held  string
-	reply reply
-	// wantIfNoneMatch and wantIfModifiedSince are the headers of the request
-	wantIfNoneMatch, wantIfModifiedSince string
-	wantTag                              string
-	want                                 httpWant
-}
-
 // runValidatorCase serves the reply, reads the object with the held tag, and checks the result and the one request.
 func runValidatorCase(t *testing.T, tt *validatorCase) {
 	t.Helper()
@@ -552,6 +566,7 @@ func runValidatorCase(t *testing.T, tt *validatorCase) {
 		w.WriteHeader(tt.reply.status)
 
 		if tt.reply.body != "" {
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(tt.reply.body))
 		}
 	}))
@@ -762,6 +777,7 @@ func TestHTTPStore_ALastModifiedTagCannotSeeARewriteThatKeepsTheDate(t *testing.
 			return
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(body))
 	}))
 	store := storeOn(t, srv.URL, nil)
@@ -802,6 +818,7 @@ func TestHTTPStore_ASecondWriteInTheSameSecondIsSeen(t *testing.T) {
 			return
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(body))
 	}))
 	store := storeOn(t, srv.URL, nil)
@@ -856,6 +873,7 @@ func TestHTTPStore_CostOfACheck(t *testing.T) {
 
 				bodies.Add(1)
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(body))
 			}))
 			store := storeOn(t, srv.URL, nil)
@@ -1009,6 +1027,7 @@ func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				served.Add(1)
 				w.WriteHeader(http.StatusOK)
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(`{"flag":"v1"}`))
 			}))
 
@@ -1038,12 +1057,6 @@ func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 	}
 }
 
-// deadlineProbe is a transport that records the deadline of the context of each request that goes through it.
-type deadlineProbe struct {
-	next      http.RoundTripper
-	deadlines chan time.Time
-}
-
 func (p *deadlineProbe) RoundTrip(req *http.Request) (*http.Response, error) {
 	deadline, ok := req.Context().Deadline()
 	if !ok {
@@ -1070,6 +1083,7 @@ func TestHTTPStore_Get_FetchSharesTheDeadlineOfAuthorize(t *testing.T) {
 
 	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(`{"flag":"v1"}`))
 	}))
 

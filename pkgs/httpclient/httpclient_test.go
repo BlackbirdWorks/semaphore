@@ -3,7 +3,6 @@ package httpclient_test
 import (
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -11,8 +10,20 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
+
+type countingTransport struct{ closed *int }
+
+type plainTransport struct{}
+
+// stuckBody is a body whose read blocks until it is closed. ended is closed when the read has returned.
+type stuckBody struct {
+	closed chan struct{}
+	ended  chan struct{}
+}
 
 func TestNewHTTPClient(t *testing.T) {
 	t.Parallel()
@@ -82,14 +93,11 @@ func TestHelperConstructors(t *testing.T) {
 	}
 }
 
-type countingTransport struct{ closed *int }
-
 func (countingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, http.ErrNotSupported
 }
-func (c countingTransport) CloseIdleConnections() { *c.closed++ }
 
-type plainTransport struct{}
+func (c countingTransport) CloseIdleConnections() { *c.closed++ }
 
 func (plainTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, http.ErrNotSupported
@@ -160,12 +168,6 @@ func TestDrain(t *testing.T) {
 	}
 }
 
-// stuckBody is a body whose read blocks until it is closed. ended is closed when the read has returned.
-type stuckBody struct {
-	closed chan struct{}
-	ended  chan struct{}
-}
-
 func (b *stuckBody) Read([]byte) (int, error) {
 	defer close(b.ended)
 
@@ -182,6 +184,7 @@ func TestDrain_StuckBodyIsLeft(t *testing.T) {
 
 	body := &stuckBody{closed: make(chan struct{}), ended: make(chan struct{})}
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	start := time.Now()
 
 	httpclient.Drain(body)
@@ -197,7 +200,7 @@ func TestDrain_StuckBodyIsLeft(t *testing.T) {
 func TestDrain_SlowDripServer(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srvURL := httpsink.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 
 		for r.Context().Err() == nil {
@@ -210,24 +213,73 @@ func TestDrain_SlowDripServer(t *testing.T) {
 				return
 			}
 
-			select {
-			case <-r.Context().Done():
-			case <-time.After(200 * time.Millisecond):
+			if ctxwait.Sleep(r.Context(), 200*time.Millisecond) != nil {
+				return
 			}
 		}
 	}))
-	t.Cleanup(srv.Close)
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+	transport := httpclient.NewTransport()
+	t.Cleanup(transport.CloseIdleConnections)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srvURL, http.NoBody)
 	require.NoError(t, err)
 
-	resp, err := srv.Client().Do(req)
+	resp, err := (&http.Client{Transport: transport}).Do(req)
 	require.NoError(t, err)
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	start := time.Now()
 
 	httpclient.Drain(resp.Body)
 
 	assert.Less(t, time.Since(start), 2*time.Second)
 	require.NoError(t, resp.Body.Close())
+}
+
+func TestNewHTTPClient_WithoutTimeout(t *testing.T) {
+	t.Parallel()
+
+	client := httpclient.NewHTTPClient(0, nil, httpclient.WithoutTimeout())
+
+	assert.Zero(t, client.Timeout)
+	require.NotNil(t, client.CheckRedirect)
+
+	first, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://a.example/x", http.NoBody)
+	require.NoError(t, err)
+
+	other, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://b.example/x", http.NoBody)
+	require.NoError(t, err)
+
+	require.ErrorIs(t, client.CheckRedirect(other, []*http.Request{first}), httpclient.ErrRedirectRefused)
+}
+
+func TestNewTransport(t *testing.T) {
+	t.Parallel()
+
+	first, second := httpclient.NewTransport(), httpclient.NewTransport()
+
+	assert.NotSame(t, first, second, "every call has its own transport and pool")
+
+	tests := []struct {
+		got  *http.Transport
+		name string
+	}{
+		{name: "first", got: first},
+		{name: "second", got: second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.NotNil(t, tt.got.Proxy, "the proxy comes from the environment")
+			assert.NotNil(t, tt.got.DialContext, "the dial is bound")
+			assert.True(t, tt.got.ForceAttemptHTTP2)
+			assert.Equal(t, 100, tt.got.MaxIdleConns)
+			assert.Equal(t, 90*time.Second, tt.got.IdleConnTimeout)
+			assert.Equal(t, 10*time.Second, tt.got.TLSHandshakeTimeout)
+			assert.Equal(t, time.Second, tt.got.ExpectContinueTimeout)
+		})
+	}
 }

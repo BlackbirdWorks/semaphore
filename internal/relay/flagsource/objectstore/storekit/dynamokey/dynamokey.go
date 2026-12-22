@@ -104,6 +104,12 @@ var (
 	ErrRev = errors.New("dynamokey: bad revision")
 )
 
+// Key is the key of the item of one flag in one file.
+type Key struct {
+	file string
+	flag string
+}
+
 // check validates one name against the limit of its key.
 func check(part, name string, limit int) error {
 	switch {
@@ -141,12 +147,6 @@ func parseFile(pk string) (string, error) {
 	}
 
 	return file, nil
-}
-
-// Key is the key of the item of one flag in one file.
-type Key struct {
-	file string
-	flag string
 }
 
 // NewKey is the key of a flag of a file, or the error for a name that makes no key.

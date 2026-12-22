@@ -1,7 +1,7 @@
 package semaphore_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"testing"
@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -59,7 +59,7 @@ func Test_info_Handler(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := &mock.MockMonitoringService{InfoResponse: tt.info}
+			srv := &relaymock.MockMonitoringService{InfoResponse: tt.info}
 			infoCtrl := semaphore.NewInfo(srv)
 
 			out, res := infoCtrl.Handle(t.Context(), &struct{}{})
@@ -67,9 +67,9 @@ func Test_info_Handler(t *testing.T) {
 
 			var response map[string]any
 
-			encoded, err := jsonv2.Marshal(out.Body, jsonkit.Wire())
+			encoded, err := json.Marshal(out.Body, jsonkit.Wire())
 			require.NoError(t, err)
-			require.NoError(t, jsonv2.Unmarshal(encoded, &response, jsonkit.Lenient()), "Response should be valid JSON")
+			require.NoError(t, json.Unmarshal(encoded, &response, jsonkit.Lenient()), "Response should be valid JSON")
 
 			cacheRefresh, ok := response["cacheRefresh"].(string)
 			require.True(t, ok, "cacheRefresh should be a string")
@@ -108,7 +108,7 @@ func Test_info_Handler_Error(t *testing.T) {
 		t.Parallel()
 
 		// Create a mock monitoring service that returns an error
-		mockMonitoring := &mock.MockMonitoringService{
+		mockMonitoring := &relaymock.MockMonitoringService{
 			HealthResponse: model.HealthResponse{Initialized: true},
 			InfoResponse: model.InfoResponse{
 				LatestCacheRefresh: nil,
@@ -132,14 +132,14 @@ func Test_info_Handler_Error(t *testing.T) {
 		ok := errors.As(res, &httpError)
 		assert.True(t, ok, "Error should be an HTTP error")
 		assert.Equal(t, http.StatusInternalServerError, httpError.Code, "Should return 500 status code")
-		assert.Equal(t, "flagset manager is not initialized", httpError.Message, "Error message should match")
+		assert.Equal(t, "Internal Server Error", httpError.Message, "the message is the status, the cause is for debug")
 	})
 
 	t.Run("monitoring service returns different error", func(t *testing.T) {
 		t.Parallel()
 
 		// Create a mock monitoring service that returns a different error
-		mockMonitoring := &mock.MockMonitoringService{
+		mockMonitoring := &relaymock.MockMonitoringService{
 			HealthResponse: model.HealthResponse{Initialized: true},
 			InfoResponse: model.InfoResponse{
 				LatestCacheRefresh: nil,
@@ -163,6 +163,6 @@ func Test_info_Handler_Error(t *testing.T) {
 		ok := errors.As(res, &httpError)
 		assert.True(t, ok, "Error should be an HTTP error")
 		assert.Equal(t, http.StatusInternalServerError, httpError.Code, "Should return 500 status code")
-		assert.Equal(t, "failed to get flagsets", httpError.Message, "Error message should match")
+		assert.Equal(t, "Internal Server Error", httpError.Message, "the message is the status, the cause is for debug")
 	})
 }

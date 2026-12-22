@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 	"testing"
@@ -13,6 +13,21 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+// oneConn is a file with one connection, a, that a source can name.
+const pathFlagSetsJitter = "flagSets.jitter"
+
+const oneConn = "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\n"
+
+const control = "version: 2\nconnections:\n  control: {type: s3, bucket: acme-control, region: us-east-1}\n"
+
+type parseErrorCase struct {
+	wantErr  error
+	name     string
+	doc      string
+	wantPath string
+	wantLine int
+}
 
 // runRequestLimitDocs parses every document and checks that the connection takes the request limit want.
 func runRequestLimitDocs(t *testing.T, docs map[string]string, connName string, want float64) {
@@ -34,7 +49,7 @@ func runRequestLimitDocs(t *testing.T, docs map[string]string, connName string, 
 func encodedForms(t *testing.T, cfg *bootstrap.Config, connName, kind string) map[string]string {
 	t.Helper()
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(cfg)
@@ -44,21 +59,6 @@ func encodedForms(t *testing.T, cfg *bootstrap.Config, connName, kind string) ma
 		kind + " as json": string(asJSON), kind + " as yaml": string(asYAML),
 		fmtPlus: fmt.Sprintf(fmtPlus, cfg.Connections[connName]),
 	}
-}
-
-// oneConn is a file with one connection, a, that a source can name.
-const pathFlagSetsJitter = "flagSets.jitter"
-
-const oneConn = "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\n"
-
-const control = "version: 2\nconnections:\n  control: {type: s3, bucket: acme-control, region: us-east-1}\n"
-
-type parseErrorCase struct {
-	wantErr  error
-	name     string
-	doc      string
-	wantPath string
-	wantLine int
 }
 
 func runParseErrors(t *testing.T, tests []parseErrorCase) {

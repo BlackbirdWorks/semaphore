@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"math"
@@ -20,6 +20,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
 
 // generationContent builds a content in which every flag of every flag set, and every API key, carries the
 // generation: a reader that sees two generations in one runtime sees two numbers.
@@ -278,11 +283,6 @@ func TestSwapBuildsOnlyTheChangedFlagSetsAndSharesTheRest(t *testing.T) {
 	assert.Len(t, r.parsed, 4, "the swap parses nothing more")
 }
 
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
-
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -359,7 +359,7 @@ func TestNoSecretInAnyOutput(t *testing.T) {
 	assert.Contains(t, problems, flagspec.CodeMissingValue)
 	assert.Contains(t, problems, flagspec.CodeUnresolvedSource)
 
-	statusJSON, err := jsonv2.Marshal(current.Status, jsonkit.Wire())
+	statusJSON, err := json.Marshal(current.Status, jsonkit.Wire())
 	require.NoError(t, err)
 
 	outputs := map[string]string{

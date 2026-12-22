@@ -1,6 +1,8 @@
 package storename
 
-import "strings"
+import (
+	"strings"
+)
 
 const (
 	// MaxKubeLabel is the longest namespace name (a DNS-1123 label).

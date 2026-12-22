@@ -72,6 +72,14 @@ type txState struct {
 	active bool
 }
 
+// countingConn counts the writes of the client to the server: one write is one flush of a pipeline.
+type countingConn struct {
+	net.Conn
+
+	writes *atomic.Int64
+	closed chan<- struct{} // optional: gets a value when the client closes the connection
+}
+
 // OnCommand makes the server call fn after it served a data command outside a transaction, and when a data command
 // is queued inside one (before EXEC runs them): the test removes a key there, between the two commands of a lookup.
 func (s *stubServer) OnCommand(fn func(name string)) {
@@ -287,6 +295,7 @@ func (s *stubServer) addr() string {
 func (s *stubServer) stop() {
 	s.stopOnce.Do(func() {
 		if s.ln != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = s.ln.Close()
 		}
 
@@ -313,6 +322,7 @@ func (s *stubServer) stop() {
 		}
 
 		for conn := range s.conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 
@@ -336,6 +346,7 @@ func (s *stubServer) accept() {
 			// accepted after stop looked at the connections: nobody else would close it
 			s.mu.Unlock()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 
 			return
@@ -389,7 +400,8 @@ func command(reader *bufio.Reader) ([]string, error) {
 
 func (s *stubServer) serve(conn net.Conn) {
 	defer s.wg.Done()
-	defer conn.Close()
+	//nolint:errcheck // best-effort cleanup in defer
+	defer func() { _ = conn.Close() }() // the stub may have closed it first, there is no test to tell
 
 	reader, writer := bufio.NewReader(conn), bufio.NewWriter(conn)
 	block := &txState{}
@@ -402,11 +414,13 @@ func (s *stubServer) serve(conn net.Conn) {
 
 		reply, keep := s.handle(conn, block, args)
 		if !keep {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = writer.Flush() // the replies of the commands before the cut were complete
 
 			return
 		}
 
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = writer.WriteString(reply)
 
 		if reader.Buffered() == 0 {
@@ -531,6 +545,7 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 	hold(entered, gate)
 
 	if failed {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		return "", false
@@ -665,14 +680,6 @@ func (s *stubServer) setKey(key string) {
 	s.keys[key] = true
 }
 
-// countingConn counts the writes of the client to the server: one write is one flush of a pipeline.
-type countingConn struct {
-	net.Conn
-
-	writes *atomic.Int64
-	closed chan<- struct{} // optional: gets a value when the client closes the connection
-}
-
 func (c *countingConn) Close() error {
 	if c.closed != nil {
 		select {
@@ -735,7 +742,9 @@ func (s *stubServer) dialInMemory(ctx context.Context) (net.Conn, error) {
 	if s.stopping {
 		s.mu.Unlock()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = clientConn.Close()
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = serverConn.Close()
 
 		return nil, io.EOF
@@ -782,9 +791,11 @@ func (s *stubServer) sscan(args []string) string {
 
 	page := s.pageSize
 	if page == 0 {
+		//nolint:errcheck // test fake parses controlled numeric arg
 		page, _ = strconv.Atoi(args[3]) // SSCAN key cursor COUNT n
 	}
 
+	//nolint:errcheck // test fake parses controlled numeric arg
 	start, _ := strconv.Atoi(args[1])
 	end := min(start+page, len(members))
 	next := "0"

@@ -88,6 +88,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	}
 	defer func() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 	}()
 

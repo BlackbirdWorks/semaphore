@@ -14,9 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
-// Transport is the kind of a change stream, the only label of the stream metrics next to the reason of a refusal.
-type Transport uint8
-
 // The kinds of change stream.
 const (
 	TransportSSE Transport = iota
@@ -25,18 +22,6 @@ const (
 
 // transports is the number of kinds of change stream.
 const transports = 2
-
-// String is the label of the transport.
-func (t Transport) String() string {
-	if t == TransportWebsocket {
-		return "websocket"
-	}
-
-	return "sse"
-}
-
-// Reason is why a stream was refused.
-type Reason uint8
 
 // The reasons of a refusal.
 const (
@@ -54,24 +39,6 @@ const (
 // reasons is the number of reasons of a refusal.
 const reasons = 4
 
-// String is the label of the reason.
-func (r Reason) String() string {
-	switch r {
-	case ReasonDraining:
-		return "draining"
-	case ReasonKeyCap:
-		return "key_cap"
-	case ReasonAnonymousCap:
-		return "anonymous_cap"
-	case ReasonCap:
-	}
-
-	return "cap"
-}
-
-// callerKind tells which share of the cap a stream counts against.
-type callerKind uint8
-
 const (
 	// callerUnscoped counts against the cap of the replica only (no per-caller limit applies).
 	callerUnscoped callerKind = iota
@@ -79,21 +46,24 @@ const (
 	callerAnonymous
 )
 
+// refusalLogEvery is the shortest time between two lines in the log about refused streams.
+const refusalLogEvery = time.Minute
+
+// Transport is the kind of a change stream, the only label of the stream metrics next to the reason of a refusal.
+type Transport uint8
+
+// Reason is why a stream was refused.
+type Reason uint8
+
+// callerKind tells which share of the cap a stream counts against.
+type callerKind uint8
+
 // Caller is who asks for a stream, for the share of the cap that one caller may hold. The zero value is a caller with
 // no share of its own: only the cap of the replica applies (use it when the relay has no API keys).
 type Caller struct {
 	key  string
 	kind callerKind
 }
-
-// KeyedCaller is a caller that proved the API key. The limiter keeps a keyed hash of the key, never the key.
-func KeyedCaller(key string) Caller { return Caller{kind: callerKeyed, key: key} }
-
-// AnonymousCaller is a caller without a key: all of them share one limit.
-func AnonymousCaller() Caller { return Caller{kind: callerAnonymous} }
-
-// refusalLogEvery is the shortest time between two lines in the log about refused streams.
-const refusalLogEvery = time.Minute
 
 // logPace holds back a line of the log so that it comes once a minute at most, whatever the number of events: it counts
 // the events and says, for each one, whether the line is due and how many events the line stands for. It takes no lock
@@ -103,22 +73,6 @@ type logPace struct {
 	// yet); unlogged counts the events since.
 	logged   atomic.Int64
 	unlogged atomic.Uint64
-}
-
-// note counts an event at the given elapsed time (since a base that the owner keeps: a step of the system clock must
-// not hold the line back). When the last line is at least [refusalLogEvery] old, it returns true and the number of
-// events since that line (this one included): the caller writes the line.
-func (p *logPace) note(elapsed time.Duration) (uint64, bool) {
-	p.unlogged.Add(1)
-
-	now := int64(elapsed) + 1
-
-	last := p.logged.Load()
-	if last != 0 && now-last < int64(refusalLogEvery) || !p.logged.CompareAndSwap(last, now) {
-		return 0, false
-	}
-
-	return p.unlogged.Swap(0), true
 }
 
 // Limiter caps the open change streams of a replica and tells the clients when to come back. A stream takes a slot
@@ -161,6 +115,94 @@ type Limiter struct {
 	draining      atomic.Bool
 }
 
+// Slot is the place of one open stream. Give it back with [Slot.Release]: it is idempotent.
+type Slot struct {
+	limiter *Limiter
+	cancel  context.CancelFunc
+	// keyID is the hash of the key of a keyed caller.
+	keyID     uint64
+	mu        sync.Mutex
+	transport Transport
+	kind      callerKind
+	released  bool
+	closed    bool
+}
+
+// Stats are the counts that the metrics read.
+type Stats struct {
+	// Open are the open streams by transport, in the order of [Transport].
+	Open [transports]int64
+	// Refused are the refusals by transport and reason, in the order of [Transport] and [Reason].
+	Refused [transports][reasons]uint64
+	// Max is the cap, zero for none.
+	Max int64
+	// MaxPerKey is the most streams one API key may hold, MaxAnonymous the most the callers without a key may hold
+	// together; zero for no limit.
+	MaxPerKey, MaxAnonymous int64
+	// Keys is the number of API keys that hold a stream now, Anonymous the streams of callers without a key. Both are
+	// zero when every stream is closed.
+	Keys, Anonymous int64
+	// Stale are the change events that were not written to a client, by transport in the order of [Transport]: the client
+	// already had a newer state (it connected at one, or was told of one), or a newer event took the place of the one
+	// that waited for it. A client always ends on the newest state; this counts the events it skipped.
+	Stale [transports]uint64
+	// Registered are the clients that an event published now reaches, by transport in the order of [Transport]. The
+	// limiter does not count them (a stream holds a slot before it is registered, and the slot is its own count): the
+	// owner of the services fills it in, see corehttp.Streams.Stats.
+	Registered [transports]int64
+	// ResumeStateErrors are the resumed SSE streams whose flag set state could not be read: they connected and got no
+	// catch-up.
+	ResumeStateErrors uint64
+	// StartWriteErrors are the SSE streams that ended because their first frame could not be written.
+	StartWriteErrors uint64
+}
+
+// String is the label of the transport.
+func (t Transport) String() string {
+	if t == TransportWebsocket {
+		return "websocket"
+	}
+
+	return "sse"
+}
+
+// String is the label of the reason.
+func (r Reason) String() string {
+	switch r {
+	case ReasonDraining:
+		return "draining"
+	case ReasonKeyCap:
+		return "key_cap"
+	case ReasonAnonymousCap:
+		return "anonymous_cap"
+	case ReasonCap:
+	}
+
+	return "cap"
+}
+
+// KeyedCaller is a caller that proved the API key. The limiter keeps a keyed hash of the key, never the key.
+func KeyedCaller(key string) Caller { return Caller{kind: callerKeyed, key: key} }
+
+// AnonymousCaller is a caller without a key: all of them share one limit.
+func AnonymousCaller() Caller { return Caller{kind: callerAnonymous} }
+
+// note counts an event at the given elapsed time (since a base that the owner keeps: a step of the system clock must
+// not hold the line back). When the last line is at least [refusalLogEvery] old, it returns true and the number of
+// events since that line (this one included): the caller writes the line.
+func (p *logPace) note(elapsed time.Duration) (uint64, bool) {
+	p.unlogged.Add(1)
+
+	now := int64(elapsed) + 1
+
+	last := p.logged.Load()
+	if last != 0 && now-last < int64(refusalLogEvery) || !p.logged.CompareAndSwap(last, now) {
+		return 0, false
+	}
+
+	return p.unlogged.Swap(0), true
+}
+
 // NewLimiter returns the limiter that the options describe: [WithMaxStreams], [WithReconnectWindow], [WithJitter]
 // and [WithLogger].
 func NewLimiter(opts ...Option) *Limiter {
@@ -194,19 +236,6 @@ func NewLimiter(opts ...Option) *Limiter {
 	}
 
 	return limiter
-}
-
-// Slot is the place of one open stream. Give it back with [Slot.Release]: it is idempotent.
-type Slot struct {
-	limiter *Limiter
-	cancel  context.CancelFunc
-	// keyID is the hash of the key of a keyed caller.
-	keyID     uint64
-	mu        sync.Mutex
-	transport Transport
-	kind      callerKind
-	released  bool
-	closed    bool
 }
 
 // Acquire takes a slot for a stream of the transport, or says why it can not: the replica is draining, or it has as
@@ -352,31 +381,6 @@ func (l *Limiter) RetryAfter() []string {
 	seconds := (l.reconnectDelay() + time.Second - 1) / time.Second
 
 	return l.retryAfter[min(max(int(seconds), 1), len(l.retryAfter)-1)]
-}
-
-// Stats are the counts that the metrics read.
-type Stats struct {
-	// Open are the open streams by transport, in the order of [Transport].
-	Open [transports]int64
-	// Refused are the refusals by transport and reason, in the order of [Transport] and [Reason].
-	Refused [transports][reasons]uint64
-	// Max is the cap, zero for none.
-	Max int64
-	// MaxPerKey is the most streams one API key may hold, MaxAnonymous the most the callers without a key may hold
-	// together; zero for no limit.
-	MaxPerKey, MaxAnonymous int64
-	// Keys is the number of API keys that hold a stream now, Anonymous the streams of callers without a key. Both are
-	// zero when every stream is closed.
-	Keys, Anonymous int64
-	// Stale are the change events that were not written to a client, by transport in the order of [Transport]: the client
-	// already had a newer state (it connected at one, or was told of one), or a newer event took the place of the one
-	// that waited for it. A client always ends on the newest state; this counts the events it skipped.
-	Stale [transports]uint64
-	// ResumeStateErrors are the resumed SSE streams whose flag set state could not be read: they connected and got no
-	// catch-up.
-	ResumeStateErrors uint64
-	// StartWriteErrors are the SSE streams that ended because their first frame could not be written.
-	StartWriteErrors uint64
 }
 
 // Stats returns the counts now.

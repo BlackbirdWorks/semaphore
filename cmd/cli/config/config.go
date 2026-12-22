@@ -21,16 +21,6 @@ const (
 	outputJSON = "json"
 )
 
-// HelpVars returns the kong interpolation variables used by [Cmd] help tags.
-func HelpVars() kong.Vars {
-	return kong.Vars{
-		"helpConfigOutput":   "output format: text or json (YAML for print)",
-		"helpConfigValidate": "Check a bootstrap file with the loader of the relay proxy",
-		"helpConfigPrint": "Print the effective bootstrap file: defaults and environment overrides applied, " +
-			"secrets redacted",
-	}
-}
-
 // Deps are the parts of the outside world that the commands use.
 type Deps struct {
 	// LookupEnv reads an environment variable: the SEMAPHORE_* overrides apply to the effective configuration.
@@ -38,9 +28,6 @@ type Deps struct {
 	// ReadFile reads the bootstrap file.
 	ReadFile func(string) ([]byte, error)
 }
-
-// DefaultDeps returns the dependencies of the real command.
-func DefaultDeps() Deps { return Deps{LookupEnv: os.LookupEnv, ReadFile: os.ReadFile} }
 
 // Cmd is the kong command group for validating and printing the version 2 bootstrap file of the relay proxy.
 type Cmd struct {
@@ -54,6 +41,43 @@ type ValidateCmd struct {
 	File string `arg:"" help:"Bootstrap file to check." name:"file"`
 }
 
+// PrintCmd prints the effective bootstrap configuration with defaults and environment overrides applied.
+type PrintCmd struct {
+	File      string `arg:""                                              help:"Bootstrap file to print." name:"file"`
+	Effective bool   `help:"print the effective configuration (required)" name:"effective"`
+}
+
+// jsonValidation is the JSON output of validate.
+//
+//nolint:govet // field order is the order of the JSON output
+type jsonValidation struct {
+	File  string     `json:"file"`
+	Valid bool       `json:"valid"`
+	Error *jsonError `json:"error,omitzero"`
+}
+
+// jsonError is the first error of an invalid file.
+//
+//nolint:govet // field order is the order of the JSON output
+type jsonError struct {
+	Path    string `json:"path,omitempty"`
+	Line    int    `json:"line,omitzero"`
+	Message string `json:"message"`
+}
+
+// HelpVars returns the kong interpolation variables used by [Cmd] help tags.
+func HelpVars() kong.Vars {
+	return kong.Vars{
+		"helpConfigOutput":   "output format: text or json (YAML for print)",
+		"helpConfigValidate": "Check a bootstrap file with the loader of the relay proxy",
+		"helpConfigPrint": "Print the effective bootstrap file: defaults and environment overrides applied, " +
+			"secrets redacted",
+	}
+}
+
+// DefaultDeps returns the dependencies of the real command.
+func DefaultDeps() Deps { return Deps{LookupEnv: os.LookupEnv, ReadFile: os.ReadFile} }
+
 // Help returns the detailed description of config validate for kong's help output.
 func (ValidateCmd) Help() string {
 	return `Reads <file> with the strict loader of the relay proxy: version 2 required, unknown keys, bad references and
@@ -64,12 +88,6 @@ shape, not resolved. Exit code 0 when valid, 2 when invalid, 1 on another failur
 // Run validates the bootstrap file and writes the result to streams.Stdout.
 func (v ValidateCmd) Run(parent *Cmd, streams *helper.Streams, deps *Deps) error {
 	return report(streams, parent.Output == outputJSON, runValidate(streams.Stdout, v.File, parent.Output, deps))
-}
-
-// PrintCmd prints the effective bootstrap configuration with defaults and environment overrides applied.
-type PrintCmd struct {
-	File      string `arg:""                                              help:"Bootstrap file to print." name:"file"`
-	Effective bool   `help:"print the effective configuration (required)" name:"effective"`
 }
 
 // Help returns the detailed description of config print for kong's help output.
@@ -203,24 +221,6 @@ func checkOutput(format string) error {
 	}
 
 	return nil
-}
-
-// jsonValidation is the JSON output of validate.
-//
-//nolint:govet // field order is the order of the JSON output
-type jsonValidation struct {
-	File  string     `json:"file"`
-	Valid bool       `json:"valid"`
-	Error *jsonError `json:"error,omitzero"`
-}
-
-// jsonError is the first error of an invalid file.
-//
-//nolint:govet // field order is the order of the JSON output
-type jsonError struct {
-	Path    string `json:"path,omitempty"`
-	Line    int    `json:"line,omitzero"`
-	Message string `json:"message"`
 }
 
 func runValidate(w io.Writer, file, output string, deps *Deps) error {

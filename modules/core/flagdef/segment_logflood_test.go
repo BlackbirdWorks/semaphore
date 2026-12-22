@@ -32,6 +32,9 @@ type leavingProvider struct {
 	leave context.CancelFunc
 }
 
+// panicCapsProvider is a provider whose Capabilities panics: the one method of a provider that no call recovers.
+type panicCapsProvider struct{}
+
 func (p leavingProvider) Contains(ctx context.Context, _ []segment.Lookup) error {
 	p.leave()
 
@@ -55,17 +58,21 @@ func TestQueryContext_LookupSegments_RequestEndsDuringTheCall(t *testing.T) {
 			reqCtx, leave := context.WithCancel(context.Background())
 			defer leave()
 
-			_, details := flag.Value("f", ffcontext.NewEvaluationContext(keyAlice),
-				flagdef.Context{Service: svc, Segments: leavingProvider{leave: leave}, RequestContext: reqCtx})
+			_, details := flag.Value(
+				"f",
+				ffcontext.NewEvaluationContext(keyAlice),
+				flagdef.Context{
+					Service:        svc,
+					Segments:       leavingProvider{leave: leave},
+					RequestContext: reqCtx,
+				},
+			)
 
 			assert.Equal(t, segment.StatusStoreError, details.SegmentStatus)
 			assert.Empty(t, buf.String())
 		})
 	}
 }
-
-// panicCapsProvider is a provider whose Capabilities panics: the one method of a provider that no call recovers.
-type panicCapsProvider struct{}
 
 func (panicCapsProvider) Contains(context.Context, []segment.Lookup) error { return nil }
 
@@ -79,12 +86,9 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 
 	const evaluations = 100
 
-	ended, end := context.WithCancel(context.Background())
-	end()
-
 	tests := []struct {
 		provider segment.Provider
-		reqCtx   context.Context //nolint:containedctx // the request context of the evaluation
+		makeCtx  func(context.Context) context.Context // nil: the evaluation has no request context
 		attrs    map[string]any
 		name     string
 		query    string
@@ -114,11 +118,11 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 		},
 		{
 			name: "rules: a provider that panics outside its calls", query: nikunjyInclude,
-			provider: panicCapsProvider{}, reqCtx: ended, wantLog: logSegmentFailed,
+			provider: panicCapsProvider{}, makeCtx: endedContext, wantLog: logSegmentFailed,
 		},
 		{
 			name: "jsonlogic: a provider that panics outside its calls", query: jsonInclude,
-			provider: panicCapsProvider{}, reqCtx: ended, wantLog: logSegmentFailed,
+			provider: panicCapsProvider{}, makeCtx: endedContext, wantLog: logSegmentFailed,
 		},
 	}
 
@@ -139,8 +143,15 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 
 			evaluate := func(count int) {
 				for range count {
-					_, _ = flag.Value("f", builder.Build(),
-						flagdef.Context{Service: svc, Segments: tt.provider, RequestContext: tt.reqCtx})
+					_, _ = flag.Value(
+						"f",
+						builder.Build(),
+						flagdef.Context{
+							Service:        svc,
+							Segments:       tt.provider,
+							RequestContext: requestContextOf(t, tt.makeCtx),
+						},
+					)
 				}
 			}
 

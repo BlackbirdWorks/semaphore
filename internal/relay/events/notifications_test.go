@@ -22,8 +22,22 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+const (
+	keyedSet  = "keyed"
+	pubOneSet = "pub-one"
+)
+
 // errRemoteDown is the cause of a failing notifier.
 var errRemoteDown = errors.New("remote down")
+
+// gatedNotifier records the keys of the diffs it gets, after an optional gate.
+type gatedNotifier struct {
+	gate    chan struct{}
+	entered chan struct{}
+	got     chan struct{}
+	log     *orderLog
+	label   string
+}
 
 func ndef(name, identity string, n notifier.Notifier) events.NotifierDef {
 	return events.NewNotifierDef(name, kindWebhook, identity, n)
@@ -39,6 +53,7 @@ func startNotifications(
 	notes := newNotifications(tb, cfg)
 
 	require.NoError(tb, notes.Start(context.Background(), changes))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _ = notes.Shutdown(canceled()) })
 
 	return notes, changes
@@ -457,7 +472,7 @@ func TestNotifications_ClosedChannelAndContextStopTheConsumer(t *testing.T) {
 			tt.stop(changes, cancel)
 
 			require.NoError(t, notes.Shutdown(bounded(t)))
-			assert.Zero(t, labelled(label))
+			assertNoLabelled(t, label, "the consumer goroutine exits")
 		})
 	}
 }
@@ -781,6 +796,7 @@ func TestNotifications_ReloadFromSpecs(t *testing.T) {
 	notes := newNotifications(t, &events.NotificationsConfig{Builder: events.Builder{Secrets: opts}})
 
 	require.NoError(t, notes.Start(context.Background(), nil), "a nil channel is allowed")
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = notes.Shutdown(canceled()) })
 
 	set, err := notes.Reload(context.Background(), events.SpecsFrom(cfg))
@@ -900,11 +916,6 @@ func TestNotifications_WaitDrains(t *testing.T) {
 	}
 }
 
-const (
-	keyedSet  = "keyed"
-	pubOneSet = "pub-one"
-)
-
 // The public flag set is a view for the streams: the notifiers get a change once, under the flag set that owns the
 // flag, and get nothing for the public view (neither the same edit again, nor a deletion because a flag set became
 // private). The broadcast hook gets all of them.
@@ -959,15 +970,6 @@ func TestNotifications_PublicViewIsForTheStreamsOnly(t *testing.T) {
 		"the notifier got each change of a real flag set once, and nothing of the public view")
 }
 
-// gatedNotifier records the keys of the diffs it gets, after an optional gate.
-type gatedNotifier struct {
-	gate    chan struct{}
-	entered chan struct{}
-	got     chan struct{}
-	log     *orderLog
-	label   string
-}
-
 func (g *gatedNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
 	if g.entered != nil {
 		select {
@@ -1013,6 +1015,7 @@ func TestNotifications_ReloadKeepsTheOrderOfAFlagSet(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = notes.Shutdown(ctx)
 	})
 
@@ -1119,6 +1122,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = notes.Shutdown(ctx)
 			})
 
@@ -1132,6 +1136,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 
 			await(t, stuck.entered, "the notifier to take its change")
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			go func() { _ = notes.Shutdown(context.Background()) }()
 
 			// the shutdown published the notifier as draining

@@ -39,6 +39,7 @@ func s3Endpoint(tb testing.TB) *httptest.Server {
 
 		if req.URL.Query().Get("list-type") == "2" {
 			writer.Header().Set("Content-Type", "application/xml")
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = fmt.Fprintf(writer, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>`+
 				`<Name>b</Name><KeyCount>1</KeyCount><IsTruncated>false</IsTruncated>`+
 				`<Contents><Key>`+objectKey+`</Key><ETag>%s</ETag></Contents></ListBucketResult>`, etag)
@@ -60,6 +61,7 @@ func s3Endpoint(tb testing.TB) *httptest.Server {
 			writer.WriteHeader(http.StatusPartialContent)
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = writer.Write([]byte(flagsYAML))
 	}))
 	tb.Cleanup(server.Close)

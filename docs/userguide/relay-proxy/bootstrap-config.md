@@ -162,7 +162,11 @@ When two files claim the same flag set name or API key, the source listed first 
 | `unixSocketMode` | string | `0660` | Permission bits of the socket file, three or four octal digits |
 | `ops.pprof.enabled` | boolean | `false` | Serve the Go profiler on the `ops` listener |
 | `hideBanner` | boolean | `false` | Keep the banner out of standard output |
-| `inProcessEvaluation` | boolean | `false` | Serve `POST /v1/flag/configuration` for the in-process providers of GO Feature Flag. Off, the route is not there |
+| `versionHeader` | boolean | `true` | Send `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of every listener. `false` sends neither. A change needs a restart |
+| `allowContextDateTime` | boolean | `true` | `false` removes a `currentDateTime` that a client sends in its context, so a caller cannot open a [scheduled rollout](../configure-flags/rollouts.md) early. Context enrichment can still set it. A change needs a restart |
+| `evaluation.maxBodySize` | size | `64KiB` | Largest body of an evaluation request: OFREP single and bulk, `POST /v1/feature/{flagKey}/eval` and `POST /v1/allflags`. Zero, a negative size and a size over `16MiB` are refused. A larger body gets `413` on the two GO Feature Flag routes and `400` with `INVALID_CONTEXT` on OFREP, see [endpoints](endpoints.md) |
+| `configSync.minInterval` | duration | `1s` | Shortest time between two flag source checks that clients start, for all callers together. From `1s`; not above the wait of a request, and not above `flagSets.pollInterval` |
+| `inProcessEvaluation` | boolean or object | `false` | Serve `POST /v1/flag/configuration` for the in-process providers of GO Feature Flag. Off, the route is not there. An object also sets the bounds of the segments written into the rules (`maxInlinedSegmentSize`, `maxInlinedFlagBytes`, `maxInlinedFlagSetBytes`), see [endpoints](endpoints.md#in-process-providers). On, the members of inlined (static and snapshot) segments are sent only to the clients that hold the key of the flag set (a flag set without keys never gets members inlined); lookup segments are never sent |
 | `validateFlags.maxJsonBodySize` | size | `1MiB` | Largest body of the flag validate call (JSON) |
 | `validateFlags.maxYamlBodySize` | size | `64KiB` | The same for YAML |
 | `validateFlags.maxTomlBodySize` | size | `64KiB` | The same for TOML |
@@ -171,6 +175,9 @@ When two files claim the same flag set name or API key, the source listed first 
 | `streams.sse` | boolean | `true` | `false` switches the SSE change stream off. Not with `ofrepEventStream.baseUrl` |
 | `streams.websocket` | boolean | `true` | `false` switches the WebSocket change stream and its old alias off |
 | `streams.maxConnections` | integer | `10000` | Most open change streams, `0` for no cap |
+| `streams.maxConnectionsPerKey` | integer | half of `maxConnections`, at least `1`; none when `maxConnections` is `0` | Most change streams one API key may hold. `0` turns the limit off |
+| `streams.maxAnonymousConnections` | integer | a quarter of `maxConnections`, at least `1`; none when `maxConnections` is `0` | Most change streams that callers without an API key (a [public flag set](public-flag-sets.md)) hold together. `0` turns the limit off |
+| `streams.allowedOrigins` | list of strings | none | Origins, besides the relay's own, that a browser may open the WebSocket change stream from. The relay's own origin is its host with `https` on a TLS connection; on plain HTTP (also behind a TLS-terminating proxy) it is the host with `http` or `https`. Each is `scheme://host[:port]` with `http` or `https`; case does not matter. `"*"` allows every origin |
 | `streams.reconnectMin` | duration | `1s` | Shortest delay a stream tells its client to wait before it reconnects |
 | `streams.reconnectMax` | duration | `15s` | Longest such delay, up to `10m`. `0s` sends no hint |
 | `ofrepEventStream.baseUrl` | string | none | Public URL of the relay. When set, OFREP answers tell clients about the change stream |

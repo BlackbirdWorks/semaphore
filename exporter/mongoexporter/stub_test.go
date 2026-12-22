@@ -15,11 +15,41 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/mongoexporter"
 )
 
-// now is the one instant of the tests.
-func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
+// The kinds of a [call].
+const (
+	kindBulk   = "bulk"
+	kindIndex  = "index"
+	kindClose  = "close"
+	collBucket = "p_buckets"
+	collLast   = "p_last"
+)
 
 // testClock is a clock that a test moves by hand, safe for concurrent use.
 type testClock struct{ ns atomic.Int64 }
+
+// call is one thing the stub saw: a bulk write or an index creation on a collection, or the close.
+type call struct {
+	collection string
+	kind       string
+	writes     []mongo.WriteModel
+	indexes    []mongo.IndexModel
+	bounded    bool
+}
+
+// stub is a [mongoexporter.Database] that records what it is asked and answers from a script.
+type stub struct {
+	// bulkErrs are the answers of the bulk writes, in the order they come (a missing one is success); indexErr fails
+	// every creation of indexes.
+	indexErr error
+	// indexErrs are the answers of the index commands, in the order they come; a missing one is indexErr.
+	indexErrs []error
+	bulkErrs  []error
+	calls     []call
+	mu        sync.Mutex
+}
+
+// now is the one instant of the tests.
+func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
 
 func newClock(at time.Time) *testClock {
 	c := &testClock{}
@@ -41,36 +71,6 @@ func usageEvent(set, flag string, count int64, lastUsed time.Time) *exporter.Usa
 		WindowStart: lastUsed.Add(-time.Minute),
 		WindowEnd:   lastUsed,
 	})
-}
-
-// The kinds of a [call].
-const (
-	kindBulk   = "bulk"
-	kindIndex  = "index"
-	kindClose  = "close"
-	collBucket = "p_buckets"
-	collLast   = "p_last"
-)
-
-// call is one thing the stub saw: a bulk write or an index creation on a collection, or the close.
-type call struct {
-	collection string
-	kind       string
-	writes     []mongo.WriteModel
-	indexes    []mongo.IndexModel
-	bounded    bool
-}
-
-// stub is a [mongoexporter.Database] that records what it is asked and answers from a script.
-type stub struct {
-	// bulkErrs are the answers of the bulk writes, in the order they come (a missing one is success); indexErr fails
-	// every creation of indexes.
-	indexErr error
-	// indexErrs are the answers of the index commands, in the order they come; a missing one is indexErr.
-	indexErrs []error
-	bulkErrs  []error
-	calls     []call
-	mu        sync.Mutex
 }
 
 func (s *stub) BulkWrite(ctx context.Context, collection string, models []mongo.WriteModel) error {
@@ -139,6 +139,7 @@ func render(calls []call) string {
 		fmt.Fprintf(&out, "%s\n", c.collection)
 
 		for _, model := range c.writes {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			upd, _ := model.(*mongo.UpdateOneModel)
 			fmt.Fprintf(&out, "  filter %s\n  update %s\n  upsert %v\n", ext(upd.Filter), ext(upd.Update), *upd.Upsert)
 		}

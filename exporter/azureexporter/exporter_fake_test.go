@@ -23,6 +23,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// formatCSV is the format of the file that the exporter writes in csv.
+const formatCSV = "csv"
+
 // blobSink is the Put Blob endpoint of the Blob service, in memory: it keeps what was uploaded and can refuse.
 type blobSink struct {
 	blobs  map[string]string
@@ -31,6 +34,7 @@ type blobSink struct {
 }
 
 func (s *blobSink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	//nolint:errcheck // best-effort body read/copy in test fake
 	body, _ := io.ReadAll(r.Body)
 
 	if s.refuse != 0 {
@@ -49,9 +53,6 @@ func (s *blobSink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusCreated)
 }
 
-// formatCSV is the format of the file that the exporter writes in csv.
-const formatCSV = "csv"
-
 func oneEvent() []exporter.ExportableEvent {
 	return []exporter.ExportableEvent{
 		&exporter.FeatureEvent{
@@ -65,6 +66,7 @@ func oneEvent() []exporter.ExportableEvent {
 func TestExporter_ExportFake(t *testing.T) {
 	t.Parallel()
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 
 	tests := []struct {

@@ -19,6 +19,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 )
 
+// closeCounter is a transport that counts CloseIdleConnections calls.
+type closeCounter struct {
+	closed atomic.Int32
+}
+
 func headObject(t *testing.T, client *s3.Client) error {
 	t.Helper()
 
@@ -129,13 +134,9 @@ func TestSpecError_Messages(t *testing.T) {
 		(&connection.KindError{Name: "q", Want: "s3", Got: "sqs"}).Error())
 }
 
-// closeCounter is a transport that counts CloseIdleConnections calls.
-type closeCounter struct {
-	closed atomic.Int32
-}
-
 func (*closeCounter) RoundTrip(*http.Request) (*http.Response, error) { return nil, errScriptExhausted }
-func (c *closeCounter) CloseIdleConnections()                         { c.closed.Add(1) }
+
+func (c *closeCounter) CloseIdleConnections() { c.closed.Add(1) }
 
 func removeFrom(name string) func(*connection.Factory) error {
 	return func(fac *connection.Factory) error {
@@ -243,7 +244,9 @@ func TestTimeouts(t *testing.T) {
 
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", "11")
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = io.WriteString(w, "hello")
+			//nolint:errcheck // optional type assertion; zero value fails assertion
 			flusher, _ := w.(http.Flusher)
 
 			if flusher != nil {
@@ -258,6 +261,7 @@ func TestTimeouts(t *testing.T) {
 				return
 			}
 
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = io.WriteString(w, " world")
 		}))
 		t.Cleanup(srv.Close)

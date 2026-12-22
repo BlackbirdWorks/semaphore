@@ -3,7 +3,6 @@ package events_test
 import (
 	"context"
 	"fmt"
-	"maps"
 	"testing"
 	"time"
 
@@ -48,17 +47,15 @@ connections:
   rs: {type: redshift, region: us-east-2}
 `
 
-var buildEnv = map[string]string{ //nolint:gochecknoglobals // a read-only fixture shared by the tests
-	"AK": "AKIDEXAMPLE", "SK": "sk-example", envURL: hookURL, envSecret(): secretValue(),
-	"HDR": headerValue, "CREDS": `{"type":"service_account"}`, "KEY": "azure-key",
-}
+const (
+	featureOnlyField = "{{ .Variation}}"
+	noSuchField      = "{{ .NoSuchField}}"
+	brokenTemplate   = "{{ .Value"
+	csvSetting       = "csvTemplate"
+	logSetting       = "logFormat"
+)
 
-// parse returns the configuration made of the connections above and the exporters and notifiers of body.
-func parse(tb testing.TB, body string) (*bootstrap.Config, bootstrap.LoadOptions) {
-	tb.Helper()
-
-	return parseDoc(tb, connections+body, buildEnv)
-}
+const headerXA = "X-A"
 
 // exporterDefaultValues are the defaults of an exporter that the loader does not fill in: the ones of version 1 of the
 // configuration, which the relay kept.
@@ -70,6 +67,21 @@ type exporterDefaultValues struct {
 	ParquetCompressionCodec string
 	FlushInterval           time.Duration
 	MaxEventInMemory        int64
+}
+
+// buildEnv is the environment the configurations of these tests are read with: a new map on every call.
+func buildEnv() map[string]string {
+	return map[string]string{
+		"AK": "AKIDEXAMPLE", "SK": "sk-example", envURL: hookURL, envSecret(): secretValue(),
+		"HDR": headerValue, "CREDS": `{"type":"service_account"}`, "KEY": "azure-key",
+	}
+}
+
+// parse returns the configuration made of the connections above and the exporters and notifiers of body.
+func parse(tb testing.TB, body string) (*bootstrap.Config, bootstrap.LoadOptions) {
+	tb.Helper()
+
+	return parseDoc(tb, connections+body, buildEnv())
 }
 
 func exporterDefaults() exporterDefaultValues {
@@ -142,6 +154,19 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			},
 		},
 		{
+			name:     "webhook without headers keeps them nil",
+			wantKind: bootstrap.ExporterWebhook,
+			body:     "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET}}\n",
+			want:     &webhookexporter.Exporter{EndpointURL: hookURL, Secret: secretValue()},
+		},
+		{
+			name:     "webhook with an empty header map keeps them nil",
+			wantKind: bootstrap.ExporterWebhook,
+			body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET},\n" +
+				"        headers: {}}\n",
+			want: &webhookexporter.Exporter{EndpointURL: hookURL, Secret: secretValue()},
+		},
+		{
 			name: "log with defaults", wantKind: bootstrap.ExporterLog,
 			body: "exporters:\n  e: {kind: log}\n",
 			want: &logsexporter.Exporter{LogFormat: defaults.LogFormat},
@@ -183,7 +208,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			body: "exporters:\n  e: {kind: bigquery, projectId: p, datasetId: ds, tableName: tb,\n" +
 				"        googleCredentials: {fromEnv: CREDS}}\n",
 			want: &bigqueryexporter.Exporter{
-				ProjectID: "p", DatasetID: "ds", TableName: "tb", GoogleCredentials: []byte(buildEnv["CREDS"]),
+				ProjectID: "p", DatasetID: "ds", TableName: "tb", GoogleCredentials: []byte(buildEnv()["CREDS"]),
 			},
 		},
 		{
@@ -666,6 +691,19 @@ func TestBuilder_NotifierKinds(t *testing.T) {
 				Headers: map[string][]string{headerXA: {headerValue}},
 			},
 		},
+		{
+			name:     "webhook notifier without headers keeps them nil",
+			wantKind: bootstrap.NotifierWebhook,
+			body:     "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET}}\n",
+			want:     &webhooknotifier.Notifier{EndpointURL: hookURL, Secret: secretValue()},
+		},
+		{
+			name:     "webhook notifier with an empty header map keeps them nil",
+			wantKind: bootstrap.NotifierWebhook,
+			body: "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET},\n" +
+				"        headers: {}}\n",
+			want: &webhooknotifier.Notifier{EndpointURL: hookURL, Secret: secretValue()},
+		},
 	}
 
 	for _, tt := range tests {
@@ -760,7 +798,7 @@ func TestBuilder_Identity(t *testing.T) {
 		return built[0].Identity
 	}
 
-	rotated := maps.Clone(buildEnv)
+	rotated := buildEnv()
 	rotated["SECRET"] = "another-signing-key"
 
 	tests := []struct {
@@ -769,17 +807,17 @@ func TestBuilder_Identity(t *testing.T) {
 		name string
 		body string
 	}{
-		{name: "the same spec", body: entry, env: buildEnv, want: assert.Equal},
+		{name: "the same spec", body: entry, env: buildEnv(), want: assert.Equal},
 		{name: "a rotated secret, though the spec is the same", body: entry, env: rotated, want: assert.NotEqual},
 		{
 			name: "a changed setting",
-			env:  buildEnv,
+			env:  buildEnv(),
 			want: assert.NotEqual,
 			body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET}, meta: {a: b}}\n",
 		},
 	}
 
-	base := identityOf(t, entry, buildEnv)
+	base := identityOf(t, entry, buildEnv())
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -847,14 +885,6 @@ func TestBuilder_DefaultsOfVersion1(t *testing.T) {
 	assert.Equal(t, defaults.FlushInterval, built[0].Config.FlushInterval)
 	assert.Equal(t, defaults.MaxEventInMemory, built[0].Config.MaxEventInMemory)
 }
-
-const (
-	featureOnlyField = "{{ .Variation}}"
-	noSuchField      = "{{ .NoSuchField}}"
-	brokenTemplate   = "{{ .Value"
-	csvSetting       = "csvTemplate"
-	logSetting       = "logFormat"
-)
 
 // TestBuilder_TemplatesOfTheEventType checks that a template that does not parse, or that reads a field the events of
 // the exporter do not have, is rejected when the exporter is built, with an error that names the entry and the setting.
@@ -1013,8 +1043,6 @@ func TestBuilder_TemplatesAreCheckedStatically(t *testing.T) {
 		})
 	}
 }
-
-const headerXA = "X-A"
 
 // A header set twice under names that differ only in case is refused at build time, and the error names the header.
 func TestBuilder_HeaderSetTwiceNamesTheHeader(t *testing.T) {

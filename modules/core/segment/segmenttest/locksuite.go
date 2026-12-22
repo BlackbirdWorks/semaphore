@@ -36,6 +36,19 @@ const (
 	halfway  = 2
 )
 
+// reference is a lock that a row takes by hand for a known ttl on a segment of its own, as the yardstick of the life of
+// the lock under test: both are read in one transaction of the server.
+type reference struct {
+	key string
+}
+
+// lifeSource gives the ids that it holds and, when the call first reads it (under the lock), checks the life of the
+// lock key.
+type lifeSource struct {
+	check func()
+	ids   []string
+}
+
 // lockWriter is a writer of one segment under a key of its own, and the key of its lock.
 func lockWriter(
 	t *testing.T, backend store.Store, ttl time.Duration, mode segments.Mode, layout store.Layout,
@@ -178,12 +191,6 @@ func hasLife(ctx context.Context, tb testing.TB, raw Raw, key, what string) {
 	assert.Positive(tb, millis, what+": the key exists and expires")
 }
 
-// reference is a lock that a row takes by hand for a known ttl on a segment of its own, as the yardstick of the life of
-// the lock under test: both are read in one transaction of the server.
-type reference struct {
-	key string
-}
-
 // newReference takes the reference lock of the row for ttl.
 func newReference(
 	ctx context.Context, tb testing.TB, backend store.Store, layout store.Layout, base *store.Ref, ttl time.Duration,
@@ -227,13 +234,6 @@ func (r *reference) likeReference(ctx context.Context, tb testing.TB, raw Raw, l
 
 	diff := r.lives(ctx, tb, raw, lockKey, what)
 	assert.InDelta(tb, 0, diff.Seconds(), lifeTolerance.Seconds(), what+": the life of a lock taken for the same ttl")
-}
-
-// lifeSource gives the ids that it holds and, when the call first reads it (under the lock), checks the life of the
-// lock key.
-type lifeSource struct {
-	check func()
-	ids   []string
 }
 
 // all is the input of the call: the check runs once, when the call asks for the first id.
@@ -450,10 +450,12 @@ func runLockDropped(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 
 	// real time, on the clock of the server: the lock ends by itself within a bound of many ttls. A stall of the host
 	// only ends it sooner, and the check of the deadline comes after the try
+	//nolint:forbidigo // polls real external store TTL expiry
 	deadline := time.Now().Add(expiryBound)
 
 	for {
 		_, err = writer.Add(ctx, ref.Name, []string{"a"})
+		//nolint:forbidigo // polls real external store TTL expiry
 		if err == nil || time.Now().After(deadline) {
 			break
 		}

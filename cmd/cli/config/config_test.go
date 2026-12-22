@@ -3,7 +3,7 @@ package config_test
 import (
 	"bytes"
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"io/fs"
 	"testing"
@@ -47,6 +47,13 @@ flagSets:
     - {connection: control, prefix: flagsets/}
 `
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+var errWrite = errors.New("disk full")
+
+type failingWriter struct{}
 
 func pollingFile(setting string) string {
 	return "version: 2\nconnections:\n  control: {type: s3, region: us-east-1, bucket: b}\n" +
@@ -104,9 +111,6 @@ func run(t *testing.T, args ...string) (string, error) {
 
 	return out.String(), err
 }
-
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
 
 func TestValidate(t *testing.T) {
 	t.Parallel()
@@ -290,7 +294,7 @@ func TestPrintEffectiveJSONIsOneDocument(t *testing.T) {
 
 	var doc map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(out), &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(out), &doc, jsonkit.Lenient()))
 	assert.InDelta(t, 2, doc["version"], 0)
 }
 
@@ -351,15 +355,11 @@ func TestParseErrorsInJSONMode(t *testing.T) {
 					Code string `json:"code"`
 				} `json:"error"`
 			}
-			require.NoError(t, jsonv2.Unmarshal([]byte(out), &doc, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(out), &doc, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantCode, doc.Error.Code)
 		})
 	}
 }
-
-var errWrite = errors.New("disk full")
-
-type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 

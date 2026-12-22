@@ -18,6 +18,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// redactingEvent embeds a feature event and redacts the user key in its own CSV formatting.
+type redactingEvent struct {
+	*exporter.FeatureEvent
+}
+
 func TestLog_Export(t *testing.T) {
 	t.Parallel()
 
@@ -169,10 +174,12 @@ func TestLog_Export(t *testing.T) {
 				LogFormat: tt.fields.LogFormat,
 			}
 
-			logFile, _ := os.CreateTemp(t.TempDir(), "")
+			logFile, err := os.CreateTemp(t.TempDir(), "")
+			require.NoError(t, err)
+
 			textHandler := slogutil.PlainHandler{Writer: logFile}
 			logger := slog.New(&textHandler)
-			err := logsExp.Export(logctx.With(context.Background(), logger), tt.args.featureEvents)
+			err = logsExp.Export(logctx.With(context.Background(), logger), tt.args.featureEvents)
 
 			if tt.wantErr {
 				assert.Error(t, err, "It should return an error")
@@ -182,7 +189,8 @@ func TestLog_Export(t *testing.T) {
 
 			require.NoError(t, err, "the exporter should not throw errors")
 
-			logContent, _ := os.ReadFile(logFile.Name())
+			logContent, err := os.ReadFile(logFile.Name())
+			require.NoError(t, err)
 			assert.Regexp(t, tt.expectedLog, string(logContent))
 		})
 	}
@@ -193,11 +201,6 @@ func TestLog_IsBulk(t *testing.T) {
 
 	exp := logsexporter.Exporter{}
 	assert.False(t, exp.IsBulk(), "File exporter is not a bulk exporter")
-}
-
-// redactingEvent embeds a feature event and redacts the user key in its own CSV formatting.
-type redactingEvent struct {
-	*exporter.FeatureEvent
 }
 
 func (redactingEvent) FormatInCSV(*template.Template) ([]byte, error) {

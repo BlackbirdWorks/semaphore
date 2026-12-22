@@ -21,6 +21,13 @@ const (
 	internalServerError   = "Internal Server Error"
 )
 
+type panicAfterWriteStream struct {
+	emptySSE
+
+	panicVal         string
+	writeBeforePanic bool
+}
+
 // TestServer_PanicCounterSharedMetrics: two servers built on the same metrics object register nothing twice (no error
 // record), and both count into the one series.
 func TestServer_PanicCounterSharedMetrics(t *testing.T) {
@@ -52,17 +59,12 @@ func TestServer_PanicCounterSharedMetrics(t *testing.T) {
 	assert.Len(t, series, 2)
 }
 
-type panicAfterWriteStream struct {
-	emptySSE
-
-	panicVal         string
-	writeBeforePanic bool
-}
-
 func (s panicAfterWriteStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	if s.writeBeforePanic {
 		w.WriteHeader(http.StatusOK)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("partial"))
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = http.NewResponseController(w).Flush()
 	}
 
@@ -145,6 +147,7 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 
 			for _, entry := range logs.All() {
 				if entry.Message == "panic recovered" {
+					//nolint:errcheck // optional type assertion in test fake or helper
 					panicAttr, _ = entry.ContextMap()["panic"].(string)
 				}
 			}

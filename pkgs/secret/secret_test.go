@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,16 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
-// canary is the value that no output may hold; it is kept in base64 so that no scanner reads it as a secret.
-func canary() string {
-	out, err := base64.StdEncoding.DecodeString("Q0FOQVJZLXNFY1JlVC05ZjNh")
-	if err != nil {
-		panic(err)
-	}
-
-	return string(out)
-}
-
 type inner struct {
 	S secret.Secret `json:"s" yaml:"s"`
 }
@@ -40,6 +30,16 @@ type nested struct {
 	Inner   inner                               `json:"inner"   yaml:"inner"`
 	Plain   secret.Secret                       `json:"plain"   yaml:"plain"`
 	Lower   secret.Sealed[string, secret.Lower] `json:"lower"   yaml:"lower"`
+}
+
+// canary is the value that no output may hold; it is kept in base64 so that no scanner reads it as a secret.
+func canary() string {
+	out, err := base64.StdEncoding.DecodeString("Q0FOQVJZLXNFY1JlVC05ZjNh")
+	if err != nil {
+		panic(err)
+	}
+
+	return string(out)
 }
 
 func populated(value secret.Secret) nested {
@@ -114,7 +114,7 @@ func TestSealedEncoders(t *testing.T) {
 			slog.Any("secret", value), slog.Any("nested", whole), slog.Any("pointer", &value))
 	}
 
-	asJSON, err := jsonv2.Marshal(whole, jsonkit.Wire())
+	asJSON, err := json.Marshal(whole, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(whole)
@@ -176,7 +176,7 @@ func TestSealedEncoders(t *testing.T) {
 func mustJSON(t *testing.T, value any) string {
 	t.Helper()
 
-	out, err := jsonv2.Marshal(value, jsonkit.Wire())
+	out, err := json.Marshal(value, jsonkit.Wire())
 	require.NoError(t, err)
 
 	return string(out)
@@ -255,7 +255,7 @@ func TestSealedAsMapKeyCollides(t *testing.T) {
 				byKey[secret.New(canary()+key)] = i
 			}
 
-			raw, err := jsonv2.Marshal(byKey, jsonkit.Wire())
+			raw, err := json.Marshal(byKey, jsonkit.Wire())
 			require.NoError(t, err)
 
 			encoded := string(raw)

@@ -45,6 +45,11 @@ type scriptedProvider struct {
 	mu     sync.Mutex
 }
 
+// scriptedHandle binds the scripted provider.
+type scriptedHandle struct {
+	prov *scriptedProvider
+}
+
 func (p *scriptedProvider) Capabilities() segment.Capabilities {
 	return segment.Capabilities{Initializer: p}
 }
@@ -57,11 +62,6 @@ func (p *scriptedProvider) Init(context.Context) error {
 	p.script = p.script[1:]
 
 	return err
-}
-
-// scriptedHandle binds the scripted provider.
-type scriptedHandle struct {
-	prov *scriptedProvider
 }
 
 func (*scriptedHandle) Close() error { return nil }
@@ -173,6 +173,7 @@ func TestConnections_CheckFollowsTheLaterAttemptsOfInit(t *testing.T) {
 			got := make([]bool, 0, len(tt.script))
 
 			for range tt.script {
+				//nolint:errcheck // error ignored; test checks side effects or faults
 				_ = init() // one attempt of the poll of the relay
 
 				got = append(got, target.Check(t.Context()) != nil)

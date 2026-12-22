@@ -43,6 +43,10 @@ const (
 	userAgent         = "user_agent"
 )
 
+const healthPath = "/health"
+
+var errBoom = errors.New("boom")
+
 // requestLogger is the access log of a plain handler, as the relay proxy builds it.
 func requestLogger(logger *slog.Logger, debug bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -178,8 +182,6 @@ func TestRequestLoggerRedactsAPIKey(t *testing.T) {
 		})
 	}
 }
-
-var errBoom = errors.New("boom")
 
 func TestLog(t *testing.T) {
 	t.Parallel()
@@ -484,7 +486,8 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:        "no status is a 200",
+			name: "no status is a 200",
+			//nolint:errcheck // best-effort write in test handler or fake
 			handler:     func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("x")) },
 			wantStatus:  http.StatusOK,
 			wantLevel:   slog.LevelDebug,
@@ -515,8 +518,6 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 		})
 	}
 }
-
-const healthPath = "/health"
 
 func TestSkip(t *testing.T) {
 	t.Parallel()

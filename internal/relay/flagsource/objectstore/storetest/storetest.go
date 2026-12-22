@@ -21,11 +21,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 )
 
-// Capability is something a backend may not be able to arrange, or a store may not offer. A case that needs a
-// capability that the fixture declares unsupported is reported as unsupported, and [Run] only accepts the
-// declaration when the caller waived the same capability with the same reason.
-type Capability string
-
 // The capabilities. A store that has all of them waives none.
 const (
 	// CapDeny is [FaultDenied]: a store whose reads are refused (403, a permission error, a link out of the root).
@@ -58,9 +53,6 @@ const (
 	CapReservedNameChars Capability = "reserved-name-chars"
 )
 
-// Fault is a failure a backend arranges for the reads of a key.
-type Fault int
-
 // The faults. [FaultNone] clears the fault of a key.
 const (
 	FaultNone Fault = iota
@@ -72,12 +64,26 @@ const (
 	FaultThrottled
 )
 
+// maxHangEntries is the number of reads of one hang that [Hang.Entered] can count.
+const maxHangEntries = 256
+
+// Labels of the goroutines of a case.
+const (
+	labelRun  = "storetest-run"
+	labelCase = "storetest-case"
+)
+
 // ErrUnsupported is what a backend returns for an operation it cannot arrange. A case that needs it is waived
 // through its capability, so a suite run never reaches it.
 var ErrUnsupported = errors.New("storetest: the backend cannot arrange this")
 
-// maxHangEntries is the number of reads of one hang that [Hang.Entered] can count.
-const maxHangEntries = 256
+// Capability is something a backend may not be able to arrange, or a store may not offer. A case that needs a
+// capability that the fixture declares unsupported is reported as unsupported, and [Run] only accepts the
+// declaration when the caller waived the same capability with the same reason.
+type Capability string
+
+// Fault is a failure a backend arranges for the reads of a key.
+type Fault int
 
 // Hang is a key whose reads do not answer until their context ends (or until [Hang.Release]). A backend makes
 // one with [NewHang] and calls [Hang.Block] from the read of the key.
@@ -87,6 +93,92 @@ type Hang struct {
 	released chan struct{}
 	once     sync.Once
 	active   atomic.Int32
+}
+
+// Backend is what the suite uses to arrange the state behind the store. The methods return errors instead of
+// failing a test, so that they can be called from goroutines.
+type Backend interface {
+	// Put creates or replaces the object atomically: a read sees the old content or the new one.
+	Put(key string, content []byte) error
+	// Overwrite replaces the content as an in-place rewrite that is as hard to notice as the backend allows: where
+	// the backend has a size, a modification time or an inode, they are the same as before when the new content
+	// has the same length. It is not atomic.
+	Overwrite(key string, content []byte) error
+	// Delete removes the object.
+	Delete(key string) error
+	// Fail makes the reads of key fail with fault until it is called again for the key (FaultNone clears it).
+	Fail(key string, fault Fault) error
+	// Hang makes the reads of key block until their context ends or the hang is released ([CapHang]).
+	Hang(key string) (*Hang, error)
+	// HangBody makes the reads of key answer, and then stall while the body is read, until their context ends or
+	// the hang is released ([CapHangBody]). The object has to be larger than the part that is let through.
+	HangBody(key string) (*Hang, error)
+	// PutVersion writes a new version of the object and returns its version id ([CapVersions]). An id returned
+	// earlier keeps naming the content it was written with.
+	PutVersion(key string, content []byte) (string, error)
+}
+
+// Fixture is one store under test with its backend.
+type Fixture struct {
+	// Store is the implementation under test.
+	Store objectstore.ObjectStore
+	// Backend arranges its state. Content put through it must be what Store reads.
+	Backend Backend
+	// Unsupported lists the capabilities the backend cannot arrange, with the reason.
+	Unsupported Waivers
+	// InFlightError says which error a read that runs while the object is being replaced may return and still be
+	// right: a retryable answer that the read was older than another one (a store that refuses to go back in time).
+	// Nil tolerates none. The reads of the concurrent case that fail with it are dropped, and the case then reads the
+	// object once more: that read must be the last content written.
+	InFlightError func(error) bool
+}
+
+// Waivers are the capabilities a store does not offer, with the reason, as the test of the store states them.
+// [Run] fails when the fixture declares anything else, so a store cannot drop a guarantee without the test
+// saying so.
+type Waivers map[Capability]string
+
+// Factory returns a fresh, empty fixture: no object of another case is visible. It is called once per case.
+type Factory func(t *testing.T) Fixture
+
+// Report tells which cases ran for a backend and which are unsupported (with the reasons).
+type Report struct {
+	// Unsupported maps the name of a case to why it did not run.
+	Unsupported map[string]string
+	// Backend is the name given to [Run].
+	Backend string
+	// Ran is the sorted names of the cases that ran.
+	Ran []string
+}
+
+// TB is what the cases need of a test: the subset of [testing.TB] that testify uses, and the context. A
+// [testing.T] pointer is one; [Check] gives the cases a recording one, so that a test can prove that a case fails.
+type TB interface {
+	require.TestingT
+	Helper()
+	Context() context.Context
+}
+
+type contractCase struct {
+	run   func(t TB, fixture Fixture)
+	name  string
+	needs []Capability
+}
+
+// labelledTB is the test of a case with the context that carries the labels of the case. The wait bound of the
+// test is a value of that context, so it is kept.
+type labelledTB struct {
+	TB
+
+	ctx context.Context //nolint:containedctx // it is the context of the test, as testing.T.Context is
+}
+
+// recorder is a [TB] that records instead of failing.
+type recorder struct {
+	ctx    context.Context //nolint:containedctx // it is the context of the test, as testing.T.Context is
+	cancel context.CancelFunc
+	fails  []string
+	mu     sync.Mutex
 }
 
 // NewHang returns a hang that nothing waits on yet.
@@ -145,49 +237,6 @@ func (h *Hang) Block(ctx context.Context) error {
 	}
 }
 
-// Backend is what the suite uses to arrange the state behind the store. The methods return errors instead of
-// failing a test, so that they can be called from goroutines.
-type Backend interface {
-	// Put creates or replaces the object atomically: a read sees the old content or the new one.
-	Put(key string, content []byte) error
-	// Overwrite replaces the content as an in-place rewrite that is as hard to notice as the backend allows: where
-	// the backend has a size, a modification time or an inode, they are the same as before when the new content
-	// has the same length. It is not atomic.
-	Overwrite(key string, content []byte) error
-	// Delete removes the object.
-	Delete(key string) error
-	// Fail makes the reads of key fail with fault until it is called again for the key (FaultNone clears it).
-	Fail(key string, fault Fault) error
-	// Hang makes the reads of key block until their context ends or the hang is released ([CapHang]).
-	Hang(key string) (*Hang, error)
-	// HangBody makes the reads of key answer, and then stall while the body is read, until their context ends or
-	// the hang is released ([CapHangBody]). The object has to be larger than the part that is let through.
-	HangBody(key string) (*Hang, error)
-	// PutVersion writes a new version of the object and returns its version id ([CapVersions]). An id returned
-	// earlier keeps naming the content it was written with.
-	PutVersion(key string, content []byte) (string, error)
-}
-
-// Fixture is one store under test with its backend.
-type Fixture struct {
-	// Store is the implementation under test.
-	Store objectstore.ObjectStore
-	// Backend arranges its state. Content put through it must be what Store reads.
-	Backend Backend
-	// Unsupported lists the capabilities the backend cannot arrange, with the reason.
-	Unsupported Waivers
-	// InFlightError says which error a read that runs while the object is being replaced may return and still be
-	// right: a retryable answer that the read was older than another one (a store that refuses to go back in time).
-	// Nil tolerates none. The reads of the concurrent case that fail with it are dropped, and the case then reads the
-	// object once more: that read must be the last content written.
-	InFlightError func(error) bool
-}
-
-// Waivers are the capabilities a store does not offer, with the reason, as the test of the store states them.
-// [Run] fails when the fixture declares anything else, so a store cannot drop a guarantee without the test
-// saying so.
-type Waivers map[Capability]string
-
 // NewWaivers returns no waivers: a store that offers everything. Add to them with [Waivers.With].
 func NewWaivers() Waivers { return make(Waivers) }
 
@@ -196,33 +245,6 @@ func (w Waivers) With(capability Capability, reason string) Waivers {
 	w[capability] = reason
 
 	return w
-}
-
-// Factory returns a fresh, empty fixture: no object of another case is visible. It is called once per case.
-type Factory func(t *testing.T) Fixture
-
-// Report tells which cases ran for a backend and which are unsupported (with the reasons).
-type Report struct {
-	// Unsupported maps the name of a case to why it did not run.
-	Unsupported map[string]string
-	// Backend is the name given to [Run].
-	Backend string
-	// Ran is the sorted names of the cases that ran.
-	Ran []string
-}
-
-// TB is what the cases need of a test: the subset of [testing.TB] that testify uses, and the context. A
-// [testing.T] pointer is one; [Check] gives the cases a recording one, so that a test can prove that a case fails.
-type TB interface {
-	require.TestingT
-	Helper()
-	Context() context.Context
-}
-
-type contractCase struct {
-	run   func(t TB, fixture Fixture)
-	name  string
-	needs []Capability
 }
 
 // CaseNames returns the names of all cases, sorted.
@@ -400,12 +422,6 @@ func unsupportedReason(fixture *Fixture, needs []Capability) string {
 	return strings.Join(missing, "; ")
 }
 
-// Labels of the goroutines of a case.
-const (
-	labelRun  = "storetest-run"
-	labelCase = "storetest-case"
-)
-
 // runLabelled runs the case with its goroutines labelled.
 func runLabelled(t TB, runID string, current *contractCase, fixture Fixture) {
 	t.Helper()
@@ -417,14 +433,6 @@ func runLabelled(t TB, runID string, current *contractCase, fixture Fixture) {
 	})
 }
 
-// labelledTB is the test of a case with the context that carries the labels of the case. The wait bound of the
-// test is a value of that context, so it is kept.
-type labelledTB struct {
-	TB
-
-	ctx context.Context //nolint:containedctx // it is the context of the test, as testing.T.Context is
-}
-
 func (l labelledTB) Context() context.Context { return l.ctx }
 
 // checkNoLeak fails when a goroutine of the case (of the whole run when caseID is empty) is left.
@@ -432,14 +440,6 @@ func checkNoLeak(t TB, runID, caseID string) {
 	t.Helper()
 
 	assert.Empty(t, settledLeaks(runID, caseID), "[left-goroutines-behind] the case left goroutines behind")
-}
-
-// recorder is a [TB] that records instead of failing.
-type recorder struct {
-	ctx    context.Context //nolint:containedctx // it is the context of the test, as testing.T.Context is
-	cancel context.CancelFunc
-	fails  []string
-	mu     sync.Mutex
 }
 
 // newRecorder returns a recording test whose cases wait for at most bound (see [waitBound]); zero is the default.

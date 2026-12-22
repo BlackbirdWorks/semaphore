@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
@@ -30,6 +33,21 @@ type ImportCmd struct {
 	AllowEmpty       bool          `help:"${helpSegEmpty}" name:"allow-empty"`
 	DryRun           bool          `help:"${helpSegDry}"   name:"dry-run"`
 	Diff             bool          `help:"${helpSegDiff}"  name:"diff"`
+}
+
+// recordPoint is the state of the metadata that a fingerprint is recorded for: the identity of the record and its
+// version.
+type recordPoint struct {
+	epoch   string
+	version int64
+}
+
+// diffOptions are the settings of a diff import.
+type diffOptions struct {
+	Segment    string
+	Batch      int
+	AllowEmpty bool
+	DryRun     bool
 }
 
 // Run imports the ids. A file or standard input is opened before the store is, so that a bad input fails first; an
@@ -52,7 +70,13 @@ func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 		if err != nil {
 			return wrapErr(err)
 		}
-		defer stream.Close()
+		defer func() {
+			closeErr := stream.Close()
+			if closeErr != nil {
+				logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "closing the segment object stream failed",
+					slogkit.Err(closeErr))
+			}
+		}()
 
 		return cmd.load(ctx, sess, stream, stream.Fingerprint())
 	}
@@ -203,13 +227,6 @@ func (s *session) swap(
 // more than the source.
 func exclusive(rep *segments.Report, adopted bool) bool { return rep.MetaWritten != 0 && !adopted }
 
-// recordPoint is the state of the metadata that a fingerprint is recorded for: the identity of the record and its
-// version.
-type recordPoint struct {
-	epoch   string
-	version int64
-}
-
 // stampOf is the record that rep names, at version.
 func stampOf(rep *segments.Report, version int64) recordPoint {
 	return recordPoint{epoch: rep.MetaEpoch, version: version}
@@ -323,6 +340,7 @@ func (s *session) recordFingerprint(
 
 // warnUnrecorded says that the import is done and its fingerprint is not recorded.
 func (s *session) warnUnrecorded() error {
+	//nolint:errcheck // best-effort CLI error/warning write
 	_, _ = io.WriteString(s.warn,
 		"warning: the import is done (the members, the metadata and the signal are written), "+
 			"but the fingerprint of the source was not recorded: the segment changed after the import\n"+
@@ -345,14 +363,6 @@ func (cmd *ImportCmd) diffIn(ctx context.Context, sess *session, src segmentadmi
 	}
 
 	return wrapErr(sess.hint(ctx, err))
-}
-
-// diffOptions are the settings of a diff import.
-type diffOptions struct {
-	Segment    string
-	Batch      int
-	AllowEmpty bool
-	DryRun     bool
 }
 
 // diff makes the segment the ids of src through the writer. The fingerprint of the members that were there is removed

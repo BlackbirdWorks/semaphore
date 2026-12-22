@@ -1,16 +1,24 @@
 package ffcontext
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-var _ Context = (*EvaluationContext)(nil)
-
 const anonymousAttribute = "anonymous"
+
+// ReservedKey is the evaluation context attribute holding the Semaphore specific fields
+// (currentDateTime, flagList, exporterMetadata).
+const ReservedKey = "semaphore"
+
+// LegacyReservedKey is the name that GO Feature Flag clients send for ReservedKey. It is still
+// accepted, ReservedKey wins when both are set.
+const LegacyReservedKey = "gofeatureflag"
+
+var _ Context = (*EvaluationContext)(nil)
 
 // Context is the evaluation context interface used to evaluate the flags.
 type Context interface {
@@ -52,7 +60,7 @@ func NewEvaluationContext(key string) EvaluationContext {
 // MarshalJSON is a custom JSON marshaller for EvaluationContext.
 // It will only marshal the targetingKey and the attributes of the context and avoid to expose the internal structure.
 func (u EvaluationContext) MarshalJSON() ([]byte, error) {
-	data, err := jsonv2.Marshal(&struct {
+	data, err := json.Marshal(&struct {
 		Attributes   value  `json:"attributes"`
 		TargetingKey string `json:"targetingKey"`
 	}{
@@ -107,14 +115,6 @@ func (u EvaluationContext) ToMap() map[string]any {
 
 	return resMap
 }
-
-// ReservedKey is the evaluation context attribute holding the Semaphore specific fields
-// (currentDateTime, flagList, exporterMetadata).
-const ReservedKey = "semaphore"
-
-// LegacyReservedKey is the name that GO Feature Flag clients send for ReservedKey. It is still
-// accepted, ReservedKey wins when both are set.
-const LegacyReservedKey = "gofeatureflag"
 
 // HasReservedKey tells if the attributes carry the reserved attribute, under any of its names.
 func HasReservedKey(attributes map[string]any) bool {

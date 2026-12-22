@@ -19,6 +19,22 @@ import (
 
 const unresolvedMsg = "no segments object of their flag set defines"
 
+const (
+	unknownMsg = "unknown fields in flag files and segments files"
+	readyMsg   = "flag data: a flag set is ready"
+)
+
+const readyManyMsg = "flag data: flag sets are ready"
+
+// pair is the relay of [hungPair] with what a test drives and reads.
+type pair struct {
+	*rig
+
+	fast    *httpfake.Server
+	logs    *syncBuffer
+	release func()
+}
+
 // ghostFlag is a flag file whose rule names segments that nothing defines.
 func ghostFlag(value int, names ...string) []byte {
 	terms := make([]string, 0, len(names))
@@ -33,15 +49,6 @@ func ghostFlag(value int, names ...string) []byte {
     - {name: m, query: '%s', variation: on}
   defaultRule: {name: default, variation: off}
 `, flagName, value, strings.Join(terms, " or "))
-}
-
-// pair is the relay of [hungPair] with what a test drives and reads.
-type pair struct {
-	*rig
-
-	fast    *httpfake.Server
-	logs    *syncBuffer
-	release func()
 }
 
 // hungPair is a relay on two http sources over memory: the fast one answers, the slow one holds its answer until
@@ -123,11 +130,6 @@ func TestUnresolvedSegments_AreToldOnceAfterTheFirstPull(t *testing.T) {
 		assert.Contains(t, logs.String(), "one/phantom")
 	})
 }
-
-const (
-	unknownMsg = "unknown fields in flag files and segments files"
-	readyMsg   = "flag data: a flag set is ready"
-)
 
 // The first pull of the source that answers last ends with no change of the content: the content of the other source
 // was applied while the read was open, and no round follows the end of the read. The names that nothing defines and the
@@ -211,8 +213,6 @@ func TestLogs_ReadyFollowsTheRuntimeAndForgetsRemovedFlagSets(t *testing.T) {
 		harness.wantServes(t, "key-two", flagruntime.RouteFlagSet, 2)
 	})
 }
-
-const readyManyMsg = "flag data: flag sets are ready"
 
 // Up to 20 flag sets that become ready in one round are told one by one; more are told as one record with the count.
 // A flag set that joins later is told by its name.

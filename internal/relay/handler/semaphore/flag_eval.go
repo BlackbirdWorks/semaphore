@@ -30,6 +30,19 @@ type FlagEval struct {
 	tracing     tracing.Providers
 	// maxBodyBytes is the largest request body, zero is the default of [helper.BindBody].
 	maxBodyBytes int64
+	// exposeErrors keeps the text of an evaluation error that names internal values (a bucketing key path).
+	exposeErrors bool
+	// allowContextDateTime keeps the currentDateTime that a client sends in its context.
+	allowContextDateTime bool
+}
+
+// evalAnswer is the answer of the evaluation of a flag. It writes the fields, tags and order of
+// [coremodel.RawVarResult] by token: the stock encoder reads a result by reflection, which costs it an allocation for
+// every field and for the value that is boxed in an interface. The value is a stored encoding (written as the stored
+// bytes) or any value (plain kinds by token, anything else by the default encoding). It holds a copy of the result: a
+// pointer to the result of the handler would move that result to the heap for every request.
+type evalAnswer struct {
+	result coremodel.RawVarResult
 }
 
 // NewFlagEval initializes the controller for the /v1/feature/{flagKey}/eval endpoint.
@@ -39,6 +52,9 @@ func NewFlagEval(flagsetMngr service.FlagSetResolver, metrics *metric.Metrics, o
 		metrics:      metrics,
 		tracing:      TracingOf(opts),
 		maxBodyBytes: MaxBodyBytesOf(opts),
+		exposeErrors: ExposeErrorsOf(opts),
+
+		allowContextDateTime: AllowContextDateTimeOf(opts),
 	}
 }
 
@@ -61,6 +77,8 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 		return fmt.Errorf("reading the request of the flag evaluation: %w", err)
 	}
 
+	stripContextDate(h.allowContextDateTime, &reqBody.AllFlagRequest)
+
 	// validation that we have a reqBody key
 	assertErr := assertRequest(&reqBody.AllFlagRequest)
 	if assertErr != nil {
@@ -80,6 +98,7 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 		return fmt.Errorf("getting the flag set of the flag evaluation: %w", httpErr)
 	}
 
+	//nolint:errcheck // failure is recorded in flagValue.Reason/ErrorCode
 	flagValue, _ := flagset.RawVariation(ctx, flagKey, evaluationCtx, reqBody.DefaultValue)
 	h.countEvaluation(ctx, flagset, flagKey, flagValue.ErrorCode)
 	countUsage(ctx, flagset, flagKey)
@@ -108,17 +127,16 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 
 	flagValue.Metadata = flagstate.WithSegmentStatus(flagValue.Metadata, flagValue.SegmentStatus)
 
+	// the text of the engine can name the configuration of the flag (the path of a bucketing key): see the function
+	flagValue.ErrorDetails = helper.EvaluationErrorDetails(
+		h.exposeErrors, flagValue.ErrorCode, flagValue.ErrorDetails, flagKey)
+
 	// the encoding of the value that the flag set made when it was loaded, in place of the value (the result is the
 	// request's own copy: the flag is not touched)
 	enc := flagset.Capabilities().Values
 	flagValue.Value = helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason, flagValue.Value)
 
-	var body any = flagValue
-	if stored, ok := flagValue.Value.(flagstate.EncodedValue); ok {
-		body = &storedEval{result: flagValue, stored: stored}
-	}
-
-	werr := helper.WriteJSON(w, http.StatusOK, body)
+	werr := helper.WriteJSON(w, http.StatusOK, &evalAnswer{result: flagValue})
 	if werr != nil {
 		return fmt.Errorf("writing the response of the flag evaluation: %w", werr)
 	}
@@ -126,17 +144,8 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 	return nil
 }
 
-// storedEval is the answer of the evaluation of a flag whose value is a stored encoding. It writes the fields, tags and
-// order of [coremodel.RawVarResult] with the stored bytes as the value: a value that is boxed in an interface and has a
-// type of its own costs the encoder one allocation more than raw bytes. It holds a copy of the result: a pointer to the
-// result of the handler would move that result to the heap for every request, stored value or not.
-type storedEval struct {
-	stored flagstate.EncodedValue
-	result coremodel.RawVarResult
-}
-
 // MarshalJSONTo is the streaming method that encoding/json calls (see [flagstate.ObjectWriter]).
-func (e *storedEval) MarshalJSONTo(enc *jsontext.Encoder) error {
+func (e *evalAnswer) MarshalJSONTo(enc *jsontext.Encoder) error {
 	r := &e.result
 
 	w := flagstate.NewObjectWriter(enc)
@@ -159,7 +168,7 @@ func (e *storedEval) MarshalJSONTo(enc *jsontext.Encoder) error {
 	}
 
 	w.Key("value")
-	w.Raw(e.stored.Raw())
+	w.Value(r.Value)
 	w.Key("cacheable")
 	w.Bool(r.Cacheable)
 

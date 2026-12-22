@@ -15,6 +15,18 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
+// setsOutcome is what a run of flag set files that change faster than they are read shows.
+type setsOutcome struct {
+	// firstAll is the instant by which every flag set file was served; worst is the longest change-to-serve of any
+	// flag set file after that; behind is how many versions the oldest served file is behind at the end.
+	firstAll         time.Duration
+	worst            time.Duration
+	behind           int
+	events           int
+	unreadable       int
+	repeatedTimeouts int
+}
+
 // apiKeyOf is the API key of flag set file i at version v: the key tells which version an event serves.
 func apiKeyOf(i, version int) string { return fmt.Sprintf("k%02d-%d", i, version) }
 
@@ -41,18 +53,6 @@ func setsStore(count int, delay time.Duration, version int) *delayStore {
 	}
 
 	return &delayStore{memStore: newMemStore(bodies), slowPrefix: setsPrefix, delay: delay}
-}
-
-// setsOutcome is what a run of flag set files that change faster than they are read shows.
-type setsOutcome struct {
-	// firstAll is the instant by which every flag set file was served; worst is the longest change-to-serve of any
-	// flag set file after that; behind is how many versions the oldest served file is behind at the end.
-	firstAll         time.Duration
-	worst            time.Duration
-	behind           int
-	events           int
-	unreadable       int
-	repeatedTimeouts int
 }
 
 // runSetsOverload runs count flag set files (read by readers, each read takes 25 s) that all change every 20 s, for

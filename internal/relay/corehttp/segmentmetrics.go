@@ -28,14 +28,7 @@ const (
 	transitionClosed      = "closed"
 )
 
-// SegmentMetricNames lists the series of the dynamic segments that the relay exports besides the lookup series of
-// segmentobs (the docs test checks that the pages only quote names that exist).
-func SegmentMetricNames() []string {
-	return []string{
-		metricSegmentCalls, metricSegmentFailed, metricSegmentBreaker, metricSegmentStore, metricSegmentDynamic,
-		metricSegmentSets, metricSegmentMembers, metricSegmentBinding, metricSegmentBrkState,
-	}
-}
+var _ prometheus.Collector = (*SegmentCollector)(nil)
 
 // SegmentCollector exposes the dynamic segments: what the resolvers did, the state of each store and the served
 // segments by health. A scrape reads the status; it calls no store and evaluates no flag.
@@ -45,7 +38,14 @@ type SegmentCollector struct {
 	calls, failed, breaker, stores, dynamic, sets, members, bindings, breakerState *prometheus.Desc
 }
 
-var _ prometheus.Collector = (*SegmentCollector)(nil)
+// SegmentMetricNames lists the series of the dynamic segments that the relay exports besides the lookup series of
+// segmentobs (the docs test checks that the pages only quote names that exist).
+func SegmentMetricNames() []string {
+	return []string{
+		metricSegmentCalls, metricSegmentFailed, metricSegmentBreaker, metricSegmentStore, metricSegmentDynamic,
+		metricSegmentSets, metricSegmentMembers, metricSegmentBinding, metricSegmentBrkState,
+	}
+}
 
 // NewSegmentCollector returns the collector of the dynamic segments of src.
 func NewSegmentCollector(src StatusSource) *SegmentCollector {

@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -23,6 +24,14 @@ const (
 	defaultFlushInterval    = 60 * time.Second
 	defaultMaxEventInMemory = int64(100000)
 )
+
+// MinFlushDeadline is the shortest deadline of a flush: a send that needs a few seconds (a large batch to a slow
+// endpoint) must not be cut for ever by a short flush interval.
+const MinFlushDeadline = 30 * time.Second
+
+// errFlushDeadline is the cause of a flush context that its own deadline ended. It wraps [context.DeadlineExceeded], so
+// [errors.Is] still finds that, and differs from the cause of a context of the caller.
+var errFlushDeadline = fmt.Errorf("flush deadline: %w", context.DeadlineExceeded)
 
 // Config is the configuration of an exporter.
 type Config struct {
@@ -55,14 +64,33 @@ type Config struct {
 	RetryMaxElapsed time.Duration
 }
 
-// MinFlushDeadline is the shortest deadline of a flush: a send that needs a few seconds (a large batch to a slow
-// endpoint) must not be cut for ever by a short flush interval.
-const MinFlushDeadline = 30 * time.Second
+// HandoffWait is the wait of a hand-off (QueueEvents) that finds the store full, for an owner that promises not to
+// drop an event before its own deadline: the block overflow policy of the relay. It is public only because the relay
+// lives in another package: the owner gives it to the engine manager (the one implementation) through its
+// SetHandoffWait method, which is not part of [Manager]; no other code builds one, and [Config] does not take it.
+type HandoffWait struct {
+	// Begin is called once for each QueueEvents, in the goroutine of the caller.
+	Begin func() HandoffBudget
+	// Dropped is called with the number of events whose own deadline passed before the store had room: they are
+	// not added to the store and the manager does not count them as its own drops.
+	Dropped func(count uint64)
+}
 
-// FlushDeadline is how long one flush may take before its call of the exporter is cancelled and the events stay queued
-// for the next flush: the largest of the flush interval, [MinFlushDeadline] and the retry budget (RetryMaxElapsed).
-func (c Config) FlushDeadline() time.Duration {
-	return max(c.FlushInterval, MinFlushDeadline, c.RetryMaxElapsed)
+// HandoffBudget is what one QueueEvents may wait for.
+type HandoffBudget struct {
+	// Now is the clock the deadlines are measured on, and After the timer on that clock: it returns the channel
+	// that delivers when the wait is over and the function that stops the timer. The manager stops every timer it
+	// arms, when the deadline it waits for moves and when the wait ends.
+	Now   func() time.Time
+	After func(time.Duration) (<-chan time.Time, func())
+	// Abort is closed when the owner stops: the wait ends at once and what is left is offered to the store with
+	// its drop policy.
+	Abort <-chan struct{}
+	// Deadlines holds the time the budget of each event of the call ends, in the order of the events. The manager
+	// may shorten and reorder it, as it drops events: the owner treats it as scratch space of the call. A budget
+	// whose Deadlines do not match the events one for one makes the manager not wait (what does not fit is
+	// offered to the store with its drop policy at once).
+	Deadlines []time.Time
 }
 
 // DataExporter receives the events of type T from the shared event store and flushes them to one exporter, every
@@ -70,6 +98,8 @@ func (c Config) FlushDeadline() time.Duration {
 type DataExporter[T ExportableEvent] struct {
 	eventStore EventStore[T]
 	logger     *slog.Logger
+	// onFlushed, when set, is called after every flush: the manager wakes the hand-offs that wait for room.
+	onFlushed  func()
 	daemonChan chan struct{}
 	consumerID string
 	// flights are the flushes in progress: Stop cancels them when its context ends.
@@ -92,6 +122,12 @@ type DataExporter[T ExportableEvent] struct {
 	stopped   bool
 }
 
+// FlushDeadline is how long one flush may take before its call of the exporter is cancelled and the events stay queued
+// for the next flush: the largest of the flush interval, [MinFlushDeadline] and the retry budget (RetryMaxElapsed).
+func (c Config) FlushDeadline() time.Duration {
+	return max(c.FlushInterval, MinFlushDeadline, c.RetryMaxElapsed)
+}
+
 // NewDataExporter create a new DataExporter with the given exporter and his consumer information to consume the data
 // from the shared event store.
 func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
@@ -105,11 +141,11 @@ func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
 	}
 
 	return &DataExporter[T]{
+		daemonChan: make(chan struct{}),
 		consumerID: consumerID,
 		eventStore: eventStore,
 		logger:     logctx.Component(nilguard.LoggerOrDiscard(logger), componentExporter),
 		exporter:   exporter,
-		daemonChan: make(chan struct{}),
 	}
 }
 
@@ -134,34 +170,36 @@ func (d *DataExporter[T]) Start() {
 	d.mu.Unlock()
 
 	// the ticker belongs to the loop: a consumer that is never started holds none
-	// Fixed-period flush loop that ends on the daemonChan that Stop closes and drops a tick buffered before Stop;
-	// pkgs/poller.Run ends only on its context and adds jitter and backoff a flush must not have.
-	ticker := time.NewTicker(d.exporter.FlushInterval) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+	// Fixed-period flush loop on the ticker of pkgs/poller (no jitter, no backoff, first flush after one interval);
+	// it ends when Stop closes daemonChan (the wake of the loop), and a panicking flush is logged and the loop goes on.
+	ticks, stopTicks := poller.NewTicker(d.exporter.FlushInterval)
+	defer stopTicks()
 
 	defer func() {
 		d.running.Store(false)
 		d.worker.Done()
 	}()
 
-	for {
-		select {
-		case <-ticker.C:
-			// a tick that was buffered before Stop must not start a flush after it
-			select {
-			case <-d.daemonChan:
-				return
-			default:
-			}
+	cfg := &poller.Config{Ticks: ticks, Wake: d.daemonChan}
 
-			// the periodic flush has no caller: the abort of Stop cancels it through the flights
-			ctx := logctx.With(context.Background(), d.logger)
-			_ = panicguard.Call(ctx, "exporter periodic flush", func() { d.Flush(ctx) })
+	// the loop is background work of the exporter: its context carries the component logger, so a panic record of
+	// the poller keeps the component attribute
+	loopCtx := logctx.With(context.Background(), d.logger)
+
+	//nolint:errcheck // poller loop runs until context cancellation
+	_ = poller.Run(loopCtx, cfg, func(ctx context.Context) error {
+		// a tick that was buffered before Stop must not start a flush after it
+		select {
 		case <-d.daemonChan:
-			// stop the daemon
-			return
+			return poller.ErrStop
+		default:
 		}
-	}
+
+		// the periodic flush has no caller: the abort of Stop cancels it through the flights
+		d.Flush(ctx)
+
+		return nil
+	})
 }
 
 // Stop stops the ticker, waits for the periodic worker (and the flush it has in flight) to end, then flushes the
@@ -232,6 +270,7 @@ func (d *DataExporter[T]) abandon(ctx context.Context, err error) error {
 
 // Flush is sending the data to the exporter.
 func (d *DataExporter[T]) Flush(ctx context.Context) {
+	//nolint:errcheck // Flush is the error-ignoring wrapper; callers needing errors use FlushQueue
 	_ = d.FlushQueue(ctx)
 }
 
@@ -249,6 +288,10 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 	// the flush is a flight: the abort of Stop cancels it, and with it the context that the exporter gets
 	ctx, end := d.flights.begin(ctx)
 	defer end()
+
+	if d.onFlushed != nil {
+		defer d.onFlushed()
+	}
 
 	// a flush that begins after the abort of Stop calls no exporter: its context is already cancelled
 	if ctx.Err() != nil {
@@ -315,10 +358,6 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 
 	return nil
 }
-
-// errFlushDeadline is the cause of a flush context that its own deadline ended. It wraps [context.DeadlineExceeded], so
-// [errors.Is] still finds that, and differs from the cause of a context of the caller.
-var errFlushDeadline = fmt.Errorf("flush deadline: %w", context.DeadlineExceeded)
 
 // deadlineEnded says whether the flush ended because its own deadline passed first, not because its parent (the abort
 // of Stop, or the context of the caller) ended: the cause of a context is the first that ended it, so a caller that

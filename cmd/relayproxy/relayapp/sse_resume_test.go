@@ -3,7 +3,7 @@ package relayapp_test
 import (
 	"bufio"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -20,6 +20,23 @@ import (
 // wireEvent is what an EventSource reports: a dispatched event, or a comment (which carries no id).
 type wireEvent struct {
 	id, event, data, comment string
+}
+
+// resumeClient is an EventSource: it reconnects with the id of the last event it saw.
+type resumeClient struct {
+	events chan wireEvent
+	cancel context.CancelFunc
+	done   chan struct{}
+	// lastID is the id of the last event the client saw.
+	lastID string
+}
+
+// resumeRelay is a started relay that the test publishes to: the first poll takes the signal of the first round.
+type resumeRelay struct {
+	rig    *relayRig
+	tenant int
+	open   int
+	polled bool
 }
 
 // readWire parses a stream the way the SSE specification says: fields split at the first colon, one leading space
@@ -67,15 +84,6 @@ func readWire(body *bufio.Scanner, out chan<- wireEvent) {
 	}
 }
 
-// resumeClient is an EventSource: it reconnects with the id of the last event it saw.
-type resumeClient struct {
-	events chan wireEvent
-	cancel context.CancelFunc
-	done   chan struct{}
-	// lastID is the id of the last event the client saw.
-	lastID string
-}
-
 // dialResume connects to the change stream with the header Last-Event-ID when lastID is not empty.
 func dialResume(t *testing.T, httpClient *http.Client, base, key, lastID string) *resumeClient {
 	t.Helper()
@@ -96,6 +104,7 @@ func dialResume(t *testing.T, httpClient *http.Client, base, key, lastID string)
 
 	resp, err := httpClient.Do(req)
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = resp.Body.Close() })
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -135,6 +144,9 @@ func (c *resumeClient) awaitConnected(t *testing.T) {
 func (c *resumeClient) next(t *testing.T) wireEvent {
 	t.Helper()
 
+	deadline := time.NewTimer(waitBound)
+	defer deadline.Stop()
+
 	for {
 		select {
 		case got, ok := <-c.events:
@@ -147,7 +159,7 @@ func (c *resumeClient) next(t *testing.T) wireEvent {
 			c.lastID = got.id
 
 			return got
-		case <-time.After(waitBound):
+		case <-deadline.C:
 			require.FailNow(t, "no event")
 		}
 	}
@@ -187,7 +199,7 @@ func (c *resumeClient) until(t *testing.T, stop string) []string {
 
 		var payload model.OFREPSSEEvent
 
-		require.NoError(t, jsonv2.Unmarshal([]byte(got.data), &payload, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal([]byte(got.data), &payload, jsonkit.Lenient()))
 		assert.Equal(t, model.OFREPSSEEventTypeRefetchEvaluation, payload.Type)
 		assert.Equal(t, got.id, payload.ETag, "the id is the etag of the configuration the event announces")
 
@@ -197,14 +209,6 @@ func (c *resumeClient) until(t *testing.T, stop string) []string {
 
 		ids = append(ids, got.id)
 	}
-}
-
-// resumeRelay is a started relay that the test publishes to: the first poll takes the signal of the first round.
-type resumeRelay struct {
-	rig    *relayRig
-	tenant int
-	open   int
-	polled bool
 }
 
 func startResumeRelay(t *testing.T, ropts *rigOptions) *resumeRelay {

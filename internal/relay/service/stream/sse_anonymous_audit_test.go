@@ -45,7 +45,7 @@ func TestSSEBroker_ServeAnonymous(t *testing.T) {
 				defer cancel()
 			}
 
-			target := "/?stream=" + stream.AnonymousStreamPrefix + setOne
+			target := "/?stream=" + setOne
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 			rec := httptest.NewRecorder()
 

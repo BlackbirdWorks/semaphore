@@ -2,7 +2,7 @@ package ofrep_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,7 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -43,70 +44,38 @@ const (
 	streamURL        = "https://relay.example.com"
 )
 
+const (
+	servedETag   = "etag-served"
+	loadedETag   = "etag-loaded"
+	valueOld     = "old"
+	valueFresh   = "fresh"
+	oldFlagYAML  = "f:\n  variations: {a: old}\n  defaultRule: {variation: a}\n"
+	newFlagYAML  = "f:\n  variations: {a: fresh}\n  defaultRule: {variation: a}\n"
+	nextFlagYAML = "f:\n  variations: {a: newest}\n  defaultRule: {variation: a}\n"
+	nextETag     = "etag-next"
+	valueNext    = "newest"
+)
+
+var errKeyRemoved = errors.New("flagset not found for API key")
+
+var errClientGone = errors.New("the client is gone")
+
 // probeSet is a flag set of the engine with the identity of the core: it counts the evaluations.
 type probeSet struct {
-	mock.Engine
+	relaymock.Engine
 
 	relay *relay
-}
-
-func (p *probeSet) EvaluationIdentity([]string) (service.EvaluationIdentity, bool) {
-	return *p.relay.identity.Load(), !p.relay.cfg.notTaggable
-}
-
-func (p *probeSet) GetFlagStates(ctx context.Context, evalCtx ffcontext.Context, flags []string) flagstate.AllFlags {
-	p.relay.evaluations.Add(1)
-
-	return p.Engine.GetFlagStates(ctx, evalCtx, flags)
-}
-
-func (p *probeSet) AllFlagsState(ctx context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
-	p.relay.evaluations.Add(1)
-
-	return p.Engine.AllFlagsState(ctx, evalCtx)
 }
 
 // untaggedSet is a flag set of the engine that has no identity: it counts the evaluations.
 type untaggedSet struct {
-	mock.Engine
+	relaymock.Engine
 
 	relay *relay
 }
 
-func (p *untaggedSet) GetFlagStates(ctx context.Context, evalCtx ffcontext.Context, flags []string) flagstate.AllFlags {
-	p.relay.evaluations.Add(1)
-
-	return p.Engine.GetFlagStates(ctx, evalCtx, flags)
-}
-
-func (p *untaggedSet) AllFlagsState(ctx context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
-	p.relay.evaluations.Add(1)
-
-	return p.Engine.AllFlagsState(ctx, evalCtx)
-}
-
 // orderedProbeSet also evaluates in key order, as the core does.
 type orderedProbeSet struct{ *probeSet }
-
-func (p *orderedProbeSet) EachFlagState(
-	ctx context.Context, evalCtx ffcontext.Context, flags []string, visit service.StateVisitor,
-) {
-	var states flagstate.AllFlags
-	if len(flags) > 0 {
-		states = p.GetFlagStates(ctx, evalCtx, flags)
-	} else {
-		states = p.AllFlagsState(ctx, evalCtx)
-	}
-
-	all := states.GetFlags()
-	visit.Expect(len(all))
-
-	keys := slices.Sorted(maps.Keys(all))
-
-	for _, key := range keys {
-		visit.Visit(key, all[key])
-	}
-}
 
 // relayConfig is the flag set and the controller of a relay of the tests.
 type relayConfig struct {
@@ -133,6 +102,102 @@ type relay struct {
 	cfg         relayConfig
 }
 
+// request is one bulk request.
+type request struct {
+	// identity is the identity of the flag set for this request, the base one when nil.
+	identity    *service.EvaluationIdentity
+	body        string
+	apiKey      string
+	ifNoneMatch string
+}
+
+// answer is what a request got back.
+type answer struct {
+	header http.Header
+	body   string
+	status int
+}
+
+// versionedSet is a flag set that knows the configuration it serves.
+type versionedSet struct {
+	service.FlagSet
+	service.UnorderedConfig
+
+	etag string
+}
+
+// behindResolver is a replica that serves the old flags until its flag source check loads the new ones.
+type behindResolver struct {
+	*relaymock.Resolver
+
+	fresh     service.FlagSet
+	next      service.FlagSet
+	refreshes atomic.Int64
+	// removed makes the check load a generation that grants no flag set to the key
+	removed bool
+	// keep makes the check change nothing: only the count moves (a test that reads the flag set from many goroutines)
+	keep bool
+}
+
+// anonymousScope marks a flag set as the public one: the flag set of a caller without a key.
+type anonymousScope struct{}
+
+// publicVersioned is a versioned flag set that is the public one.
+type publicVersioned struct{ versionedSet }
+
+// failingWriter is a response writer whose body cannot be written: the connection of the client is gone.
+type failingWriter struct {
+	*httptest.ResponseRecorder
+}
+
+func (p *probeSet) EvaluationIdentity([]string) (service.EvaluationIdentity, bool) {
+	return *p.relay.identity.Load(), !p.relay.cfg.notTaggable
+}
+
+func (p *probeSet) GetFlagStates(ctx context.Context, evalCtx ffcontext.Context, flags []string) flagstate.AllFlags {
+	p.relay.evaluations.Add(1)
+
+	return p.Engine.GetFlagStates(ctx, evalCtx, flags)
+}
+
+func (p *probeSet) AllFlagsState(ctx context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
+	p.relay.evaluations.Add(1)
+
+	return p.Engine.AllFlagsState(ctx, evalCtx)
+}
+
+func (p *untaggedSet) GetFlagStates(ctx context.Context, evalCtx ffcontext.Context, flags []string) flagstate.AllFlags {
+	p.relay.evaluations.Add(1)
+
+	return p.Engine.GetFlagStates(ctx, evalCtx, flags)
+}
+
+func (p *untaggedSet) AllFlagsState(ctx context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
+	p.relay.evaluations.Add(1)
+
+	return p.Engine.AllFlagsState(ctx, evalCtx)
+}
+
+func (p *orderedProbeSet) EachFlagState(
+	ctx context.Context, evalCtx ffcontext.Context, flags []string, visit service.StateVisitor,
+) {
+	var states flagstate.AllFlags
+	if len(flags) > 0 {
+		states = p.GetFlagStates(ctx, evalCtx, flags)
+	} else {
+		states = p.AllFlagsState(ctx, evalCtx)
+	}
+
+	all := states.GetFlags()
+	visit.Expect(len(all))
+
+	keys := slices.Sorted(maps.Keys(all))
+
+	for _, key := range keys {
+		visit.Visit(key, all[key])
+	}
+}
+
 func baseIdentity() service.EvaluationIdentity {
 	return service.EvaluationIdentity{Name: "tenant", State: "serving", Content: 7, Enrichment: 11, Flags: 9}
 }
@@ -144,8 +209,8 @@ func newRelay(tb testing.TB, cfg relayConfig) *relay {
 	identity := baseIdentity()
 	subject.identity.Store(&identity)
 
-	engineCfg := mock.FileConfig(configFlagsLocation)
-	flagSets := mock.NewDefault(tb, &engineCfg).WithWrap(func(engine mock.Engine) service.FlagSet {
+	engineCfg := relaymock.FileConfig(configFlagsLocation)
+	flagSets := relaymock.NewDefault(tb, &engineCfg).WithWrap(func(engine relaymock.Engine) service.FlagSet {
 		tagged := &probeSet{Engine: engine, relay: subject}
 
 		switch {
@@ -177,15 +242,6 @@ func newRelay(tb testing.TB, cfg relayConfig) *relay {
 	return subject
 }
 
-// request is one bulk request.
-type request struct {
-	// identity is the identity of the flag set for this request, the base one when nil.
-	identity    *service.EvaluationIdentity
-	body        string
-	apiKey      string
-	ifNoneMatch string
-}
-
 func baseRequest() request { return request{body: vipBody, apiKey: testsecret.Decode("a2V5LTE=")} }
 
 // with returns a copy of the request that the edits changed.
@@ -209,13 +265,6 @@ func withIdentity(edit func(*service.EvaluationIdentity)) func(*request) {
 		edit(&identity)
 		r.identity = &identity
 	}
-}
-
-// answer is what a request got back.
-type answer struct {
-	header http.Header
-	body   string
-	status int
 }
 
 // send sends the request through the route of the relay: the handler tags the body it sends.
@@ -258,9 +307,13 @@ func (subject *relay) evaluationsOf(tb testing.TB, req request) (answer, int64) 
 }
 
 func strong(tag string) string { return tag }
-func weak(tag string) string   { return "W/" + tag }
-func star(string) string       { return "*" }
-func other(string) string      { return `"another"` }
+
+func weak(tag string) string { return "W/" + tag }
+
+func star(string) string { return "*" }
+
+func other(string) string { return `"another"` }
+
 func inList(tag string) string { return `"another", ` + tag }
 
 // A bulk request whose flags are all pre-taggable and that holds the tag of an answer that the controller sent is
@@ -651,7 +704,7 @@ func keysOfBulkBody(tb testing.TB, body string) []string {
 		} `json:"flags"`
 	}
 
-	require.NoError(tb, jsonv2.Unmarshal([]byte(body), &decoded, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal([]byte(body), &decoded, jsonkit.Lenient()))
 
 	keys := make([]string, 0, len(decoded.Flags))
 	for _, flag := range decoded.Flags {
@@ -681,45 +734,17 @@ func (p *orderedProbeSet) Capabilities() service.FlagSetCapabilities {
 	return caps
 }
 
-const (
-	servedETag   = "etag-served"
-	loadedETag   = "etag-loaded"
-	valueOld     = "old"
-	valueFresh   = "fresh"
-	oldFlagYAML  = "f:\n  variations: {a: old}\n  defaultRule: {variation: a}\n"
-	newFlagYAML  = "f:\n  variations: {a: fresh}\n  defaultRule: {variation: a}\n"
-	nextFlagYAML = "f:\n  variations: {a: newest}\n  defaultRule: {variation: a}\n"
-	nextETag     = "etag-next"
-	valueNext    = "newest"
-)
-
-var errKeyRemoved = errors.New("flagset not found for API key")
-
-// versionedSet is a flag set that knows the configuration it serves.
-type versionedSet struct {
-	service.FlagSet
-	service.UnorderedConfig
-
-	etag string
-}
-
 func (v versionedSet) ConfigETag() string { return v.etag }
 
 func (versionedSet) ConfigModified() time.Time { return time.Unix(1000, 0) }
 
-// behindResolver is a replica that serves the old flags until its flag source check loads the new ones.
-type behindResolver struct {
-	*mock.Resolver
-
-	fresh     service.FlagSet
-	next      service.FlagSet
-	refreshes atomic.Int64
-	// removed makes the check load a generation that grants no flag set to the key
-	removed bool
-}
-
 func (b *behindResolver) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	b.refreshes.Add(1)
+
+	if b.keep {
+		return service.RefreshOutcome{}, nil
+	}
+
 	b.Set = b.fresh
 
 	if b.removed {
@@ -744,17 +769,111 @@ func newBehindResolver(t *testing.T) *behindResolver {
 		return path
 	}
 
-	oldCfg, freshCfg := mock.FileConfig(write(oldFlagYAML)), mock.FileConfig(write(newFlagYAML))
-	oldSet := mock.Engine{Client: mock.NewClient(t, &oldCfg)}
-	freshSet := mock.Engine{Client: mock.NewClient(t, &freshCfg)}
-	nextCfg := mock.FileConfig(write(nextFlagYAML))
-	nextSet := mock.Engine{Client: mock.NewClient(t, &nextCfg)}
+	oldCfg, freshCfg := relaymock.FileConfig(write(oldFlagYAML)), relaymock.FileConfig(write(newFlagYAML))
+	oldSet := relaymock.Engine{Client: relaymock.NewClient(t, &oldCfg)}
+	freshSet := relaymock.Engine{Client: relaymock.NewClient(t, &freshCfg)}
+	nextCfg := relaymock.FileConfig(write(nextFlagYAML))
+	nextSet := relaymock.Engine{Client: relaymock.NewClient(t, &nextCfg)}
 
 	return &behindResolver{
-		Resolver: &mock.Resolver{Set: versionedSet{FlagSet: oldSet, etag: servedETag}, Default: true},
+		Resolver: &relaymock.Resolver{Set: versionedSet{FlagSet: oldSet, etag: servedETag}, Default: true},
 		fresh:    versionedSet{FlagSet: freshSet, etag: loadedETag},
 		next:     versionedSet{FlagSet: nextSet, etag: nextETag},
 	}
+}
+
+func (anonymousScope) IsPublic() bool { return true }
+
+func (anonymousScope) HasFlag(string) bool { return true }
+
+func (anonymousScope) DropNotPublic(count int) { _ = count }
+
+func (p publicVersioned) Capabilities() service.FlagSetCapabilities {
+	capabilities := p.versionedSet.Capabilities()
+	capabilities.Public = anonymousScope{}
+
+	return capabilities
+}
+
+// A caller without a key (the public flag set) starts the flag source check as a caller with a key does: public flag
+// sets work without a key, so a client that was told of a new configuration is not answered from an old one.
+func TestBulkEvaluationAnonymousConfigSync(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		wantValue   string
+		wantRefresh int64
+		public      bool
+	}{
+		{name: "the public flag set", wantValue: valueFresh, wantRefresh: 1, public: true},
+		{name: "a flag set with a key", wantValue: valueFresh, wantRefresh: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolver := newBehindResolver(t)
+			if tt.public {
+				served, ok := resolver.Set.(versionedSet)
+				require.True(t, ok)
+
+				resolver.Set = publicVersioned{versionedSet: served}
+			}
+
+			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, runningGate(t))
+
+			rec, err := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up")
+			require.NoError(t, err)
+			assert.Contains(t, rec.Body.String(), tt.wantValue)
+			assert.Equal(t, tt.wantRefresh, resolver.refreshes.Load())
+		})
+	}
+}
+
+// Callers that name a new configuration each (keyless, the public flag set) share the one gate: the checks they start
+// are at least the interval apart, however many requests there are.
+func TestBulkEvaluationAnonymousConfigSync_SharedGate(t *testing.T) {
+	t.Parallel()
+
+	const requests = 1000
+
+	resolver := newBehindResolver(t)
+	resolver.keep = true
+
+	served, ok := resolver.Set.(versionedSet)
+	require.True(t, ok)
+
+	resolver.Set = publicVersioned{versionedSet: served}
+
+	gate, elapsed := simulatedGate(t)
+	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithConfigGate(gate))
+
+	var group sync.WaitGroup
+
+	statuses := make([]int, requests)
+
+	for i := range requests {
+		group.Go(func() {
+			//nolint:errcheck // error ignored; test checks side effects or faults
+			rec, _ := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up-"+strconv.Itoa(i))
+			statuses[i] = rec.Code
+		})
+	}
+
+	group.Wait()
+
+	for _, status := range statuses {
+		require.Equal(t, http.StatusOK, status)
+	}
+
+	checks := resolver.refreshes.Load()
+	assert.GreaterOrEqual(t, checks, int64(1))
+	assert.LessOrEqual(t, checks, int64(elapsed()/configsync.MinInterval)+1,
+		"at most one check per interval of the gate, whoever asks")
+	// sharing is not asserted here (overlap depends on scheduling): TestGateSharesTheCheckThatHasNotStarted,
+	// TestGate_CheckNow_IdleCoalescing and TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts pin it
 }
 
 func TestBulkEvaluationNamesAConfiguration(t *testing.T) {
@@ -797,7 +916,7 @@ func TestBulkEvaluationNamesAConfiguration(t *testing.T) {
 				} `json:"flags"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 			require.Len(t, body.Flags, 1)
 			assert.Equal(t, tt.wantValue, body.Flags[0].Value)
 			assert.Equal(t, tt.wantRefresh, resolver.refreshes.Load())
@@ -976,7 +1095,7 @@ func TestSingleEvaluationIgnoresTheConfigurationParameters(t *testing.T) {
 				Value string `json:"value"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantValue, body.Value)
 			assert.EqualValues(t, 0, resolver.refreshes.Load(), "no check starts")
 		})
@@ -992,13 +1111,6 @@ func (v versionedSet) Capabilities() service.FlagSetCapabilities {
 func (b *behindResolver) Capabilities() service.ResolverCapabilities {
 	return service.ResolverCapabilities{Refresher: b}
 }
-
-// failingWriter is a response writer whose body cannot be written: the connection of the client is gone.
-type failingWriter struct {
-	*httptest.ResponseRecorder
-}
-
-var errClientGone = errors.New("the client is gone")
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errClientGone }
 
@@ -1021,4 +1133,9 @@ func TestBulkEvaluationWriteFailure(t *testing.T) {
 // letter is the lower case letter that follows "a" by i, as part of a name or a body.
 func letter(i int) string {
 	return string(rune(min(max('a'+i, math.MinInt32), math.MaxInt32)))
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (b *behindResolver) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return b.Refresh(ctx)
 }

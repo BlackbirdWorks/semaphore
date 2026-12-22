@@ -18,6 +18,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
+const (
+	// PercentageMultiplier is the factor that converts percentages into whole buckets.
+	PercentageMultiplier = float64(1000)
+)
+
 var (
 	errNoDefaultTargetingFor   = errors.New("no default targeting for the flag")
 	errNilValueForVariation    = errors.New("nil value for variation")
@@ -30,11 +35,6 @@ var (
 	errNonFiniteNumber         = errors.New("a number that JSON cannot carry (NaN or infinity)")
 	errNonStringKey            = errors.New("a map key that JSON cannot carry (only a string or an integer can be one)")
 	errUnencodable             = errors.New("a value that JSON cannot carry")
-)
-
-const (
-	// PercentageMultiplier is the factor that converts percentages into whole buckets.
-	PercentageMultiplier = float64(1000)
 )
 
 // InternalFlag is the internal representation of a flag when using semaphore.
@@ -822,10 +822,15 @@ func (f *InternalFlag) validateRules(ctx context.Context, svc *Service) ([]*Reso
 
 		var err error
 
-		held[i], err = rule.validate(svc, isDefaultRule, f.GetVariations())
+		// held[i] stays nil when the rule has no nikunjy query
+		var kept heldQuery
+
+		kept, err = rule.validate(svc, isDefaultRule, f.GetVariations())
 		if err != nil {
 			return nil, wrapSegmentError(err, ruleLabel(i, rule))
 		}
+
+		held[i] = kept.query
 
 		svc.warnUndefinedSegments(ctx, rule, i, evaluatorOfResolved(held[i]))
 

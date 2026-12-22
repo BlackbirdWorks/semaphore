@@ -24,6 +24,14 @@ const (
 	snapSetKey = "seg:{alpha}"
 )
 
+const (
+	nameSScan = "SSCAN"
+	nameGet   = "GET"
+	notNumber = "the cursor of a scan reply is not a number"
+	notList   = "not a cursor and a list of strings"
+	notAList  = ":7\r\n" // an integer reply
+)
+
 // snapServer starts a stub server and a provider with the version key of every segment of the suite.
 func snapServer(tb testing.TB, miss valkeysegment.MissingKey) (*stubServer, *valkeysegment.Provider) {
 	tb.Helper()
@@ -47,6 +55,7 @@ func snapServer(tb testing.TB, miss valkeysegment.MissingKey) (*stubServer, *val
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = prov.Shutdown(ctx)
 	})
 
@@ -213,14 +222,6 @@ func TestTheDefaultMeaningOfAMissingSetIsNoMember(t *testing.T) {
 	}
 }
 
-const (
-	nameSScan = "SSCAN"
-	nameGet   = "GET"
-	notNumber = "the cursor of a scan reply is not a number"
-	notList   = "not a cursor and a list of strings"
-	notAList  = ":7\r\n" // an integer reply
-)
-
 func TestAMalformedPageIsAnErrorNeverTheEndOfTheScan(t *testing.T) {
 	t.Parallel()
 
@@ -355,6 +356,7 @@ func TestSnapshotCallsFeedTheHealthOfTheProvider(t *testing.T) {
 					cancel()
 				}
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_, _ = prov.Version(ctx, snapAlpha)
 
 				health := prov.Health()
@@ -398,6 +400,7 @@ func TestInitProbesTheCommandsOfTheSnapshotMode(t *testing.T) {
 					ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 					defer cancel()
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = prov.Shutdown(ctx)
 				})
 
@@ -482,6 +485,7 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 					ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 					defer cancel()
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = prov.Shutdown(ctx)
 				})
 

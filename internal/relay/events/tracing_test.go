@@ -7,10 +7,9 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -45,10 +44,18 @@ const (
 	spanSQSSend = "SQS.SendMessageBatch"
 	tracedQueue = "queue"
 	tracedKeyID = "AKIDEXAMPLEKEY"
-	// tracedAzureKey() is base64, as the key of a storage account is
+	// tracedRegion is the region of every AWS connection of these tests.
+	tracedRegion = "us-east-1"
+	// tracedAzureKey() is base64, as the key of a storage account is.
 	connTraced    = "traced"
 	exporterTrace = "traced-exporter"
 )
+
+// foundSpans are the last flush span and the last SQS send span a sink ended; a field is nil when none ended.
+type foundSpans struct {
+	flush sdktrace.ReadOnlySpan
+	send  sdktrace.ReadOnlySpan
+}
 
 func tracedProviders(t *testing.T) (tracing.Providers, *tracetest.SpanRecorder) {
 	t.Helper()
@@ -74,7 +81,7 @@ func sqsSpecs(endpoint string) (events.Specs, map[string]connection.Spec) {
 
 	return specs, map[string]connection.Spec{connTraced: &connection.AWSSpec{
 		Type:     connection.KindSQS,
-		Endpoint: endpoint, Region: "us-east-1",
+		Endpoint: endpoint, Region: tracedRegion,
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
 			AccessKeyID:     secret.New(tracedKeyID),
@@ -116,11 +123,14 @@ func TestExporterFlushSpan(t *testing.T) {
 					// the client checks the digest of the body it sent
 					var sent struct{ MessageBody string }
 
-					_ = jsonv2.UnmarshalRead(r.Body, &sent, jsonkit.Lenient())
+					//nolint:errcheck // best-effort read/decode in test handler or fake
+					_ = json.UnmarshalRead(r.Body, &sent, jsonkit.Lenient())
 					sum := md5.Sum([]byte(sent.MessageBody))
 
+					//nolint:errcheck // best-effort write in test handler or fake
 					_, _ = w.Write([]byte(`{"MessageId":"m","MD5OfMessageBody":"` + hex.EncodeToString(sum[:]) + `"}`))
 				} else {
+					//nolint:errcheck // best-effort write in test handler or fake
 					_, _ = w.Write([]byte(`{"__type":"InvalidParameterValue","message":"bad"}`))
 				}
 			}))
@@ -160,7 +170,8 @@ func TestExporterFlushSpan(t *testing.T) {
 				return
 			}
 
-			flush, send := findSpans(sink)
+			found := findSpans(sink)
+			flush, send := found.flush, found.send
 			require.NotNil(t, flush, "the flush has a span")
 			require.NotNil(t, send, "the SQS call has a span")
 
@@ -188,17 +199,19 @@ func TestExporterFlushSpan(t *testing.T) {
 	}
 }
 
-func findSpans(sink *tracetest.SpanRecorder) (flush, send sdktrace.ReadOnlySpan) {
+func findSpans(sink *tracetest.SpanRecorder) foundSpans {
+	var found foundSpans
+
 	for _, span := range sink.Ended() {
 		switch span.Name() {
 		case spanFlush:
-			flush = span
+			found.flush = span
 		case spanSQSSend:
-			send = span
+			found.send = span
 		}
 	}
 
-	return flush, send
+	return found
 }
 
 func assertNoSecretInSpans(t *testing.T, sink *tracetest.SpanRecorder, secrets ...string) {
@@ -219,8 +232,8 @@ func assertNoSecretInSpans(t *testing.T, sink *tracetest.SpanRecorder, secrets .
 			}
 		}
 
-		for _, secret := range secrets {
-			assert.NotContains(t, strings.Join(texts, "\n"), secret, "span %s", span.Name())
+		for _, hidden := range secrets {
+			assert.NotContains(t, strings.Join(texts, "\n"), hidden, "span %s", span.Name())
 		}
 	}
 }
@@ -240,18 +253,22 @@ func TestBuilderClientOptions(t *testing.T) {
 		{
 			name: "sqs", exp: bootstrap.Exporter{Kind: bootstrap.ExporterSQS, Connection: connTraced},
 			conn: bootstrap.Connection{SQS: &bootstrap.SQSConnection{Type: bootstrap.TypeSQS, QueueURL: "http://q/q"}},
-			spec: &connection.AWSSpec{Type: connection.KindSQS, Region: "us-east-1"},
-			count: func(t testing.TB, d *events.ExporterDef) int {
-				return len(inner[*sqsexporter.Exporter](t, d).SQSClientOptions)
+			spec: &connection.AWSSpec{Type: connection.KindSQS, Region: tracedRegion},
+			count: func(tb testing.TB, d *events.ExporterDef) int {
+				tb.Helper()
+
+				return len(inner[*sqsexporter.Exporter](tb, d).SQSClientOptions)
 			},
 		},
 		{
 			name: "kinesis",
 			exp:  bootstrap.Exporter{Kind: bootstrap.ExporterKinesis, Connection: connTraced, StreamName: "s"},
 			conn: bootstrap.Connection{Kinesis: &bootstrap.KinesisConnection{Type: bootstrap.TypeKinesis}},
-			spec: &connection.AWSSpec{Type: connection.KindKinesis, Region: "us-east-1"},
-			count: func(t testing.TB, d *events.ExporterDef) int {
-				return len(inner[*kinesisexporter.Exporter](t, d).KinesisOptions)
+			spec: &connection.AWSSpec{Type: connection.KindKinesis, Region: tracedRegion},
+			count: func(tb testing.TB, d *events.ExporterDef) int {
+				tb.Helper()
+
+				return len(inner[*kinesisexporter.Exporter](tb, d).KinesisOptions)
 			},
 		},
 		{
@@ -259,9 +276,11 @@ func TestBuilderClientOptions(t *testing.T) {
 				Kind: bootstrap.ExporterRedshift, Connection: connTraced, Database: "d", ClusterIdentifier: "c",
 			},
 			conn: bootstrap.Connection{Redshift: &bootstrap.RedshiftConnection{Type: bootstrap.TypeRedshift}},
-			spec: &connection.AWSSpec{Type: connection.KindRedshift, Region: "us-east-1"},
-			count: func(t testing.TB, d *events.ExporterDef) int {
-				return len(inner[*redshiftexporter.Exporter](t, d).RedshiftOptions)
+			spec: &connection.AWSSpec{Type: connection.KindRedshift, Region: tracedRegion},
+			count: func(tb testing.TB, d *events.ExporterDef) int {
+				tb.Helper()
+
+				return len(inner[*redshiftexporter.Exporter](tb, d).RedshiftOptions)
 			},
 		},
 	}
@@ -317,7 +336,7 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			withKey := maps.Clone(buildEnv)
+			withKey := buildEnv()
 			withKey["KEY"] = tracedAzureKey()
 
 			var (
@@ -327,6 +346,7 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
+
 				parent = append(parent, r.Header.Get("Traceparent"))
 				mu.Unlock()
 
@@ -364,7 +384,7 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			flush, _ := findSpans(sink)
+			flush := findSpans(sink).flush
 			require.NotNil(t, flush)
 			assert.Equal(t, tt.wantStatus, flush.Status().Code)
 
@@ -392,6 +412,36 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 	}
 }
 
+// The Azure client has no timeout of its own: an upload is bounded by the context of the flush only, so a large body on
+// a slow link is not cut by a whole-request limit.
+func TestBuilder_AzureClientHasNoTimeout(t *testing.T) {
+	t.Parallel()
+
+	withKey := buildEnv()
+	withKey["KEY"] = tracedAzureKey()
+
+	providers, _ := tracedProviders(t)
+	fac := connection.New(connection.WithTracing(providers))
+	cfg, opts := parseDoc(
+		t,
+		connections+"exporters:\n  e: {kind: azureBlobStorage, container: c, accountName: acct,\n"+
+			"        accountKey: {fromEnv: KEY}}\n",
+		withKey,
+	)
+
+	built, err := events.Builder{Factory: fac, Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+	require.Len(t, built, 1)
+
+	azure := inner[*azureexporter.Exporter](t, &built[0])
+	require.NotNil(t, azure.ClientOptions)
+
+	client, ok := azure.ClientOptions.Transport.(*http.Client)
+	require.True(t, ok, "the transport is an HTTP client")
+	assert.Zero(t, client.Timeout)
+	assert.NotNil(t, client.CheckRedirect)
+}
+
 // The log line of a flush has the component of the exporter and the IDs of the span of the flush, once each, and a
 // flush that is cut because the relay stops is not an error.
 func TestExporterFlush_LogLineAndCancel(t *testing.T) {
@@ -410,6 +460,7 @@ func TestExporterFlush_LogLineAndCancel(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 				w.WriteHeader(http.StatusBadRequest)
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(`{"__type":"InvalidParameterValue","message":"bad"}`))
 			}))
 			t.Cleanup(server.Close)
@@ -438,9 +489,10 @@ func TestExporterFlush_LogLineAndCancel(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, disp.Collect(ev(1)))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_, _ = disp.Shutdown(bounded(t))
 
-			flush, _ := findSpans(sink)
+			flush := findSpans(sink).flush
 			require.NotNil(t, flush)
 
 			line := logged.String()
@@ -490,7 +542,7 @@ func TestExporterFlush_CutStatus(t *testing.T) {
 
 			require.Error(t, built[0].Config.Exporter.Export(ctx, []exporter.ExportableEvent{ev(1)}))
 
-			flush, _ := findSpans(sink)
+			flush := findSpans(sink).flush
 			require.NotNil(t, flush)
 			assert.Equal(t, tt.wantStatus, flush.Status().Code)
 		})

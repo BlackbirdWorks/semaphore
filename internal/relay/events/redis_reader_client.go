@@ -12,6 +12,13 @@ import (
 // also called redis): [openRedisStore] never writes the type of the client, it hands on what [newRedisReader] returns.
 type redisReader struct{ client redis.UniversalClient }
 
+// pingResult is the answer of a ping: the error, and whether it is a reply of the server (with its text).
+type pingResult struct {
+	err       error
+	replyText string
+	replied   bool
+}
+
 // newRedisReader wraps the result of a dial. A nil client without an error is [errNilClient].
 func newRedisReader(client redis.UniversalClient, err error) (redisReader, error) {
 	if err != nil {
@@ -26,14 +33,9 @@ func newRedisReader(client redis.UniversalClient, err error) (redisReader, error
 }
 
 // Close closes the client; the error of a close is of no use to a caller that is done with the client.
+//
+//nolint:errcheck // best-effort close during teardown or error rollback
 func (r redisReader) Close() { _ = r.client.Close() }
-
-// pingResult is the answer of a ping: the error, and whether it is a reply of the server (with its text).
-type pingResult struct {
-	err       error
-	replyText string
-	replied   bool
-}
 
 // ping asks the server for an answer within ctx. A client does not connect when it is made, so this is how an open
 // learns that the server is down.

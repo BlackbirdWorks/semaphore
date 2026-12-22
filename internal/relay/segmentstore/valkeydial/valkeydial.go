@@ -32,12 +32,89 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
+
+// The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
+// connections, and the spans of time. A connection holds a read and a write buffer, so the most buffer memory that
+// the ranges allow is the largest count of connections (a pool of 256) times two buffers of 1 MiB: 512 MiB.
+const (
+	ringScaleMin   = 8
+	ringScaleMax   = 14
+	multiplexMax   = 4
+	bufferMin      = 1 << 10
+	bufferMax      = 1 << 20
+	cacheMax       = 1 << 30
+	poolMax        = 256
+	redirectsMax   = 100
+	second, minute = int64(time.Second), int64(time.Minute)
+	hour           = int64(time.Hour)
+	day            = 24 * hour
+)
+
+// The reasons that a key of the client section is refused. A client section tunes a connection: it never changes where
+// the connection goes, how it logs in, the topology mode, or which node answers a read.
+const (
+	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
+	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
+	reasonSentinel = "the master and the sentinels change where the connection goes and carry credentials: use sentinel"
+	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
+)
+
+// The retry delay of the connection. The library retries a server that answers LOADING until the deadline of the call,
+// and the store would then report a timeout instead of the answer of the server. Here a loading server is retried on
+// the schedule of the library, an exponential backoff of 2^attempts microseconds up to one second, until the waits
+// that the schedule has added up reach loadingBound (the last wait is cut to what is left of it); then its answer is
+// returned (the store maps it to a retryable "error"). The bound is the smaller of one second and half of the shortest
+// read deadline that the connection names (timeouts.io, lookupTimeout), so the answer always comes back well before
+// the deadline. Every other failure waits
+// the same schedule with no bound, as the library does; its jitter (the library adds up to the same amount again at
+// random) is not copied, because the default delay function of the library is not exported.
+const (
+	maxRetryDelay   = time.Second
+	maxBackoffShift = 20
+	// halfOf is the share of a read deadline that a loading server may use.
+	halfOf = 2
+)
+
+// topologyRefresh is how often valkey-go asks the sentinels again which node is the master. valkey-go follows a
+// failover by the +switch-master event; without this check a single missed event keeps the client on a demoted
+// master until a restart, which would serve an older state.
+const topologyRefresh = 5 * time.Second
+
+var _ segmentstore.Kind = Kind{}
 
 // Kind is the [segmentstore.Kind] of the connections of type valkey.
 type Kind struct{}
 
-var _ segmentstore.Kind = Kind{}
+// valkeyHandle is a valkey-go client shared by every generation.
+type valkeyHandle struct {
+	tracing tracing.Providers
+	client  valkey.Client
+	// reconnects counts the background reconnects of every provider of the connection.
+	reconnects *valkeysegment.ReconnectStats
+	logger     *slog.Logger
+	atomic     *bool
+	prefix     string
+	providers  []weak.Pointer[valkeysegment.Provider]
+	mu         sync.Mutex
+	timeout    time.Duration
+	// connect is timeouts.connect: the bound of the reconnect that the provider starts when lookups cannot open a lost
+	// connection under their own, shorter timeout.
+	connect time.Duration
+	closed  bool
+}
+
+// Credentials are the secrets of a valkey connection, read from the files and variables that the connection names.
+type Credentials struct {
+	// Password is the password of the server: empty when the connection names no password.
+	Password secret.Secret
+	// SentinelPassword is the password of the sentinels: empty when the connection names none.
+	SentinelPassword secret.Secret
+}
+
+// firstDialError remembers the first error of the network dial of a client.
+type firstDialError struct{ err atomic.Pointer[error] }
 
 // New returns the Kind of the valkey connections: the line that registers it in the relay.
 func New() Kind { return Kind{} }
@@ -73,50 +150,6 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 		InitClass:   initClass,
 	}
 }
-
-// valkeyHandle is a valkey-go client shared by every generation.
-type valkeyHandle struct {
-	tracing tracing.Providers
-	client  valkey.Client
-	// reconnects counts the background reconnects of every provider of the connection.
-	reconnects *valkeysegment.ReconnectStats
-	logger     *slog.Logger
-	atomic     *bool
-	prefix     string
-	providers  []weak.Pointer[valkeysegment.Provider]
-	mu         sync.Mutex
-	timeout    time.Duration
-	// connect is timeouts.connect: the bound of the reconnect that the provider starts when lookups cannot open a lost
-	// connection under their own, shorter timeout.
-	connect time.Duration
-	closed  bool
-}
-
-// The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
-// connections, and the spans of time. A connection holds a read and a write buffer, so the most buffer memory that
-// the ranges allow is the largest count of connections (a pool of 256) times two buffers of 1 MiB: 512 MiB.
-const (
-	ringScaleMin   = 8
-	ringScaleMax   = 14
-	multiplexMax   = 4
-	bufferMin      = 1 << 10
-	bufferMax      = 1 << 20
-	cacheMax       = 1 << 30
-	poolMax        = 256
-	redirectsMax   = 100
-	second, minute = int64(time.Second), int64(time.Minute)
-	hour           = int64(time.Hour)
-	day            = 24 * hour
-)
-
-// The reasons that a key of the client section is refused. A client section tunes a connection: it never changes where
-// the connection goes, how it logs in, the topology mode, or which node answers a read.
-const (
-	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
-	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
-	reasonSentinel = "the master and the sentinels change where the connection goes and carry credentials: use sentinel"
-	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
-)
 
 // ClientPolicy classifies the fields of [valkey.ClientOption] for the client section of a connection: the ones the
 // connection has a setting of its own for, the credentials, the ones that change where or how the client connects or
@@ -173,14 +206,6 @@ func ClientPolicy() optyaml.Policy {
 			"Dialer.KeepAliveConfig.Count":        {Min: 1, Max: redirectsMax},
 		},
 	}
-}
-
-// Credentials are the secrets of a valkey connection, read from the files and variables that the connection names.
-type Credentials struct {
-	// Password is the password of the server: empty when the connection names no password.
-	Password secret.Secret
-	// SentinelPassword is the password of the sentinels: empty when the connection names none.
-	SentinelPassword secret.Secret
 }
 
 // ResolveCredentials reads the secrets of a connection. It is the one place that does: every dial of the connection
@@ -317,22 +342,6 @@ func CheckClient(conn *bootstrap.ValkeyConnection) error {
 	return nil
 }
 
-// The retry delay of the connection. The library retries a server that answers LOADING until the deadline of the call,
-// and the store would then report a timeout instead of the answer of the server. Here a loading server is retried on
-// the schedule of the library, an exponential backoff of 2^attempts microseconds up to one second, until the waits
-// that the schedule has added up reach loadingBound (the last wait is cut to what is left of it); then its answer is
-// returned (the store maps it to a retryable "error"). The bound is the smaller of one second and half of the shortest
-// read deadline that the connection names (timeouts.io, lookupTimeout), so the answer always comes back well before
-// the deadline. Every other failure waits
-// the same schedule with no bound, as the library does; its jitter (the library adds up to the same amount again at
-// random) is not copied, because the default delay function of the library is not exported.
-const (
-	maxRetryDelay   = time.Second
-	maxBackoffShift = 20
-	// halfOf is the share of a read deadline that a loading server may use.
-	halfOf = 2
-)
-
 // backoff is the delay before the retry that follows the failure number attempts of a call (the first failure is 1).
 func backoff(attempts int) time.Duration {
 	return min(maxRetryDelay, time.Duration(1<<min(maxBackoffShift, attempts))*time.Microsecond)
@@ -360,7 +369,7 @@ func retryDelayFor(bound time.Duration) valkey.RetryDelayFn {
 	return func(attempts int, _ valkey.Completed, err error) time.Duration {
 		delay := backoff(attempts)
 
-		reply, isReply := valkey.IsValkeyErr(err)
+		reply, isReply := valkeyerr.Reply(err)
 		if !isReply || !reply.IsLoading() {
 			return delay
 		}
@@ -378,11 +387,6 @@ func retryDelayFor(bound time.Duration) valkey.RetryDelayFn {
 		return min(delay, bound-waited)
 	}
 }
-
-// topologyRefresh is how often valkey-go asks the sentinels again which node is the master. valkey-go follows a
-// failover by the +switch-master event; without this check a single missed event keeps the client on a demoted
-// master until a restart, which would serve an older state.
-const topologyRefresh = 5 * time.Second
 
 // sentinelOption is the valkey-go Sentinel option of a connection: the master set, the login of the sentinels, and the
 // TLS setting and the connect timeout of the connection (the sentinels and the master share them).
@@ -603,9 +607,6 @@ func endpointAddresses(sentinels, nodes []string) []string {
 
 	return nodes
 }
-
-// firstDialError remembers the first error of the network dial of a client.
-type firstDialError struct{ err atomic.Pointer[error] }
 
 // wrap returns a dial function that does what the client does (the function given, else a plain or TLS dial of the
 // options) and notes the first error.

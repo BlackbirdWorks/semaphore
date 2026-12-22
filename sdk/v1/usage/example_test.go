@@ -22,10 +22,16 @@ type exampleEnv struct {
 	done   func()
 }
 
+// flagReader is the one method that quietFlags needs, defined where it is used; *usage.Client implements it.
+type flagReader interface {
+	UnusedSince(ctx context.Context, flagSet usage.FlagSet, since time.Time, page usage.Page) (usage.FlagPage, error)
+}
+
 // exampleClient writes a little usage with the relay's exporter and returns a Valkey client on the same store. A real
 // control plane has its own client and never runs the exporter.
 func exampleClient() exampleEnv {
 	ctx := context.Background()
+	//nolint:errcheck // example omits error handling for brevity
 	store, _ := valkeyfake.New(ctx, now)
 	dial := func() (valkey.Client, error) {
 		return valkey.NewClient(valkey.ClientOption{
@@ -41,13 +47,16 @@ func exampleClient() exampleEnv {
 	}
 
 	for _, rec := range roundTripRecords() {
+		//nolint:errcheck // example omits error handling for brevity
 		_ = exp.Export(ctx, []exporter.ExportableEvent{rec})
 	}
 
+	//nolint:errcheck // example omits error handling for brevity
 	client, _ := dial()
 
 	return exampleEnv{client: client, done: func() {
 		client.Close()
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = exp.Close()
 		store.Close()
 	}}
@@ -60,18 +69,21 @@ func ExampleClient_FlagsFrom() {
 	client := env.client
 
 	ctx := context.Background()
+	//nolint:errcheck // example omits error handling for brevity
 	backend, _ := valkeystore.New(client)
 	reader := usage.New(backend, usage.WithClock(now))
 	since := at(nowDay-1, 0, 0)
 
 	checkout := usage.Flag{FlagSet: setDefault, Key: keyCheckout}
 
+	//nolint:errcheck // example omits error handling for brevity
 	totals, _ := reader.FlagsFrom(ctx, since, checkout, usage.FlagSet{Name: "other"})
 
 	for _, total := range totals {
 		_, _ = fmt.Println(total.Flag.FlagSet, total.Flag.Key, total.Count)
 	}
 
+	//nolint:errcheck // example omits error handling for brevity
 	hourly, _ := reader.FlagsHourly(ctx, usage.Flag{FlagSet: setDefault, Key: keyCheckout})
 	_, _ = fmt.Println(len(hourly[0].Buckets), "hourly buckets")
 	// Output:
@@ -86,26 +98,24 @@ func ExampleClient_UnusedSince() {
 
 	client := env.client
 
+	//nolint:errcheck // example omits error handling for brevity
 	backend, _ := valkeystore.New(client)
 	reader := usage.New(backend, usage.WithClock(now))
 
+	//nolint:errcheck // example omits error handling for brevity
 	page, _ := reader.UnusedSince(context.Background(), usage.FlagSet{Name: setDefault},
 		at(nowDay, 0, 0), usage.Page{Limit: 10})
 	for _, entry := range page.Flags {
 		_, _ = fmt.Println(entry.Flag.Key, now().Sub(entry.At))
 	}
 
+	//nolint:errcheck // example omits error handling for brevity
 	never, _ := reader.NeverUsed(context.Background(), usage.Flag{FlagSet: setDefault, Key: keyCheckout},
 		usage.Flag{FlagSet: "default", Key: "brand-new"})
 	_, _ = fmt.Println(never)
 	// Output:
 	// legacy 27h0m0s
 	// [{default brand-new}]
-}
-
-// flagReader is the one method that quietFlags needs, defined where it is used; *usage.Client implements it.
-type flagReader interface {
-	UnusedSince(ctx context.Context, flagSet usage.FlagSet, since time.Time, page usage.Page) (usage.FlagPage, error)
 }
 
 // quietFlags is a function of a control plane: it depends on a small interface of its own, not on a Valkey client.
@@ -130,6 +140,7 @@ func ExampleNew() {
 	store.Add(usage.Flag{FlagSet: setDefault, Key: "busy"}, at(nowDay, 9, 0), 3)
 
 	reader := usage.New(store, usage.WithClock(now))
+	//nolint:errcheck // example omits error handling for brevity
 	keys, _ := quietFlags(context.Background(), reader, setDefault, at(nowDay-1, 0, 0))
 
 	_, _ = fmt.Println(keys)
@@ -143,6 +154,7 @@ func ExampleClient_Total() {
 	store.Add(checkout, at(nowDay, 9, 0), 3)
 
 	reader := usage.New(store, usage.WithClock(now))
+	//nolint:errcheck // example omits error handling for brevity
 	total, _ := reader.Total(context.Background(), at(nowDay, 0, 0), checkout)
 
 	_, _ = fmt.Println(total.Flag.Key, total.Count)
@@ -156,6 +168,7 @@ func ExampleFlagSet() {
 	store.Add(usage.Flag{FlagSet: setDefault, Key: "a"}, at(nowDay, 9, 30), 1)
 
 	reader := usage.New(store, usage.WithClock(now))
+	//nolint:errcheck // example omits error handling for brevity
 	totals, _ := reader.FlagsFrom(context.Background(), at(nowDay, 0, 0), usage.FlagSet{Name: setDefault})
 
 	for _, total := range totals {

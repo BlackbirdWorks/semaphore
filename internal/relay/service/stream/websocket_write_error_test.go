@@ -12,6 +12,14 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
+const (
+	// shutdownRaceRounds and shutdownRaceClients size the shutdown race below: every client is one try at the window,
+	// and the code before the fix loses it in a few rounds, so the test fails there on every run in well under two
+	// seconds.
+	shutdownRaceRounds  = 400
+	shutdownRaceClients = 64
+)
+
 // A write that fails while more messages wait for the client closes the connection once and removes the client on the
 // plain write-error path (the service stays open), and a service that closes after the failure leaves nothing behind.
 func TestWebsocketWriteErrorWithQueuedMessagesClosesAndEmptiesTheHub(t *testing.T) {
@@ -32,6 +40,7 @@ func TestWebsocketWriteErrorWithQueuedMessagesClosesAndEmptiesTheHub(t *testing.
 
 			svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(1))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conn := newMockConn()
@@ -56,14 +65,6 @@ func TestWebsocketWriteErrorWithQueuedMessagesClosesAndEmptiesTheHub(t *testing.
 		})
 	}
 }
-
-const (
-	// shutdownRaceRounds and shutdownRaceClients size the shutdown race below: every client is one try at the window,
-	// and the code before the fix loses it in a few rounds, so the test fails there on every run in well under two
-	// seconds.
-	shutdownRaceRounds  = 400
-	shutdownRaceClients = 64
-)
 
 // A write that fails while the service shuts down never leaks the connection: it is closed at least once (shutdown may
 // close it a second time, which is safe) and the client is gone. This is a loop because the window is inside serve,

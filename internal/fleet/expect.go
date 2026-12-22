@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// Kind says how a result is reported.
-type Kind int
-
 // The kinds of expectation.
 const (
 	// KindExact is one variation, with its value and reason.
@@ -28,6 +25,15 @@ const (
 	ReasonTargetingMatchSplit = "TARGETING_MATCH_SPLIT"
 	ReasonDisabled            = "DISABLED"
 )
+
+// The size of the hash space of a percentage: the sum of the weights, scaled.
+const percentScale = 1000
+
+// rampBuckets is the hash space of a progressive rollout: 100% scaled.
+const rampBuckets = 100 * percentScale
+
+// Kind says how a result is reported.
+type Kind int
 
 // Expectation is the result that an evaluation of a flag for a context must give.
 type Expectation struct {
@@ -73,9 +79,6 @@ func (d *Def) value(name string) any {
 func (d *Def) exact(name, reason string) Expectation {
 	return Expectation{Kind: KindExact, Variant: name, Value: d.value(name), Reason: reason}
 }
-
-// The size of the hash space of a percentage: the sum of the weights, scaled.
-const percentScale = 1000
 
 // Bucket is the bucket of a key in a percentage rollout: the FNV-1a (32 bit) hash of the flag key followed by the
 // targeting key, modulo the sum of the weights times 1000. This is the documented bucketing of a rollout; the
@@ -168,9 +171,6 @@ func (d *Def) splitReason() string {
 
 	return ReasonSplit
 }
-
-// rampBuckets is the hash space of a progressive rollout: 100% scaled.
-const rampBuckets = 100 * percentScale
 
 // ramp is the result of a progressive rollout: the initial variation before the window, and inside it the end
 // variation goes to the keys whose bucket is below the percentage at the instant, which grows linearly from the

@@ -34,11 +34,15 @@ const (
 	updateCacheErrorVWantErr = "UpdateCache() error = %v, wantErr %v"
 )
 
+const (
+	persistYaml = "persist.yaml"
+)
+
 func Test_FlagCacheNotInit(t *testing.T) {
 	t.Parallel()
 
 	fCache := cache.New(nil, "", nil)
-	fCache.Close()
+	require.NoError(t, fCache.Close(t.Context()))
 	got, err := fCache.GetFlag(fixtures.FlagKeyTest)
 	assert.Nil(t, got)
 	assert.EqualError(t, err, "impossible to read the flag before the initialisation")
@@ -299,6 +303,7 @@ variation = "false_var"
 			require.NoError(t, err, updateCacheErrorVWantErr, err, tt.wantErr)
 			// If no error we compare with expected
 			for key, expected := range tt.expected {
+				//nolint:errcheck // error is intentionally ignored; test asserts resulting state or logs
 				got, _ := fCache.GetFlag(key)
 				assert.Equal(
 					t,
@@ -307,7 +312,7 @@ variation = "false_var"
 				)
 			}
 
-			fCache.Close()
+			require.NoError(t, fCache.Close(t.Context()))
 		})
 	}
 }
@@ -488,7 +493,7 @@ test-flag2:
 				)
 			}
 
-			fCache.Close()
+			require.NoError(t, fCache.Close(t.Context()))
 		})
 	}
 }
@@ -512,6 +517,7 @@ func Test_cacheManager_GetLatestUpdateDate(t *testing.T) {
 
 	fCache := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", nil)
 	timeBefore := fCache.GetLatestUpdateDate()
+	//nolint:errcheck // error is intentionally ignored; test asserts resulting state or logs
 	newFlags, _ := dto.ConvertToFlagStruct(loadedFlags, protocol.FormatYAML)
 	fCache.UpdateCache(t.Context(), newFlags, true)
 	timeAfter := fCache.GetLatestUpdateDate()
@@ -525,6 +531,7 @@ func Test_persistCacheAndRestartCacheWithIt(t *testing.T) {
 	file, err := os.CreateTemp(t.TempDir(), "")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = file.Close() }()
 
 	// We start without any cache and we persist it on disk
@@ -579,6 +586,7 @@ func Test_persistCacheAndRestartCacheWithIt(t *testing.T) {
 // unresolved is the flag without the evaluators that validating it kept on its rules: they belong to the Service that
 // validated the flag, and are not part of what the flag says. It is nil for something that is not an InternalFlag.
 func unresolved(f flagdef.Flag) *flagdef.InternalFlag {
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	flg, _ := f.(*flagdef.InternalFlag)
 	if flg == nil {
 		return nil
@@ -855,7 +863,7 @@ func Test_CacheManager_ReadWhileUpdating(t *testing.T) {
 			}
 
 			if tt.close {
-				mgr.Close()
+				require.NoError(t, mgr.Close(t.Context()))
 			}
 
 			stop.Store(true)
@@ -883,10 +891,6 @@ func readCompleteCache(t *testing.T, mgr *cache.Manager, wantFlags int, mayFail 
 		assert.Fail(t, "get all the flags", "%v", err)
 	}
 }
-
-const (
-	persistYaml = "persist.yaml"
-)
 
 func persistFlags(t *testing.T) map[string]dto.DTO {
 	t.Helper()
@@ -989,7 +993,7 @@ func TestCacheManagerPersist(t *testing.T) {
 			m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, logger)
 
 			m.UpdateCache(logctx.With(t.Context(), logger), tt.flags(t), false)
-			m.Close() // waits for the persistence goroutine
+			require.NoError(t, m.Close(t.Context())) // waits for the persistence goroutine
 
 			entries := logs.All()
 			require.Len(t, entries, 1, logs.Dump())
@@ -1003,7 +1007,7 @@ func TestCacheManagerReadsAfterClose(t *testing.T) {
 	t.Parallel()
 
 	m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", nil)
-	m.Close()
+	require.NoError(t, m.Close(t.Context()))
 
 	_, err := m.AllFlags()
 	require.ErrorContains(t, err, "before the initialisation")
@@ -1048,7 +1052,7 @@ func TestCacheManagerPersistReaderNeverSeesAPartialFile(t *testing.T) {
 		manager.UpdateCache(t.Context(), flags, false)
 	}
 
-	manager.Close() // waits for the persistence goroutines
+	require.NoError(t, manager.Close(t.Context())) // waits for the persistence goroutines
 	stop.Store(true)
 	readers.Wait()
 

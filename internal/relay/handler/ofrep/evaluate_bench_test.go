@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -25,6 +25,18 @@ import (
 type sinkWriter struct {
 	header http.Header
 	status int
+}
+
+// rewind is a request body that is read again and again.
+type rewind struct{ reader bytes.Reader }
+
+// benchRequest is one request that a benchmark sends over and over: building a request and a recorder per iteration
+// would be most of what the benchmark measures.
+type benchRequest struct {
+	req  *http.Request
+	body *rewind
+	sink sinkWriter
+	data []byte
 }
 
 func (w *sinkWriter) Header() http.Header { return w.header }
@@ -39,9 +51,6 @@ func (w *sinkWriter) Write(p []byte) (int, error) {
 
 func (w *sinkWriter) WriteHeader(status int) { w.status = status }
 
-// rewind is a request body that is read again and again.
-type rewind struct{ reader bytes.Reader }
-
 func (r *rewind) Read(p []byte) (int, error) {
 	got, err := r.reader.Read(p)
 	if errors.Is(err, io.EOF) {
@@ -54,16 +63,8 @@ func (r *rewind) Read(p []byte) (int, error) {
 
 	return got, nil
 }
-func (*rewind) Close() error { return nil }
 
-// benchRequest is one request that a benchmark sends over and over: building a request and a recorder per iteration
-// would be most of what the benchmark measures.
-type benchRequest struct {
-	req  *http.Request
-	body *rewind
-	sink sinkWriter
-	data []byte
-}
+func (*rewind) Close() error { return nil }
 
 func newBenchRequest(tb testing.TB, target string, data []byte, pathValue string) *benchRequest {
 	tb.Helper()
@@ -114,8 +115,8 @@ func requestSource(build func() *benchRequest) func() *benchRequest {
 // writing included, serial and from all the cores. It guards the evaluation hot path: allocations per operation must
 // not increase.
 func BenchmarkEvaluate(b *testing.B) {
-	cfg := mock.FileConfig(configFlagsLocation)
-	flagsetManager := mock.NewDefault(b, &cfg)
+	cfg := relaymock.FileConfig(configFlagsLocation)
+	flagsetManager := relaymock.NewDefault(b, &cfg)
 
 	body, err := os.ReadFile(testdataDir + ofrepValidRequestJSON)
 	require.NoError(b, err)
@@ -163,8 +164,8 @@ func BenchmarkEvaluate(b *testing.B) {
 // guards the hot path of the bulk operation: allocations per operation must not increase, with or without a query
 // string.
 func BenchmarkBulkEvaluate(b *testing.B) {
-	cfg := mock.FileConfig(configFlagsLocation)
-	flagsetManager := mock.NewDefault(b, &cfg)
+	cfg := relaymock.FileConfig(configFlagsLocation)
+	flagsetManager := relaymock.NewDefault(b, &cfg)
 
 	body, err := os.ReadFile(testdataDir + ofrepValidRequestJSON)
 	require.NoError(b, err)
@@ -213,8 +214,8 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 // BenchmarkBulkEventStream measures one OFREP bulk evaluation that advertises the event stream, for a caller with no
 // API key and for one with a key (the URL then carries the key).
 func BenchmarkBulkEventStream(b *testing.B) {
-	cfg := mock.FileConfig(configFlagsLocation)
-	flagsetManager := mock.NewDefault(b, &cfg)
+	cfg := relaymock.FileConfig(configFlagsLocation)
+	flagsetManager := relaymock.NewDefault(b, &cfg)
 
 	body, err := os.ReadFile(testdataDir + ofrepValidRequestJSON)
 	require.NoError(b, err)

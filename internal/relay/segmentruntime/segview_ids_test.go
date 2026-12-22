@@ -1,7 +1,9 @@
 package segmentruntime_test
 
 import (
+	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,12 +14,20 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const idsSnap = "snap"
 
 const idsDoc = segHeader + "  - name: snap\n    connection: audiences\n    version: {key: w, interval: 1s}\n"
+
+const (
+	idsNever  = "never loaded"
+	idsLoaded = "loaded"
+	idsStale  = "stale"
+)
 
 // idsRig is a snapshot segment "snap" on an in-memory store, served with the given normalization.
 type idsRig struct {
@@ -124,12 +134,6 @@ func TestSnapshotLookup_BothFormsAreAskedOfOneGeneration(t *testing.T) {
 	}
 }
 
-const (
-	idsNever  = "never loaded"
-	idsLoaded = "loaded"
-	idsStale  = "stale"
-)
-
 // holderIn brings the snapshot holder of the rig to the named state.
 func (r *idsRig) holderIn(t *testing.T, state string) {
 	t.Helper()
@@ -182,4 +186,53 @@ func TestSnapshotLookup_WithoutNormalizationTheIDIsAsSent(t *testing.T) {
 	assert.Equal(t, segment.Member, empty)
 	assert.Equal(t, segment.NotMember, space)
 	assert.Equal(t, segment.StatusHealthy, status)
+}
+
+// An id over segments.resolver.maxIdBytes can never be stored, so a snapshot segment answers it as a lookup segment
+// does: not a member with a healthy status, whatever the state of the held set, counted by the observer of the
+// connection, and noted in the log once for 1,000 of them, with no id in the line.
+func TestSnapshotLookup_AnOversizedIDIsNotAMemberAndHealthy(t *testing.T) {
+	t.Parallel()
+
+	const repeats = 1000
+
+	for _, holder := range []string{idsNever, idsLoaded, idsStale} {
+		t.Run(holder, func(t *testing.T) {
+			t.Parallel()
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			counters := &resolver.Counters{}
+			source := segmenttest.NewMemorySource(map[string][]string{idsSnap: {memberAlice}})
+			env := &segmentruntime.Env{
+				Binder: &memBinder{source: source}, Observer: counters, Logger: logger,
+				Resolver: &bootstrap.SegmentResolver{MaxIDBytes: new(16)},
+			}
+			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, idsDoc)).Runtime.FlagSets["a"]
+			rig := &idsRig{source: source, view: set.Segments.View, catalog: set.Segments.Catalog}
+			rig.holderIn(t, holder)
+
+			long := strings.Repeat("a", 17)
+
+			for range repeats {
+				state, status, ok := rig.catalog.Answer(idsSnap, long)
+
+				require.True(t, ok)
+				require.Equal(t, segment.NotMember, state)
+				require.Equal(t, segment.StatusHealthy, status)
+			}
+
+			assert.Equal(t, uint64(repeats), counters.Snapshot().Oversized)
+
+			entries := logs.All()
+			require.Len(t, entries, 1, logs.Dump())
+			assert.Equal(t, slog.LevelWarn, entries[0].Level)
+			assert.Equal(t, map[string]any{"segment": idsSnap, "length": int64(17), "limit": int64(16)},
+				entries[0].ContextMap())
+			assert.NotContains(t, logs.Dump(), long)
+
+			_, _, _ = rig.catalog.Answer(idsSnap, strings.Repeat("a", 16))
+
+			assert.Equal(t, uint64(repeats), counters.Snapshot().Oversized, "an id at the limit is not refused")
+		})
+	}
 }

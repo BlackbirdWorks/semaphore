@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"maps"
 	"net/http"
@@ -22,7 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -38,10 +38,23 @@ const (
 	getStreamV1Route = "GET /stream/v1/sse/flag/change"
 )
 
+const (
+	resumeKeyQuery = "?apiKey=k"
+	resumeSet      = "tenant"
+	resumeETag     = "1a2b3c"
+	resumeOldETag  = "4d5e6f"
+	resumeSentinel = "5e47e1"
+	otherSet       = "other-tenant"
+	otherETag      = "7a8b9c"
+	otherKey       = "other"
+)
+
 var (
 	errAPIKeyIsRequiredWhen = errors.New("apiKey is required when using flagsets")
 	errUnknownAPIKey        = errors.New("unknown api key")
 )
+
+var errStateLookup = errors.New("flag set lookup failed")
 
 type mockFlagsetManagerSSE struct {
 	service.NoResolverCapabilities
@@ -51,6 +64,16 @@ type mockFlagsetManagerSSE struct {
 	// wantKey, when set, is the only key that resolves: any other key is refused.
 	wantKey   string
 	isDefault bool
+}
+
+// versionedSet is a flag set that knows the configuration it serves.
+type versionedSet struct {
+	service.FlagSet
+
+	etag  string
+	stamp string
+	// snapshot is the order of the configuration, zero when unknown
+	snapshot uint64
 }
 
 func (m *mockFlagsetManagerSSE) FlagSetName(key string) (string, error) {
@@ -67,7 +90,7 @@ func (m *mockFlagsetManagerSSE) FlagSetName(key string) (string, error) {
 
 func (m *mockFlagsetManagerSSE) IsDefaultFlagSet() bool { return m.isDefault }
 
-//nolint:ireturn // the seam of the HTTP layer: the core adapter and the engine clients of the tests are implementations
+//nolint:ireturn // implements service.FlagSetResolver
 func (*mockFlagsetManagerSSE) FlagSet(_ string) (service.FlagSet, error) {
 	return nil, assert.AnError
 }
@@ -136,6 +159,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			defer cancel()
 
 			sseService := stream.NewSSEBroker()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			subscribed := make(chan struct{}, 1)
@@ -166,7 +190,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 			assert.Contains(t, resp.Header.Get(protocol.HeaderContentType), "text/event-stream")
@@ -187,7 +211,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			assert.Equal(t, "message", event["event"])
 
 			var got model.OFREPSSEEvent
-			require.NoError(t, jsonv2.Unmarshal([]byte(event[dataKey]), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(event[dataKey]), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantEvent, got.Type)
 			assert.Equal(t, before, got.LastModified, "the event carries the date of the broadcast")
 		})
@@ -221,6 +245,7 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 			defer cancel()
 
 			sseService := stream.NewSSEBroker()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			subscribed := make(chan struct{}, 1)
@@ -253,7 +278,7 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -344,6 +369,7 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 			t.Parallel()
 
 			sseService := stream.NewSSEBroker()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			ctrl := semaphore.NewSSEFlagChange(sseService, tt.flagsetMgr)
@@ -367,37 +393,24 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, tt.expectedStatus, resp.StatusCode)
 		})
 	}
 }
 
-const (
-	resumeKeyQuery = "?apiKey=k"
-	resumeSet      = "tenant"
-	resumeETag     = "1a2b3c"
-	resumeOldETag  = "4d5e6f"
-	resumeSentinel = "5e47e1"
-	otherSet       = "other-tenant"
-	otherETag      = "7a8b9c"
-	otherKey       = "other"
-)
-
-var errStateLookup = errors.New("flag set lookup failed")
-
 // resolver serves the tenant to the key "k" and to the public, and another tenant, with its own version, to "other".
 // A lookup that fails for a key is given in errs.
-func resolver(sets map[string]service.FlagSet, errs map[string]error) *mock.Resolver {
+func resolver(sets map[string]service.FlagSet, errs map[string]error) *relaymock.Resolver {
 	names := map[string]string{"k": resumeSet, "": resumeSet, otherKey: otherSet}
-	keyed := make(map[string]mock.KeyedAnswer, len(names))
+	keyed := make(map[string]relaymock.KeyedAnswer, len(names))
 
 	for key, name := range names {
-		keyed[key] = mock.KeyedAnswer{Set: sets[key], Name: name, Err: errs[key]}
+		keyed[key] = relaymock.KeyedAnswer{Set: sets[key], Name: name, Err: errs[key]}
 	}
 
-	return &mock.Resolver{Keyed: keyed}
+	return &relaymock.Resolver{Keyed: keyed}
 }
 
 func versioned() map[string]service.FlagSet {
@@ -406,16 +419,6 @@ func versioned() map[string]service.FlagSet {
 		"":       versionedSet{etag: resumeETag},
 		otherKey: versionedSet{etag: otherETag},
 	}
-}
-
-// versionedSet is a flag set that knows the configuration it serves.
-type versionedSet struct {
-	service.FlagSet
-
-	etag  string
-	stamp string
-	// snapshot is the order of the configuration, zero when unknown
-	snapshot uint64
 }
 
 func (v versionedSet) ConfigSnapshot() uint64 { return v.snapshot }
@@ -431,7 +434,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		manager *mock.Resolver
+		manager *relaymock.Resolver
 		stream  string
 		query   string
 		lastID  string
@@ -487,6 +490,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			limiter := stream.NewLimiter()
 			sseService := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
 			mux := http.NewServeMux()
@@ -509,6 +513,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = resp.Body.Close() })
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -565,6 +570,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		limiter := stream.NewLimiter()
 		sseService := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
 		mux := http.NewServeMux()
@@ -583,6 +589,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		resp, err := testclient.New(t).Do(req)
 		require.NoError(t, err)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = resp.Body.Close() })
 
 		scanner := bufio.NewScanner(resp.Body)
@@ -609,6 +616,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 
 		websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = websocketService.Close(context.Background()) })
 
 		mux := http.NewServeMux()
@@ -625,6 +633,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = conn.Close() })
 
 		received, firstMsg := readFirstMessage(conn)

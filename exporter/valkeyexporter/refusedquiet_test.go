@@ -13,6 +13,8 @@ import (
 
 const denyPersist = "NOPERM User u has no permissions to run the 'persist' command"
 
+const denyHincrby = "NOPERM User u has no permissions to run the 'hincrby' command"
+
 // TestExporter_Export_RefusedCommandWithoutCounts: a command that carries no count (here the one that keeps the
 // last-used key) refused by permission when EXEC runs it drops nothing: the counts are applied, none is dropped, and
 // the line says which command was refused, the verb only, and never claims that counts were dropped.
@@ -24,6 +26,7 @@ func TestExporter_Export_RefusedCommandWithoutCounts(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	exp := hourOnly(store)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-1)
@@ -43,8 +46,6 @@ func TestExporter_Export_RefusedCommandWithoutCounts(t *testing.T) {
 	assert.NotContains(t, refused[0].ContextMap(), "counts")
 }
 
-const denyHincrby = "NOPERM User u has no permissions to run the 'hincrby' command"
-
 // TestExporter_Export_RefusalGainsCounts: a refusal of a command without counts, then a refusal of a command that
 // carries counts with the same code, logs the drop line once: the state changed from no loss to a loss. A third
 // identical refusal is quiet.
@@ -56,6 +57,7 @@ func TestExporter_Export_RefusalGainsCounts(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	exp := hourOnly(store)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-1)
@@ -100,6 +102,7 @@ func TestExporter_Export_RecoveryLineMatchesWhatHappened(t *testing.T) {
 			ctx := logctx.With(t.Context(), logger)
 			exp := hourOnly(store)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			used := now().Add(-1)

@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -67,6 +67,7 @@ func TestResponses_DoNotEchoMarkupAndForbidSniffing(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			raw, err := io.ReadAll(resp.Body)
@@ -92,6 +93,7 @@ func TestResponses_DoNotEchoMarkupAndForbidSniffing(t *testing.T) {
 		resp, err := testclient.New(t).Do(req)
 		require.NoError(t, err)
 
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = resp.Body.Close() }()
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -107,7 +109,7 @@ func TestResponses_AllForbidSniffing(t *testing.T) {
 	t.Parallel()
 
 	conf := testConfig(t)
-	conf.keys = mock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
 	baseURL := startFixtureServer(t, conf)
 
 	tests := []struct {
@@ -154,6 +156,7 @@ func TestResponses_AllForbidSniffing(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)

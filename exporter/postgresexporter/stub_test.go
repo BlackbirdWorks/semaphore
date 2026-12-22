@@ -12,11 +12,49 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
 )
 
-// now is the one instant of the tests.
-func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
+// The kinds of a [call].
+const (
+	kindBegin    = "begin"
+	kindExec     = "exec"
+	kindCommit   = "commit"
+	kindRollback = "rollback"
+	kindClose    = "close"
+)
 
 // testClock is a clock that a test moves by hand, safe for concurrent use.
 type testClock struct{ ns atomic.Int64 }
+
+// call is one thing the stub saw: a transaction step, the close, or a statement with its arguments.
+type call struct {
+	deadline time.Time
+	ctxErr   error
+	kind     string
+	sql      string
+	args     []any
+	bounded  bool
+}
+
+// stub is a [postgresexporter.Querier] that records what it is asked and answers from a script.
+type stub struct {
+	// beginErr fails Begin; execErr fails the statement whose text contains the key; commitErr fails Commit.
+	beginErr  error
+	execErr   map[string]error
+	execWait  map[string]bool
+	commitErr error
+	// rollbackErr is the answer of Rollback.
+	rollbackErr error
+	// panicOn makes the statement whose text contains it panic; afterCommit runs after the first commit.
+	panicOn     string
+	afterCommit func()
+	beforeExec  func()
+	// onPrune runs when a delete of expired rows starts (its first statement), before the statement is answered.
+	onPrune func()
+	calls   []call
+	mu      sync.Mutex
+}
+
+// now is the one instant of the tests.
+func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
 
 func newClock(at time.Time) *testClock {
 	c := &testClock{}
@@ -38,42 +76,6 @@ func usageEvent(set, flag string, count int64, lastUsed time.Time) *exporter.Usa
 		WindowStart: lastUsed.Add(-time.Minute),
 		WindowEnd:   lastUsed,
 	})
-}
-
-// The kinds of a [call].
-const (
-	kindBegin    = "begin"
-	kindExec     = "exec"
-	kindCommit   = "commit"
-	kindRollback = "rollback"
-	kindClose    = "close"
-)
-
-// call is one thing the stub saw: a transaction step, the close, or a statement with its arguments.
-type call struct {
-	deadline time.Time
-	ctxErr   error
-	kind     string
-	sql      string
-	args     []any
-	bounded  bool
-}
-
-// stub is a [postgresexporter.Querier] that records what it is asked and answers from a script.
-type stub struct {
-	// beginErr fails Begin; execErr fails the statement whose text contains the key; commitErr fails Commit.
-	beginErr  error
-	execErr   map[string]error
-	execWait  map[string]bool
-	commitErr error
-	// panicOn makes the statement whose text contains it panic; afterCommit runs after the first commit.
-	panicOn     string
-	afterCommit func()
-	beforeExec  func()
-	// onPrune runs when a delete of expired rows starts (its first statement), before the statement is answered.
-	onPrune func()
-	calls   []call
-	mu      sync.Mutex
 }
 
 func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
@@ -126,7 +128,7 @@ func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
 			_, limited := ctx.Deadline()
 			s.record(&call{kind: kindRollback, ctxErr: ctx.Err(), bounded: limited})
 
-			return nil
+			return s.rollbackErr
 		},
 	}, nil
 }

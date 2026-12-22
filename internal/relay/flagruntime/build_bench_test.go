@@ -331,6 +331,7 @@ func BenchmarkScaleReadersDuringSwaps(b *testing.B) {
 			for pos := reader; !stop.Load(); pos = (pos + 1) % scaleSets {
 				set, _ := holder.Load().Route(scaleKey(pos/scaleSetsPerObject, pos%scaleSetsPerObject))
 
+				//idioms:allow wallclock: measures real wall-clock elapsed duration
 				started := time.Now()
 
 				res, err := eval.IntVariationDetails(b.Context(), set, "flag-000", evalCtx, -1)

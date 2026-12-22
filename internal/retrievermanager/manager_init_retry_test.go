@@ -114,10 +114,14 @@ func TestManagerInit_RetrieverInitFailure(t *testing.T) {
 			r := newLateRetriever(nil)
 			ticker := newManualTicker()
 			conf := retrievermanager.ManagerConfig{
-				FileFormat:              protocol.FormatYAML,
-				StartWithRetrieverError: tt.startAnyway,
-				PollingInterval:         pollingInterval,
-				Ticker:                  ticker.New,
+				FileFormat:                      protocol.FormatYAML,
+				StartWithRetrieverError:         tt.startAnyway,
+				PollingInterval:                 pollingInterval,
+				Ticker:                          ticker.New,
+				Name:                            nil,
+				PersistentFlagConfigurationFile: "",
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			}
 
 			if tt.persisted {
@@ -129,6 +133,7 @@ func TestManagerInit_RetrieverInitFailure(t *testing.T) {
 
 			require.NoError(t, mgr.Init(t.Context()))
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Shutdown(context.Background()) }()
 
 			flags, err := mgr.GetFlagsFromCache(t.Context())
@@ -161,11 +166,19 @@ func TestManager_ForceRefresh_SerializesInitRetries(t *testing.T) {
 	gate := make(chan struct{})
 	release := sync.OnceFunc(func() { close(gate) })
 	r := newLateRetriever(gate)
-	conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true}
+	conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		PollingInterval:                 0,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
+	}
 	mgr := newErrorManager(r, conf)
 
 	require.NoError(t, mgr.Init(t.Context()))
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = mgr.Shutdown(context.Background()) }()
 
 	var wg sync.WaitGroup

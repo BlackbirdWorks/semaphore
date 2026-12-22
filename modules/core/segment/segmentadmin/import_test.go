@@ -50,9 +50,7 @@ const (
 	memberTheirs = "theirs"
 )
 
-func vipTarget() *segmentadmin.Target {
-	return &segmentadmin.Target{Name: "vip", Key: liveKey, VersionKey: versionKey}
-}
+var errAfterLock = errors.New("the step of the caller failed")
 
 // genSource is an input of n ids, "id-<i>", one for each line. It calls onLine(i) when it starts line i, and
 // onLine(n+1) when the input ends.
@@ -62,32 +60,6 @@ type genSource struct {
 	n      int
 	i      int
 	ended  bool
-}
-
-func (g *genSource) Read(buf []byte) (int, error) {
-	if len(g.rest) == 0 {
-		if g.i >= g.n {
-			if !g.ended && g.onLine != nil {
-				g.onLine(g.n + 1)
-			}
-
-			g.ended = true
-
-			return 0, io.EOF
-		}
-
-		g.i++
-		if g.onLine != nil {
-			g.onLine(g.i)
-		}
-
-		g.rest = []byte(fmt.Sprintf("id-%d\n", g.i))
-	}
-
-	copied := copy(buf, g.rest)
-	g.rest = g.rest[copied:]
-
-	return copied, nil
 }
 
 // importCase is one row of TestImport.
@@ -131,10 +103,55 @@ type importCase struct {
 	wantFellBack   bool
 }
 
+// gate is an input that tells when it started and waits to be released.
+type gate struct {
+	started chan struct{}
+	release chan struct{}
+	done    bool
+}
+
+// startedReader tells when the first read of its source begins.
+type startedReader struct {
+	src     io.Reader
+	started chan struct{}
+	once    sync.Once
+}
+
+func vipTarget() *segmentadmin.Target {
+	return &segmentadmin.Target{Name: "vip", Key: liveKey, VersionKey: versionKey}
+}
+
+func (g *genSource) Read(buf []byte) (int, error) {
+	if len(g.rest) == 0 {
+		if g.i >= g.n {
+			if !g.ended && g.onLine != nil {
+				g.onLine(g.n + 1)
+			}
+
+			g.ended = true
+
+			return 0, io.EOF
+		}
+
+		g.i++
+		if g.onLine != nil {
+			g.onLine(g.i)
+		}
+
+		g.rest = []byte(fmt.Sprintf("id-%d\n", g.i))
+	}
+
+	copied := copy(buf, g.rest)
+	g.rest = g.rest[copied:]
+
+	return copied, nil
+}
+
 // arrange sets the keys, the failures and the hooks of a row on the store.
 func (tt *importCase) arrange(ctx context.Context, store *admintest.Fake, cancel context.CancelFunc) {
 	if tt.leftover {
 		store.Put(lastKey, deadTmp)
+		//nolint:errcheck // test helper sets up or probes fake/backend store state
 		_, _ = store.Seed(ctx, deadTmp, []string{memberJunk}, 0)
 	}
 
@@ -158,6 +175,7 @@ func (tt *importCase) arrange(ctx context.Context, store *admintest.Fake, cancel
 
 	if tt.foreignRun {
 		store.Put(lastKey, otherTmp)
+		//nolint:errcheck // test helper sets up or probes fake/backend store state
 		_, _ = store.Seed(ctx, otherTmp, []string{memberTheirs}, 0)
 	}
 
@@ -282,6 +300,7 @@ func importCases1() []importCase {
 			opts: segmentadmin.ImportOptions{BatchSize: 1}, wantErrs: []error{segmentadmin.ErrIncomplete},
 			hook: func(store *admintest.Fake, line int) {
 				if line == 4 {
+					//nolint:errcheck // test helper sets up or probes fake/backend store state
 					_, _ = store.Unseed(context.Background(), tmpKey, []string{"id-1"})
 				}
 			},
@@ -451,6 +470,7 @@ func importCases3() []importCase {
 			hook: func(store *admintest.Fake, line int) {
 				if line == 2 {
 					store.Put(lockKey, otherToken)
+					//nolint:errcheck // test helper sets up or probes fake/backend store state
 					_, _ = store.Seed(context.Background(), otherTmp, []string{memberTheirs}, 0)
 				}
 			},
@@ -613,13 +633,6 @@ func TestImport_oldSetExpires(t *testing.T) {
 	assert.Zero(t, store.TTLOf(liveKey), "the live set does not inherit the expiry of the temporary key")
 }
 
-// gate is an input that tells when it started and waits to be released.
-type gate struct {
-	started chan struct{}
-	release chan struct{}
-	done    bool
-}
-
 func (g *gate) Read(buf []byte) (int, error) {
 	if g.done {
 		return 0, io.EOF
@@ -645,6 +658,7 @@ func TestImport_concurrent(t *testing.T) {
 	done := make(chan outcome, 1)
 
 	go func() {
+		//nolint:errcheck // test exercises reader or panic handling directly
 		reader, _ := segmentadmin.NewReader(first, segmentadmin.ReaderOptions{})
 
 		_, err := segmentadmin.Import(
@@ -685,6 +699,7 @@ func TestImport_blockedInput(t *testing.T) {
 
 	pipeReader, pipeWriter := io.Pipe()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = pipeWriter.Close() })
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -726,13 +741,6 @@ func TestImport_blockedInput(t *testing.T) {
 	}
 
 	assert.Empty(t, store.Keys(), "the lock and the temporary key are gone")
-}
-
-// startedReader tells when the first read of its source begins.
-type startedReader struct {
-	src     io.Reader
-	started chan struct{}
-	once    sync.Once
 }
 
 func (r *startedReader) Read(buf []byte) (int, error) {
@@ -814,8 +822,6 @@ func TestImport_lostReply(t *testing.T) {
 	}
 }
 
-var errAfterLock = errors.New("the step of the caller failed")
-
 // TestImport_afterLock: the step of the caller runs once, with the lock held, before the input is read; an error of it
 // ends the run with nothing changed, as it is; a dry run and a run that is refused the lock never run it.
 func TestImport_afterLock(t *testing.T) {
@@ -864,6 +870,7 @@ func TestImport_afterLock(t *testing.T) {
 			tt.opts.AfterLock = func(ctx context.Context, _ string) error {
 				runs++
 
+				//nolint:errcheck // test helper sets up or probes fake/backend store state
 				holder, found, _ := store.Value(context.WithoutCancel(ctx), lockKey)
 				held = append(held, found && holder == runToken)
 

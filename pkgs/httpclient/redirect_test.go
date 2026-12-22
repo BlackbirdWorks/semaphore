@@ -1,9 +1,10 @@
 package httpclient_test
 
 import (
+	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,6 +14,13 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+)
+
+const (
+	hostA   = "https://a.example/x"
+	hostAY  = "https://a.example/y"
+	limitOK = 5
 )
 
 func mustURL(t *testing.T, raw string) *url.URL {
@@ -23,12 +31,6 @@ func mustURL(t *testing.T, raw string) *url.URL {
 
 	return parsed
 }
-
-const (
-	hostA   = "https://a.example/x"
-	hostAY  = "https://a.example/y"
-	limitOK = 5
-)
 
 func TestSameOrigin_Policy(t *testing.T) {
 	t.Parallel()
@@ -145,37 +147,36 @@ func TestClients_Redirects(t *testing.T) {
 
 			var reached, leaked atomic.Int64
 
-			other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			// httpsink.Serve, not httptest.NewServer: the Close of that one drops the idle connections of the
+			// default transport, which the clients of the other parallel rows use too.
+			otherURL := httpsink.Serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 				leaked.Add(1)
-
-				_ = r
 			}))
-			t.Cleanup(other.Close)
 
-			var srv *httptest.Server
+			var srvURL string
 
-			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srvURL = httpsink.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/final" {
 					reached.Add(1)
 
 					return
 				}
 
-				target := srv.URL + "/final"
+				target := srvURL + "/final"
 				if tt.crossHost {
-					target = other.URL + "/final"
+					target = otherURL + "/final"
 				}
 
 				http.Redirect(w, r, target, http.StatusFound)
 			}))
-			t.Cleanup(srv.Close)
 
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/start", http.NoBody)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srvURL+"/start", http.NoBody)
 			require.NoError(t, err)
 			req.Header.Set("X-Api-Key", "secret")
 
 			resp, err := tt.build().Do(req)
 			if resp != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = resp.Body.Close()
 			}
 
@@ -190,4 +191,92 @@ func TestClients_Redirects(t *testing.T) {
 			assert.Equal(t, tt.wantReached, reached.Load() > 0)
 		})
 	}
+}
+
+// A client over the default transport is not broken by the servers of other tests that start and stop: the endpoint
+// of httpsink.Serve does not close the idle connections of the transport that the clients share. A POST is not
+// retried by net/http, so a close that lands while the request is written is an error of the call.
+func TestClients_SharedTransportSurvivesServerChurn(t *testing.T) {
+	t.Parallel()
+
+	const posts = 150
+
+	stop := make(chan struct{})
+	churned := make(chan struct{})
+
+	go func() {
+		defer close(churned)
+
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				startAndStop(t)
+			}
+		}
+	}()
+
+	sinkURL := httpsink.Serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	client := httpclient.NoRedirectClient()
+
+	var (
+		failed  atomic.Int64
+		posters sync.WaitGroup
+	)
+
+	for range 8 {
+		posters.Go(func() {
+			for range posts {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, sinkURL, http.NoBody)
+				if err != nil {
+					failed.Add(1)
+
+					return
+				}
+
+				resp, err := client.Do(req)
+				if err != nil {
+					failed.Add(1)
+
+					continue
+				}
+
+				httpclient.Drain(resp.Body)
+				//nolint:errcheck // best-effort cleanup in test teardown
+				_ = resp.Body.Close()
+			}
+		})
+	}
+
+	posters.Wait()
+	close(stop)
+	<-churned
+
+	assert.Zero(t, failed.Load(), "a POST failed while other servers stopped")
+}
+
+// startAndStop starts an endpoint and stops it at once, the way a test does at its end. It stops it with the Shutdown
+// of its own server, which leaves the idle connections of the default transport alone; the Close of an httptest server
+// drops them, and a POST of another test that runs at that moment fails with "CloseIdleConnections called".
+func startAndStop(t *testing.T) {
+	t.Helper()
+
+	var lc net.ListenConfig
+
+	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		return
+	}
+
+	server := &http.Server{
+		ReadHeaderTimeout: time.Minute,
+		Handler:           http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+	}
+
+	//nolint:errcheck // listener close stops Serve during teardown
+	go func() { _ = server.Serve(listener) }()
+
+	//nolint:errcheck // best-effort cleanup in test teardown
+	_ = server.Shutdown(t.Context())
 }

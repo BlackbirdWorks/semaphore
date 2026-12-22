@@ -16,7 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -29,6 +28,23 @@ type relay struct {
 	exp       *dynamodbexporter.Exporter
 	ticks     chan time.Time
 	rollTicks chan time.Time
+}
+
+type fleetOf struct {
+	east, west []*relay
+}
+
+// denying refuses the queries of the fold, as a relay without the permission is refused.
+type denying struct {
+	*ddbglobal.Client
+}
+
+// hanging blocks the query of a fold until its context ends.
+type hanging struct {
+	*ddbglobal.Client
+
+	started chan struct{}
+	once    sync.Once
 }
 
 func (w *world) relayOn(t *testing.T, client dynamodbexporter.Client) *relay {
@@ -72,10 +88,6 @@ func (w *world) count(t *testing.T, r *relay, flag string, n int64) {
 	t.Helper()
 
 	export(t, r.exp, w.record(flag, n))
-}
-
-type fleetOf struct {
-	east, west []*relay
 }
 
 func (f fleetOf) all() []*relay { return slices.Concat(f.east, f.west) }
@@ -179,7 +191,7 @@ func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
 	w.table.Advance(firstPass())
 	first.tick(w.table.Now())
 
-	markers, err := first.exp.Roller.PeekMarkers(t.Context(), []dynamodbrollup.BucketRef{
+	markers, err := first.exp.Roller.PeekMarkers(t.Context(), []store.BucketRef{
 		{FlagSet: globalSet, Kind: store.Hour, Start: hourOfStart()},
 	})
 	require.NoError(t, err)
@@ -212,11 +224,6 @@ func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
 	w.converge()
 	w.table.Advance(dynamoschema.ReplicationMargin + time.Minute)
 	assert.Equal(t, map[string]int64{flagA: 12}, w.whole(t, eastRegion))
-}
-
-// denying refuses the queries of the fold, as a relay without the permission is refused.
-type denying struct {
-	*ddbglobal.Client
 }
 
 func (denying) Query(
@@ -288,14 +295,6 @@ func TestExporter_RollUpDuty_Off(t *testing.T) {
 	assert.Equal(t, dynamodbexporter.Stats{}.RollUpPasses, r.exp.Stats().RollUpPasses)
 }
 
-// hanging blocks the query of a fold until its context ends.
-type hanging struct {
-	*ddbglobal.Client
-
-	started chan struct{}
-	once    sync.Once
-}
-
 func (h *hanging) Query(
 	ctx context.Context, _ *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
@@ -329,12 +328,12 @@ func TestExporter_RollUpDuty_CloseDuringFold(t *testing.T) {
 // markerAt is the marker of one bucket, read as the duty reads it.
 func markerAt(
 	t *testing.T, roller dynamodbexporter.Roller, res store.Granularity, start time.Time,
-) dynamodbrollup.Marker {
+) store.Marker {
 	t.Helper()
 
 	got, err := roller.PeekMarkers(
 		t.Context(),
-		[]dynamodbrollup.BucketRef{{FlagSet: globalSet, Kind: res, Start: start}},
+		[]store.BucketRef{{FlagSet: globalSet, Kind: res, Start: start}},
 	)
 	require.NoError(t, err)
 	require.Len(t, got, 1)

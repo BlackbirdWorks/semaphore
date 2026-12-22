@@ -26,6 +26,7 @@ func TestExporter_ConcurrentFirstExport(t *testing.T) {
 		ProjectID: "project", Topic: "topic", Options: []option.ClientOption{option.WithGRPCConn(dial(t, server))},
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	events := []exporter.ExportableEvent{&exporter.FeatureEvent{

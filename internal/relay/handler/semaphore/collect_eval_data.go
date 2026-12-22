@@ -35,6 +35,34 @@ type CollectEvalData struct {
 	maxEvents int
 }
 
+// CollectEvalDataInput is the request of the data collector endpoint.
+type CollectEvalDataInput struct {
+	Request
+
+	// RawBody is the JSON document of a model.CollectEvalDataRequest, the handler decodes it.
+	RawBody []byte `contentType:"application/json"`
+}
+
+// CollectEvalDataOutput is the response of the data collector endpoint.
+type CollectEvalDataOutput struct {
+	Body model.CollectEvalDataResponse
+}
+
+// eventCounts is what became of one event: one of tracked, evaluated and refused is 1, or none of them when the event
+// was counted as ingested although it was not taken (a flag set that does not tell). invalid is 1 when the event
+// could not be converted, millis is 1 when its creation date was in milliseconds.
+type eventCounts struct {
+	tracked, evaluated, refused, invalid, millis int
+}
+
+// publicFilter keeps the events of a caller to the flags of its own flag set: a feature event for a flag that the flag
+// set does not hold is refused, so a caller cannot send events for the flags of another flag set to the exporters that
+// the flag sets share. A tracking event has no flag key and is not held to it. The zero value refuses nothing.
+type publicFilter struct {
+	scope   service.PublicScope
+	refused int
+}
+
 // NewCollectEvalData initialize the controller for the /data/collector endpoint. A request of more than maxEvents
 // events is refused with 413 and nothing of it is ingested; zero or less is [DefaultCollectorMaxEvents].
 func NewCollectEvalData(
@@ -63,17 +91,17 @@ func (h *CollectEvalData) WithLogEnabled(check LevelCheck) *CollectEvalData {
 	return h
 }
 
-// CollectEvalDataInput is the request of the data collector endpoint.
-type CollectEvalDataInput struct {
-	Request
+// bindFailure is the error of a body that cannot be bound. The text of the answer is the one of the decoder: the
+// library words an error of its own types as it is, and puts the Go type and the path before the others. A decode error
+// that the body itself returns (a syntax fault) gives the error of the decoder back, without that wording; one that the
+// element loop wrapped keeps the whole text.
+func bindFailure(bindErr error) error {
+	if failure, ok := errors.AsType[*decodeError](bindErr); ok {
+		bindErr = helper.WrapHTTPError(http.StatusBadRequest, failure.cause)
+	}
 
-	// RawBody is the JSON document of a model.CollectEvalDataRequest, the handler decodes it.
-	RawBody []byte `contentType:"application/json"`
-}
-
-// CollectEvalDataOutput is the response of the data collector endpoint.
-type CollectEvalDataOutput struct {
-	Body model.CollectEvalDataResponse
+	return fmt.Errorf("binding the evaluation data: %w", helper.WrapHTTPErrorMessage(
+		http.StatusBadRequest, "collectEvalData: invalid input data", bindErr))
 }
 
 // Handle is the entry point for the data/collector endpoint.
@@ -90,9 +118,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 				http.StatusRequestEntityTooLarge, "collectEvalData: "+tooMany.Error()))
 		}
 
-		return nil, fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
-			http.StatusBadRequest,
-			fmt.Sprintf("collectEvalData: invalid input data %v", bindErr)))
+		return nil, bindFailure(bindErr)
 	}
 
 	events, meta := decoded.Events.items, decoded.Meta
@@ -124,8 +150,9 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	invalid, millis := 0, 0
 	tells := flagset.Capabilities().Events != nil
 
-	// a caller without a key is a caller of the public flags only: its events are for these flags, the others are
-	// dropped and counted, and the answer is the same whether a flag exists or not
+	// the events of a caller are for the flags of its own flag set, whether it is the public one (no key) or one
+	// that its key names: the others are dropped and counted, and the answer is the same whether a flag exists or not.
+	// a tracking event has no flag key to check: it is kept, as for the callers with a key
 	filter := newPublicFilter(flagset)
 
 	for i := range events {
@@ -179,13 +206,6 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	}}, nil
 }
 
-// eventCounts is what became of one event: one of tracked, evaluated and refused is 1, or none of them when the event
-// was counted as ingested although it was not taken (a flag set that does not tell). invalid is 1 when the event
-// could not be converted, millis is 1 when its creation date was in milliseconds.
-type eventCounts struct {
-	tracked, evaluated, refused, invalid, millis int
-}
-
 // collectOne hands one event to the flag set and says what became of it. An event that could not be converted is
 // counted, not logged: the request logs the counts once.
 func collectOne(
@@ -203,8 +223,8 @@ func collectOne(
 	return collectFeature(flagset, event, meta, tells)
 }
 
-// collectTracking hands a tracking event to the flag set. The caller needs no key of its own: a caller without a key
-// is a caller of the public flag set, and a tracking event has no flag key to check against the public flags. A flag
+// collectTracking hands a tracking event to the flag set. A tracking event has no flag key to check against the flags
+// of the flag set, so it is kept. A flag
 // set that tells counts the event as not ingested when it could not be converted or its queue refused it.
 func collectTracking(flagset service.FlagSet, event *collectedEvent, tells bool) eventCounts {
 	if event.tracking == nil {
@@ -287,23 +307,11 @@ func formatCreationDate(input int64) (int64, int) {
 	return input, 0
 }
 
-// publicFilter keeps the events of a caller without a key to the public flags. The zero value, and the filter of a
-// flag set that is not the public one, refuse nothing.
-type publicFilter struct {
-	scope   service.PublicScope
-	refused int
-}
-
 func newPublicFilter(flagset service.FlagSet) *publicFilter {
-	scope := flagset.Capabilities().Public
-	if scope == nil || !scope.IsPublic() {
-		return &publicFilter{scope: nil, refused: 0}
-	}
-
-	return &publicFilter{scope: scope, refused: 0}
+	return &publicFilter{scope: flagset.Capabilities().Public, refused: 0}
 }
 
-// refuses reports whether the event is for a flag that is not public, and counts it.
+// refuses reports whether the event is for a flag that is not one of the flag set, and counts it.
 func (f *publicFilter) refuses(flagKey string) bool {
 	if f.scope == nil || f.scope.HasFlag(flagKey) {
 		return false

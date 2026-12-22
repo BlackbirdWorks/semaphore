@@ -16,6 +16,9 @@ import (
 func record(set, key string, count int64, used time.Time) *exporter.UsageEvent {
 	return &exporter.UsageEvent{
 		Kind: exporter.UsageKind, FlagSet: set, Key: key, Count: count, LastUsed: used.UTC().Format(time.RFC3339Nano),
+		WindowStart:  "",
+		WindowEnd:    "",
+		CreationDate: 0,
 	}
 }
 
@@ -113,7 +116,12 @@ func TestFold(t *testing.T) {
 		{
 			name: "a zone is read as UTC",
 			events: []exporter.ExportableEvent{
-				&exporter.UsageEvent{FlagSet: "s", Key: "f", Count: 1, LastUsed: "2026-03-04T07:06:07+02:00"},
+				&exporter.UsageEvent{FlagSet: "s", Key: "f", Count: 1, LastUsed: "2026-03-04T07:06:07+02:00",
+					Kind:         "",
+					WindowStart:  "",
+					WindowEnd:    "",
+					CreationDate: 0,
+				},
 			},
 			opts: dayOnly,
 			want: map[string]*usagefold.Set{"s": {
@@ -125,7 +133,12 @@ func TestFold(t *testing.T) {
 		{
 			name: "a zone that changes the date lands in the UTC day",
 			events: []exporter.ExportableEvent{
-				&exporter.UsageEvent{FlagSet: "s", Key: "f", Count: 1, LastUsed: "2026-03-04T23:30:00-05:00"},
+				&exporter.UsageEvent{FlagSet: "s", Key: "f", Count: 1, LastUsed: "2026-03-04T23:30:00-05:00",
+					Kind:         "",
+					WindowStart:  "",
+					WindowEnd:    "",
+					CreationDate: 0,
+				},
 			},
 			opts: dayOnly,
 			want: map[string]*usagefold.Set{"s": {
@@ -280,8 +293,8 @@ func TestSetAndBucket_FlagKeys(t *testing.T) {
 	batch := usagefold.Batch{Sets: map[string]*usagefold.Set{"s": set}}
 
 	assert.Equal(t, want, batch.Sets["s"].FlagKeys(), "a map element")
-	assert.Empty(t, empty.FlagKeys())
-	assert.Empty(t, usagefold.Bucket{}.FlagKeys())
+	assert.Nil(t, empty.FlagKeys(), "no keys: no slice")
+	assert.Nil(t, usagefold.Bucket{}.FlagKeys())
 }
 
 // A nil entry of a batch built by hand is a set with nothing in it, not a panic.
@@ -316,7 +329,12 @@ func TestFold_Rejected(t *testing.T) {
 	t.Parallel()
 
 	base := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
-	bad := &exporter.UsageEvent{FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday"}
+	bad := &exporter.UsageEvent{FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday",
+		Kind:         "",
+		WindowStart:  "",
+		WindowEnd:    "",
+		CreationDate: 0,
+	}
 	badText := `unreadable usage record: lastUsed "yesterday"`
 
 	tests := []struct {

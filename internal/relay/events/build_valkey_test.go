@@ -246,6 +246,7 @@ func TestBuilder_ValkeyExporter_OpenHonoursContext(t *testing.T) {
 	// a server that takes the connection and never answers
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	accepted := make(chan struct{})
@@ -256,7 +257,7 @@ func TestBuilder_ValkeyExporter_OpenHonoursContext(t *testing.T) {
 			return
 		}
 
-		defer conn.Close()
+		defer func() { assert.NoError(t, conn.Close()) }()
 
 		close(accepted)
 

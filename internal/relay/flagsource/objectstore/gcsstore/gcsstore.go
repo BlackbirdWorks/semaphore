@@ -2,7 +2,7 @@ package gcsstore
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,6 +24,40 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
+
+const (
+	universeDomainEnv     = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
+	defaultUniverseDomain = "googleapis.com"
+	googleAccountsHost    = "accounts.google.com"
+	googleAPIsSuffix      = ".googleapis.com"
+)
+
+// bucketMissing is the start of the message of the 404 for a bucket that does not exist; the one for an object
+// starts with "No such object".
+const bucketMissing = "the specified bucket does not exist"
+
+// ErrCloudEmulatorEnv is the cause of a refused configuration: the library reads STORAGE_EMULATOR_HOST and would send
+// the requests to that host with no credentials and no check of its address.
+var ErrCloudEmulatorEnv = fmt.Errorf(
+	"%w: STORAGE_EMULATOR_HOST is set: unset it and use the endpoint setting",
+	objectstore.ErrInvalidConfig,
+)
+
+// ErrCloudUniverseEnv is the cause of a refused configuration: with no endpoint the library builds the host of the
+// requests from GOOGLE_CLOUD_UNIVERSE_DOMAIN (storage.<domain>), and the token goes to that host.
+var ErrCloudUniverseEnv = fmt.Errorf(
+	"%w: GOOGLE_CLOUD_UNIVERSE_DOMAIN is set: unset it and use the endpoint setting",
+	objectstore.ErrInvalidConfig,
+)
+
+// ErrCloudTokenURI is the cause of a refused key file: its token_uri is not a Google token endpoint, so the signed
+// assertion would be sent to another host.
+var ErrCloudTokenURI = fmt.Errorf(
+	"%w: the token_uri of the key file is not a Google token endpoint",
+	objectstore.ErrInvalidConfig,
+)
+
+var _ objectstore.ObjectStore = (*Store)(nil)
 
 // Config is the setting of a [Store].
 type Config struct {
@@ -68,7 +102,6 @@ type Config struct {
 // An object stored with Content-Encoding gzip is sent compressed and decoded on the way (the answer says nothing of
 // its length), so the bytes the reader sees are the ones that were uploaded before they were compressed.
 type Store struct {
-	objectstore.NoLifecycle
 	objectstore.NoHead
 
 	client    *storage.Client
@@ -78,36 +111,6 @@ type Store struct {
 	name      string
 	timeout   time.Duration
 }
-
-// ErrCloudEmulatorEnv is the cause of a refused configuration: the library reads STORAGE_EMULATOR_HOST and would send
-// the requests to that host with no credentials and no check of its address.
-var ErrCloudEmulatorEnv = fmt.Errorf(
-	"%w: STORAGE_EMULATOR_HOST is set: unset it and use the endpoint setting",
-	objectstore.ErrInvalidConfig,
-)
-
-// ErrCloudUniverseEnv is the cause of a refused configuration: with no endpoint the library builds the host of the
-// requests from GOOGLE_CLOUD_UNIVERSE_DOMAIN (storage.<domain>), and the token goes to that host.
-var ErrCloudUniverseEnv = fmt.Errorf(
-	"%w: GOOGLE_CLOUD_UNIVERSE_DOMAIN is set: unset it and use the endpoint setting",
-	objectstore.ErrInvalidConfig,
-)
-
-// ErrCloudTokenURI is the cause of a refused key file: its token_uri is not a Google token endpoint, so the signed
-// assertion would be sent to another host.
-var ErrCloudTokenURI = fmt.Errorf(
-	"%w: the token_uri of the key file is not a Google token endpoint",
-	objectstore.ErrInvalidConfig,
-)
-
-const (
-	universeDomainEnv     = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
-	defaultUniverseDomain = "googleapis.com"
-	googleAccountsHost    = "accounts.google.com"
-	googleAPIsSuffix      = ".googleapis.com"
-)
-
-var _ objectstore.ObjectStore = (*Store)(nil)
 
 // Option changes how [New] builds the store; it is not part of the serialisable [Config].
 type Option func(*options)
@@ -252,7 +255,7 @@ func checkGoogleEnvironment(getenv func(string) string, endpoint string) error {
 func checkServiceAccountKey(doc string) error {
 	var key map[string]any
 
-	if jsonv2.Unmarshal([]byte(doc), &key, jsonkit.Lenient()) != nil || key["type"] != "service_account" {
+	if json.Unmarshal([]byte(doc), &key, jsonkit.Lenient()) != nil || key["type"] != "service_account" {
 		return fmt.Errorf("%w: the credentials are not a service account key file", objectstore.ErrInvalidConfig)
 	}
 
@@ -292,6 +295,8 @@ func loopbackHost(host string) bool {
 }
 
 // Format implements [fmt.Formatter]: every verb prints the bucket and nothing of the setting.
+//
+//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 func (s *Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("GCSStore{" + s.name + "}")) }
 
 // transportOf returns cfg.RoundTripper when supplied, or builds a new transport from Endpoint and Client.
@@ -356,6 +361,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, classifyGCS(ctx, err, conditional)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = reader.Close() }()
 
 	gen := reader.Attrs.Generation
@@ -415,10 +421,6 @@ func (s *Store) handle(req objectstore.GetRequest) (*storage.ObjectHandle, int64
 	return handle, 0, nil
 }
 
-// bucketMissing is the start of the message of the 404 for a bucket that does not exist; the one for an object
-// starts with "No such object".
-const bucketMissing = "the specified bucket does not exist"
-
 // missingBucket reports the 404 for a bucket. The library keeps the raw JSON document of a failed download in Body and
 // fills Message for the other calls only, so both are read.
 func missingBucket(apiErr *googleapi.Error) bool {
@@ -430,7 +432,7 @@ func missingBucket(apiErr *googleapi.Error) bool {
 		} `json:"error"`
 	}
 
-	if jsonv2.Unmarshal([]byte(apiErr.Body), &doc, jsonkit.Lenient()) == nil && doc.Error.Message != "" {
+	if json.Unmarshal([]byte(apiErr.Body), &doc, jsonkit.Lenient()) == nil && doc.Error.Message != "" {
 		message = doc.Error.Message
 	}
 

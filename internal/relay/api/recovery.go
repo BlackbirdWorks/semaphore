@@ -17,6 +17,9 @@ import (
 // bound that the recovery middleware applies to its log record and span.
 const maxPanicValueRunes = 1024
 
+// panicError is the error of a recovered panic: the text of the value, bounded.
+type panicError struct{ text string }
+
 // recovery is the panic recovery of a listener: the recovery middleware of huma-middleware, which logs the panic with
 // the stack, marks the span and answers 500 when no response had started. The relay adds the 500 body of its own
 // error model, the error of the request that the access log reports, and the count of recovered panics.
@@ -36,9 +39,6 @@ func (s *Server) recovery(listener string) middleware.Func {
 
 	return handler
 }
-
-// panicError is the error of a recovered panic: the text of the value, bounded.
-type panicError struct{ text string }
 
 func newPanicError(recovered any) error {
 	return &panicError{text: stringsx.TruncateRunes(fmt.Sprint(recovered), maxPanicValueRunes)}

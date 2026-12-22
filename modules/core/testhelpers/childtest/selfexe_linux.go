@@ -1,4 +1,6 @@
 package childtest
 
-// selfExe is this test binary, as Linux names it.
-const selfExe = "/proc/self/exe"
+// selfPath is the path that starts this test binary, as Linux names it.
+func selfPath() (string, error) {
+	return "/proc/self/exe", nil
+}

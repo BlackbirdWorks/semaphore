@@ -27,30 +27,40 @@ const daxHost = "dax.cluster-secret.example:8111"
 
 var errNoRoutes = errors.New("no routes found")
 
-func apiError(code, message string) error {
-	return &smithy.GenericAPIError{Code: code, Message: message}
-}
-
-// buildingError is the error of a DAX client that is still being built (the connection package returns the same shape).
-type buildingError struct{}
-
-func (buildingError) Error() string {
-	return "DAX client is not ready: " + context.DeadlineExceeded.Error()
-}
-func (buildingError) Unwrap() error  { return context.DeadlineExceeded }
-func (buildingError) NotReady() bool { return true }
-
-// networkError is a [net.Error] that can be a timeout or not.
-type networkError struct{ timeout bool }
-
-func (networkError) Error() string   { return "network failure at " + daxHost }
-func (e networkError) Timeout() bool { return e.timeout }
-func (networkError) Temporary() bool { return false }
-
 var (
 	_ net.Error = networkError{}
 	_ error     = buildingError{}
 )
+
+// buildingError is the error of a DAX client that is still being built (the connection package returns the same shape).
+type buildingError struct{}
+
+// networkError is a [net.Error] that can be a timeout or not.
+type networkError struct{ timeout bool }
+
+// cancelingClient is a DAX client that is still being built: the caller leaves while the call waits for it.
+type cancelingClient struct {
+	cancel context.CancelFunc
+	armed  *atomic.Bool
+}
+
+func apiError(code, message string) error {
+	return &smithy.GenericAPIError{Code: code, Message: message}
+}
+
+func (buildingError) Error() string {
+	return "DAX client is not ready: " + context.DeadlineExceeded.Error()
+}
+
+func (buildingError) Unwrap() error { return context.DeadlineExceeded }
+
+func (buildingError) NotReady() bool { return true }
+
+func (networkError) Error() string { return "network failure at " + daxHost }
+
+func (e networkError) Timeout() bool { return e.timeout }
+
+func (networkError) Temporary() bool { return false }
 
 func daxLookup(ctx context.Context, rig *daxRig) error {
 	err := rig.prov.Contains(ctx, []segment.Lookup{{Segment: segHand, ID: memAlice}})
@@ -282,12 +292,6 @@ func TestProvider_AcceleratorBuiltAfterTheStart(t *testing.T) {
 	assert.Zero(t, logs.count(), "a start that was slow is no failure and no recovery")
 }
 
-// cancelingClient is a DAX client that is still being built: the caller leaves while the call waits for it.
-type cancelingClient struct {
-	cancel context.CancelFunc
-	armed  *atomic.Bool
-}
-
 func (c cancelingClient) BatchGetItem(
 	context.Context, *dynamodb.BatchGetItemInput, ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
@@ -424,6 +428,7 @@ func TestProvider_NeedsAcceleratorCheck(t *testing.T) {
 			}
 
 			if tt.lookup {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = daxLookup(ctx, rig) // a failing cluster fails it: only its effect on the state counts
 			}
 
@@ -479,4 +484,35 @@ func TestProvider_Capabilities_Accelerator(t *testing.T) {
 
 	assert.Equal(t, rig.prov, rig.prov.Capabilities().Accelerator)
 	assert.Nil(t, plain.Capabilities().Accelerator)
+}
+
+// The DAX client names a socket timeout of a call by an API error with the code ResponseTimeout (or RequestTimeout):
+// the cluster did not answer in time, so the failure is of class timeout and counts as one, and it is no reply of the
+// store (class server).
+func TestProvider_AcceleratorCountsALibraryTimeoutAsTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		code string
+	}{
+		{name: "response timeout", code: "ResponseTimeout"},
+		{name: "request timeout", code: "RequestTimeout"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newDAXRig(t)
+			rig.plain.member(segHand, memAlice)
+			rig.dax.fail(apiError(tt.code, "network error"))
+
+			require.Error(t, daxLookup(t.Context(), rig))
+
+			assert.Equal(
+				t, map[string]uint64{dynamosegment.ClassTimeout.String(): 1}, rig.prov.AcceleratorStatus().Failures,
+			)
+		})
+	}
 }

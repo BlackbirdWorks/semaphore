@@ -46,6 +46,11 @@ const maxCauseLinks = 8
 // resultsKept is how many finished passes a lane remembers the result of.
 const resultsKept = 64
 
+// nudgeFloor is the shortest time between two passes that a nudge starts in a lane that waits after a failed pass: a
+// stream of events cannot defeat the backoff of a store that fails. It doubles with each pass in a row that a nudge
+// started and that failed, up to the backoff cap of the lane, and goes back to this value when a pass works.
+const nudgeFloor = time.Second
+
 // lane is the passes of one place to look at: a source of the sources, the flag set of the bootstrap file, or (for
 // [Source.Poll]) all of them together. A lane runs one pass at a time, so a read that hangs is one attempt, never a
 // pile
@@ -54,6 +59,9 @@ const resultsKept = 64
 type lane struct {
 	*Source
 
+	// askedAt is when a call of [Source.RefreshFiles] last asked this lane for a pass, and askedNeed the number of the
+	// pass that answers it; both under the lock of the source.
+	askedAt      time.Time
 	errAt        time.Time
 	runningSince time.Time
 	lastErr      error
@@ -66,6 +74,10 @@ type lane struct {
 	// again after perKeyRetryPasses passes. Nothing is shared.
 	perKeyFolders map[string]uint64
 	partial       map[string]*partialList
+	// validated are the objects that a read of the open round read or revalidated: the round does not ask for them again.
+	validated map[string]struct{}
+	// roundAll and roundSpecs are the places the open round was started for.
+	roundAll, roundSpecs []SourceSpec
 	// nudge asks for a pass now; endCh is closed when a pass ends; retired is closed when the lane is stopped for good
 	// (its place is not looked at any more).
 	nudge   chan struct{}
@@ -112,9 +124,10 @@ type lane struct {
 	named []flagsource.Ref
 	specs []SourceSpec
 	// roundNo numbers the passes for the backoff of missing files.
-	roundNo uint64
-	started uint64
-	ended   uint64
+	roundNo   uint64
+	started   uint64
+	ended     uint64
+	askedNeed uint64
 	// slowRunning counts the slow reads that still run.
 	slowRunning int
 	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the
@@ -128,6 +141,15 @@ type lane struct {
 	// passes started by a nudge that failed one after the other: the floor between two nudges grows with it.
 	forcedPass  atomic.Bool
 	forcedFails atomic.Int64
+	// refusals counts the requests that the request limit of a connection refused: a pass that moved it was cut.
+	refusals atomic.Int64
+	// spent counts the requests that the store answered, and hard the ones that failed for another reason than the limit;
+	// the passes read them to tell progress, and a failure, of the round that the limit cut.
+	spent, hard atomic.Int64
+	// roundPasses is the number of cut passes that paid for requests in the open round, and roundIdle the cut passes in a
+	// row that paid for none.
+	roundPasses, roundIdle int
+	validatedMu            sync.Mutex
 	// clearMisses asks the next pass to forget the backoff of the flag files that were missing.
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
@@ -139,6 +161,8 @@ type lane struct {
 	// of the bootstrap file only.
 	whole       bool
 	withDefault bool
+	// roundWarned tells that the open round was warned of.
+	roundWarned bool
 }
 
 func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec) *lane {
@@ -150,6 +174,7 @@ func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec
 		cache:         map[string]*entry{},
 		misses:        map[string]miss{},
 		partial:       map[string]*partialList{},
+		validated:     map[string]struct{}{},
 		perKeyFolders: map[string]uint64{},
 		nudge: make(
 			chan struct{},
@@ -178,11 +203,6 @@ func (s *lane) label() string {
 
 	return s.scope.String()
 }
-
-// nudgeFloor is the shortest time between two passes that a nudge starts in a lane that waits after a failed pass: a
-// stream of events cannot defeat the backoff of a store that fails. It doubles with each pass in a row that a nudge
-// started and that failed, up to the backoff cap of the lane, and goes back to this value when a pass works.
-const nudgeFloor = time.Second
 
 // floorAfter is the floor between two nudges after fails passes in a row that a nudge started and that failed.
 func (s *lane) floorAfter(fails int64) time.Duration {
@@ -347,6 +367,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.mu.Lock()
 	s.started++
 	s.runningSince = s.now()
+	//nolint:forbidigo // compares against runtime-clock StartDeadline
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
 	s.unstarted = false
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them

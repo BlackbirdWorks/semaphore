@@ -15,6 +15,14 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
+const nameNoLimit = "no limit"
+
+// firstFlagKey is the key of the oldest event of the tests of the batches.
+const firstFlagKey = "flag-0"
+
+// kindFeature is the kind of a feature event.
+const kindFeature = "feature"
+
 // outageExporter fails until recovered is set, then counts what it receives. It keeps the size of the largest batch it
 // was handed, failed or not: a batch is the backlog of the exporter at the moment it was read.
 type outageExporter struct {
@@ -23,7 +31,41 @@ type outageExporter struct {
 	maxBatch  atomic.Int64
 }
 
+// signalExporter tells on a channel each time it exports, and keeps what it exported.
+type signalExporter struct {
+	exported chan int
+	// err is what Export returns.
+	err   error
+	mu    sync.Mutex
+	total int
+}
+
+type batchProcessor interface {
+	ProcessPendingBatches(
+		ctx context.Context, consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
+	) error
+	PendingBytes(consumerID string) int64
+}
+
+// formatCounter is an event that counts how many times it is formatted.
+type formatCounter struct {
+	exporter.FeatureEvent
+
+	formats *atomic.Int64
+}
+
+// gatedExporter counts what it exports; while gate is not nil its Export waits for it to be
+// closed (started is closed when the first Export begins), and it fails when fail is set.
+type gatedExporter struct {
+	gate    chan struct{}
+	started chan struct{}
+	events  atomic.Int64
+	once    sync.Once
+	fail    bool
+}
+
 func (*outageExporter) IsBulk() bool { return true }
+
 func (e *outageExporter) Export(_ context.Context, batch []exporter.ExportableEvent) error {
 	size := int64(len(batch))
 	for current := e.maxBatch.Load(); size > current && !e.maxBatch.CompareAndSwap(current, size); {
@@ -123,6 +165,7 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 
 			small.recovered.Store(true)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 			// The limit is on the backlog, not on the total delivered: a flush that was running when the exporter
 			// recovered delivers the backlog it had read, and the final flush the events that came after it.
@@ -132,15 +175,6 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 			assert.Equal(t, tt.wantDropped, dropped, "every event given up is counted")
 		})
 	}
-}
-
-// signalExporter tells on a channel each time it exports, and keeps what it exported.
-type signalExporter struct {
-	exported chan int
-	// err is what Export returns.
-	err   error
-	mu    sync.Mutex
-	total int
 }
 
 func (*signalExporter) IsBulk() bool { return true }
@@ -154,14 +188,6 @@ func (s *signalExporter) Export(_ context.Context, batch []exporter.ExportableEv
 
 	return s.err
 }
-
-const nameNoLimit = "no limit"
-
-// firstFlagKey is the key of the oldest event of the tests of the batches.
-const firstFlagKey = "flag-0"
-
-// kindFeature is the kind of a feature event.
-const kindFeature = "feature"
 
 func bytesEvent(key string) *exporter.FeatureEvent {
 	return &exporter.FeatureEvent{
@@ -225,6 +251,7 @@ func TestNewManager_MaxBytes(t *testing.T) {
 
 			assert.Equal(t, tt.wantFlush, flushed)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 
 			sink.mu.Lock()
@@ -251,13 +278,6 @@ func sizedStore(tb testing.TB, limit int64) exporter.EventStore[*exporter.Featur
 	store.AddConsumer("c")
 
 	return store
-}
-
-type batchProcessor interface {
-	ProcessPendingBatches(
-		ctx context.Context, consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
-	) error
-	PendingBytes(consumerID string) int64
 }
 
 // runBatches processes the pending events of the consumer "c" in batches of at most maxBytes. The call number
@@ -398,13 +418,6 @@ func TestEventStore_PendingBytes(t *testing.T) {
 	}
 }
 
-// formatCounter is an event that counts how many times it is formatted.
-type formatCounter struct {
-	exporter.FeatureEvent
-
-	formats *atomic.Int64
-}
-
 func (f *formatCounter) FormatInJSON() ([]byte, error) {
 	f.formats.Add(1)
 
@@ -454,6 +467,7 @@ func TestNewManager_SizesAnEventOnce(t *testing.T) {
 				mgr.AddEvent(event)
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 
 			sink.mu.Lock()
@@ -465,17 +479,8 @@ func TestNewManager_SizesAnEventOnce(t *testing.T) {
 	}
 }
 
-// gatedExporter counts what it exports; while gate is not nil its Export waits for it to be
-// closed (started is closed when the first Export begins), and it fails when fail is set.
-type gatedExporter struct {
-	gate    chan struct{}
-	started chan struct{}
-	events  atomic.Int64
-	once    sync.Once
-	fail    bool
-}
-
 func (*gatedExporter) IsBulk() bool { return true }
+
 func (g *gatedExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	if g.started != nil {
 		g.once.Do(func() { close(g.started) })
@@ -601,6 +606,7 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 
 			release()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 
 			assert.Equal(t, tt.wantHealthy, healthy.events.Load(), "the healthy exporter receives everything")
@@ -661,6 +667,7 @@ func Test_Manager_QueueLimitBelowFlushThreshold(t *testing.T) {
 			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 		})
 	}
@@ -686,6 +693,7 @@ func Test_Manager_SuccessfulFlushDoesNotBackOff(t *testing.T) {
 			RetryMaxElapsed: 0,
 		}}, time.Hour, nil)
 		// also when an assertion fails: the bubble waits for the workers
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = asyncMgr.Stop(context.Background()) }()
 
 		asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
@@ -720,6 +728,7 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 			MaxFlushBackoff: 0,
 			RetryMaxElapsed: 0,
 		}}, time.Hour, nil, exporter.WithFlushWaitBudget(time.Hour))
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = mgr.Stop(context.Background()) }()
 
 		mgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
@@ -735,6 +744,7 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 		close(exp.gate)
 		handed.Wait()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = mgr.Stop(context.Background())
 
 		assert.Zero(t, mgr.DroppedEvents(), "the event waited for the flush instead of being dropped")

@@ -37,6 +37,31 @@ const (
 	loadedBound = 5 * time.Minute
 )
 
+var errWrongAnswer = errors.New("wrong answer")
+
+// loadTarget sends the requests of a phase: one request in four names a member of one of the flag's segments (the
+// answer is true), the others a value that is in no set (false).
+type loadTarget struct {
+	loadtest.OneFlagPerCall
+
+	rig      *rig
+	flag     string
+	segs     int
+	members  int
+	offset   int
+	pool     int // 0: every request has a key of its own (a cold cache), else the keys repeat after pool requests
+	requests atomic.Int64
+}
+
+type phaseResult struct {
+	report      loadtest.PacedReport
+	cmdsPerEval float64
+	// callsPerEval is the calls to the store that a request made (semaphore_segment_store_calls_total): one batch for
+	// the request when the cache did not answer, none when it did.
+	callsPerEval float64
+	hitRatio     float64
+}
+
 func envInt(tb testing.TB, name string, def int) int {
 	tb.Helper()
 
@@ -93,22 +118,6 @@ func loadSegments(mode string) string {
 	return builder.String()
 }
 
-// loadTarget sends the requests of a phase: one request in four names a member of one of the flag's segments (the
-// answer is true), the others a value that is in no set (false).
-type loadTarget struct {
-	loadtest.OneFlagPerCall
-
-	rig      *rig
-	flag     string
-	segs     int
-	members  int
-	offset   int
-	pool     int // 0: every request has a key of its own (a cold cache), else the keys repeat after pool requests
-	requests atomic.Int64
-}
-
-var errWrongAnswer = errors.New("wrong answer")
-
 func (l *loadTarget) Eval(_, i int) error {
 	l.requests.Add(1)
 
@@ -127,7 +136,8 @@ func (l *loadTarget) Eval(_, i int) error {
 }
 
 func (*loadTarget) Extra() map[string]int64 { return nil }
-func (*loadTarget) Close()                  {}
+
+func (*loadTarget) Close() {}
 
 func (l *loadTarget) key(i int) (string, bool) {
 	if l.pool > 0 {
@@ -139,15 +149,6 @@ func (l *loadTarget) key(i int) (string, bool) {
 	}
 
 	return fmt.Sprintf("none-%d-%d", l.offset, i), false
-}
-
-type phaseResult struct {
-	report      loadtest.PacedReport
-	cmdsPerEval float64
-	// callsPerEval is the calls to the store that a request made (semaphore_segment_store_calls_total): one batch for
-	// the request when the cache did not answer, none when it did.
-	callsPerEval float64
-	hitRatio     float64
 }
 
 // requestCommands are the commands that a lookup sends from the request path (the refresh of a snapshot reads with
@@ -199,7 +200,9 @@ func runPhase(t *testing.T, backend *store, r *rig, tgt *loadTarget, rate, secon
 }
 
 func heapAfterGC() uint64 {
+	//nolint:revive // forced double GC before reading live heap MemStats
 	runtime.GC()
+	//nolint:revive // second GC pass clears weak pointers and finalizers before MemStats
 	runtime.GC()
 
 	var m runtime.MemStats
@@ -209,10 +212,10 @@ func heapAfterGC() uint64 {
 	return m.HeapAlloc
 }
 
-func (backend *store) usedMemory(tb testing.TB) int64 {
+func (s *store) usedMemory(tb testing.TB) int64 {
 	tb.Helper()
 
-	text, err := backend.client.Do(tb.Context(), backend.client.B().Info().Section("memory").Build()).ToString()
+	text, err := s.client.Do(tb.Context(), s.client.B().Info().Section("memory").Build()).ToString()
 	require.NoError(tb, err)
 
 	for line := range strings.SplitSeq(text, "\n") {
@@ -263,6 +266,7 @@ func TestSegmentLoad(t *testing.T) {
 
 	backend := startStore(t)
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	seedStart := time.Now()
 
 	for j := range segmentsMax {
@@ -326,6 +330,7 @@ func runSnapshot(t *testing.T, backend *store, members, rate, seconds int) {
 	{
 		// one set first: the time to the first load of 1 set, and the heap that it holds
 		base := heapAfterGC()
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		start := time.Now()
 
 		one := startRig(t, &rigOptions{
@@ -347,6 +352,7 @@ func runSnapshot(t *testing.T, backend *store, members, rate, seconds int) {
 		one.Close()
 
 		base = heapAfterGC()
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		start = time.Now()
 
 		r := startRig(t, &rigOptions{

@@ -2,7 +2,7 @@ package bigqueryexporter_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -54,6 +54,22 @@ const (
 	maxRowsPerInsert = 10000
 )
 
+// The names of the columns that the rows of several tables share.
+const (
+	rowKind     = "kind"
+	rowKey      = "key"
+	rowCreation = "creation_date"
+)
+
+// kindString is the column of the kind, in the form the schemas of the tests have it.
+const kindString = "kind:STRING"
+
+// keyString is the column of the key of the flag or of the event, in the form the schemas of the tests have it.
+const keyString = "key:STRING"
+
+// creationDateInteger is the column of the creation date, in the form the schemas of the tests have it.
+const creationDateInteger = "creation_date:INTEGER"
+
 // sentRow is a row of an insertAll request.
 type sentRow struct {
 	JSON     map[string]any `json:"json"`
@@ -83,11 +99,15 @@ type statuses struct {
 	garbledTable bool
 }
 
+// unsupportedEvent is an exportable event this exporter does not handle.
+type unsupportedEvent struct{ key string }
+
 func newFakeBigQuery(tb testing.TB, status statuses) *fakeBigQuery {
 	tb.Helper()
 
 	fake := &fakeBigQuery{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		//nolint:errcheck // best-effort body read/copy in test fake
 		body, _ := io.ReadAll(r.Body)
 
 		fake.mu.Lock()
@@ -113,11 +133,13 @@ func newFakeBigQuery(tb testing.TB, status statuses) *fakeBigQuery {
 		w.WriteHeader(code)
 
 		if status.garbledTable && strings.HasSuffix(r.URL.Path, "/tables") {
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte("not json"))
 
 			return
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("{}"))
 	}))
 	tb.Cleanup(srv.Close)
@@ -158,7 +180,7 @@ func (f *fakeBigQuery) rows(tb testing.TB, line string) [][]sentRow {
 			Rows []sentRow `json:"rows"`
 		}
 
-		require.NoError(tb, jsonv2.Unmarshal(req.body, &body, jsonkit.Lenient()))
+		require.NoError(tb, json.Unmarshal(req.body, &body, jsonkit.Lenient()))
 
 		batches = append(batches, body.Rows)
 	}
@@ -189,7 +211,7 @@ func (f *fakeBigQuery) schemas(tb testing.TB) [][]string {
 			} `json:"schema"`
 		}
 
-		require.NoError(tb, jsonv2.Unmarshal(req.body, &body, jsonkit.Lenient()))
+		require.NoError(tb, json.Unmarshal(req.body, &body, jsonkit.Lenient()))
 
 		columns := make([]string, 0, len(body.Schema.Fields))
 		for _, field := range body.Schema.Fields {
@@ -202,30 +224,15 @@ func (f *fakeBigQuery) schemas(tb testing.TB) [][]string {
 	return schemas
 }
 
-// unsupportedEvent is an exportable event this exporter does not handle.
-type unsupportedEvent struct{ key string }
+func (unsupportedEvent) GetUserKey() string { return "" }
 
-func (unsupportedEvent) GetUserKey() string                               { return "" }
-func (u unsupportedEvent) GetKey() string                                 { return u.key }
-func (unsupportedEvent) GetCreationDate() int64                           { return 0 }
-func (unsupportedEvent) FormatInJSON() ([]byte, error)                    { return nil, nil }
+func (u unsupportedEvent) GetKey() string { return u.key }
+
+func (unsupportedEvent) GetCreationDate() int64 { return 0 }
+
+func (unsupportedEvent) FormatInJSON() ([]byte, error) { return nil, nil }
+
 func (unsupportedEvent) FormatInCSV(_ *template.Template) ([]byte, error) { return nil, nil }
-
-// The names of the columns that the rows of several tables share.
-const (
-	rowKind     = "kind"
-	rowKey      = "key"
-	rowCreation = "creation_date"
-)
-
-// kindString is the column of the kind, in the form the schemas of the tests have it.
-const kindString = "kind:STRING"
-
-// keyString is the column of the key of the flag or of the event, in the form the schemas of the tests have it.
-const keyString = "key:STRING"
-
-// creationDateInteger is the column of the creation date, in the form the schemas of the tests have it.
-const creationDateInteger = "creation_date:INTEGER"
 
 func featureColumns() []string {
 	return []string{

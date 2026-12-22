@@ -13,9 +13,6 @@ import (
 // so the memory clears and no resend counts a record twice.
 const DefaultMaxRemembered = 1 << 16
 
-// OpKind identifies a single command emitted for a flag set transaction.
-type OpKind uint8
-
 const (
 	// OpHIncrBy increments a field counter in a bucket hash.
 	OpHIncrBy OpKind = iota
@@ -30,6 +27,13 @@ const (
 	// OpSetEX writes a delivery marker key with an EX TTL in seconds.
 	OpSetEX
 )
+
+// CodeUnknown is the code of a reply whose first word is not a code word of the server (for example the text of a
+// proxy in front of it). Such a reply is never final: the chunk it refused is owed, not dropped.
+const CodeUnknown = "UNKNOWN"
+
+// OpKind identifies a single command emitted for a flag set transaction.
+type OpKind uint8
 
 // ZMember pairs a flag key and score for OpZAddGT.
 type ZMember struct {
@@ -55,60 +59,10 @@ type Op struct {
 	Kind       OpKind
 }
 
-// Verb returns the Redis/Valkey command name for logging without keys or arguments.
-func (o *Op) Verb() string {
-	switch o.Kind {
-	case OpHIncrBy:
-		return "HINCRBY"
-	case OpExpireAt:
-		return "EXPIREAT"
-	case OpZAddGT:
-		return "ZADD"
-	case OpPersist:
-		return "PERSIST"
-	case OpZRemRangeByScore:
-		return "ZREMRANGEBYSCORE"
-	case OpSetEX:
-		return "SET"
-	default:
-		return "UNKNOWN"
-	}
-}
-
 // serverError is a reduced error reply from the store carrying only its closed code word in Error().
 type serverError struct {
 	code string
 	raw  string
-}
-
-// NewServerError returns an error wrapping a reduced server reply code while preserving the raw message internally
-// to classify EXECABORT causes without exposing keys or addresses.
-func NewServerError(code, raw string) error {
-	return &serverError{code: code, raw: raw}
-}
-
-// CodeUnknown is the code of a reply whose first word is not a code word of the server (for example the text of a
-// proxy in front of it). Such a reply is never final: the chunk it refused is owed, not dropped.
-const CodeUnknown = "UNKNOWN"
-
-// NewReplyError returns the error of a reply text: [NewServerError] with the code word the text begins with, or
-// [CodeUnknown] when it begins with none. Only a reply that really begins with ERR has the code ERR.
-func NewReplyError(text string) error {
-	code := replycode.Of(text)
-
-	if code == replycode.Fallback {
-		if first, _, _ := strings.Cut(text, " "); first != replycode.Fallback {
-			code = CodeUnknown
-		}
-	}
-
-	return NewServerError(code, text)
-}
-
-func (e *serverError) Error() string { return e.code }
-
-func (e *serverError) execAbortACL() bool {
-	return e.code == codeExecAbort && strings.Contains(e.raw, codeNoPerm)
 }
 
 // TxResult holds the outcome of executing one flag set's MULTI/EXEC transaction.
@@ -164,4 +118,50 @@ type Config struct {
 	// SequentialExec is set for a client whose Exec sends the transactions of a call one after the other, one round
 	// trip each; the engine then counts a trip for each of them.
 	SequentialExec bool
+}
+
+// Verb returns the Redis/Valkey command name for logging without keys or arguments.
+func (o *Op) Verb() string {
+	switch o.Kind {
+	case OpHIncrBy:
+		return "HINCRBY"
+	case OpExpireAt:
+		return "EXPIREAT"
+	case OpZAddGT:
+		return "ZADD"
+	case OpPersist:
+		return "PERSIST"
+	case OpZRemRangeByScore:
+		return "ZREMRANGEBYSCORE"
+	case OpSetEX:
+		return "SET"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+// NewServerError returns an error wrapping a reduced server reply code while preserving the raw message internally
+// to classify EXECABORT causes without exposing keys or addresses.
+func NewServerError(code, raw string) error {
+	return &serverError{code: code, raw: raw}
+}
+
+// NewReplyError returns the error of a reply text: [NewServerError] with the code word the text begins with, or
+// [CodeUnknown] when it begins with none. Only a reply that really begins with ERR has the code ERR.
+func NewReplyError(text string) error {
+	code := replycode.Of(text)
+
+	if code == replycode.Fallback {
+		if first, _, _ := strings.Cut(text, " "); first != replycode.Fallback {
+			code = CodeUnknown
+		}
+	}
+
+	return NewServerError(code, text)
+}
+
+func (e *serverError) Error() string { return e.code }
+
+func (e *serverError) execAbortACL() bool {
+	return e.code == codeExecAbort && strings.Contains(e.raw, codeNoPerm)
 }

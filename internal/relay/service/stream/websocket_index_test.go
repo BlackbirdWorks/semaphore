@@ -39,6 +39,7 @@ func TestWebsocketBroadcastReachesOnlyItsFlagSet(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			inA := make([]*mockConn, tt.inA)
@@ -85,6 +86,7 @@ func TestWebsocketBroadcastToAnEmptyFlagSetVisitsNobody(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	for i := range 100 {
@@ -122,6 +124,7 @@ func TestWebsocketBroadcastWhileClientsMove(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	stayA := make([]*mockConn, stayers)
@@ -200,6 +203,7 @@ func TestWebsocketRegisteredClientNeverMissesALaterBroadcast(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	done := budget(t).Done()
@@ -243,6 +247,7 @@ func TestWebsocketReRegistrationNeverHidesTheConnection(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conn := newMockConn()
@@ -289,6 +294,7 @@ func TestWebsocketReconnectMovesToTheRightFlagSet(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	moved := newMockConn()
@@ -364,6 +370,7 @@ func TestWebsocketIndexReturnsToEmpty(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conns := make([]*mockConn, sets)
@@ -443,6 +450,7 @@ func TestWebsocketFlagSetShrinks(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			alive := registerPeak(t, svc, tt.peak, tt.keepEvery)

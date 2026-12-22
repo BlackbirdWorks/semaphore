@@ -71,6 +71,7 @@ func silentServer(t *testing.T) (string, chan net.Conn) {
 			select {
 			case accepted <- conn:
 			case <-stop:
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = conn.Close()
 
 				return
@@ -82,6 +83,7 @@ func silentServer(t *testing.T) (string, chan net.Conn) {
 		// the loop ends first, then what it accepted is closed: no connection is left behind
 		close(stop)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		<-exited
@@ -89,6 +91,7 @@ func silentServer(t *testing.T) (string, chan net.Conn) {
 		for {
 			select {
 			case conn := <-accepted:
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = conn.Close()
 			default:
 				return
@@ -126,6 +129,7 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	go func() {
 		defer close(retrieving)
 
+		//nolint:errcheck // test checks concurrency or faults; return error not under test
 		_, _ = r.Retrieve(ctx)
 	}()
 
@@ -142,6 +146,7 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	go func() {
 		defer close(shutdown)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = r.Shutdown(ctx)
 	}()
 
@@ -171,6 +176,7 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	// release the server: the connection attempt fails and the disconnection ends
 	select {
 	case conn := <-accepted:
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 	case <-ctx.Done():
 		require.Fail(t, "the connection is gone")

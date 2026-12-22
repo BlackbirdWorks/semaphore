@@ -1,6 +1,8 @@
 package flagspec
 
-import "fmt"
+import (
+	"fmt"
+)
 
 // ValidateObject decodes and validates the bytes of one object by its kind. For a flag-set document it returns
 // the decoded document; the documents are validated together by the caller. The errors are the ones of the

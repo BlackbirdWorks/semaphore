@@ -23,6 +23,14 @@ type richList struct {
 	Items []rich `validate:"dive" yaml:"items"`
 }
 
+type waitRow struct {
+	Wait span `validate:"min=1s" yaml:"wait"`
+}
+
+type scoreRow struct {
+	Score float64 `validate:"min=1" yaml:"score"`
+}
+
 // Keys that hold "][" give one namespace for more than one entry: each violation is named by the entry whose value
 // the library reported, never by a valid entry, and none is dropped.
 func TestValidator_Validate_AmbiguousKeys(t *testing.T) {
@@ -141,14 +149,6 @@ func TestValidator_Validate_RulesOnOnePathAreOrdered(t *testing.T) {
 
 		require.Equal(t, want, lines)
 	}
-}
-
-type waitRow struct {
-	Wait span `validate:"min=1s" yaml:"wait"`
-}
-
-type scoreRow struct {
-	Score float64 `validate:"min=1" yaml:"score"`
 }
 
 // A value the library converts (see Validator.Type) is compared as its converted form: the valid reading is never

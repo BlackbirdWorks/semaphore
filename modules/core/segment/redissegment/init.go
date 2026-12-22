@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/redis/go-redis/v9"
 
@@ -12,8 +11,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 )
 
+// scriptShape is the reply of the script for one id: the key check, then the answer of the id.
+const scriptShape = 2
+
 // ErrInit is wrapped, with the sentinel of the class, by the error of Init.
 var ErrInit = errors.New("redis segment: init failed")
+
+// initCheck is one probe of Init: the command, the name that an error of Init gives, and the shape of its reply.
+type initCheck struct {
+	cmd   *redis.Cmd
+	name  string
+	shape int
+}
 
 // Init checks that the store answers (a PING under the timeout of the provider) and that it has the commands that
 // the layouts need: SMISMEMBER for a set segment, EXISTS for a keys segment, EVAL for Atomic. It also learns
@@ -43,16 +52,6 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	return p.probe(ctx)
 }
 
-// initCheck is one probe of Init: the command, the name that an error of Init gives, and the shape of its reply.
-type initCheck struct {
-	cmd   *redis.Cmd
-	name  string
-	shape int
-}
-
-// scriptShape is the reply of the script for one id: the key check, then the answer of the id.
-const scriptShape = 2
-
 // probe sends the probes of Init: exactly the commands that the provider will use, on the keys of each configured
 // namespace (at most MaxInitProbes of them). A set segment is probed with SMISMEMBER and EXISTS, or with the script
 // when Atomic applies (see queue); a keys segment with EXISTS. The keys are the ones the operator configured, so a
@@ -74,28 +73,29 @@ func (p *Provider) probe(ctx context.Context) error {
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
+	res := newResult(p.closed.Load(), execErr)
 
 	checks, pinged := withoutDeniedPing(ping, checks)
 
-	err := p.initFailure(&res, checks)
+	err := p.initFailure(ctx, callCtx, &res, checks)
 	if err != nil {
 		return err
 	}
 
+	//nolint:errcheck // non-string ping reply fails equality check below
 	pong, _ := ping.Val().(string)
 	if pinged && pong != "PONG" {
 		return p.initProtocol()
 	}
 
 	if len(scripts) > 0 {
-		err = p.probeScripts(&res, scripts, sets)
+		err = p.probeScripts(ctx, callCtx, &res, scripts, sets)
 		if err != nil {
 			return err
 		}
 	}
 
-	err = p.probeTx(ctx, res.callCtx, sets)
+	err = p.probeTx(ctx, callCtx, sets)
 	if err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 		}
 
 		_, execErr := pipe.Exec(callCtx)
-		res := newResult(ctx, callCtx, p.closed.Load(), execErr)
+		res := newResult(p.closed.Load(), execErr)
 		err = cmd.Err()
 
 		if err == nil || errors.Is(err, redis.Nil) {
@@ -196,10 +196,14 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 			continue
 		}
 
-		class := res.classify(err)
+		class := res.classify(ctx, callCtx, err)
 
 		cancel()
 		p.record(class)
+
+		if class == ClassServer && isWrongType(err) {
+			return fmt.Errorf("%w: the key holds a value of another type: %w", ErrInit, replyCodeOf(err))
+		}
 
 		if class == ClassServer {
 			return fmt.Errorf(
@@ -207,7 +211,7 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 			)
 		}
 
-		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(class))
+		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(ctx, class))
 	}
 
 	return nil
@@ -231,9 +235,14 @@ func (p *Provider) probeTx(ctx, callCtx context.Context, sets []string) error {
 		_, execErr := p.tx.TxPipelined(callCtx, func(pipe redis.Pipeliner) error {
 			return errors.Join(pipe.Process(callCtx, members), pipe.Process(callCtx, exists))
 		})
-		res := newResult(ctx, callCtx, p.closed.Load(), execErr)
+		res := newResult(p.closed.Load(), execErr)
 
-		err := p.initFailure(&res, []initCheck{{members, "MULTI/EXEC", 1}, {exists, "MULTI/EXEC", shapeInt}})
+		err := p.initFailure(
+			ctx,
+			callCtx,
+			&res,
+			[]initCheck{{members, "MULTI/EXEC", 1}, {exists, "MULTI/EXEC", shapeInt}},
+		)
 		if err != nil {
 			return err
 		}
@@ -252,11 +261,20 @@ func withoutDeniedPing(ping *redis.Cmd, checks []initCheck) ([]initCheck, bool) 
 	return checks, true
 }
 
-// isNoPerm reports whether the server refused a command for the ACL of the user.
-func isNoPerm(err error) bool { return err != nil && strings.HasPrefix(err.Error(), "NOPERM") }
+// isNoPerm reports whether the server refused a command for the ACL of the user. go-redis types the reply error
+// ([redis.Error]); its helper reads the code word of that reply, found through any wrap.
+func isNoPerm(err error) bool { return redis.HasErrorPrefix(err, "NOPERM") }
 
-// replyCodeOf is the [ReplyError] of an error reply of the store.
-func replyCodeOf(err error) ReplyError { return ReplyError(replycode.Of(err.Error())) }
+// replyCodeOf is the [ReplyError] of an error reply of the store, found through any wrap of the step that failed: the
+// code word is the first word of the reply itself, not of the text of the wrapping error.
+func replyCodeOf(err error) ReplyError {
+	reply, replied := errors.AsType[redis.Error](err)
+	if !replied {
+		return ReplyError(replycode.Fallback)
+	}
+
+	return ReplyError(replycode.Of(reply.Error()))
+}
 
 // initProtocol is the error of Init for a reply that is not the one of the command.
 func (p *Provider) initProtocol() error {
@@ -267,7 +285,7 @@ func (p *Provider) initProtocol() error {
 
 // initFailure returns the error of Init for the first probe that failed or answered something else than its
 // command returns, or nil.
-func (p *Provider) initFailure(res *result, checks []initCheck) error {
+func (p *Provider) initFailure(ctx, callCtx context.Context, res *result, checks []initCheck) error {
 	for _, each := range checks {
 		err := res.cmdErr(each.cmd, shapeNone)
 		if err == nil {
@@ -278,8 +296,12 @@ func (p *Provider) initFailure(res *result, checks []initCheck) error {
 			return p.initProtocol()
 		}
 
-		class := res.classify(err)
+		class := res.classify(ctx, callCtx, err)
 		p.record(class)
+
+		if class == ClassServer && isWrongType(err) {
+			return fmt.Errorf("%w: the key holds a value of another type: %w", ErrInit, replyCodeOf(err))
+		}
 
 		if class == ClassServer {
 			return fmt.Errorf(
@@ -287,7 +309,7 @@ func (p *Provider) initFailure(res *result, checks []initCheck) error {
 			)
 		}
 
-		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(class))
+		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(ctx, class))
 	}
 
 	return nil
@@ -295,8 +317,8 @@ func (p *Provider) initFailure(res *result, checks []initCheck) error {
 
 // probeScripts reads the probes of the read-only script commands. When the store refuses them, it probes the plain
 // commands in a second pipeline, and the provider uses those from then on.
-func (p *Provider) probeScripts(res *result, readOnly []initCheck, sets []string) error {
-	err := p.initFailure(res, readOnly)
+func (p *Provider) probeScripts(ctx, callCtx context.Context, res *result, readOnly []initCheck, sets []string) error {
+	err := p.initFailure(ctx, callCtx, res, readOnly)
 	if err == nil {
 		p.roScript.Store(true)
 
@@ -308,7 +330,6 @@ func (p *Provider) probeScripts(res *result, readOnly []initCheck, sets []string
 	}
 
 	pipe := p.client.Pipeline()
-	callCtx := res.callCtx // one timeout of Init for both pipelines
 
 	var plain []initCheck
 
@@ -324,9 +345,9 @@ func (p *Provider) probeScripts(res *result, readOnly []initCheck, sets []string
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	again := newResult(res.ctx, callCtx, p.closed.Load(), execErr)
+	again := newResult(p.closed.Load(), execErr)
 
-	err = p.initFailure(&again, plain)
+	err = p.initFailure(ctx, callCtx, &again, plain)
 	if err != nil {
 		return err
 	}

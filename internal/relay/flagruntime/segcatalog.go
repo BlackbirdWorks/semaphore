@@ -1,10 +1,12 @@
 package flagruntime
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -14,6 +16,17 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// MaxUnresolvedNames bounds the unresolved names that /info and the log list.
+const MaxUnresolvedNames = 5
+
+// snapshotNotLoaded is the reason of a snapshot segment that has not completed its first pull.
+const snapshotNotLoaded = "the segment is not loaded yet"
+
+// PublicSetRefusal is the reason of a flag, served to in-process clients, that uses segments in a flag set without an
+// API key: the members of a segment go only to the holders of the key of the flag set, and a public flag set has none.
+const PublicSetRefusal = "the flag uses segments and is in a public flag set (a flag set without an API key): the " +
+	"segment members are never written into its rules; evaluate it on the relay"
+
 // SetSegments is what the rules of a flag set can use as segments: the catalog of the generation, with the members
 // of the static segments in memory. It is built when the flag set is built and never changed; an unchanged flag set
 // keeps the same one, and the member sets are shared with the segments objects that hold them.
@@ -22,6 +35,17 @@ type SetSegments struct {
 	// a definition and no provider yet, so it answers by its failure policy and the evaluation reports
 	// NOT_CONFIGURED.
 	Catalog *segment.Catalog
+	// members are the member sets of the static segments, shared with the segments objects that hold them: what a flag
+	// that uses only static segments is written with for an in-process client.
+	members map[string]*segment.MemberSet
+	// snaps is, for each snapshot segment that the view serves, the member set that it held when the flag set was built
+	// (nil before the first pull). The flag set was built with exactly these members: a flag set whose snapshots hold
+	// other sets now is built again (see [SetSegments.snapshotsMoved]).
+	snaps map[string]*segment.MemberSet
+	// snapWhy is, for a snapshot segment that cannot be written into the rules whatever it holds, the reason.
+	snapWhy map[string]string
+	// snapConn is the connection of each snapshot segment that the definitions serve, held or not yet bound.
+	snapConn map[string]string
 	// View binds the served dynamic definitions of the catalog to the providers of the process, nil when none is
 	// served. It is built with the catalog and carried over with it.
 	View *segmentruntime.View
@@ -30,6 +54,9 @@ type SetSegments struct {
 	hashes map[string]uint64
 	// Static and Dynamic are the numbers of segments of each kind.
 	Static, Dynamic int
+	// snapMaxID is the longest id that the relay looks up in a snapshot segment: a member over it is never matched by
+	// the relay, so the segment is not written.
+	snapMaxID int
 	// RejectedDefinitions counts the dynamic definitions that the connections of the bootstrap file cannot serve:
 	// they are rejected alone, stay in the catalog and answer as a segment without a provider.
 	RejectedDefinitions int
@@ -51,8 +78,59 @@ type SegmentCounts struct {
 	Unresolved int `json:"unresolved,omitzero"`
 }
 
-// MaxUnresolvedNames bounds the unresolved names that /info and the log list.
-const MaxUnresolvedNames = 5
+// segUse is what the rules of one flag use of the segments: the names, sorted, whether one is dynamic (its members are
+// in a store) and whether one cannot be resolved by the flag set (no source defines it).
+type segUse struct {
+	// wide is the reason that the flag holds an integer outside the 32-bit range (see
+	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is copied from the parsed flag
+	// cache; a flag that uses no segment and holds no such number has no entry.
+	wide string
+	// staticRefusal is the refusal reason known without inlining: lookup, unserved, unresolved, or public. Empty for
+	// keyed flags whose segments may be written into the rules lazily.
+	staticRefusal string
+	names         []string
+	missing       []string
+	dynamic       bool
+	unresolved    bool
+	// lookup is true when one dynamic segment is in lookup mode: its members are never in the relay. unserved is true
+	// when a snapshot segment is not served by this relay (no binding): it holds no members at all.
+	lookup, unserved bool
+	// public is true when the flag set has no API key: the members of its segments are never written into the rules of
+	// its flags, so a client that evaluates them in process cannot, and the relay evaluates them.
+	public bool
+	kind   flagdef.SegmentKind
+}
+
+// inlineOutcome is the lazily computed result of writing the members of a flag's segments into its rules.
+type inlineOutcome struct {
+	// inlined is the flag with the members of its segments written in its rules, for an in-process client: set when
+	// every segment it uses is static or a loaded snapshot and within the bounds. refusal is the reason otherwise.
+	inlined *flagdef.InternalFlag
+	refusal string
+	// awaits are the snapshot segments of the flag that have not completed their first pull, for a flag that would be
+	// written into the rules of an in-process client once they have: no other reason refuses it. Empty for any other.
+	awaits []string
+}
+
+// inlineBuild is what the inlining of the flags of one flag set shares: the bounds and the lists of members that the
+// build has made.
+type inlineBuild struct {
+	frags  *memberFragments
+	limits InlineLimits
+}
+
+// memberFragment is a member set written once for the rules: the list of its members and what the bounds ask of it.
+type memberFragment struct {
+	list *flagdef.MemberList
+	err  error
+	// size is the bytes of the ids, longest the longest id.
+	size, longest int
+}
+
+// memberFragments are the lists of the member sets of one build. A set is sorted and written once, however many flags
+// of however many flag sets use it, so the work of a build is proportional to the members of the segments, not to the
+// flags that use them. It is made for a build and dropped with it.
+type memberFragments map[*segment.MemberSet]*memberFragment
 
 // unresolvedSegments returns the sorted, distinct segment names that the flags use and the flag set cannot resolve.
 func unresolvedSegments(uses map[string]segUse) []string {
@@ -192,9 +270,114 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 		return inputs, nil, problems
 	}
 
-	out.Catalog, out.View = catalog, view
+	out.Catalog, out.View, out.members = catalog, view, sets
+
+	if !st.b.opts.DisableInProcess {
+		out.captureSnapshots(defs, rejected, st.inlineLimits())
+	}
 
 	return inputs, out, problems
+}
+
+// captureSnapshots reads, once, the member set of each snapshot segment that the view serves: the sets are what the
+// flags of this flag set are written with for an in-process client, and what its signatures hash, so the flag set
+// stays one consistent build of its flags and its members. A snapshot segment that cannot be written (its failure
+// policy answers something else than not a member, its ids are normalized, it is not served) gets its reason.
+func (s *SetSegments) captureSnapshots(
+	defs map[string]*flagspec.SegmentDefinition, rejected map[string]struct{}, limits InlineLimits,
+) {
+	for _, name := range sortedNames(defs) {
+		def := defs[name]
+		if def.Connection == "" || segment.Mode(def.Mode).Effective() != segment.ModeSnapshot {
+			continue
+		}
+
+		if _, bad := rejected[name]; bad {
+			continue
+		}
+
+		if s.snapConn == nil {
+			s.snapConn = map[string]string{}
+		}
+
+		s.snapConn[name] = def.Connection
+
+		held, served := s.View.SnapshotMembers(name)
+		if !served {
+			continue
+		}
+
+		if s.snaps == nil {
+			s.snaps = map[string]*segment.MemberSet{}
+			s.snapWhy = map[string]string{}
+			s.members = maps.Clone(s.members)
+
+			if s.members == nil {
+				s.members = map[string]*segment.MemberSet{}
+			}
+		}
+
+		s.snaps[name] = held.Set
+		s.snapMaxID = held.MaxID
+
+		s.hashes[name] = mixUint(s.hashes[name], membersHash(held.Set, limits.IDs))
+
+		if why := snapshotWhy(def, &held); why != "" {
+			s.snapWhy[name] = why
+		} else {
+			s.members[name] = held.Set
+		}
+	}
+}
+
+// snapshotWhy is the reason that a snapshot segment cannot be written into the rules whatever it holds, empty for one
+// that can: its failure policy answers something else than not a member, the relay normalizes its ids, or it holds no
+// set yet.
+func snapshotWhy(def *flagspec.SegmentDefinition, held *segmentruntime.SnapshotMembers) string {
+	switch {
+	case def.OnError != "" && segment.OnError(def.OnError) != segment.OnErrorNotMember:
+		return "the failure policy of the segment is not notMember"
+	case !held.Identity:
+		return "the relay normalizes the ids of the segment"
+	case held.Set == nil:
+		return snapshotNotLoaded
+	}
+
+	return ""
+}
+
+// membersHash is the content hash of a member set: its size, and, for a set that is within the bound, its members, in
+// no order. A set over the bound is never written, so only its size matters to what is served.
+func membersHash(set *segment.MemberSet, maxIDs int) uint64 {
+	if set == nil {
+		return 0
+	}
+
+	sum := mixString(fnvOffset, strconv.Itoa(set.Len()))
+	if set.Len() > maxIDs {
+		return sum
+	}
+
+	for id := range set.All() {
+		sum += hashString(id)
+	}
+
+	return sum
+}
+
+// snapshotsMoved reports whether a snapshot segment holds another member set than the one the flag set was built with.
+func (s *SetSegments) snapshotsMoved() bool {
+	if s == nil {
+		return false
+	}
+
+	for name, built := range s.snaps {
+		if now, _ := s.View.SnapshotMembers(name); now.Set != built {
+			return true
+		}
+	}
+
+	return false
 }
 
 func sortedNames(defs map[string]*flagspec.SegmentDefinition) []string {
@@ -238,7 +421,7 @@ func definitionHashes(doc *flagspec.SegmentsDocument) map[string]uint64 {
 	hashes := make(map[string]uint64, len(doc.Segments))
 
 	for i := range doc.Segments {
-		data, err := jsonv2.Marshal(&doc.Segments[i], jsonkit.Wire())
+		data, err := json.Marshal(&doc.Segments[i], jsonkit.Wire())
 		if err != nil {
 			data = []byte(doc.Segments[i].Name) // cannot happen for this struct; the name still tells the segment
 		}
@@ -283,51 +466,117 @@ func flagSignatures(refs map[string][]string, segments *SetSegments) map[string]
 	return sigs
 }
 
-// segUse is what the rules of one flag use of the segments: the names, sorted, whether one is dynamic (its members are
-// in a store) and whether one cannot be resolved by the flag set (no source defines it).
-type segUse struct {
-	names      []string
-	missing    []string
-	dynamic    bool
-	unresolved bool
+// classify sets what the segments of the use are: dynamic, of which kind, and the names that cannot be resolved.
+func (use *segUse) classify(segments *SetSegments) {
+	for _, name := range use.names {
+		if segments == nil || segments.Catalog == nil {
+			use.unresolved = true
+			use.missing = append(use.missing, name)
+
+			continue
+		}
+
+		def, ok := segments.Catalog.Lookup(name)
+
+		switch {
+		case !ok:
+			use.unresolved = true
+			use.missing = append(use.missing, name)
+		case def.Dynamic:
+			use.dynamic = true
+			use.kind = max(use.kind, dynamicKind(def.Mode))
+			use.lookup = use.lookup || dynamicKind(def.Mode) == flagdef.SegmentKindLookup
+
+			if _, held := segments.snaps[name]; !held {
+				use.unserved = true
+			}
+		}
+	}
 }
 
-// flagUses is, for each flag that uses segments, the segments it uses. A client cannot hold the answer of a flag that
-// uses a dynamic segment (its members live in a store), nor of one that uses a name that the flag set cannot resolve.
-// Flags that use no segment have none.
-func flagUses(refs map[string][]string, segments *SetSegments) map[string]segUse {
-	if len(refs) == 0 {
+// awaitedSnapshots are the snapshot segments of a flag that wait for their first pull, when nothing else refuses the
+// flag: the flag set has bytes left, and the flag holds no number that a 32-bit client reads wrongly.
+func awaitedSnapshots(
+	flag *flagdef.InternalFlag, use *segUse, inlined *flagdef.InternalFlag, segments *SetSegments, left int,
+) []string {
+	if flag == nil || left <= 0 || inlined != nil || use.public || use.lookup || use.unresolved ||
+		use.wide != "" {
 		return nil
 	}
 
-	uses := make(map[string]segUse, len(refs))
+	var out []string
+
+	for _, name := range use.names {
+		_, held := segments.snaps[name]
+		if _, known := segments.snapConn[name]; known && (!held || segments.snapWhy[name] == snapshotNotLoaded) {
+			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
+// flagUses is, for each flag that uses segments or holds an integer outside the 32-bit range, the segments it uses and
+// its cached wide-number refusal. Segment inlining is deferred until a caller asks for an in-process form; the returned
+// bool reports whether any flag needs that lazy pass (either to inline its segments or to list awaited snapshots).
+// When inProcess is false, only the classification fields needed for remote evaluation are filled.
+func flagUses(
+	refs map[string][]string, wide map[string]string, segments *SetSegments, public, inProcess bool,
+) (map[string]segUse, bool) {
+	if len(refs) == 0 && (!inProcess || len(wide) == 0) {
+		return nil, false
+	}
+
+	size := len(refs)
+	if inProcess {
+		size += len(wide)
+	}
+
+	uses := make(map[string]segUse, size)
+	pendingInline := false
 
 	for flag, names := range refs {
-		use := segUse{names: names}
+		use := segUse{names: names, public: public}
+		use.classify(segments)
 
-		for _, name := range names {
-			if segments == nil || segments.Catalog == nil {
-				use.unresolved = true
-				use.missing = append(use.missing, name)
-
-				continue
-			}
-
-			def, ok := segments.Catalog.Lookup(name)
-
-			switch {
-			case !ok:
-				use.unresolved = true
-				use.missing = append(use.missing, name)
-			case def.Dynamic:
-				use.dynamic = true
-			}
+		if inProcess && applyInProcessUse(&use, public) {
+			pendingInline = true
 		}
 
 		uses[flag] = use
 	}
 
-	return uses
+	if inProcess {
+		for key, reason := range wide {
+			use := uses[key]
+			use.wide = reason
+			uses[key] = use
+		}
+	}
+
+	return uses, pendingInline
+}
+
+// applyInProcessUse populates staticRefusal and reports whether the flag needs the lazy inlining pass.
+func applyInProcessUse(use *segUse, public bool) bool {
+	switch {
+	case use.lookup || use.unserved || use.unresolved:
+		use.staticRefusal = use.kind.Refusal()
+	case public:
+		use.staticRefusal = PublicSetRefusal
+	}
+
+	// Keyed flags that are neither lookup nor unresolved run the lazy pass for inlining and/or awaited snapshots.
+	return !use.public && !use.lookup && !use.unresolved
+}
+
+// dynamicKind is the kind of segment that a dynamic segment of the mode is.
+func dynamicKind(mode segment.Mode) flagdef.SegmentKind {
+	if mode.Effective() == segment.ModeLookup {
+		return flagdef.SegmentKindLookup
+	}
+
+	return flagdef.SegmentKindSnapshot
 }
 
 // placeholderCounts is what /info says of the segments of a flag set that is only a placeholder: the segments objects
@@ -475,3 +724,100 @@ func dynamicTerms(
 
 	return out
 }
+
+func (fragments *memberFragments) of(set *segment.MemberSet) *memberFragment {
+	if *fragments == nil {
+		*fragments = memberFragments{}
+	}
+
+	if held, ok := (*fragments)[set]; ok {
+		return held
+	}
+
+	ids := slices.Collect(set.All())
+	out := &memberFragment{}
+
+	for _, id := range ids {
+		out.size += len(id)
+		out.longest = max(out.longest, len(id))
+	}
+
+	out.list, out.err = flagdef.NewMemberList(ids)
+	(*fragments)[set] = out
+
+	return out
+}
+
+// inlineFlag is the flag with the members of its static segments written in its rules (see
+// [flagdef.InternalFlag.InlineLists]), the bytes that it took, or the reason that it cannot be. A segment is written
+// when it has at most limits.IDs members and its members take at most limits.Bytes; a flag takes at most
+// limits.FlagBytes and no more than left, the bytes that the flag set has left. The reason says which bound is
+// exceeded, with the numbers, and never names a member.
+func inlineFlag(
+	flag *flagdef.InternalFlag, segments *SetSegments, build *inlineBuild, left int,
+) (*flagdef.InternalFlag, int, string) {
+	if flag == nil || segments == nil {
+		return nil, 0, ""
+	}
+
+	limits := build.limits
+
+	if left <= 0 {
+		return nil, 0, flagSetBoundReason(limits)
+	}
+
+	inlined, used, err := flag.InlineLists(func(name string) (*flagdef.MemberList, error) {
+		set, ok := segments.members[name]
+		if !ok {
+			why := segments.snapWhy[name]
+			if why == "" {
+				why = "the segment has no members in the relay"
+			}
+
+			return nil, fmt.Errorf("%w: %s", flagdef.ErrNotInlinable, why)
+		}
+
+		_, snapshot := segments.snaps[name]
+
+		if set.Len() > limits.IDs {
+			return nil, fmt.Errorf(
+				"%w: a segment has %d ids, the bound is %d", flagdef.ErrNotInlinable, set.Len(), limits.IDs,
+			)
+		}
+
+		frag := build.frags.of(set)
+
+		if snapshot && frag.longest > segments.snapMaxID {
+			return nil, fmt.Errorf(
+				"%w: a member is longer than the %d bytes that the relay looks up", flagdef.ErrNotInlinable,
+				segments.snapMaxID,
+			)
+		}
+
+		if frag.size > limits.Bytes {
+			return nil, fmt.Errorf(
+				"%w: a segment has %d bytes of ids, the bound is %d", flagdef.ErrNotInlinable, frag.size, limits.Bytes,
+			)
+		}
+
+		return frag.list, frag.err
+	}, min(limits.FlagBytes, left))
+	if err != nil {
+		if errors.Is(err, flagdef.ErrInlineBudget) && left < limits.FlagBytes {
+			return nil, 0, flagSetBoundReason(limits)
+		}
+
+		return nil, 0, flagdef.InlineRefusalPrefix + err.Error() + "; evaluate it on the relay"
+	}
+
+	return inlined, used, ""
+}
+
+// flagSetBoundReason is the reason of a flag that the bound of the bytes of one flag set keeps from being written.
+func flagSetBoundReason(limits InlineLimits) string {
+	return fmt.Sprintf("%sthe flags of the flag set would take more than %d bytes of ids in their rules; "+
+		"evaluate it on the relay", flagdef.InlineRefusalPrefix, limits.FlagSetBytes)
+}
+
+// inlineLimits are the bounds of the builder.
+func (st *stage) inlineLimits() InlineLimits { return st.b.inline }

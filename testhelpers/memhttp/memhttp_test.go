@@ -17,14 +17,24 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
+var errClosedTwice = errors.New("body closed twice")
+
+type closeCounter struct {
+	io.Reader
+
+	closed atomic.Bool
+}
+
 func TestNet_RoundTrip(t *testing.T) {
 	t.Parallel()
 
 	network := memhttp.New()
 	network.Handle("api.test", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		//nolint:errcheck // best-effort body read/copy in test fake
 		body, _ := io.ReadAll(r.Body)
 
 		w.WriteHeader(http.StatusAccepted)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(r.Method + " " + r.RequestURI + " " + string(body)))
 	}))
 
@@ -64,6 +74,7 @@ func TestNet_RoundTrip_unknownHost(t *testing.T) {
 
 	resp, err := (&http.Client{Transport: memhttp.New()}).Do(req)
 	if err == nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 	}
 
@@ -81,19 +92,12 @@ func TestNet_RoundTrip_unknownHostClosesTheBody(t *testing.T) {
 
 	resp, err := memhttp.New().RoundTrip(req)
 	if err == nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 	}
 
 	require.ErrorIs(t, err, memhttp.ErrNoHost)
 	assert.True(t, body.closed.Load())
-}
-
-var errClosedTwice = errors.New("body closed twice")
-
-type closeCounter struct {
-	io.Reader
-
-	closed atomic.Bool
 }
 
 func (c *closeCounter) Close() error {
@@ -134,6 +138,7 @@ func TestNet_RoundTrip_contextEnds(t *testing.T) {
 
 			resp, err := (&http.Client{Transport: network}).Do(req)
 			if err == nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = resp.Body.Close()
 			}
 
@@ -198,6 +203,7 @@ func TestNet_HandleStream_FlushedChunks(t *testing.T) {
 			flusher.Flush()
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("one\n"))
 		if flusher, ok := w.(http.Flusher); ok {
 			flusher.Flush()
@@ -205,6 +211,7 @@ func TestNet_HandleStream_FlushedChunks(t *testing.T) {
 
 		select {
 		case <-gate:
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte("two\n"))
 		case <-r.Context().Done():
 		}
@@ -269,12 +276,14 @@ func TestNet_HandleStream_BodyEndsWithTheContext(t *testing.T) {
 	tests := map[string]http.Handler{
 		"a handler that watches its context": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = http.NewResponseController(w).Flush()
 
 			<-r.Context().Done()
 		}),
 		"a handler that ignores its context": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = http.NewResponseController(w).Flush()
 
 			select {}
@@ -297,6 +306,7 @@ func TestNet_HandleStream_BodyEndsWithTheContext(t *testing.T) {
 			resp, err := (&http.Client{Transport: network}).Do(req)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			cancel()

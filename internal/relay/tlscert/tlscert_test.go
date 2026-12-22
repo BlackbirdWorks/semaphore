@@ -37,6 +37,24 @@ type memFS struct {
 	mu    sync.Mutex
 }
 
+// testClock is the clock of the interval: it moves only when a test says so.
+type testClock struct{ offset atomic.Int64 }
+
+// errorLog collects the errors of OnReload.
+type errorLog struct {
+	errs []error
+	mu   sync.Mutex
+}
+
+// step is one handshake of a scenario: the test changes the files and the clock, then a client connects.
+type step struct {
+	change       func(files *memFS)
+	wantSerial   int64
+	wantFailures int64
+	wantReads    int64
+	advance      time.Duration
+}
+
 func newMemFS(p tlstest.Pair) *memFS {
 	return &memFS{files: map[string][]byte{certName: p.CertPEM, keyName: p.KeyPEM}}
 }
@@ -78,9 +96,6 @@ func (m *memFS) set(name string, data []byte) {
 	m.files[name] = data
 }
 
-// testClock is the clock of the interval: it moves only when a test says so.
-type testClock struct{ offset atomic.Int64 }
-
 func (c *testClock) Now() time.Time { return clocktest.Instant().Add(time.Duration(c.offset.Load())) }
 
 func (c *testClock) advance(d time.Duration) { c.offset.Add(int64(d)) }
@@ -95,6 +110,7 @@ func servedSerial(t *testing.T, store *tlscert.Store, trust ...tlstest.Pair) *bi
 	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	serverCfg := store.TLSConfig(tls.VersionTLS12)
@@ -108,6 +124,7 @@ func servedSerial(t *testing.T, store *tlscert.Store, trust ...tlstest.Pair) *bi
 			return
 		}
 
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = conn.Close() }()
 
 		done <- tls.Server(conn, serverCfg).HandshakeContext(context.Background())
@@ -118,6 +135,7 @@ func servedSerial(t *testing.T, store *tlscert.Store, trust ...tlstest.Pair) *bi
 	conn, err := dialer.DialContext(t.Context(), "tcp", listener.Addr().String())
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	require.NoError(t, <-done)
@@ -126,12 +144,6 @@ func servedSerial(t *testing.T, store *tlscert.Store, trust ...tlstest.Pair) *bi
 	require.True(t, ok)
 
 	return client.ConnectionState().PeerCertificates[0].SerialNumber
-}
-
-// errorLog collects the errors of OnReload.
-type errorLog struct {
-	errs []error
-	mu   sync.Mutex
 }
 
 func (l *errorLog) add(err error) {
@@ -213,15 +225,6 @@ func TestNew_defaults(t *testing.T) {
 
 	assert.Equal(t, int64(7), servedSerial(t, store, pair).Int64())
 	assert.Equal(t, 30*time.Second, tlscert.DefaultInterval)
-}
-
-// step is one handshake of a scenario: the test changes the files and the clock, then a client connects.
-type step struct {
-	change       func(files *memFS)
-	wantSerial   int64
-	wantFailures int64
-	wantReads    int64
-	advance      time.Duration
 }
 
 func TestStore_TLSConfig(t *testing.T) {
@@ -528,6 +531,7 @@ func TestStore_TLSConfig_slowRead(t *testing.T) {
 			looked := make(chan *tls.Certificate, 1)
 
 			go func() {
+				//nolint:errcheck // error ignored; test checks side effects or faults
 				cert, _ := cfg.GetCertificate(&tls.ClientHelloInfo{})
 				looked <- cert
 			}()

@@ -38,6 +38,9 @@ type mongoDriver struct {
 	find   mongostore.FindFunc
 }
 
+// mongoReaderClient is the client of a reader, with the close that [DialWithin] needs.
+type mongoReaderClient struct{ client MongoReaderClient }
+
 func (d mongoDriver) Ping(ctx context.Context) error {
 	err := d.client.Ping(ctx, nil)
 	if err != nil {
@@ -83,9 +86,6 @@ func driverReader(newClient func() (*mongo.Client, error), database string) func
 	}
 }
 
-// mongoReaderClient is the client of a reader, with the close that [DialWithin] needs.
-type mongoReaderClient struct{ client MongoReaderClient }
-
 // Close disconnects the client. It is the close of [DialWithin], for a dial that finished after its caller left.
 func (c mongoReaderClient) Close() { disconnect(context.Background(), c.client) }
 
@@ -104,8 +104,10 @@ func disconnect(ctx context.Context, client MongoReaderClient) {
 		defer close(done)
 
 		// a panic of the driver must not take the process down from a goroutine nobody waits for
+		//nolint:errcheck // discards recovered panic value in defer
 		defer func() { _ = recover() }()
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Disconnect(closeCtx)
 	}()
 

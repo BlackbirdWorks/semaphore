@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io/fs"
 	"log/slog"
 	"strings"
@@ -17,6 +17,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+)
+
+const (
+	legacyStateName   = "manifest.json"
+	legacyVersionBody = "semaphore-manifest-state 1\n"
 )
 
 func flipByte(data []byte) []byte {
@@ -228,11 +233,6 @@ func TestStore_RestoreOfAnUnreadableDirectory(t *testing.T) {
 	}
 }
 
-const (
-	legacyStateName   = "manifest.json"
-	legacyVersionBody = "semaphore-manifest-state 1\n"
-)
-
 func wantLegacy() wantRestored {
 	return wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha, contentBeta}}
 }
@@ -253,12 +253,12 @@ func legacyDisk(t *testing.T) *memDisk {
 
 	var doc map[string]jsontext.Value
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	doc["manifest"] = doc["snapshot"]
 	delete(doc, "snapshot")
 
-	legacy, err := jsonv2.Marshal(doc, jsonkit.Wire())
+	legacy, err := json.Marshal(doc, jsonkit.Wire())
 	require.NoError(t, err)
 
 	disk.remove(snapshotName)

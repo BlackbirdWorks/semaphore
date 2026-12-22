@@ -5,7 +5,7 @@ package segments_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -57,6 +57,38 @@ type store struct {
 	client    valkey.Client
 	address   string
 	paused    atomic.Bool
+	verSeq    atomic.Int64
+}
+
+// syncBuffer is a log destination that the relay writes from many goroutines.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+// rig is a relay proxy that serves the flags from a real store.
+type rig struct {
+	*relay.Relay
+
+	logs   *syncBuffer
+	client *http.Client
+}
+
+type rigOptions struct {
+	// address of the store as the relay dials it (the proxy, or the container).
+	address string
+	// connection settings after the type and the address; empty is connSettings.
+	settings string
+	// resolver is the segments section of the bootstrap file.
+	resolver string
+	flags    string
+	segments string
+}
+
+// answer is what the evaluation of a flag returns, for the fields the tests read.
+type answer struct {
+	Metadata map[string]any `json:"metadata"`
+	Value    bool           `json:"value"`
 }
 
 func startStore(tb testing.TB) *store {
@@ -146,15 +178,9 @@ func (s *store) add(tb testing.TB, key string, members ...string) {
 func (s *store) version(tb testing.TB, key string) {
 	tb.Helper()
 
-	value := strconv.FormatInt(time.Now().UnixNano(), 10)
+	value := strconv.FormatInt(s.verSeq.Add(1), 10)
 	cmd := s.client.B().Set().Key(key + "-version").Value(value).Build()
 	require.NoError(tb, s.client.Do(tb.Context(), cmd).Error())
-}
-
-// syncBuffer is a log destination that the relay writes from many goroutines.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {
@@ -174,25 +200,6 @@ func (b *syncBuffer) String() string {
 	defer b.mu.Unlock()
 
 	return b.buf.String()
-}
-
-// rig is a relay proxy that serves the flags from a real store.
-type rig struct {
-	*relay.Relay
-
-	logs   *syncBuffer
-	client *http.Client
-}
-
-type rigOptions struct {
-	// address of the store as the relay dials it (the proxy, or the container).
-	address string
-	// connection settings after the type and the address; empty is connSettings.
-	settings string
-	// resolver is the segments section of the bootstrap file.
-	resolver string
-	flags    string
-	segments string
 }
 
 func startRig(tb testing.TB, opts *rigOptions) *rig {
@@ -220,20 +227,15 @@ func startRig(tb testing.TB, opts *rigOptions) *rig {
 	return &rig{Relay: r, logs: logs, client: &http.Client{Transport: transport, Timeout: clientBound}}
 }
 
-// answer is what the evaluation of a flag returns, for the fields the tests read.
-type answer struct {
-	Metadata map[string]any `json:"metadata"`
-	Value    bool           `json:"value"`
-}
-
 func (a answer) status() string {
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	status, _ := a.Metadata[statusKey].(string)
 
 	return status
 }
 
 // eval evaluates a boolean flag for a targeting key over HTTP (OFREP).
-func (r *rig) eval(flag, key string) (answer, error) {
+func (r *rig) eval(flag, key string) (_ answer, err error) {
 	body := `{"context":{"targetingKey":"` + key + `"}}`
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
@@ -250,7 +252,12 @@ func (r *rig) eval(flag, key string) (answer, error) {
 		return answer{}, fmt.Errorf("evaluate: %w", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() {
+		closeErr := resp.Body.Close()
+		if closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close: %w", closeErr))
+		}
+	}()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -263,7 +270,7 @@ func (r *rig) eval(flag, key string) (answer, error) {
 
 	var got answer
 
-	err = jsonv2.Unmarshal(raw, &got, jsonkit.Lenient())
+	err = json.Unmarshal(raw, &got, jsonkit.Lenient())
 	if err != nil {
 		return got, fmt.Errorf("unmarshal: %w", err)
 	}
@@ -281,7 +288,7 @@ func (r *rig) get(tb testing.TB, path string) (int, []byte) {
 	resp, err := r.client.Do(req)
 	require.NoError(tb, err)
 
-	defer resp.Body.Close()
+	defer func() { assert.NoError(tb, resp.Body.Close()) }()
 
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(tb, err)
@@ -297,7 +304,7 @@ func (r *rig) info(tb testing.TB) *model.ConfigInfo {
 
 	var info model.InfoResponse
 
-	require.NoError(tb, jsonv2.Unmarshal(raw, &info, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal(raw, &info, jsonkit.Lenient()))
 	require.NotNil(tb, info.Config)
 
 	return info.Config
@@ -342,8 +349,10 @@ func (r *rig) awaitAnswer(tb testing.TB, flag, key, msg string, want func(answer
 	}, waitFor, tick, msg)
 }
 
-func isMember(a answer) bool   { return a.Value && a.status() == "" }
-func notMember(a answer) bool  { return !a.Value && a.status() == "" }
+func isMember(a answer) bool { return a.Value && a.status() == "" }
+
+func notMember(a answer) bool { return !a.Value && a.status() == "" }
+
 func isStoreErr(a answer) bool { return !a.Value && a.status() == storeErr }
 
 // isStale is a member of the last good set of a snapshot that the store cannot refresh.

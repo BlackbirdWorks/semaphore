@@ -41,12 +41,27 @@ const (
 
 var errTestError = errors.New("test error")
 
+var (
+	errExporterShutdown = errors.New("exporter shutdown failed")
+	errMeterShutdown    = errors.New("meter provider shutdown failed")
+)
+
 // recordingExporter is a span exporter that keeps the spans it gets and counts its shutdowns.
 type recordingExporter struct {
 	err       error
 	spans     []sdktrace.ReadOnlySpan
 	shutdowns int
 	mu        sync.Mutex
+}
+
+// probeMetricReader is a manual metric reader whose shutdown is observed and collects pending metrics on shutdown.
+type probeMetricReader struct {
+	*sdkmetric.ManualReader
+
+	err  error
+	rm   metricdata.ResourceMetrics
+	done bool
+	mu   sync.Mutex
 }
 
 func (e *recordingExporter) ExportSpans(_ context.Context, spans []sdktrace.ReadOnlySpan) error {
@@ -257,6 +272,7 @@ func TestOtelService_Init_JaegerRemoteSampler(t *testing.T) {
 				default:
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(`{"strategyType":"PROBABILISTIC","probabilisticSampling":{"samplingRate":0}}`))
 			}))
 			t.Cleanup(srv.Close)
@@ -539,16 +555,6 @@ func TestExportEnvironment_Endpoint(t *testing.T) {
 	}
 }
 
-// probeMetricReader is a manual metric reader whose shutdown is observed and collects pending metrics on shutdown.
-type probeMetricReader struct {
-	*sdkmetric.ManualReader
-
-	err  error
-	rm   metricdata.ResourceMetrics
-	done bool
-	mu   sync.Mutex
-}
-
 func (r *probeMetricReader) Shutdown(ctx context.Context) error {
 	r.mu.Lock()
 	collectErr := r.Collect(ctx, &r.rm)
@@ -579,11 +585,6 @@ func (r *probeMetricReader) names() []string {
 
 	return out
 }
-
-var (
-	errExporterShutdown = errors.New("exporter shutdown failed")
-	errMeterShutdown    = errors.New("meter provider shutdown failed")
-)
 
 // A failure of any part of the service does not keep the others from being shut down, the errors that are returned are
 // exactly the failing ones, and the metrics that were pending are delivered to the reader during the shutdown (the

@@ -27,6 +27,36 @@ const (
 	standardName = "standard"
 )
 
+const singleFlagBody = `{"test-flag":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"}}}`
+
+const pollingInterval = 100 * time.Millisecond
+
+// formatHintingRetriever is a local test double that implements
+// retriever.FormatHinter so the test can verify that the manager honors the
+// retriever-declared output format.
+type formatHintingRetriever struct {
+	format  string
+	content []byte
+}
+
+// countingRetriever counts how many times Retrieve was called, and answers with the body it holds. It is read from the
+// test goroutine while the background updater writes to it, hence the mutex. Every call is announced on retrieved.
+type countingRetriever struct {
+	retrieved chan struct{}
+	body      string
+	mu        sync.Mutex
+	calls     int
+}
+
+// manualTicker is a Ticker that polls when the test says so: it keeps the interval the manager asked for and counts
+// the stops.
+type manualTicker struct {
+	ticks     chan time.Time
+	intervals []time.Duration
+	stops     int
+	mu        sync.Mutex
+}
+
 // TestManagerInit_AllRetrieverTypes tests the Init function with all possible retriever types
 // and interface combinations to ensure comprehensive coverage.
 func TestManagerInit_AllRetrieverTypes(t *testing.T) {
@@ -145,9 +175,14 @@ func TestManagerInit_AllRetrieverTypes(t *testing.T) {
 			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 
 			config := retrievermanager.ManagerConfig{
-				FileFormat:              protocol.FormatYAML,
-				StartWithRetrieverError: tt.startWithRetrieverError,
-				PollingInterval:         0, // Disable polling for tests
+				FileFormat:                      protocol.FormatYAML,
+				StartWithRetrieverError:         tt.startWithRetrieverError,
+				PollingInterval:                 0, // Disable polling for tests,
+				Name:                            nil,
+				Ticker:                          nil,
+				PersistentFlagConfigurationFile: "",
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			}
 
 			manager := retrievermanager.NewManager(config, tt.retrievers, cacheManager, logger)
@@ -256,14 +291,6 @@ func assertInitCalls(t *testing.T, retrievers []retriever.Retriever, expected ma
 	}
 }
 
-// formatHintingRetriever is a local test double that implements
-// retriever.FormatHinter so the test can verify that the manager honors the
-// retriever-declared output format.
-type formatHintingRetriever struct {
-	format  string
-	content []byte
-}
-
 func (r *formatHintingRetriever) Retrieve(_ context.Context) ([]byte, error) {
 	return r.content, nil
 }
@@ -321,8 +348,14 @@ variation = "A"
 
 			r := &formatHintingRetriever{format: tt.hintFormat, content: tomlContent}
 			config := retrievermanager.ManagerConfig{
-				FileFormat:      tt.globalFmt,
-				PollingInterval: 0,
+				FileFormat:                      tt.globalFmt,
+				PollingInterval:                 0,
+				Name:                            nil,
+				Ticker:                          nil,
+				PersistentFlagConfigurationFile: "",
+				DisableNotifierOnInit:           false,
+				StartWithRetrieverError:         false,
+				EnablePollingJitter:             false,
 			}
 			manager := retrievermanager.NewManager(config, []retriever.Retriever{r}, cacheManager, logger)
 			err := manager.Init(ctx)
@@ -337,21 +370,11 @@ variation = "A"
 			require.NoError(t, allErr)
 			assert.Equal(t, tt.wantFlags, slices.Sorted(maps.Keys(flags)))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = manager.Shutdown(ctx)
 		})
 	}
 }
-
-// countingRetriever counts how many times Retrieve was called, and answers with the body it holds. It is read from the
-// test goroutine while the background updater writes to it, hence the mutex. Every call is announced on retrieved.
-type countingRetriever struct {
-	retrieved chan struct{}
-	body      string
-	mu        sync.Mutex
-	calls     int
-}
-
-const singleFlagBody = `{"test-flag":{"variations":{"A":true,"B":false},"defaultRule":{"variation":"A"}}}`
 
 func newCountingRetriever() *countingRetriever {
 	return &countingRetriever{retrieved: make(chan struct{}, 64)}
@@ -387,15 +410,6 @@ func (r *countingRetriever) setBody(body string) {
 	defer r.mu.Unlock()
 
 	r.body = body
-}
-
-// manualTicker is a Ticker that polls when the test says so: it keeps the interval the manager asked for and counts
-// the stops.
-type manualTicker struct {
-	ticks     chan time.Time
-	intervals []time.Duration
-	stops     int
-	mu        sync.Mutex
 }
 
 func newManualTicker() *manualTicker { return &manualTicker{ticks: make(chan time.Time, 1)} }
@@ -447,14 +461,16 @@ func newPollingManager(
 	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in semaphore.Config.
 	return retrievermanager.NewManager(retrievermanager.ManagerConfig{
-		FileFormat:          protocol.FormatJSON,
-		PollingInterval:     pollingInterval,
-		EnablePollingJitter: jitter,
-		Ticker:              ticker,
+		FileFormat:                      protocol.FormatJSON,
+		PollingInterval:                 pollingInterval,
+		EnablePollingJitter:             jitter,
+		Ticker:                          ticker,
+		Name:                            nil,
+		PersistentFlagConfigurationFile: "",
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
 	}, []retriever.Retriever{r}, cacheManager, logger)
 }
-
-const pollingInterval = 100 * time.Millisecond
 
 // TestManager_StartPolling: every tick of the ticker polls the retrievers and updates the cache, and the interval of
 // the ticker is the polling interval, moved by at most a tenth with the jitter.
@@ -621,8 +637,14 @@ func TestManagerStopPollingWithPollingDisabled(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{
-		FileFormat:      protocol.FormatJSON,
-		PollingInterval: -1 * time.Second,
+		FileFormat:                      protocol.FormatJSON,
+		PollingInterval:                 -1 * time.Second,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
 	}, []retriever.Retriever{newCountingRetriever()}, cacheManager, logger)
 	require.NoError(t, manager.Init(ctx))
 

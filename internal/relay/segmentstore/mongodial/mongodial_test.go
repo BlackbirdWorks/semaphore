@@ -38,6 +38,17 @@ const (
 	versionsCollection = "versions"
 )
 
+// dialed is the handle of a dialed connection; the struct keeps the tests off the interface of the port.
+type dialed struct{ segmentstore.Handle }
+
+// store is a fake server with the writer of the segments: the members of a segment are the documents of its collection,
+// and its version is the document of the same name in the collection of the versions.
+type store struct {
+	srv      *mongofake.Server
+	versions map[string]int
+	mu       sync.Mutex
+}
+
 // connection is the bootstrap connection of the tests, on the URI in the environment.
 func connection(t *testing.T, extra string) (*bootstrap.Connection, bootstrap.LoadOptions) {
 	t.Helper()
@@ -61,9 +72,6 @@ func connectionIn(t *testing.T, db, extra string) (*bootstrap.Connection, bootst
 	return &conn, opts
 }
 
-// dialed is the handle of a dialed connection; the struct keeps the tests off the interface of the port.
-type dialed struct{ segmentstore.Handle }
-
 // dialOn dials the connection of the tests on the URI.
 func dialOn(t *testing.T, uri, extra string) (*dialed, error) {
 	t.Helper()
@@ -86,6 +94,7 @@ func dialIn(t *testing.T, uri, db, extra string) (*dialed, error) {
 		return nil, fmt.Errorf("dial: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = handle.Close() })
 
 	return &dialed{Handle: handle}, nil
@@ -109,14 +118,6 @@ func bound(t *testing.T, handle *dialed, names ...string) *segmentruntime.Bindin
 
 // idDoc is a member: a document whose _id is the member.
 func idDoc(id any) bson.D { return bson.D{{Key: fieldID, Value: id}} }
-
-// store is a fake server with the writer of the segments: the members of a segment are the documents of its collection,
-// and its version is the document of the same name in the collection of the versions.
-type store struct {
-	srv      *mongofake.Server
-	versions map[string]int
-	mu       sync.Mutex
-}
 
 func newStore(t *testing.T) *store {
 	t.Helper()

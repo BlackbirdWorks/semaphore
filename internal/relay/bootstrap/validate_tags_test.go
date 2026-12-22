@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"reflect"
 	"slices"
 	"strconv"
@@ -16,6 +16,42 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
+
+type (
+	markedStruct struct {
+		Name  string `validate:"required" yaml:"name"`
+		Other string `validate:"-"        yaml:"other"`
+	}
+	forgottenStruct struct {
+		Name string `yaml:"name"`
+	}
+	nestedStruct struct {
+		Inner  forgottenStruct   `yaml:"inner"`
+		Hidden string            `yaml:"-"`
+		Items  []forgottenStruct `validate:"dive" yaml:"items"`
+	}
+	// the library goes into a list or a map of structs only for the tag dive.
+	noDiveStruct struct {
+		List    []markedStruct           `yaml:"list"`
+		Map     map[string]markedStruct  `yaml:"map"`
+		Pointer *[]markedStruct          `yaml:"pointer"`
+		Array   [2]markedStruct          `yaml:"array"`
+		Marked  []markedStruct           `validate:"-"    yaml:"marked"`
+		Dived   map[string]*markedStruct `validate:"dive" yaml:"dived"`
+		Strings []string                 `validate:"-"    yaml:"strings"`
+	}
+)
+
+type schemaProperty struct {
+	Type    any      `json:"type"`
+	Minimum *float64 `json:"minimum"`
+	Maximum *float64 `json:"maximum"`
+	Enum    []any    `json:"enum"`
+}
+
+type schemaDefs map[string]struct {
+	Properties map[string]schemaProperty `json:"properties"`
+}
 
 // taggedRoots are the structs that the validator checks by their tags. Every struct below them is walked.
 func taggedRoots() []reflect.Type {
@@ -120,31 +156,6 @@ func untagged(typ reflect.Type, seen map[reflect.Type]bool) []string {
 	return missing
 }
 
-type (
-	markedStruct struct {
-		Name  string `validate:"required" yaml:"name"`
-		Other string `validate:"-"        yaml:"other"`
-	}
-	forgottenStruct struct {
-		Name string `yaml:"name"`
-	}
-	nestedStruct struct {
-		Inner  forgottenStruct   `yaml:"inner"`
-		Hidden string            `yaml:"-"`
-		Items  []forgottenStruct `validate:"dive" yaml:"items"`
-	}
-	// the library goes into a list or a map of structs only for the tag dive.
-	noDiveStruct struct {
-		List    []markedStruct           `yaml:"list"`
-		Map     map[string]markedStruct  `yaml:"map"`
-		Pointer *[]markedStruct          `yaml:"pointer"`
-		Array   [2]markedStruct          `yaml:"array"`
-		Marked  []markedStruct           `validate:"-"    yaml:"marked"`
-		Dived   map[string]*markedStruct `validate:"dive" yaml:"dived"`
-		Strings []string                 `validate:"-"    yaml:"strings"`
-	}
-)
-
 // A field with a key but no rule, and no mark that it has none, fails the walk: a new field cannot skip validation
 // silently.
 func TestValidateTags_EveryFieldHasARule(t *testing.T) {
@@ -192,17 +203,6 @@ func TestValidateTags_EveryFieldHasARule(t *testing.T) {
 	}
 }
 
-type schemaProperty struct {
-	Type    any      `json:"type"`
-	Minimum *float64 `json:"minimum"`
-	Maximum *float64 `json:"maximum"`
-	Enum    []any    `json:"enum"`
-}
-
-type schemaDefs map[string]struct {
-	Properties map[string]schemaProperty `json:"properties"`
-}
-
 // schemaGaps lists the rules of typ and the structs below it (min and max of a number, oneof of a string) that the
 // schema does not say: the property has another bound, or lacks a value of the enumeration.
 func schemaGaps(defs schemaDefs, typ reflect.Type, seen map[reflect.Type]bool) []string {
@@ -237,7 +237,7 @@ func TestValidateTags_SchemaAgrees(t *testing.T) {
 		Defs schemaDefs `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	for _, root := range taggedRoots() {
 		t.Run(root.Name(), func(t *testing.T) {
@@ -324,7 +324,7 @@ func TestValidateTags_SchemaBoundsAreOnNumbers(t *testing.T) {
 		Defs schemaDefs `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	var misplaced []string
 

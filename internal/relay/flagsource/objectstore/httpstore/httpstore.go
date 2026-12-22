@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -28,6 +28,27 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
+
+const (
+	// MaxHTTPKeyBytes is the longest key of an http store.
+	MaxHTTPKeyBytes = 1024
+	// weakModified is the age under which a Last-Modified date is no proof of a change (RFC 9110 section 8.8.2.2):
+	// the date has a resolution of one second, so a second write may follow with the same date.
+	weakModified = 2 * time.Second
+	// The prefixes of the tag the reader holds as the ETag: it remembers which validator it came from.
+	tagETag         = "etag:"
+	tagLastModified = "lm:"
+	tagDigest       = "sha256:"
+	tagSeparator    = "|"
+	// tagMovedMark ends a tag that came from an address other than the one asked for (a redirect); the sixteen hex
+	// characters after it name that address. A space cannot be part of the ETag syntax, and the mark is the last
+	// element, so it never meets the date or the digest.
+	tagMovedMark = " @"
+	tagMovedHex  = 16
+	encodingNone = "identity"
+)
+
+const headersRedacted = "[redacted]"
 
 // Causes carried by the [*objectstore.FetchError] of an [Store], and by the errors of [New]. They are for
 // [errors.Is]; the reader reports only the reason.
@@ -55,51 +76,14 @@ var (
 	ErrHTTPDirectory = errors.New("objectstore: the key is a directory")
 )
 
-const (
-	// MaxHTTPKeyBytes is the longest key of an http store.
-	MaxHTTPKeyBytes = 1024
-	// weakModified is the age under which a Last-Modified date is no proof of a change (RFC 9110 section 8.8.2.2):
-	// the date has a resolution of one second, so a second write may follow with the same date.
-	weakModified = 2 * time.Second
-	// The prefixes of the tag the reader holds as the ETag: it remembers which validator it came from.
-	tagETag         = "etag:"
-	tagLastModified = "lm:"
-	tagDigest       = "sha256:"
-	tagSeparator    = "|"
-	// tagMovedMark ends a tag that came from an address other than the one asked for (a redirect); the sixteen hex
-	// characters after it name that address. A space cannot be part of the ETag syntax, and the mark is the last
-	// element, so it never meets the date or the digest.
-	tagMovedMark = " @"
-	tagMovedHex  = 16
-	encodingNone = "identity"
-)
+var _ objectstore.ObjectStore = (*Store)(nil)
+
+// errValidatorMoved says that a 304 came from another address than the one the held validator was recorded for.
+var errValidatorMoved = errors.New("the validator belongs to another address")
 
 // HTTPHeaders are the headers of an [Store]: their values are secrets, so no formatting, logging or encoding of
 // the map shows one. Only the names and the count are printed.
 type HTTPHeaders map[string]string
-
-const headersRedacted = "[redacted]"
-
-// Format implements [fmt.Formatter]: every verb prints the count and never a value.
-func (h HTTPHeaders) Format(f fmt.State, _ rune) {
-	_, _ = f.Write([]byte("HTTPHeaders{" + strconv.Itoa(len(h)) + " " + headersRedacted + "}"))
-}
-
-// MarshalJSON implements [json.Marshaler]: a value is never written.
-func (HTTPHeaders) MarshalJSON() ([]byte, error) {
-	out, err := jsonv2.Marshal(headersRedacted, jsonkit.Wire())
-	if err != nil {
-		return nil, fmt.Errorf("headers: %w", err)
-	}
-
-	return out, nil
-}
-
-// LogValue implements [slog.LogValuer].
-func (HTTPHeaders) LogValue() slog.Value { return slog.StringValue(headersRedacted) }
-
-// MarshalYAML implements the Marshaler of gopkg.in/yaml.v3, which writes a map without asking for the other hooks.
-func (HTTPHeaders) MarshalYAML() (any, error) { return headersRedacted, nil }
 
 // Config is the setting of an [Store].
 type Config struct {
@@ -192,35 +176,8 @@ type Config struct {
 	KeyAsSegment bool
 }
 
-// tlsConfig is the TLS setting of the transport: TLS 1.2 or the version of the setting, and the system roots with
-// the CA bundle of the setting added.
-func tlsConfig(cfg *Config) (*tls.Config, error) {
-	tlsCfg := &tls.Config{MinVersion: max(cfg.MinTLSVersion, tls.VersionTLS12)}
-
-	if len(cfg.CABundlePEM) == 0 {
-		return tlsCfg, nil
-	}
-
-	pool, err := tlsroots.Pool(cfg.CABundlePEM)
-	if err != nil {
-		return nil, fmt.Errorf("%w: the CA bundle holds no certificate", objectstore.ErrInvalidConfig)
-	}
-
-	tlsCfg.RootCAs = pool
-
-	return tlsCfg, nil
-}
-
-// ClientTyped names the keys of the client section that a connection of the HTTP kinds has a setting of its own for.
-func ClientTyped() map[string]string {
-	return map[string]string{
-		"TLSHandshakeTimeout":   "use timeouts.connect",
-		"ResponseHeaderTimeout": "use timeouts.responseHeader",
-	}
-}
-
 // Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an
-// internal service): a Get of a key is a GET of <BaseURL>/<key>. See docs/relay-proxy/flag-sources-http.md.
+// internal service): a Get of a key is a GET of <BaseURL>/<key>. See docs/userguide/integrations/retrievers/http.md.
 //
 // The ETag the reader holds is a tag that remembers the validator it came from: the ETag of the server ("etag:..."),
 // the Last-Modified date together with the digest of the body ("lm:...") or the digest of the body alone
@@ -270,7 +227,57 @@ type Store struct {
 	segment        bool
 }
 
-var _ objectstore.ObjectStore = (*Store)(nil)
+// unauthorizedError is the 401 form of [ErrHTTPAuth]: it prints and matches as it does.
+type unauthorizedError struct{}
+
+// Format implements [fmt.Formatter]: every verb prints the count and never a value.
+func (h HTTPHeaders) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
+	_, _ = f.Write([]byte("HTTPHeaders{" + strconv.Itoa(len(h)) + " " + headersRedacted + "}"))
+}
+
+// MarshalJSON implements [json.Marshaler]: a value is never written.
+func (HTTPHeaders) MarshalJSON() ([]byte, error) {
+	out, err := json.Marshal(headersRedacted, jsonkit.Wire())
+	if err != nil {
+		return nil, fmt.Errorf("headers: %w", err)
+	}
+
+	return out, nil
+}
+
+// LogValue implements [slog.LogValuer].
+func (HTTPHeaders) LogValue() slog.Value { return slog.StringValue(headersRedacted) }
+
+// MarshalYAML implements the Marshaler of gopkg.in/yaml.v3, which writes a map without asking for the other hooks.
+func (HTTPHeaders) MarshalYAML() (any, error) { return headersRedacted, nil }
+
+// tlsConfig is the TLS setting of the transport: TLS 1.2 or the version of the setting, and the system roots with
+// the CA bundle of the setting added.
+func tlsConfig(cfg *Config) (*tls.Config, error) {
+	tlsCfg := &tls.Config{MinVersion: max(cfg.MinTLSVersion, tls.VersionTLS12)}
+
+	if len(cfg.CABundlePEM) == 0 {
+		return tlsCfg, nil
+	}
+
+	pool, err := tlsroots.Pool(cfg.CABundlePEM)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the CA bundle holds no certificate", objectstore.ErrInvalidConfig)
+	}
+
+	tlsCfg.RootCAs = pool
+
+	return tlsCfg, nil
+}
+
+// ClientTyped names the keys of the client section that a connection of the HTTP kinds has a setting of its own for.
+func ClientTyped() map[string]string {
+	return map[string]string{
+		"TLSHandshakeTimeout":   "use timeouts.connect",
+		"ResponseHeaderTimeout": "use timeouts.responseHeader",
+	}
+}
 
 // New checks the setting and returns the store. A cleartext address is accepted only for a loopback host,
 // or when [Config.AllowCleartext] is set.
@@ -434,6 +441,7 @@ func positiveOr(value, fallback time.Duration) time.Duration {
 
 // Format implements [fmt.Formatter]: the store prints its origin and base path, never a header.
 func (s *Store) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("HTTPStore{" + s.origin + s.base + "}"))
 }
 
@@ -467,9 +475,6 @@ func checkHeaders(in HTTPHeaders) (map[string]string, error) {
 
 	return out, nil
 }
-
-// unauthorizedError is the 401 form of [ErrHTTPAuth]: it prints and matches as it does.
-type unauthorizedError struct{}
 
 func (*unauthorizedError) Error() string { return ErrHTTPAuth.Error() }
 
@@ -715,9 +720,6 @@ func untilReset(reset int64, now time.Time) time.Duration {
 	return time.Unix(reset, 0).Sub(now)
 }
 
-// errValidatorMoved says that a 304 came from another address than the one the held validator was recorded for.
-var errValidatorMoved = errors.New("the validator belongs to another address")
-
 // fetch sends the request, conditional on the held tag, and maps the answer.
 func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectstore.Object, error) {
 	httpReq = httpReq.Clone(httpReq.Context())
@@ -732,6 +734,7 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 
 	defer func() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 	}()
 

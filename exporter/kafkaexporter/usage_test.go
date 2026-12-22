@@ -21,6 +21,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 		},
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	require.NoError(t, exp.Export(t.Context(), usagefixture.Records()))

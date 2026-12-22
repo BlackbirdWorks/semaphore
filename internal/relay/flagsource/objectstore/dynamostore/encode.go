@@ -7,10 +7,19 @@ import (
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // maxDepth bounds the nesting of lists and maps (DynamoDB itself allows 32 levels).
 const maxDepth = 64
+
+// writer writes JSON and remembers that a value was refused: after the first refusal it writes nothing.
+type writer struct {
+	enc    *jsontext.Encoder
+	failed bool
+	ok     bool
+}
 
 // encode is the JSON of an attribute value, and false for a value that JSON cannot hold.
 //
@@ -22,17 +31,10 @@ const maxDepth = 64
 func encode(value types.AttributeValue, depth int) (jsontext.Value, bool) {
 	var buf bytes.Buffer
 
-	out := &writer{enc: jsontext.NewEncoder(&buf)}
+	out := &writer{enc: jsontext.NewEncoder(&buf, jsonkit.Wire())}
 	out.value(value, depth)
 
 	return jsontext.Value(bytes.TrimRight(buf.Bytes(), "\n")), out.ok
-}
-
-// writer writes JSON and remembers that a value was refused: after the first refusal it writes nothing.
-type writer struct {
-	enc    *jsontext.Encoder
-	failed bool
-	ok     bool
 }
 
 func (w *writer) token(tok jsontext.Token) {

@@ -46,14 +46,6 @@ const (
 
 type propWriter struct{ name, region string }
 
-func propWriters() []propWriter {
-	return []propWriter{{"w1", propEast}, {"w2", propEast}, {"w3", propWest}, {"w4", propWest}}
-}
-
-func propRegions() []string { return []string{propEast, propWest} }
-
-func propSmallFlags() []string { return []string{"flag-a", rollFlagB, rollFlagC, "flag-d"} }
-
 // propLag draws the replication time of every write on its own, from the seed, the item and the number of writes of
 // that item, so that two writes of one item can reach the other region out of order.
 type propLag struct {
@@ -61,23 +53,6 @@ type propLag struct {
 	seed  uint64
 	bound time.Duration
 	mu    sync.Mutex
-}
-
-func newPropLag(seed uint64, bound time.Duration) *propLag {
-	return &propLag{seed: seed, bound: bound, count: map[string]int{}}
-}
-
-func (l *propLag) of(partition, sort string) (time.Duration, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	key := partition + "|" + sort
-	l.count[key]++
-
-	sum := fnv.New64a()
-	_, _ = fmt.Fprintf(sum, "%d|%s|%d", l.seed, key, l.count[key])
-
-	return time.Duration(sum.Sum64()%uint64(l.bound/time.Second)) * time.Second, true
 }
 
 // propWorld is a two-region table, four writers, and what the writers have written (the true totals).
@@ -92,6 +67,54 @@ type propWorld struct {
 	cursor map[string]int
 	flags  []string
 	big    bool
+}
+
+// aggItem is one part item of an aggregate that a replica holds.
+type aggItem struct {
+	counts map[string]types.AttributeValue
+	gen    string
+	parts  int
+}
+
+// lastRead is what the previous read of a flag in a region saw.
+type lastRead struct {
+	count int64
+	item  bool
+}
+
+// propRun is one seed of the property test.
+type propRun struct {
+	*propWorld
+
+	last map[string]lastRead
+	owed map[string]bool
+	held map[string]map[string]int64
+}
+
+func propWriters() []propWriter {
+	return []propWriter{{"w1", propEast}, {"w2", propEast}, {"w3", propWest}, {"w4", propWest}}
+}
+
+func propRegions() []string { return []string{propEast, propWest} }
+
+func propSmallFlags() []string { return []string{"flag-a", rollFlagB, rollFlagC, "flag-d"} }
+
+func newPropLag(seed uint64, bound time.Duration) *propLag {
+	return &propLag{seed: seed, bound: bound, count: map[string]int{}}
+}
+
+func (l *propLag) of(partition, sort string) (time.Duration, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	key := partition + "|" + sort
+	l.count[key]++
+
+	sum := fnv.New64a()
+	//nolint:errcheck // best-effort write in test handler or fake
+	_, _ = fmt.Fprintf(sum, "%d|%s|%d", l.seed, key, l.count[key])
+
+	return time.Duration(sum.Sum64()%uint64(l.bound/time.Second)) * time.Second, true
 }
 
 func newPropWorld(
@@ -216,7 +239,7 @@ func (w *propWorld) fold(t *testing.T, region string) {
 
 	before := w.stored(region)
 
-	_, err := w.rolls[region].RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	_, err := w.rolls[region].RollUp(t.Context(), &store.RollUpOptions{
 		From: rollHour(), Until: rollEnd(), FlagSets: []string{rollSet}, Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)
@@ -233,20 +256,15 @@ func (w *propWorld) fold(t *testing.T, region string) {
 	}
 }
 
-// aggItem is one part item of an aggregate that a replica holds.
-type aggItem struct {
-	counts map[string]types.AttributeValue
-	gen    string
-	parts  int
-}
-
 // aggParts are the part items of the aggregate of the bucket in a region, by shard and part number.
 func (w *propWorld) aggParts(region string) map[string]map[int]aggItem {
 	partition := dynamoschema.AggHourPK(rollSet, rollHour())
 	out := map[string]map[int]aggItem{}
 
 	for _, held := range w.table.Items(region) {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		pk, _ := held[dynamoschema.AttrPK].(*types.AttributeValueMemberS)
+		//nolint:errcheck // optional type assertion in test fake or helper
 		sortKey, _ := held[dynamoschema.AttrSK].(*types.AttributeValueMemberS)
 
 		if pk == nil || sortKey == nil || pk.Value != partition {
@@ -265,6 +283,7 @@ func (w *propWorld) aggParts(region string) map[string]map[int]aggItem {
 		}
 
 		if n, isNum := held[dynamoschema.AttrParts].(*types.AttributeValueMemberN); isNum {
+			//nolint:errcheck // test fake parses controlled numeric fixture
 			one.parts, _ = strconv.Atoi(n.Value)
 		}
 
@@ -320,6 +339,7 @@ func (w *propWorld) stored(region string) map[string]int64 {
 					continue
 				}
 
+				//nolint:errcheck // test fake parses controlled numeric fixture
 				n, _ := strconv.ParseInt(number.Value, 10, 64)
 				out[flag] = max(out[flag], n)
 			}
@@ -341,21 +361,6 @@ func (w *propWorld) count(t *testing.T, region string, keys ...string) map[strin
 	}
 
 	return out
-}
-
-// lastRead is what the previous read of a flag in a region saw.
-type lastRead struct {
-	count int64
-	item  bool
-}
-
-// propRun is one seed of the property test.
-type propRun struct {
-	*propWorld
-
-	last map[string]lastRead
-	owed map[string]bool
-	held map[string]map[string]int64
 }
 
 // step moves the clock to a random instant (or to a special one: the passes, the start of the quiet time before the

@@ -18,7 +18,6 @@ func TestGettingStartedRunsAsWritten(t *testing.T) {
 		emulator string
 		slot     int
 	}{
-		{name: "docs page", page: gettingPage, slot: 0, emulator: "semaphore-s3"},
 		{name: "user guide", page: guideGettingPage, slot: 1, emulator: "semaphore-guide-s3"},
 	}
 
@@ -27,6 +26,7 @@ func TestGettingStartedRunsAsWritten(t *testing.T) {
 			t.Parallel()
 
 			runPage(t, tt.page, tt.slot, func(ctx context.Context) {
+				//nolint:errcheck // best-effort subprocess cleanup in test
 				_ = exec.CommandContext(ctx, "docker", "rm", "-f", tt.emulator).Run()
 			})
 		})

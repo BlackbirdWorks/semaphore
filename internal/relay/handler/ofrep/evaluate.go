@@ -29,6 +29,30 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
+const cacheableKeys = 2
+
+// ofrepSSEPath is the path of the relay proxy endpoint streaming flag changes over SSE.
+const (
+	// MetadataCacheable is the response metadata key telling a provider that it can cache the value.
+	MetadataCacheable = "semaphore_cacheable"
+	// MetadataDefaultRule is the response metadata key that is true when the default rule answered after the targeting
+	// rules of the flag were evaluated and none matched. The reason of such an answer is TARGETING_MATCH, as the
+	// answer is the result of a dynamic evaluation; the key tells it from the match of a rule. It is absent otherwise.
+	MetadataDefaultRule = flagstate.MetadataDefaultRule
+	// LegacyMetadataCacheable is the key GO Feature Flag used for the same information. The upstream
+	// providers read it, so it is still sent next to MetadataCacheable.
+	LegacyMetadataCacheable = "gofeatureflag_cacheable"
+)
+
+const ofrepSSEPath = "/stream/v1/sse/flag/change"
+
+// bulkKeyCount is the number of keys that a bulk answer can add to the metadata of a flag.
+const bulkKeyCount = 2
+
+// ErrBodyTooLarge is the error of a request body larger than the limit of the controller (see [WithMaxBodyBytes]).
+var ErrBodyTooLarge = errors.New("the request body is too large")
+
 // EvaluateCtrl serves the OFREP evaluation requests of the relay proxy.
 type EvaluateCtrl struct {
 	// configGate starts the flag source checks that a bulk evaluation naming a newer configuration asks for.
@@ -49,12 +73,35 @@ type EvaluateCtrl struct {
 	eventStream     EventStream
 	// maxBodyBytes is the largest request body, set by [NewOFREPEvaluate].
 	maxBodyBytes int64
+	// allowContextDateTime keeps the currentDateTime that a client sends in its context (server.allowContextDateTime).
+	allowContextDateTime bool
+	// exposeErrors puts the text of the errors of reading a request in the answers (the debug level); off, an answer
+	// holds no text of the decoder, of a read or of a bucketing key path.
+	exposeErrors bool
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
 }
 
 // Option customizes an EvaluateCtrl.
 type Option func(*EvaluateCtrl)
+
+// bulkRun is what a bulk request builds: the answer and, for a flag set that evaluates in order, the collector that
+// writes its items. They are one allocation, and they live as long as the answer is encoded.
+type bulkRun struct {
+	response  model.OFREPBulkEvaluateSuccessResponse
+	collector bulkCollector
+}
+
+// bulkCollector writes the states of an ordered bulk evaluation to the encoder of the answer as they are evaluated.
+type bulkCollector struct {
+	ctrl     *EvaluateCtrl
+	values   service.ValueEncoder
+	enc      *jsontext.Encoder
+	err      error
+	keys     []string
+	keepKeys bool
+	count    int
+}
 
 // WithTracing gives the controller the providers its spans are started from (the ones the server was given). Without
 // it the controller starts spans that record nothing: it never reads the global provider of OpenTelemetry.
@@ -81,6 +128,19 @@ func WithBulkTagMemo(size int) Option {
 // code INVALID_CONTEXT (the pinned OFREP document has no 413). Zero or less is [helper.DefaultEvaluationMaxBodyBytes].
 func WithMaxBodyBytes(limit int64) Option {
 	return func(h *EvaluateCtrl) { h.maxBodyBytes = limit }
+}
+
+// WithAllowContextDateTime lets the currentDateTime of the context of a request move the clock of its evaluation. Off
+// by default: a caller must not be able to open a scheduled rollout early.
+func WithAllowContextDateTime(allow bool) Option {
+	return func(h *EvaluateCtrl) { h.allowContextDateTime = allow }
+}
+
+// WithExposeErrors sets whether the answers carry the text of the errors of reading the request and of the
+// evaluation (the debug level of the server). It is off by default: the text of a network read or of a bucketing key
+// path is internal.
+func WithExposeErrors(expose bool) Option {
+	return func(h *EvaluateCtrl) { h.exposeErrors = expose }
 }
 
 // WithLegacyMetadataOnly stops the controller from adding the Semaphore metadata keys
@@ -134,9 +194,11 @@ func (h *EvaluateCtrl) EvaluateResolved(w http.ResponseWriter, r *http.Request, 
 		return writeJSON(
 			w,
 			http.StatusBadRequest,
-			NewEvaluateError(flagKey, flagdef.ErrorCodeInvalidContext, err.Error()),
+			NewEvaluateError(flagKey, flagdef.ErrorCodeInvalidContext, h.requestErrorDetails(err)),
 		)
 	}
+
+	helper.StripContextDateTime(h.allowContextDateTime, reqBody.Context)
 
 	validateErr := assertOFREPEvaluateRequest(&reqBody)
 	if validateErr != nil {
@@ -162,6 +224,7 @@ func (h *EvaluateCtrl) EvaluateResolved(w http.ResponseWriter, r *http.Request, 
 	// we set a nil value to the default value to avoid the default value to be used.
 	var defaultValue any
 
+	//nolint:errcheck // failure is recorded in flagValue.Reason/ErrorCode
 	flagValue, _ := flagset.RawVariation(ctx, flagKey, evalCtx, defaultValue)
 	h.countEvaluation(ctx, flagset, flagKey, flagValue.ErrorCode)
 	countUsage(ctx, flagset, flagKey)
@@ -218,8 +281,10 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 
 	request, err := bindOFREPRequest(w, r, h.maxBodyBytes)
 	if err != nil {
-		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", err.Error()))
+		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", h.requestErrorDetails(err)))
 	}
+
+	helper.StripContextDateTime(h.allowContextDateTime, request.Context)
 
 	validateErr := assertOFREPEvaluateRequest(&request)
 	if validateErr != nil {
@@ -239,10 +304,10 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 		return fmt.Errorf("getting the flag set of the bulk evaluation: %w", flagSetError(httpErr))
 	}
 
-	if target, named := configsync.FromRequest(r); named && h.behind(flagset, target) {
+	if target, named := configsync.FromRequest(r); named && behind(flagset, target) {
 		// whatever the check finds, and even when the wait ends first, the request is answered from the runtime the
 		// relay serves now: a key that the new generation removed gets the answer a new request would get
-		h.checkFlagSources(ctx)
+		h.checkFlagSources(ctx, flagset)
 
 		// the authentication of the request resolved the flag set it holds: look it up again
 		fresh, freshErr := helper.FlagSet(h.flagsetManager, helper.APIKey(r))
@@ -304,9 +369,6 @@ func (h *EvaluateCtrl) noteNotModified(ctx context.Context, flagset service.Flag
 	h.metrics.IncBulkNotModified()
 	countUsageList(flagset, flagList)
 }
-
-// cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
-const cacheableKeys = 2
 
 // writeSingle writes the answer of a single evaluation. A typed answer and its metadata are on the stack, so the
 // response struct is not heap-allocated; the standard encoder writes it into one newline-terminated buffer.
@@ -539,27 +601,9 @@ func (h *EvaluateCtrl) bulkItem(
 		Variant:      variant,
 		Metadata:     metadata,
 		ErrorCode:    val.ErrorCode,
-		ErrorDetails: val.ErrorDetails,
+		ErrorDetails: h.bulkErrorDetails(key, val),
 		Relay:        relay,
 	}
-}
-
-// bulkRun is what a bulk request builds: the answer and, for a flag set that evaluates in order, the collector that
-// writes its items. They are one allocation, and they live as long as the answer is encoded.
-type bulkRun struct {
-	response  model.OFREPBulkEvaluateSuccessResponse
-	collector bulkCollector
-}
-
-// bulkCollector writes the states of an ordered bulk evaluation to the encoder of the answer as they are evaluated.
-type bulkCollector struct {
-	ctrl     *EvaluateCtrl
-	values   service.ValueEncoder
-	enc      *jsontext.Encoder
-	err      error
-	keys     []string
-	keepKeys bool
-	count    int
 }
 
 // Expect makes room for the keys, once.
@@ -632,35 +676,29 @@ func (h *EvaluateCtrl) countBulk(flagset service.FlagSet, keys []string) {
 // behind reports whether the flag set serves another configuration than the one the request names (the
 // flagConfigEtag and flagConfigLastModified parameters): a client that was told of a newer configuration must not be
 // answered from an older one.
-func (*EvaluateCtrl) behind(flagset service.FlagSet, target configsync.Target) bool {
+func behind(flagset service.FlagSet, target configsync.Target) bool {
 	versioned := flagset.Capabilities().Versioned
 
 	return versioned != nil && target.Behind(versioned)
 }
 
-// checkFlagSources makes the relay check its flag sources, bounded (see [configsync.Wait]) and rate limited (see
+// checkFlagSources makes the relay check the flag sources of the caller's flag set, bounded (see [configsync.Wait])
+// and rate limited (see
 // [configsync.MinInterval]), and reports whether it waited for a check. Whatever the check finds, the request is
 // answered with the flag set the relay serves afterwards: never an error.
-func (h *EvaluateCtrl) checkFlagSources(ctx context.Context) bool {
+func (h *EvaluateCtrl) checkFlagSources(ctx context.Context, flagset service.FlagSet) bool {
 	refresher := h.flagsetManager.Capabilities().Refresher
+	if refresher == nil || h.configGate == nil {
+		return false
+	}
 
-	return refresher != nil && h.configGate != nil && h.configGate.CheckNow(ctx, refresher)
+	name := ""
+	if scoped := flagset.Capabilities().Refresh; scoped != nil {
+		name = scoped.RefreshName()
+	}
+
+	return h.configGate.CheckNow(ctx, refresher, name)
 }
-
-// ofrepSSEPath is the path of the relay proxy endpoint streaming flag changes over SSE.
-const (
-	// MetadataCacheable is the response metadata key telling a provider that it can cache the value.
-	MetadataCacheable = "semaphore_cacheable"
-	// MetadataDefaultRule is the response metadata key that is true when the default rule answered after the targeting
-	// rules of the flag were evaluated and none matched. The reason of such an answer is TARGETING_MATCH, as the
-	// answer is the result of a dynamic evaluation; the key tells it from the match of a rule. It is absent otherwise.
-	MetadataDefaultRule = flagstate.MetadataDefaultRule
-	// LegacyMetadataCacheable is the key GO Feature Flag used for the same information. The upstream
-	// providers read it, so it is still sent next to MetadataCacheable.
-	LegacyMetadataCacheable = "gofeatureflag_cacheable"
-)
-
-const ofrepSSEPath = "/stream/v1/sse/flag/change"
 
 // buildEventStreams returns the eventStreams advertised in the OFREP bulk evaluation
 // response (OpenFeature ADR-0008).
@@ -770,9 +808,6 @@ func countUsageList(flagset service.FlagSet, flagList []string) {
 	}
 }
 
-// ErrBodyTooLarge is the error of a request body larger than the limit of the controller (see [WithMaxBodyBytes]).
-var ErrBodyTooLarge = errors.New("the request body is too large")
-
 // flagSetError turns the failure to find the flag set of a request into the error to send. A key that
 // authenticated and is an admin key may not evaluate flags: the client is forbidden to. Every other failure keeps
 // its own status.
@@ -830,9 +865,6 @@ func (h *EvaluateCtrl) bulkKeys(val *flagstate.FlagState) (bool, model.SegmentSt
 	return val.Reason == flagdef.ReasonDefault, reportedStatus(val.SegmentStatus)
 }
 
-// bulkKeyCount is the number of keys that a bulk answer can add to the metadata of a flag.
-const bulkKeyCount = 2
-
 // withBulkKeys is the metadata of a state with the keys of a bulk answer, in one copy: the map of a state can be
 // shared by its flag, so the keys go into a copy that belongs to the answer, made once whatever keys it adds.
 func withBulkKeys(val *flagstate.FlagState, defaultRule bool) map[string]any {
@@ -844,4 +876,20 @@ func withBulkKeys(val *flagstate.FlagState, defaultRule bool) map[string]any {
 	}
 
 	return metadata
+}
+
+// bulkErrorDetails is the errorDetails of an entry of a bulk evaluation: [helper.EvaluationErrorDetails], the one rule
+// of the routes that answer the state of an evaluation.
+func (h *EvaluateCtrl) bulkErrorDetails(key string, val *flagstate.FlagState) string {
+	return helper.EvaluationErrorDetails(h.exposeErrors, val.ErrorCode, val.ErrorDetails, key)
+}
+
+// requestErrorDetails is the errorDetails of a request that could not be read: the text of the error at the debug
+// level, else the text that names no internal value (the limit of a body is one: the client may fix it).
+func (h *EvaluateCtrl) requestErrorDetails(err error) string {
+	if errors.Is(err, ErrBodyTooLarge) {
+		return err.Error()
+	}
+
+	return helper.ErrorText(err, h.exposeErrors)
 }

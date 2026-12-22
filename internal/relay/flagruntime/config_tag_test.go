@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"slices"
 	"strconv"
@@ -273,7 +273,7 @@ func TestFlagSet_ChangeTag(t *testing.T) {
 			change, err := tt.set.Change()
 			require.NoError(t, err)
 
-			body, err := jsonv2.Marshal(change, jsonkit.Wire())
+			body, err := json.Marshal(change, jsonkit.Wire())
 			require.NoError(t, err)
 
 			wantBody := string(body) + "\n"
@@ -326,7 +326,7 @@ func TestFlagSet_ChangeBody(t *testing.T) {
 			change, err := tt.set.Change()
 			require.NoError(t, err)
 
-			want, err := jsonv2.Marshal(change, jsonkit.Wire())
+			want, err := json.Marshal(change, jsonkit.Wire())
 			require.NoError(t, err)
 
 			assert.Equal(t, string(want)+"\n", string(first), "the document and its final newline")
@@ -337,6 +337,31 @@ func TestFlagSet_ChangeBody(t *testing.T) {
 			assert.Equal(t, string(first), tag, "the tag is made of the bytes that are stored")
 		})
 	}
+}
+
+// servedMembers is the members of a flag as the configuration route shows them, before the fields it adds: a flag that
+// uses segments (names) is refused for an in-process provider, or written with the members of its segments.
+func servedMembers(tb testing.TB, set *flagruntime.FlagSet, key string, names []string) map[string]jsontext.Value {
+	tb.Helper()
+
+	expected := set.Flags[key]
+	if len(names) > 0 {
+		inlined, reason := set.InProcess(key)
+		if inlined != nil {
+			expected = inlined
+		} else {
+			expected = expected.RefusedInProcess(reason)
+		}
+	}
+
+	want, err := json.Marshal(expected, jsonkit.Wire())
+	require.NoError(tb, err)
+
+	var members map[string]jsontext.Value
+
+	require.NoError(tb, json.Unmarshal(want, &members, jsonkit.Lenient()))
+
+	return members
 }
 
 // ConfigBody assembles the configuration answer from the encodings that the flag set made of its flags: the flags that
@@ -417,24 +442,23 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 
 			var got answer
 
-			require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 			assert.ElementsMatch(t, tt.wantFlags, slices.Collect(maps.Keys(got.Flags)))
 			assert.Equal(t, tt.wantEnrichment, got.Enrichment)
 
 			withSegments := 0
 
 			for key, raw := range got.Flags {
-				want, err := jsonv2.Marshal(tt.set.Flags[key], jsonkit.Wire())
-				require.NoError(t, err)
+				names, _ := tt.set.SegmentUse(key)
 
-				var shown, plainFlag map[string]jsontext.Value
+				plainFlag := servedMembers(t, tt.set, key, names)
 
-				require.NoError(t, jsonv2.Unmarshal(raw, &shown, jsonkit.Lenient()))
-				require.NoError(t, jsonv2.Unmarshal(want, &plainFlag, jsonkit.Lenient()))
+				var shown map[string]jsontext.Value
+
+				require.NoError(t, json.Unmarshal(raw, &shown, jsonkit.Lenient()))
 
 				assert.Contains(t, shown, "trackEvents", key)
 
-				names, _ := tt.set.SegmentUse(key)
 				assert.Equal(t, len(names) > 0, shown["segments"] != nil, key)
 
 				if len(names) > 0 {

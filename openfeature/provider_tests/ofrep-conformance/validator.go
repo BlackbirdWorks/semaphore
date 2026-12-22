@@ -3,7 +3,7 @@ package ofrepconformance
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -170,7 +170,7 @@ func (a *additionalProps) UnmarshalYAML(value *yaml.Node) error {
 
 // LoadSpec parses an OpenAPI YAML file from path.
 func LoadSpec(path string) (*Spec, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // operator-configured path
 	if err != nil {
 		return nil, fmt.Errorf("read OpenAPI spec: %w", err)
 	}
@@ -381,7 +381,7 @@ func decodeSingleJSON(body []byte) (any, error) {
 
 	var val literal
 
-	err := jsonv2.UnmarshalDecode(dec, &val)
+	err := json.UnmarshalDecode(dec, &val)
 	if err != nil {
 		return nil, fmt.Errorf("decode JSON body: %w", err)
 	}

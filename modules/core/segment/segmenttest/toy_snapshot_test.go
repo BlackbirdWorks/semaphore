@@ -17,15 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-// brokenSource wraps a correct source and breaks one rule of the contract. The suites must fail the named cases for
-// each defect: a suite that passes a broken source proves nothing about a good one.
-type brokenSource struct {
-	inner  *segmenttest.MemorySource
-	defect string
-	mu     sync.Mutex
-	calls  int
-}
-
 const (
 	defMissingIsEmpty   = "yields nothing for a missing segment"
 	defIgnoresCtx       = "ignores a context that ended"
@@ -34,6 +25,15 @@ const (
 	defVersionEveryCall = "the version changes on every call"
 	defGlobalVersion    = "one version for every segment"
 )
+
+// brokenSource wraps a correct source and breaks one rule of the contract. The suites must fail the named cases for
+// each defect: a suite that passes a broken source proves nothing about a good one.
+type brokenSource struct {
+	inner  *segmenttest.MemorySource
+	defect string
+	mu     sync.Mutex
+	calls  int
+}
 
 func (b *brokenSource) Version(ctx context.Context, name string) (string, error) {
 	switch b.defect {
@@ -57,6 +57,7 @@ func (b *brokenSource) Version(ctx context.Context, name string) (string, error)
 		var total int
 
 		for _, seg := range []string{"alpha", "beta", "empty", "ghost"} {
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			token, _ := b.inner.Version(ctx, seg)
 			total += len(token)
 

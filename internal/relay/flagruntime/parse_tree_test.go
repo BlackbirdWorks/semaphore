@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"runtime"
 	"strings"
@@ -25,6 +25,20 @@ const (
 	treeFlagsName = "f"
 	treeSetName   = "s"
 )
+
+// treeAnswer is what a build says about the flags object: its status (without the time) and the flags it serves.
+type treeAnswer struct {
+	flags map[string]string
+	// typed are the flags themselves, compared with their types: the JSON text above cannot tell a time from a string in
+	// a place that holds any.
+	typed  map[string]*flagdef.InternalFlag
+	status flagruntime.ObjectStatus
+}
+
+// anchorSlots are the places of the flag below that the cases give an anchor, or take one away.
+type anchorSlots struct {
+	start, step, name, num, vmap, seq string
+}
 
 // treeFlag writes one flag of the shape the tests below change: a value, and optional lines (already indented).
 func treeFlag(name string, value int, extra string) string {
@@ -69,15 +83,6 @@ func treeBuild(t *testing.T, format string, texts ...string) *flagruntime.Built 
 	return built
 }
 
-// treeAnswer is what a build says about the flags object: its status (without the time) and the flags it serves.
-type treeAnswer struct {
-	flags map[string]string
-	// typed are the flags themselves, compared with their types: the JSON text above cannot tell a time from a string in
-	// a place that holds any.
-	typed  map[string]*flagdef.InternalFlag
-	status flagruntime.ObjectStatus
-}
-
 func answerOf(t *testing.T, built *flagruntime.Built) treeAnswer {
 	t.Helper()
 
@@ -92,7 +97,7 @@ func answerOf(t *testing.T, built *flagruntime.Built) treeAnswer {
 		for name, flag := range set.Flags {
 			typed[name] = flag
 
-			data, err := jsonv2.Marshal(flag, jsonkit.Wire())
+			data, err := json.Marshal(flag, jsonkit.Wire())
 			require.NoError(t, err)
 
 			flags[name] = string(data)
@@ -434,6 +439,7 @@ func TestBuilder_Build_ReusedFlagsReleased(t *testing.T) {
 	}()
 
 	for range 3 {
+		//nolint:revive // forces GC to assert replaced flag is not retained
 		runtime.GC()
 	}
 
@@ -441,11 +447,6 @@ func TestBuilder_Build_ReusedFlagsReleased(t *testing.T) {
 	assert.Nil(t, setOld.Value(), "the flag set of the old generation is not held by the new one")
 	assert.Nil(t, runtimeOld.Value(), "the old runtime is not held by the new one")
 	assert.NotNil(t, runtimeNew.FlagSets[treeSetName].Flags["a"], "the flag that was shared is held")
-}
-
-// anchorSlots are the places of the flag below that the cases give an anchor, or take one away.
-type anchorSlots struct {
-	start, step, name, num, vmap, seq string
 }
 
 func plainSlots() anchorSlots {

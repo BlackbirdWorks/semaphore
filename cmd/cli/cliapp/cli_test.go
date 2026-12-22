@@ -3,7 +3,7 @@ package cliapp_test
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -45,6 +45,20 @@ const (
 	errVersion2Req     = "version 2 required"
 	configValidateLine = "config validate <file>"
 )
+
+var errNotOneValue = errors.New("stdout is not exactly one JSON value")
+
+var errWrite = errors.New("disk full")
+
+// jsonDoc is the shape of what the whole-process tests read from stdout.
+type jsonDoc struct {
+	Error *struct {
+		Code string `json:"code"`
+	} `json:"error"`
+	OK *bool `json:"ok"`
+}
+
+type failingWriter struct{}
 
 func noEnv(string) (string, bool) { return "", false }
 
@@ -288,14 +302,6 @@ func runCLIClean(t *testing.T, extraEnv []string, args ...string) (string, strin
 	return stdout.String(), stderr.String(), code
 }
 
-// jsonDoc is the shape of what the whole-process tests read from stdout.
-type jsonDoc struct {
-	Error *struct {
-		Code string `json:"code"`
-	} `json:"error"`
-	OK *bool `json:"ok"`
-}
-
 // decodeOneJSON decodes stdout as exactly one JSON value. Trailing whitespace is fine; a trailing delimiter, any
 // other text or a second value is an error.
 func decodeOneJSON(stdout string) (jsonDoc, error) {
@@ -303,7 +309,7 @@ func decodeOneJSON(stdout string) (jsonDoc, error) {
 
 	var doc jsonDoc
 
-	err := jsonv2.UnmarshalDecode(dec, &doc, jsonkit.Lenient())
+	err := json.UnmarshalDecode(dec, &doc, jsonkit.Lenient())
 	if err != nil {
 		return doc, fmt.Errorf("first value: %w", err)
 	}
@@ -315,8 +321,6 @@ func decodeOneJSON(stdout string) (jsonDoc, error) {
 
 	return doc, nil
 }
-
-var errNotOneValue = errors.New("stdout is not exactly one JSON value")
 
 func TestDecodeOneJSON(t *testing.T) {
 	t.Parallel()
@@ -580,10 +584,6 @@ func TestMainInjectedStreamsAndErrors(t *testing.T) {
 		})
 	}
 }
-
-type failingWriter struct{}
-
-var errWrite = errors.New("disk full")
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 

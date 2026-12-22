@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest/internal/latency"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -38,6 +39,11 @@ const (
 	tabPadding         = 2
 )
 
+// latSample: 1 evaluation out of latSample is timed.
+const latSample = 16
+
+const header = "  t     evals/s   err   p50(us)  p99(us)  heapAlloc(MiB) heapInuse(MiB)  heapObjs  numGC  goroutines"
+
 // Target is something we can evaluate flags against.
 type Target interface {
 	// Eval does one evaluation. i is a per-worker increasing counter.
@@ -53,9 +59,6 @@ type Target interface {
 
 // OneFlagPerCall is the default of the method FlagsPerCall of [Target], for a target whose call evaluates one flag.
 type OneFlagPerCall struct{}
-
-// FlagsPerCall returns 1.
-func (OneFlagPerCall) FlagsPerCall() int { return 1 }
 
 // Options configure Run.
 type Options struct {
@@ -135,15 +138,15 @@ type Report struct {
 	MaxHeapBytes uint64
 }
 
-// latSample: 1 evaluation out of latSample is timed.
-const latSample = 16
-
 type workerStats struct {
 	count atomic.Int64
 	errs  atomic.Int64
 	hist  [latency.Buckets]atomic.Int64
 	_     [64]byte
 }
+
+// FlagsPerCall returns 1.
+func (OneFlagPerCall) FlagsPerCall() int { return 1 }
 
 // Run evaluates the target at max rate with Workers goroutines for Duration and samples the
 // throughput, the latency, the heap and the goroutine count every Interval. If out is not nil,
@@ -173,6 +176,7 @@ func Run(ctx context.Context, t Target, options *Options, out io.Writer) Report 
 	}
 
 	rep := Report{Name: opts.Name}
+	//nolint:forbidigo // soak harness measures real elapsed time; clock is frozen in tests
 	start := time.Now()
 	last := start
 
@@ -180,11 +184,11 @@ func Run(ctx context.Context, t Target, options *Options, out io.Writer) Report 
 
 	ticks := opts.Ticks
 	if ticks == nil {
-		// The soak report windows must close every opts.Interval exactly; pkgs/poller.Run adds jitter and backoff.
-		ticker := time.NewTicker(opts.Interval) //nolint:forbidigo // reason in the comment above
-		defer ticker.Stop()
+		// The soak report windows close every opts.Interval exactly, with no jitter.
+		var stopTicks func()
 
-		ticks = ticker.C
+		ticks, stopTicks = poller.NewTicker(opts.Interval)
+		defer stopTicks()
 	}
 
 	hist := make([]int64, latency.Buckets)
@@ -202,6 +206,7 @@ loop:
 			}
 		}
 
+		//nolint:forbidigo // soak harness measures real elapsed time; clock is frozen in tests
 		now := time.Now()
 		count, errs, nLat := drain(stats, hist)
 		sample := takeSample(now.Sub(start), now.Sub(last), count-lastCount, errs-lastErr, hist, nLat)
@@ -210,9 +215,11 @@ loop:
 
 		if out != nil {
 			if len(rep.Samples) == 1 {
+				//nolint:errcheck // best-effort CLI/report output write
 				_, _ = fmt.Fprintln(out, header)
 			}
 
+			//nolint:errcheck // best-effort CLI/report output write
 			_, _ = fmt.Fprintln(out, sample.line())
 		}
 
@@ -269,6 +276,7 @@ func applySoakDefaults(given *Options) *Options {
 
 // takeSample forces a GC and builds the sample of the interval that just ended.
 func takeSample(elapsed, interval time.Duration, calls, errs int64, hist []int64, nLat int64) Sample {
+	//nolint:revive // forced GC before reading memory sample stats
 	runtime.GC()
 
 	var memStats runtime.MemStats
@@ -294,14 +302,15 @@ func watchdog(
 	ctx context.Context, cancel context.CancelFunc, maxHeap uint64, heapTicks <-chan time.Time, stoppedAt *atomic.Int64,
 ) {
 	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	//nolint:forbidigo // soak harness measures real elapsed time; clock is frozen in tests
 	start := time.Now()
 
 	if heapTicks == nil {
-		// The heap watchdog samples at a fixed heapPollInterval; pkgs/poller.Run adds jitter and backoff.
-		ticker := time.NewTicker(heapPollInterval) //nolint:forbidigo // reason in the comment above
-		defer ticker.Stop()
+		// The heap watchdog samples at a fixed heapPollInterval, with no jitter.
+		var stopTicks func()
 
-		heapTicks = ticker.C
+		heapTicks, stopTicks = poller.NewTicker(heapPollInterval)
+		defer stopTicks()
 	}
 
 	for {
@@ -325,6 +334,7 @@ func watchdog(
 func evalLoop(ctx context.Context, t Target, w int, stats *workerStats) {
 	for i := 0; ctx.Err() == nil; i++ {
 		if i%latSample == 0 {
+			//nolint:forbidigo // soak harness measures real call latency; clock is frozen in tests
 			start := time.Now()
 
 			err := t.Eval(w, i)
@@ -366,8 +376,6 @@ func drain(stats []*workerStats, hist []int64) (int64, int64, int64) {
 
 	return count, errs, nLat
 }
-
-const header = "  t     evals/s   err   p50(us)  p99(us)  heapAlloc(MiB) heapInuse(MiB)  heapObjs  numGC  goroutines"
 
 func (s *Sample) line() string {
 	return fmt.Sprintf("%4ds %10.0f %5d %9.1f %8.1f %14.1f %14.1f %9d %6d %11d",
@@ -498,6 +506,7 @@ func (r *Report) Summary(w io.Writer) {
 	}
 
 	if r.Stopped {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintf(w,
 			"\n%s: STOPPED by the memory safety limit after %s (live heap passed %d MiB); no verdict, "+
 				"heap growth is not judged\n",
@@ -511,14 +520,17 @@ func (r *Report) Summary(w io.Writer) {
 		verdict = "FAIL"
 	}
 
+	//nolint:errcheck // best-effort CLI/report output write
 	_, _ = fmt.Fprintf(w,
 		"\n%s: %s (mean %.0f evals/s, %d evals, %d errors, heap growth over window %+.1f MiB, reported, not judged)\n",
 		r.Name, verdict, avg, r.TotalEval, r.TotalErr, r.HeapGrowthBytes/mib)
 	for _, reason := range r.Reasons {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintf(w, "  - %s\n", reason)
 	}
 
 	if r.Window.Samples > 0 {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintf(w, "  window (%d samples after warm-up): %.0f calls/s, %.0f flags/s (%d per call), "+
 			"%d errors, latency p50 %.1fus p95 %.1fus p99 %.1fus\n",
 			r.Window.Samples, r.Window.CallsPerSec, r.Window.FlagsPerSec, r.Window.FlagsPerCall, r.Window.Errors,
@@ -535,7 +547,9 @@ func (r *Report) Summary(w io.Writer) {
 			parts = append(parts, fmt.Sprintf("%s=%d", k, r.Extra[k]))
 		}
 
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintln(tabW, "  target counters: "+strings.Join(parts, " "))
+		//nolint:errcheck // best-effort report flush
 		_ = tabW.Flush()
 	}
 }

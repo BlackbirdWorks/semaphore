@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const unknownMetric = "semaphore_segment_unknown_total"
+
 // TestColdStart_FirstRequestsOnAHealthyStore starts a relay with the default connection settings (lookup timeout of
 // the provider: 100 ms) against a healthy store, waits for /readyz (what a load balancer does) and sends a burst of
 // first requests at once.
@@ -32,6 +34,7 @@ func TestColdStart_FirstRequestsOnAHealthyStore(t *testing.T) {
 	backend.add(t, "aud", "alice")
 	backend.add(t, "snap", "alice")
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	started := time.Now()
 	r := startRig(t, &rigOptions{
 		address: backend.address, settings: "forceSingleClient: true", resolver: chaosResolver(5),
@@ -100,8 +103,6 @@ func TestColdStart_FirstRequestsOnAHealthyStore(t *testing.T) {
 			"an unknown lookup of a healthy, connected store, apart from a wait that ended, is a failed store call")
 	}
 }
-
-const unknownMetric = "semaphore_segment_unknown_total"
 
 // waitEndedUnknown is the number of lookups that stayed unknown because a wait ended: the caller left or the call of
 // the store was not back in time.

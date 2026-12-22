@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -64,6 +65,8 @@ var (
 	ErrGitHubAppExchangePaused = errors.New("objectstore: the next exchange of the github app token is not due yet")
 )
 
+var errNotAnObject = errors.New("the answer is not one JSON object")
+
 // GitHubAppTokens signs the JWT of a GitHub App, exchanges it for an installation token and renews the token in
 // memory shortly before it expires. Nothing is written to disk. It is safe for concurrent use.
 //
@@ -100,6 +103,25 @@ type GitHubAppConfig struct {
 // GitHubAppOption changes an optional setting of [NewGitHubAppTokens].
 type GitHubAppOption func(*GitHubAppTokens)
 
+// tokenFlight is the exchange that is in progress. done is closed when it ended; started is the elapsed time at which
+// it began.
+type tokenFlight struct {
+	started time.Time
+	done    chan struct{}
+}
+
+// grant is the answer of a successful exchange.
+type grant struct {
+	expires time.Time
+	token   storekit.Secret
+}
+
+// installationToken holds the two members of the GitHub answer that the exchange uses.
+type installationToken struct {
+	token     string
+	expiresAt string
+}
+
 // WithClock sets the clock of the tokens, read for the dates and for the pacing of the exchanges. A nil clock keeps
 // the clock of the module: dates from [clock.Now] and the pacing of the exchanges from [clock.Mono].
 func WithClock(now func() time.Time) GitHubAppOption {
@@ -133,21 +155,9 @@ func NewGitHubAppTokens(cfg GitHubAppConfig, opts ...GitHubAppOption) (*GitHubAp
 	return tokens, nil
 }
 
-// tokenFlight is the exchange that is in progress. done is closed when it ended; started is the elapsed time at which
-// it began.
-type tokenFlight struct {
-	started time.Time
-	done    chan struct{}
-}
-
-// grant is the answer of a successful exchange.
-type grant struct {
-	expires time.Time
-	token   storekit.Secret
-}
-
 // Format implements [fmt.Formatter]: no verb prints the token or the key.
 func (*GitHubAppTokens) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("githubAppTokens{[redacted]}"))
 }
 
@@ -350,6 +360,7 @@ func (t *GitHubAppTokens) exchange(
 
 	defer func() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 	}()
 
@@ -416,20 +427,12 @@ func accept(body io.Reader, now time.Time) (grant, error) {
 	return grant{token: storekit.NewSecret(token), expires: expires}, nil
 }
 
-// installationToken holds the two members of the GitHub answer that the exchange uses.
-type installationToken struct {
-	token     string
-	expiresAt string
-}
-
 // readInstallationToken reads the members "token" and "expires_at" of the GitHub answer and skips the others. It
 // reads tokens, not a tagged struct: the wire name expires_at is not a name the tag rules of this repository accept.
 // A member that is not a string reads as empty, and a repeated member keeps its last value whatever its type, so
 // a repeated member whose last value is not a string leaves it empty.
 func readInstallationToken(raw []byte) (installationToken, error) {
-	dec := jsontext.NewDecoder(
-		bytes.NewReader(raw), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true),
-	)
+	dec := jsontext.NewDecoder(bytes.NewReader(raw), jsonkit.Lenient())
 
 	var answer installationToken
 
@@ -497,5 +500,3 @@ func (a *installationToken) target(name string) *string {
 		return nil
 	}
 }
-
-var errNotAnObject = errors.New("the answer is not one JSON object")

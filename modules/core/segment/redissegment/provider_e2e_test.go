@@ -44,6 +44,39 @@ const (
 	redisImage  = "docker.io/redis:8-alpine"
 )
 
+const e2eFlags = `beta-feature:
+  variations:
+    enabled: true
+    disabled: false
+  targeting:
+    - name: beta
+      query: targetingKey in segment("beta")
+      variation: enabled
+  defaultRule:
+    variation: disabled
+
+deny-list:
+  variations:
+    allowed: true
+    denied: false
+  targeting:
+    - name: deny
+      query: targetingKey in segment("blocked")
+      onError: match
+      variation: denied
+  defaultRule:
+    variation: allowed
+`
+
+const (
+	clusterNodes    = 3
+	clusterBasePort = 7000
+)
+
+const seedChunk = 10_000
+
+var errInjected = errors.New("injected store failure")
+
 type server struct {
 	container *testcontainerredis.RedisContainer
 	client    *redis.Client
@@ -51,8 +84,6 @@ type server struct {
 	fault     *faultHook
 	address   string
 }
-
-var errInjected = errors.New("injected store failure")
 
 // faultHook counts the pipelines that the client sends (one pipeline is one round trip) and injects the faults of
 // the conformance suite between the client and the real server.
@@ -63,6 +94,14 @@ type faultHook struct {
 	count   atomic.Int64
 	mu      sync.Mutex
 	failed  bool
+}
+
+// snapEnv is a real store with a provider whose keys are private to one case.
+type snapEnv struct {
+	prov   *redissegment.Provider
+	srv    *server
+	prefix string
+	bumps  int
 }
 
 func (*faultHook) DialHook(next redis.DialHook) redis.DialHook { return next }
@@ -202,6 +241,7 @@ func (srv *server) newClient(tb testing.TB, address string) *redis.Client {
 		ReadTimeout:           time.Second,
 	})
 	client.AddHook(srv.fault)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	tb.Cleanup(func() { _ = client.Close() })
 
 	return client
@@ -433,6 +473,7 @@ func TestE2ETimeout(t *testing.T) {
 			conns.Go(func() {
 				<-done
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = conn.Close()
 			})
 		}
@@ -441,6 +482,7 @@ func TestE2ETimeout(t *testing.T) {
 	t.Cleanup(func() {
 		close(done)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		// the accept loop calls conns.Go: wait for it to end before conns.Wait (a WaitGroup Add that is not ordered
@@ -455,6 +497,7 @@ func TestE2ETimeout(t *testing.T) {
 		ReadTimeout:           time.Minute, DialTimeout: time.Minute,
 	})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = client.Close() })
 
 	prov, err := redissegment.New(client, &redissegment.Options{
@@ -541,30 +584,6 @@ func TestE2ESwapWhileLookups(t *testing.T) {
 		assert.Equal(t, []segment.State{segment.Member, segment.NotMember}, got[worker])
 	}
 }
-
-const e2eFlags = `beta-feature:
-  variations:
-    enabled: true
-    disabled: false
-  targeting:
-    - name: beta
-      query: targetingKey in segment("beta")
-      variation: enabled
-  defaultRule:
-    variation: disabled
-
-deny-list:
-  variations:
-    allowed: true
-    denied: false
-  targeting:
-    - name: deny
-      query: targetingKey in segment("blocked")
-      onError: match
-      variation: denied
-  defaultRule:
-    variation: allowed
-`
 
 func TestE2EEngine(t *testing.T) {
 	t.Parallel()
@@ -775,11 +794,6 @@ func heldCall(
 	return <-errs
 }
 
-const (
-	clusterNodes    = 3
-	clusterBasePort = 7000
-)
-
 // startCluster starts one container that runs three Valkey masters on fixed internal ports and joins them in one
 // cluster. No port is chosen by the test and the container is on the default bridge network: the nodes announce
 // their internal addresses, and the client dials the mapped port of the internal port that it is told, which is
@@ -842,6 +856,7 @@ func startCluster(t *testing.T) *redis.ClusterClient {
 
 	if out != nil {
 		buf := make([]byte, 4096)
+		//nolint:errcheck // test checks connection state after peek/read
 		n, _ := out.Read(buf)
 		_, _ = body.Write(buf[:n])
 	}
@@ -884,6 +899,7 @@ func startCluster(t *testing.T) *redis.ClusterClient {
 		},
 	})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = client.Close() })
 
 	// every node agrees that the cluster is up and a write goes through
@@ -1016,16 +1032,6 @@ func TestE2ECluster(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "CROSSSLOT")
 	})
-}
-
-const seedChunk = 10_000
-
-// snapEnv is a real store with a provider whose keys are private to one case.
-type snapEnv struct {
-	prov   *redissegment.Provider
-	srv    *server
-	prefix string
-	bumps  int
 }
 
 func newSnapEnv(tb testing.TB, srv *server, id int64) *snapEnv {
@@ -1177,6 +1183,7 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 					Addr: srv.address, Username: tt.user, Password: "pw", ContextTimeoutEnabled: true, MaxRetries: -1,
 				})
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = client.Close() })
 
 				prov, err := redissegment.New(

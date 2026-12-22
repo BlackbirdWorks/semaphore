@@ -8,7 +8,9 @@
 // next few instructions.
 package calldecision
 
-import "sync"
+import (
+	"sync"
+)
 
 // Decision is the verdict on one call. The zero value is a call that is still running.
 type Decision struct {

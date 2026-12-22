@@ -54,6 +54,17 @@ type gatedStore struct {
 	panicList bool
 }
 
+// laneRig is a running source with the events it sent.
+type laneRig struct {
+	src    *polling.Source
+	out    chan flagsource.Event
+	done   chan error
+	cancel context.CancelFunc
+	// seen are the Set events that were read while another one was waited for.
+	seen []flagsource.Event
+	log  []string
+}
+
 func newGatedStore(files map[string]string) *gatedStore {
 	return &gatedStore{memStore: newMemStore(files), entered: make(chan struct{}, 64), stopped: make(chan struct{}, 64)}
 }
@@ -273,17 +284,6 @@ func (g *gatedStore) begin(ctx context.Context, kind string) (func(), error) {
 
 		return func() {}, fmt.Errorf("%w: %w", errHeld, ctx.Err())
 	}
-}
-
-// laneRig is a running source with the events it sent.
-type laneRig struct {
-	src    *polling.Source
-	out    chan flagsource.Event
-	done   chan error
-	cancel context.CancelFunc
-	// seen are the Set events that were read while another one was waited for.
-	seen []flagsource.Event
-	log  []string
 }
 
 func startLanes(t *testing.T, stores map[string]*gatedStore, specs []polling.SourceSpec) *laneRig {
@@ -520,13 +520,16 @@ func TestSource_Run_StatesOfAFlagSetFileComeInOrder(t *testing.T) {
 
 	var states []string
 
+	deadline := time.NewTimer(lanesBound)
+	defer deadline.Stop()
+
 	for len(states) < 2 {
 		select {
 		case event := <-rig.out:
 			if event.Kind == flagsource.KindSet && event.Set == set {
 				states = append(states, string(event.Files[0].Bytes))
 			}
-		case <-time.After(lanesBound):
+		case <-deadline.C:
 			require.FailNow(t, "the states did not arrive", "%d of 2", len(states))
 		}
 	}

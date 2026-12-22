@@ -15,9 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 )
 
-var errDeltaRead = errors.New("the read failed")
-
 const deltaFile = "flags"
+
+var errDeltaRead = errors.New("the read failed")
 
 type deltaRecord struct {
 	definition string
@@ -38,6 +38,28 @@ type deltaStore struct {
 	storeNow int64
 	hasNow   bool
 	noClock  bool
+}
+
+// countStore is a store with a counter that can be skewed.
+type countStore struct{ *deltaStore }
+
+// tombstoneStore has delete markers.
+type tombstoneStore struct{ *deltaStore }
+
+// deltaAdapter is a minimal adapter: the pass logic every real adapter has, over the fake store.
+type deltaAdapter struct {
+	storetest.NoAdapterCapabilities
+
+	store   *deltaStore
+	group   *deltaset.Group
+	flags   map[string]string
+	other   *deltaAdapter
+	clock   *time.Duration
+	mode    deltaset.Mode
+	fail    bool
+	boom    bool
+	changed bool
+	served  bool
 }
 
 func (s *deltaStore) Put(key, definition string, updated, rev int64) {
@@ -70,38 +92,16 @@ func (s *deltaStore) SetStoreNow(ms int64) bool {
 	return true
 }
 
-// countStore is a store with a counter that can be skewed.
-type countStore struct{ *deltaStore }
-
 func (s *countStore) SkewCount(n int) bool {
 	s.skew = n
 
 	return true
 }
 
-// tombstoneStore has delete markers.
-type tombstoneStore struct{ *deltaStore }
-
 func (s *tombstoneStore) Tombstone(key string, updated int64) bool {
 	s.records[key] = deltaRecord{updated: updated, deleted: true}
 
 	return true
-}
-
-// deltaAdapter is a minimal adapter: the pass logic every real adapter has, over the fake store.
-type deltaAdapter struct {
-	storetest.NoAdapterCapabilities
-
-	store   *deltaStore
-	group   *deltaset.Group
-	flags   map[string]string
-	other   *deltaAdapter
-	clock   *time.Duration
-	mode    deltaset.Mode
-	fail    bool
-	boom    bool
-	changed bool
-	served  bool
 }
 
 func newDeltaAdapter(store *deltaStore, mode deltaset.Mode, clock *time.Duration) (*deltaAdapter, error) {

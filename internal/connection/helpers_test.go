@@ -31,96 +31,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
-// errScriptExhausted is returned by a scripted transport that is asked for more requests than it has steps.
-var errScriptExhausted = errors.New("scripted transport: no step left")
-
-// step is one scripted HTTP answer; err makes the transport fail instead.
-type step struct {
-	err    error
-	header http.Header
-	body   string
-	status int
-}
-
-// scriptedTransport answers the requests in order and records them.
-type scriptedTransport struct {
-	steps    []step
-	requests []*http.Request
-	mu       sync.Mutex
-}
-
-func newScripted(steps ...step) *scriptedTransport { return &scriptedTransport{steps: steps} }
-
-func (s *scriptedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.requests = append(s.requests, req)
-
-	if len(s.requests) > len(s.steps) {
-		return nil, errScriptExhausted
-	}
-
-	cur := s.steps[len(s.requests)-1]
-	if cur.err != nil {
-		return nil, cur.err
-	}
-
-	header := cur.header.Clone()
-	if header == nil {
-		header = http.Header{}
-	}
-
-	header.Set("Content-Length", strconv.Itoa(len(cur.body)))
-
-	return &http.Response{
-		StatusCode: cur.status,
-		Status:     strconv.Itoa(cur.status) + " " + http.StatusText(cur.status),
-		Header:     header,
-		Body:       io.NopCloser(strings.NewReader(cur.body)),
-		Request:    req,
-	}, nil
-}
-
-func (s *scriptedTransport) count() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return len(s.requests)
-}
-
-// roundTripFunc adapts a function to an [http.RoundTripper].
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
-// observation is one call of the observer.
-type observation struct {
-	Connection string
-	Operation  string
-	Result     string
-}
-
-// recorder is a RequestObserver that keeps the calls in order.
-type recorder struct {
-	obs []observation
-	mu  sync.Mutex
-}
-
-func (r *recorder) Observe(conn, operation, result string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.obs = append(r.obs, observation{Connection: conn, Operation: operation, Result: result})
-}
-
-func (r *recorder) all() []observation {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	return append([]observation(nil), r.obs...)
-}
-
 const (
 	// valueHello is the body of the objects the scripted transport serves.
 	valueHello = "hello"
@@ -189,6 +99,123 @@ const (
 		`<Message>Rate exceeded</Message></Error>`
 )
 
+const (
+	certValidBackdate = time.Hour
+	certValidForward  = 24 * time.Hour
+	darwinUntrusted   = "certificate is not trusted"
+)
+
+// errScriptExhausted is returned by a scripted transport that is asked for more requests than it has steps.
+var errScriptExhausted = errors.New("scripted transport: no step left")
+
+// step is one scripted HTTP answer; err makes the transport fail instead.
+type step struct {
+	err    error
+	header http.Header
+	body   string
+	status int
+}
+
+// scriptedTransport answers the requests in order and records them.
+type scriptedTransport struct {
+	steps    []step
+	requests []*http.Request
+	mu       sync.Mutex
+}
+
+// roundTripFunc adapts a function to an [http.RoundTripper].
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+// observation is one call of the observer.
+type observation struct {
+	Connection string
+	Operation  string
+	Result     string
+}
+
+// recorder is a RequestObserver that keeps the calls in order.
+type recorder struct {
+	obs []observation
+	mu  sync.Mutex
+}
+
+// testCA is a certificate authority created for one test, and the servers it can sign for.
+type testCA struct {
+	cert *x509.Certificate
+	key  *ecdsa.PrivateKey
+	// pem is the certificate of the authority, the content of a bundle file.
+	pem []byte
+	// serial is the last serial number issued.
+	serial int64
+}
+
+// countingServer is a TLS test server that counts the requests it completed and the TLS handshakes it refused.
+type countingServer struct {
+	*httptest.Server
+
+	requests atomic.Int32
+	refused  atomic.Int32
+}
+
+// refusalCounter is a slog handler that counts the TLS handshake errors the HTTP server logs.
+type refusalCounter struct{ refused *atomic.Int32 }
+
+func newScripted(steps ...step) *scriptedTransport { return &scriptedTransport{steps: steps} }
+
+func (s *scriptedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.requests = append(s.requests, req)
+
+	if len(s.requests) > len(s.steps) {
+		return nil, errScriptExhausted
+	}
+
+	cur := s.steps[len(s.requests)-1]
+	if cur.err != nil {
+		return nil, cur.err
+	}
+
+	header := cur.header.Clone()
+	if header == nil {
+		header = http.Header{}
+	}
+
+	header.Set("Content-Length", strconv.Itoa(len(cur.body)))
+
+	return &http.Response{
+		StatusCode: cur.status,
+		Status:     strconv.Itoa(cur.status) + " " + http.StatusText(cur.status),
+		Header:     header,
+		Body:       io.NopCloser(strings.NewReader(cur.body)),
+		Request:    req,
+	}, nil
+}
+
+func (s *scriptedTransport) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.requests)
+}
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func (r *recorder) Observe(conn, operation, result string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.obs = append(r.obs, observation{Connection: conn, Operation: operation, Result: result})
+}
+
+func (r *recorder) all() []observation {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]observation(nil), r.obs...)
+}
+
 // testS3 is a valid S3 spec whose retries do not wait.
 func testS3() *connection.S3Spec {
 	return &connection.S3Spec{
@@ -207,29 +234,14 @@ func testS3() *connection.S3Spec {
 
 func stringsReader(s string) io.Reader { return strings.NewReader(s) }
 
-const (
-	certValidBackdate = time.Hour
-	certValidForward  = 24 * time.Hour
-	darwinUntrusted   = "certificate is not trusted"
-)
-
 // certValidity returns a short window around the current wall clock. Production TLS verification always checks
 // certificates against the real clock, and macOS Security.framework rejects TLS server certificates issued on
 // or after 2019-07-01 whose validity exceeds 825 days as not standards compliant before checking trust.
 func certValidity() (time.Time, time.Time) {
+	//idioms:allow wallclock: TLS certificate validity is checked against the real clock
 	now := time.Now().UTC()
 
 	return now.Add(-certValidBackdate), now.Add(certValidForward)
-}
-
-// testCA is a certificate authority created for one test, and the servers it can sign for.
-type testCA struct {
-	cert *x509.Certificate
-	key  *ecdsa.PrivateKey
-	// pem is the certificate of the authority, the content of a bundle file.
-	pem []byte
-	// serial is the last serial number issued.
-	serial int64
 }
 
 // newTestCA creates a CA. Two calls give two CAs that do not trust each other.
@@ -263,17 +275,6 @@ func newTestCA(t *testing.T, name string) *testCA {
 	}
 }
 
-// countingServer is a TLS test server that counts the requests it completed and the TLS handshakes it refused.
-type countingServer struct {
-	*httptest.Server
-
-	requests atomic.Int32
-	refused  atomic.Int32
-}
-
-// refusalCounter is a slog handler that counts the TLS handshake errors the HTTP server logs.
-type refusalCounter struct{ refused *atomic.Int32 }
-
 func (refusalCounter) Enabled(context.Context, slog.Level) bool { return true }
 
 //nolint:gocritic // slog.Handler requires the Record by value
@@ -284,8 +285,10 @@ func (r refusalCounter) Handle(_ context.Context, record slog.Record) error {
 
 	return nil
 }
+
 func (r refusalCounter) WithAttrs([]slog.Attr) slog.Handler { return r }
-func (r refusalCounter) WithGroup(string) slog.Handler      { return r }
+
+func (r refusalCounter) WithGroup(string) slog.Handler { return r }
 
 // startCounting starts a TLS server issued by the CA that counts completed requests and refused handshakes.
 func (ca *testCA) startCounting(t *testing.T, handler http.Handler) *countingServer {

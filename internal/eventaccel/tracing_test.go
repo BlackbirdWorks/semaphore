@@ -3,7 +3,7 @@ package eventaccel_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +29,12 @@ type tracedQueue struct {
 	*scriptedQueue
 
 	tracer trace.Tracer
+}
+
+// syncBuffer is a buffer that the logger of the accelerator and the test share.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
 }
 
 func (q *tracedQueue) Receive(ctx context.Context) ([]eventaccel.Message, error) {
@@ -249,7 +255,7 @@ func assertLineOfTurn(t *testing.T, logs string, turn sdktrace.ReadOnlySpan) {
 	for line := range strings.SplitSeq(strings.TrimSpace(logs), "\n") {
 		var fields map[string]any
 
-		require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+		require.NoError(t, json.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
 
 		if fields["component"] == "eventqueue" &&
 			fields["trace_id"] == turn.SpanContext().TraceID().String() &&
@@ -261,12 +267,6 @@ func assertLineOfTurn(t *testing.T, logs string, turn sdktrace.ReadOnlySpan) {
 	}
 
 	assert.Fail(t, "no line has the component and the IDs of the turn", logs)
-}
-
-// syncBuffer is a buffer that the logger of the accelerator and the test share.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {

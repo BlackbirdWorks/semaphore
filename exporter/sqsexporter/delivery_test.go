@@ -18,7 +18,21 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
+
+const leakMarker = "event-content-marker"
+
+var errLeak = errors.New(leakMarker)
+
+// cancelAfterAnswer reads the whole answer, then ends the context of the call.
+type cancelAfterAnswer struct {
+	next   http.RoundTripper
+	cancel context.CancelFunc
+}
+
+// leakyEvent is an event whose own encoder fails with an error that holds the content of the event.
+type leakyEvent struct{ exporter.FeatureEvent }
 
 func sum(values []int) int {
 	total := 0
@@ -76,17 +90,14 @@ func TestExporter_Export_SenderFaultCountsOfDeliveries(t *testing.T) {
 	}
 }
 
-// cancelAfterAnswer reads the whole answer, then ends the context of the call.
-type cancelAfterAnswer struct{ cancel context.CancelFunc }
-
 func (c cancelAfterAnswer) RoundTrip(req *http.Request) (*http.Response, error) {
-	// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
-	resp, err := http.DefaultTransport.RoundTrip(req) //nolint:forbidigo // reason in the comment above
+	resp, err := c.next.RoundTrip(req)
 	if err != nil {
 		return nil, fmt.Errorf("round trip: %w", err)
 	}
 
 	raw, err := io.ReadAll(resp.Body)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	if err != nil {
@@ -113,7 +124,7 @@ func TestExporter_Export_RetryWaitsAndStopsWithContext(t *testing.T) {
 	// The context ends once the answer has been read; an hour of pause: the test only ends because the context ends
 	// the wait.
 	cfg := config(fake, regionEU, keyA)
-	cfg.HTTPClient = &http.Client{Transport: cancelAfterAnswer{cancel: cancel}}
+	cfg.HTTPClient = &http.Client{Transport: cancelAfterAnswer{next: testclient.New(t).Transport, cancel: cancel}}
 	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: cfg, BaseBackoff: time.Hour, MaxBackoff: time.Hour}
 
 	err := exp.Export(ctx, manyEvents(3))
@@ -185,14 +196,7 @@ func TestExporter_Export_SkippedEventIsReported(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(logs.String(), "skipping"))
 }
 
-// leakyEvent is an event whose own encoder fails with an error that holds the content of the event.
-type leakyEvent struct{ exporter.FeatureEvent }
-
 func (leakyEvent) MarshalJSON() ([]byte, error) { return nil, errLeak }
-
-const leakMarker = "event-content-marker"
-
-var errLeak = errors.New(leakMarker)
 
 // The log line of a skipped event names its place and the type of the error, never the error text, which can hold
 // the content of the event; the event is still counted skipped.

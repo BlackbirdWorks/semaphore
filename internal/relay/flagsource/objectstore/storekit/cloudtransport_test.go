@@ -39,6 +39,7 @@ func siblingHost(t *testing.T, hits *atomic.Int32) string {
 		hits.Add(1)
 		w.Header().Set(hdrGeneration, "9")
 		w.Header().Set("ETag", tagOne)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("elsewhere"))
 	}))
 	t.Cleanup(srv.Close)
@@ -81,13 +82,16 @@ func TestCloudStore_OneRequestPerGet(t *testing.T) {
 		w.Header().Set("ETag", tagOne)
 		w.Header().Set("Content-Length", "10")
 		w.WriteHeader(http.StatusOK)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("12345"))
 
 		ctl := http.NewResponseController(w)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = ctl.Flush()
 
 		conn, _, err := ctl.Hijack()
 		if err == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})
@@ -101,10 +105,12 @@ func TestCloudStore_OneRequestPerGet(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 
 		ctl := http.NewResponseController(w)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = ctl.Flush()
 
 		conn, _, err := ctl.Hijack()
 		if err == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})
@@ -274,6 +280,7 @@ func TestCloudStore_BucketCreatedLater(t *testing.T) {
 					Bucket: cloudfake.GCSBucket, Endpoint: srv.URL + "/storage/v1/",
 				})
 				require.NoError(t, err)
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = gcs.Close(context.Background()) })
 
 				store = gcs

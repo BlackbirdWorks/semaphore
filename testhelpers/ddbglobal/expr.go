@@ -11,10 +11,31 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
+// spareAttrs is the room that an update makes in a copy of an item for the attributes it adds.
+const spareAttrs = 4
+
+var errUnsupported = errors.New("ddbglobal: expression not supported")
+
+var (
+	notExists = regexp.MustCompile(`^attribute_not_exists\((#\w+)\)$`)
+	compare   = regexp.MustCompile(`^(#\w+) (<=|<|>=|>|=) (:\w+)$`)
+)
+
+var (
+	setClause = regexp.MustCompile(`^(#\w+) = (:\w+)$`)
+	addClause = regexp.MustCompile(`^(#\w+) (:\w+)$`)
+)
+
+var verbStart = regexp.MustCompile(`(?:^| )(SET|ADD|REMOVE) `)
+
 // itemKey is the key of an item: its partition key and sort key.
 type itemKey struct{ pk, sk string }
 
-var errUnsupported = errors.New("ddbglobal: expression not supported")
+// scope resolves the placeholders of one request.
+type scope struct {
+	names  map[string]string
+	values map[string]types.AttributeValue
+}
 
 func text(value types.AttributeValue) string {
 	switch got := value.(type) {
@@ -36,12 +57,6 @@ func number(value types.AttributeValue) (*big.Rat, bool) {
 	return new(big.Rat).SetString(got.Value)
 }
 
-// scope resolves the placeholders of one request.
-type scope struct {
-	names  map[string]string
-	values map[string]types.AttributeValue
-}
-
 func (s scope) name(token string) (string, error) {
 	got, ok := s.names[token]
 	if !ok {
@@ -54,11 +69,6 @@ func (s scope) name(token string) (string, error) {
 func undefinedValue(token string) error {
 	return fmt.Errorf("%w: undefined value %s", errUnsupported, token)
 }
-
-var (
-	notExists = regexp.MustCompile(`^attribute_not_exists\((#\w+)\)$`)
-	compare   = regexp.MustCompile(`^(#\w+) (<=|<|>=|>|=) (:\w+)$`)
-)
 
 // holds evaluates a condition of "A OR B" atoms (the shapes of the usage exporter) against an item (nil: none).
 func (s scope) holds(condition string, held Item) (bool, error) {
@@ -151,14 +161,6 @@ func order(cmp int, op string) bool {
 	return cmp == 0
 }
 
-var (
-	setClause = regexp.MustCompile(`^(#\w+) = (:\w+)$`)
-	addClause = regexp.MustCompile(`^(#\w+) (:\w+)$`)
-)
-
-// spareAttrs is the room that an update makes in a copy of an item for the attributes it adds.
-const spareAttrs = 4
-
 // apply runs an update expression of SET, ADD and REMOVE clauses on a copy of the item.
 func (s scope) apply(expression string, held Item) (Item, error) {
 	out := make(Item, len(held)+spareAttrs)
@@ -177,8 +179,6 @@ func (s scope) apply(expression string, held Item) (Item, error) {
 
 	return out, nil
 }
-
-var verbStart = regexp.MustCompile(`(?:^| )(SET|ADD|REMOVE) `)
 
 func splitClauses(expression string) []string {
 	spots := verbStart.FindAllStringIndex(expression, -1)

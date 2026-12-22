@@ -1,7 +1,7 @@
 package flagruntime_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -90,7 +90,7 @@ func errText(err error) string {
 func mustJSON(tb testing.TB, val any) string {
 	tb.Helper()
 
-	data, err := jsonv2.Marshal(val, jsonkit.Wire())
+	data, err := json.Marshal(val, jsonkit.Wire())
 	require.NoError(tb, err)
 
 	return string(data)
@@ -302,7 +302,9 @@ func TestEquivalence_EnrichmentAndEnvironment(t *testing.T) {
 			}
 
 			plain := ffcontext.NewEvaluationContext("plain-user")
+			//nolint:errcheck // test asserts returned value or details directly
 			planFlag, _ := eval.RawVariation(t.Context(), set, "float-flag", plain, nil)
+			//nolint:errcheck // test asserts returned value or details directly
 			envFlag, _ := eval.RawVariation(t.Context(), set, "env-flag", plain, nil)
 
 			assert.InDelta(t, tt.wantPlanFlag, planFlag.Value, 0, "the enrichment is applied")
@@ -381,9 +383,13 @@ func TestEquivalence_TrackedEvents(t *testing.T) {
 						continue // an event describes its context: version 1 and the runtime both need one
 					}
 
+					//nolint:errcheck // test asserts returned value or details directly
 					_, _ = legacy.RawVariation(name, ctx, nil)
+					//nolint:errcheck // test asserts returned value or details directly
 					_, _ = eval.RawVariation(t.Context(), set, name, ctx, nil)
+					//nolint:errcheck // test asserts returned value or details directly
 					_, _ = legacy.BoolVariationDetails(name, ctx, false)
+					//nolint:errcheck // test asserts returned value or details directly
 					_, _ = eval.BoolVariationDetails(t.Context(), set, name, ctx, false)
 				}
 			}

@@ -21,9 +21,6 @@ const DefaultBound = 5 * time.Second
 // DefaultRetryEvery is the pause between two tries of a check that failed with a class that waiting can cure.
 const DefaultRetryEvery = 250 * time.Millisecond
 
-// Verdict is what a check came to: one of the Result constants. Its text is what the log and the metric label show.
-type Verdict string
-
 // The results.
 const (
 	// ResultPassed is a check that ended without an error.
@@ -36,6 +33,9 @@ const (
 
 // ErrNotUsed is what a check returns when nothing uses the connection until its bound ends: the result is skipped.
 var ErrNotUsed = errors.New("nothing uses the connection")
+
+// Verdict is what a check came to: one of the Result constants. Its text is what the log and the metric label show.
+type Verdict string
 
 // Target is one connection to check.
 type Target struct {
@@ -88,6 +88,14 @@ type Result struct {
 	Result   Verdict
 	Class    Class
 	Duration time.Duration
+}
+
+// outcome is what a check ended with.
+type outcome struct {
+	err   error
+	attrs []slog.Attr
+	// bound is true when the bound of the check ended before the check did.
+	bound bool
 }
 
 // Start calls Started of each target that has a check. The caller runs it before anything that can use the
@@ -177,6 +185,7 @@ func one(ctx context.Context, target *Target) Result {
 	checkCtx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 
+	//nolint:forbidigo // leaf pkgs package cannot import modules/core/clock; measures real check duration
 	start := time.Now()
 	done := make(chan error, 1)
 
@@ -340,14 +349,6 @@ func (t *Target) waitCures(class Class) bool {
 	}
 
 	return WaitCures(class)
-}
-
-// outcome is what a check ended with.
-type outcome struct {
-	err   error
-	attrs []slog.Attr
-	// bound is true when the bound of the check ended before the check did.
-	bound bool
 }
 
 // conclude logs the result of a check that ended and fills res.

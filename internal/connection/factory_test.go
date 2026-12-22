@@ -30,6 +30,37 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
+const (
+	webIdentityXML = `<AssumeRoleWithWebIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">` +
+		`<AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>ASIAWEB</AccessKeyId>` +
+		`<SecretAccessKey>web-secret</SecretAccessKey><SessionToken>web-token</SessionToken>` +
+		`<Expiration>2099-01-01T00:00:00Z</Expiration></Credentials></AssumeRoleWithWebIdentityResult>` +
+		`</AssumeRoleWithWebIdentityResponse>`
+)
+
+var (
+	errNoNetwork = errors.New("no network in this test")
+	errNilClient = errors.New("no client and no error")
+)
+
+// idleCloser is a transport that counts the CloseIdleConnections calls: the factory calls it when it drops or
+// replaces the client it built on the transport.
+type idleCloser struct {
+	closed atomic.Int32
+}
+
+// reentrantHandler is a slog handler that calls back into the factory, as a handler that logs through the
+// connection layer would.
+type reentrantHandler struct {
+	call  func()
+	calls atomic.Int32
+}
+
+type observerFunc func(conn, operation, result string)
+
+// errBox lets an [atomic.Value] hold a nil error.
+type errBox struct{ err error }
+
 func other(mut func(*connection.S3Spec)) *connection.S3Spec {
 	spec := *testS3()
 	mut(&spec)
@@ -540,14 +571,6 @@ func TestFactory_EndpointAndRegionPerConnection(t *testing.T) {
 	}
 }
 
-const (
-	webIdentityXML = `<AssumeRoleWithWebIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">` +
-		`<AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>ASIAWEB</AccessKeyId>` +
-		`<SecretAccessKey>web-secret</SecretAccessKey><SessionToken>web-token</SessionToken>` +
-		`<Expiration>2099-01-01T00:00:00Z</Expiration></Credentials></AssumeRoleWithWebIdentityResult>` +
-		`</AssumeRoleWithWebIdentityResponse>`
-)
-
 func TestFactory_Credentials(t *testing.T) {
 	t.Parallel()
 
@@ -760,19 +783,9 @@ func TestFactory_DefaultHTTPClientIsPerConnection(t *testing.T) {
 	assert.NotSame(t, a.HTTPClient, b.HTTPClient)
 }
 
-var (
-	errNoNetwork = errors.New("no network in this test")
-	errNilClient = errors.New("no client and no error")
-)
-
-// idleCloser is a transport that counts the CloseIdleConnections calls: the factory calls it when it drops or
-// replaces the client it built on the transport.
-type idleCloser struct {
-	closed atomic.Int32
-}
-
 func (*idleCloser) RoundTrip(*http.Request) (*http.Response, error) { return nil, errNoNetwork }
-func (c *idleCloser) CloseIdleConnections()                         { c.closed.Add(1) }
+
+func (c *idleCloser) CloseIdleConnections() { c.closed.Add(1) }
 
 // TestFactory_RetiredConnection: what a caller gets after its connection left the factory (removed, dropped by a
 // reload, replaced): nothing is built for the connection that is gone; the caller gets an unknown connection
@@ -903,6 +916,7 @@ func TestFactory_RetireRacesBuild(t *testing.T) {
 				fac.Remove("a")
 			}
 
+			//nolint:errcheck // error is intentionally ignored; test asserts resulting state or logs
 			_ = fac.Set("a", other(func(s *connection.S3Spec) {
 				s.Bucket = []string{"one", "two"}[round%2]
 			}))
@@ -990,24 +1004,18 @@ func headInput() *s3.HeadObjectInput {
 	return &s3.HeadObjectInput{Bucket: aws.String("b"), Key: aws.String("k")}
 }
 
-// reentrantHandler is a slog handler that calls back into the factory, as a handler that logs through the
-// connection layer would.
-type reentrantHandler struct {
-	call  func()
-	calls atomic.Int32
-}
-
 func (*reentrantHandler) Enabled(context.Context, slog.Level) bool { return true }
+
 func (h *reentrantHandler) Handle(context.Context, slog.Record) error {
 	h.calls.Add(1)
 	h.call()
 
 	return nil
 }
-func (h *reentrantHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-func (h *reentrantHandler) WithGroup(string) slog.Handler      { return h }
 
-type observerFunc func(conn, operation, result string)
+func (h *reentrantHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h *reentrantHandler) WithGroup(string) slog.Handler { return h }
 
 func (f observerFunc) Observe(conn, operation, result string) { f(conn, operation, result) }
 
@@ -1151,9 +1159,6 @@ func TestFactory_NoLockIsHeldAcrossACallback(t *testing.T) {
 		})
 	}
 }
-
-// errBox lets an [atomic.Value] hold a nil error.
-type errBox struct{ err error }
 
 // TestFactory_AWSConfigIsACopy mutates one part of a returned configuration per case and checks a second call
 // does not see it. Each case fails if its part were shared with the cached configuration.

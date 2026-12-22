@@ -18,6 +18,8 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
 )
 
+var errDialPanic = errors.New("the dial panicked")
+
 // gatedDial returns a Dial whose first call tells it is running and blocks until release is closed. The calls after
 // the first answer at once with a second stub.
 func gatedDial(first, second *stub) (func() (postgresexporter.Querier, error), chan struct{}, chan struct{}) {
@@ -58,6 +60,7 @@ func TestExporter_CloseDoesNotWaitForTheDial(t *testing.T) {
 
 	closed := make(chan struct{})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	go func() { _ = exp.Close(); close(closed) }()
 
 	select {
@@ -174,8 +177,6 @@ func TestExporter_ConcurrentFlushesRunOneDelete(t *testing.T) {
 	}
 }
 
-var errDialPanic = errors.New("the dial panicked")
-
 // A dial that panics settles its reservation, and the panic goes on to its caller: the flush that waited for the dial
 // gets an error at once (not when its own context ends), and the next flush dials again.
 func TestExporter_PanickingDialSettlesTheReservation(t *testing.T) {
@@ -205,6 +206,7 @@ func TestExporter_PanickingDialSettlesTheReservation(t *testing.T) {
 		go func() {
 			defer func() { panicked <- recover() }()
 
+			//nolint:errcheck // error ignored; test checks state or metrics
 			_ = exp.Export(t.Context(), events)
 		}()
 

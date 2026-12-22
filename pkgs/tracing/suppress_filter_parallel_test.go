@@ -16,13 +16,24 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// plainSpans is the name prefix of the spans that the filter must export.
+const plainSpans = "plain"
+
 // nopProcessor is a span processor that does nothing, so that a benchmark measures the filter and not the exporter.
 type nopProcessor struct{}
 
+// captureProcessor keeps the spans a provider hands to its processors, so a test can drive a filter by hand.
+type captureProcessor struct {
+	started []sdktrace.ReadWriteSpan
+}
+
 func (nopProcessor) OnStart(context.Context, sdktrace.ReadWriteSpan) {}
-func (nopProcessor) OnEnd(sdktrace.ReadOnlySpan)                     {}
-func (nopProcessor) Shutdown(context.Context) error                  { return nil }
-func (nopProcessor) ForceFlush(context.Context) error                { return nil }
+
+func (nopProcessor) OnEnd(sdktrace.ReadOnlySpan) {}
+
+func (nopProcessor) Shutdown(context.Context) error { return nil }
+
+func (nopProcessor) ForceFlush(context.Context) error { return nil }
 
 // BenchmarkSuppressFilterParallel starts and ends spans from every CPU, as the request goroutines of the relay do, with
 // nothing suppressed (the case of a relay without skipPaths) and with one suppressed span in flight all the time.
@@ -53,9 +64,6 @@ func BenchmarkSuppressFilterParallel(b *testing.B) {
 		})
 	}
 }
-
-// plainSpans is the name prefix of the spans that the filter must export.
-const plainSpans = "plain"
 
 // runTraces starts rounds traces of three spans each, every second one below a suppressed context, and names the spans
 // after the kind of the trace.
@@ -184,16 +192,14 @@ func TestSuppressFilter_SeenByLaterSpans(t *testing.T) {
 	}
 }
 
-// captureProcessor keeps the spans a provider hands to its processors, so a test can drive a filter by hand.
-type captureProcessor struct {
-	started []sdktrace.ReadWriteSpan
-}
-
 func (c *captureProcessor) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
 	c.started = append(c.started, s)
 }
-func (*captureProcessor) OnEnd(sdktrace.ReadOnlySpan)      {}
-func (*captureProcessor) Shutdown(context.Context) error   { return nil }
+
+func (*captureProcessor) OnEnd(sdktrace.ReadOnlySpan) {}
+
+func (*captureProcessor) Shutdown(context.Context) error { return nil }
+
 func (*captureProcessor) ForceFlush(context.Context) error { return nil }
 
 // A span id that is noted twice (the SDK never does it) is one entry: the filter drops it once and, once it has

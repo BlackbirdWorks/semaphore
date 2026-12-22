@@ -35,6 +35,7 @@ func CallOf(ctx, callCtx context.Context, closed bool) Call {
 	callerDl, hasCaller := ctx.Deadline()
 	callDl, hasCall := callCtx.Deadline()
 
+	//nolint:forbidigo // compares against Go runtime clock used by ctx.Deadline
 	call.CallerBound = hasCaller && hasCall && !callerDl.After(callDl) && !time.Now().Before(callerDl)
 
 	return call
@@ -55,5 +56,6 @@ func CallerDeadlineOf(ctx context.Context) bool {
 
 	deadline, ok := ctx.Deadline()
 
+	//nolint:forbidigo // compares against Go runtime clock used by ctx.Deadline
 	return ok && !time.Now().Before(deadline)
 }

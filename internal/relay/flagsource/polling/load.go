@@ -20,14 +20,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
+// downAfter is the number of reads of one connection that fail in a way that a retry may fix, in one pass, after which
+// the connection is taken as down for the rest of the pass. Fewer failures are problems of their objects: one object
+// that a store cannot give now never stops the reads of the others. The first failure is reported in either case.
+const downAfter = 3
+
 // problem is why an object cannot be used: a fact about the object, worded for the log, never a value of it.
 type problem struct {
 	msg    string
 	reason flagsource.Reason
-}
-
-func problemf(reason flagsource.Reason, format string, args ...any) *problem {
-	return &problem{reason: reason, msg: fmt.Sprintf(format, args...)}
 }
 
 // entry is one object read: the bytes and the markers that tell when it changed. The listMarker is the marker of the
@@ -53,34 +54,6 @@ type entry struct {
 	transient bool
 	missing   bool
 	skipped   bool
-}
-
-// ident is what identifies the content of the entry in the signature of a state (see [identOf]); the digest of a
-// body is computed once.
-func (e *entry) ident(marker string) string {
-	if len(e.body) == 0 {
-		return identOf(e.body, marker)
-	}
-
-	e.digestOnce.Do(func() { e.digest = identOf(e.body, "") })
-
-	return e.digest
-}
-
-// setFile is the body decoded as a flag set file, decoded once.
-func (e *entry) setFile() (*flagsource.SetFile, error) {
-	e.setOnce.Do(func() { e.set, e.setErr = flagsource.DecodeSetFile(e.body) })
-
-	return e.set, e.setErr
-}
-
-// marker is the version marker of the object: the marker of its listing, or its ETag when it was not listed.
-func (e *entry) marker() string {
-	if e.listMarker != "" {
-		return e.listMarker
-	}
-
-	return e.etag
 }
 
 // want is one object a pass has to know. size is the size the listing gave, zero when it is not known; limit is the
@@ -112,11 +85,6 @@ type want struct {
 	named bool
 }
 
-// known tells that the object is known to be missing without asking for it.
-func (w *want) known() bool { return w.absent || w.skipMiss }
-
-func (w *want) cacheKey() string { return w.kind + "\x00" + w.ref.Connection + "\x00" + w.ref.Key }
-
 // miss is a flag file that was not there: it is not asked for again until pass retryAt, if the flag set file that names
 // it (by its marker) has not changed. The wait doubles each time, up to maxMissSkip passes.
 type miss struct {
@@ -140,6 +108,82 @@ type budgets struct {
 	maxBytes   int64
 	mu         sync.Mutex
 }
+
+// loadRun is the state of one loadAll: what the readers found, and the first failure.
+type loadRun struct {
+	stopped  chan struct{}
+	results  map[string]*entry
+	down     map[string]string
+	failures map[string]int
+	// tally is the count of answers and deadlines of the whole pass, shared by its two loads.
+	tally *tally
+	// panics are the connections that had an object whose read panicked, with the first such object (by name) of
+	// the pass. A panic is a problem of that object, not of the connection: it is not counted in failures.
+	panics   map[string]string
+	firstErr error
+	mu       sync.Mutex
+	once     sync.Once
+	// busy tells that an object waited a full bound for a reader slot without getting one: the rest of the pass does not
+	// wait for a slot again.
+	busy bool
+}
+
+// tally counts, for each connection, the objects of one pass (its flag set files and its flag files) whose read
+// answered (a held answer of an object that needs no request included: its listing answered) and those whose read
+// reached a deadline (the bound of the pass, or the start deadline) without an answer. It lives for one pass: no
+// state survives it.
+type tally struct {
+	answered  map[string]int
+	deadlined map[string]int
+	mu        sync.Mutex
+}
+
+// readPanicError is the error of a read that panicked: the type of the panic value, never the value.
+type readPanicError struct{ kind string }
+
+// waitMark is how long an object has waited for a request: since is the number of the pass in which it first needed
+// one, seen the number of the last pass that listed it.
+type waitMark struct {
+	since uint64
+	seen  uint64
+}
+
+func problemf(reason flagsource.Reason, format string, args ...any) *problem {
+	return &problem{reason: reason, msg: fmt.Sprintf(format, args...)}
+}
+
+// ident is what identifies the content of the entry in the signature of a state (see [identOf]); the digest of a
+// body is computed once.
+func (e *entry) ident(marker string) string {
+	if len(e.body) == 0 {
+		return identOf(e.body, marker)
+	}
+
+	e.digestOnce.Do(func() { e.digest = identOf(e.body, "") })
+
+	return e.digest
+}
+
+// setFile is the body decoded as a flag set file, decoded once.
+func (e *entry) setFile() (*flagsource.SetFile, error) {
+	e.setOnce.Do(func() { e.set, e.setErr = flagsource.DecodeSetFile(e.body) })
+
+	return e.set, e.setErr
+}
+
+// marker is the version marker of the object: the marker of its listing, or its ETag when it was not listed.
+func (e *entry) marker() string {
+	if e.listMarker != "" {
+		return e.listMarker
+	}
+
+	return e.etag
+}
+
+// known tells that the object is known to be missing without asking for it.
+func (w *want) known() bool { return w.absent || w.skipMiss }
+
+func (w *want) cacheKey() string { return w.kind + "\x00" + w.ref.Connection + "\x00" + w.ref.Key }
 
 func newBudgets(maxObjects int, maxBytes int64) *budgets {
 	return &budgets{by: map[flagsource.Scope]*budget{}, maxObjects: maxObjects, maxBytes: maxBytes}
@@ -195,25 +239,6 @@ func (b *budgets) overScopes() []flagsource.Scope {
 	return out
 }
 
-// loadRun is the state of one loadAll: what the readers found, and the first failure.
-type loadRun struct {
-	stopped  chan struct{}
-	results  map[string]*entry
-	down     map[string]string
-	failures map[string]int
-	// tally is the count of answers and deadlines of the whole pass, shared by its two loads.
-	tally *tally
-	// panics are the connections that had an object whose read panicked, with the first such object (by name) of
-	// the pass. A panic is a problem of that object, not of the connection: it is not counted in failures.
-	panics   map[string]string
-	firstErr error
-	mu       sync.Mutex
-	once     sync.Once
-	// busy tells that an object waited a full bound for a reader slot without getting one: the rest of the pass does not
-	// wait for a slot again.
-	busy bool
-}
-
 // fail records the first failure and tells the feeder to stop.
 func (r *loadRun) fail(err error) {
 	r.mu.Lock()
@@ -226,11 +251,6 @@ func (r *loadRun) fail(err error) {
 	r.once.Do(func() { close(r.stopped) })
 }
 
-// downAfter is the number of reads of one connection that fail in a way that a retry may fix, in one pass, after which
-// the connection is taken as down for the rest of the pass. Fewer failures are problems of their objects: one object
-// that a store cannot give now never stops the reads of the others. The first failure is reported in either case.
-const downAfter = 3
-
 // markDown records that a read of a connection failed in a way that a retry may fix. After [downAfter] failures the
 // other reads of the pass on that connection are not made (see [downDetail]).
 func (r *loadRun) markDown(connection, detail string) {
@@ -242,16 +262,6 @@ func (r *loadRun) markDown(connection, detail string) {
 	if _, ok := r.down[connection]; !ok {
 		r.down[connection] = detail
 	}
-}
-
-// tally counts, for each connection, the objects of one pass (its flag set files and its flag files) whose read
-// answered (a held answer of an object that needs no request included: its listing answered) and those whose read
-// reached a deadline (the bound of the pass, or the start deadline) without an answer. It lives for one pass: no
-// state survives it.
-type tally struct {
-	answered  map[string]int
-	deadlined map[string]int
-	mu        sync.Mutex
 }
 
 func newTally() *tally {
@@ -425,9 +435,6 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 	return unavailable(detail), nil
 }
 
-// readPanicError is the error of a read that panicked: the type of the panic value, never the value.
-type readPanicError struct{ kind string }
-
 func (e *readPanicError) Error() string { return "flag source read: panic recovered (" + e.kind + ")" }
 
 func (*readPanicError) Unwrap() error { return panicguard.ErrPanic }
@@ -517,13 +524,6 @@ func pickWants(wants []want) map[string]int {
 	}
 
 	return pick
-}
-
-// waitMark is how long an object has waited for a request: since is the number of the pass in which it first needed
-// one, seen the number of the last pass that listed it.
-type waitMark struct {
-	since uint64
-	seen  uint64
 }
 
 // readOrder is the order the pass starts its reads in: the objects that have waited longest for a request first, the
@@ -641,6 +641,7 @@ feed:
 	for key, ent := range run.results {
 		if !ent.transient {
 			s.cache[key] = ent
+			s.markValidated(key)
 		}
 	}
 
@@ -666,6 +667,17 @@ func (s *lane) read(ctx context.Context, w *want) (*entry, error) {
 	return s.load(ctx, w, w.old)
 }
 
+// held tells that the entry that the lane holds is the object: its marker is the one of the listing, or this round
+// already read or revalidated it (a store whose listing has no marker would otherwise have each pass of a cut round pay
+// again for the files of the pass before).
+func (s *lane) held(w *want, old *entry) bool {
+	if old == nil {
+		return false
+	}
+
+	return (w.marker != "" && old.listMarker == w.marker) || s.isValidated(w.cacheKey())
+}
+
 // load reads one object when its marker moved. A missing, empty, refused, over-sized or unstable object is a problem of
 // the object (an entry that is not cached); a failure of the store itself is the error.
 func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
@@ -676,7 +688,7 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 		}, nil
 	}
 
-	if old != nil && w.marker != "" && old.listMarker == w.marker {
+	if s.held(w, old) {
 		return old, nil
 	}
 
@@ -734,6 +746,9 @@ func (s *lane) fetch(
 	disagreed := false
 
 	obj, err := backend.Store.Get(ctx, req)
+
+	s.note(err)
+
 	if errors.Is(err, objectstore.ErrNotModified) && old != nil {
 		if old.listMarker == "" || w.marker == "" {
 			return objectstore.Object{}, old, nil
@@ -748,6 +763,8 @@ func (s *lane) fetch(
 
 		req.ETag = ""
 		obj, err = backend.Store.Get(ctx, req)
+
+		s.note(err)
 	}
 
 	stale := false
@@ -839,6 +856,9 @@ func (s *lane) changedWhileRead(ctx context.Context, backend Backend, w *want, f
 	}
 
 	again, getErr := backend.Store.Get(ctx, objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit})
+
+	s.note(getErr)
+
 	if getErr != nil {
 		ent, readErr := unreadable(getErr, w.limit)
 

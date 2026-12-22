@@ -16,6 +16,14 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+// scanRig is a last-use set that a hook changes between the round trips of a scan.
+type scanRig struct {
+	server fakeServer
+	store  *valkeystore.Store
+	key    string
+	calls  atomic.Int64
+}
+
 // TestStore_ScanPageCost: a page ships O(limit) members from the server however many flags share the cursor's second,
 // also when the cursor flag was used again (gone from its place) between two pages.
 func TestStore_ScanPageCost(t *testing.T) {
@@ -49,13 +57,13 @@ func TestStore_ScanPageCost(t *testing.T) {
 			require.NoError(t, err)
 
 			seed := seeder{tb: t, client: server.client, keys: keys}
-			stale := day(nowDay-1, 1)
+			stale := yesterday(1)
 
 			for i := range ties {
 				seed.Add(usage.Flag{FlagSet: "s", Key: fmt.Sprintf("t%04d", i)}, stale, 1)
 			}
 
-			before := day(nowDay-1, 12)
+			before := yesterday(12)
 			page := usage.Page{Limit: limit}
 			seen := 0
 
@@ -83,14 +91,6 @@ func TestStore_ScanPageCost(t *testing.T) {
 			assert.Equal(t, ties, seen, "every flag is listed once")
 		})
 	}
-}
-
-// scanRig is a last-use set that a hook changes between the round trips of a scan.
-type scanRig struct {
-	server fakeServer
-	store  *valkeystore.Store
-	key    string
-	calls  atomic.Int64
 }
 
 // newScanRig holds the members (score by member) and runs hook before every ZRANGE with the number of the call.

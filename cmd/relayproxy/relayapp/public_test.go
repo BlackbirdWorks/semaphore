@@ -3,8 +3,9 @@ package relayapp_test
 import (
 	"bufio"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -35,15 +36,64 @@ const (
 	collectorPath = "/v1/data/collector"
 )
 
+const (
+	anonymousBulkPath = "/ofrep/v1/evaluate/flags"
+	adminValidatePath = "/admin/v1/flags/validate"
+	infoPath          = "/info"
+	bannerText        = "Semaphore Relay Proxy"
+	bannerArt         = "█▀ █▀▀ █▀▄▀█ ▄▀█ █▀█ █ █ █▀█ █▀█ █▀▀\n▄█ ██▄ █ ▀ █ █▀█ █▀▀ █▀█ █▄█ █▀▄ ██▄\n"
+	bulkBody          = `{"context":{"targetingKey":"u"}}`
+	headerAPIKey      = "X-Api-Key"
+	headerAccept      = "Accept"
+	headerContentType = "Content-Type"
+	mimeJSON          = "application/json"
+)
+
+const (
+	openSet     = "open"
+	openObject  = "flags-open"
+	otherObject = "flags-other"
+)
+
+const opsListeners = "server:\n  listeners:\n    - {name: api, address: \":1031\"}\n" +
+	"    - {name: ops, address: \":1032\", role: ops}\n"
+
+const (
+	wsPath  = "/stream/v1/ws/flag/change"
+	ssePath = "/stream/v1/sse/flag/change"
+)
+
+const refreshPath = "/admin/v1/retriever/refresh"
+
+const (
+	rotatedKey   = "66666666-6666-4666-8666-666666666666"
+	otherSetName = "other-set"
+	otherSetKey  = "77777777-7777-4777-8777-777777777777"
+	otherFlags   = "flags-other-set"
+)
+
+const (
+	ofrepBody     = `{"context":{"targetingKey":"u"}}`
+	directSetFile = "apiKeys: [" + tenantKey + "]\nflags:\n  - {key: flags/a.yaml}\n"
+)
+
+// streamClient is a client of the change streams: it reads what the relay sends until it is closed.
+type streamClient struct {
+	events chan string
+	closed chan error
+	// received counts every message the client got.
+	received atomic.Int64
+}
+
 // keysOf returns the sorted keys of the object at the path of a JSON body.
 func keysOf(t *testing.T, body, path string) []string {
 	t.Helper()
 
 	var doc map[string]jsontext.Value
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &doc, jsonkit.Lenient()))
 
 	var inner map[string]jsontext.Value
-	require.NoError(t, jsonv2.Unmarshal(doc[path], &inner, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(doc[path], &inner, jsonkit.Lenient()))
 
 	keys := slices.AppendSeq(make([]string, 0, len(inner)), maps.Keys(inner))
 
@@ -218,19 +268,6 @@ func TestRunKeylessCollectorDropsTheEventsOfPrivateFlags(t *testing.T) {
 	assert.Equal(t, notPublicLine(2), droppedNotPublic(t, rig))
 }
 
-const (
-	anonymousBulkPath = "/ofrep/v1/evaluate/flags"
-	adminValidatePath = "/admin/v1/flags/validate"
-	infoPath          = "/info"
-	bannerText        = "Semaphore Relay Proxy"
-	bannerArt         = "█▀ █▀▀ █▀▄▀█ ▄▀█ █▀█ █ █ █▀█ █▀█ █▀▀\n▄█ ██▄ █ ▀ █ █▀█ █▀▀ █▀█ █▄█ █▀▄ ██▄\n"
-	bulkBody          = `{"context":{"targetingKey":"u"}}`
-	headerAPIKey      = "X-Api-Key"
-	headerAccept      = "Accept"
-	headerContentType = "Content-Type"
-	mimeJSON          = "application/json"
-)
-
 func jsonHeader() http.Header { return http.Header{headerContentType: {mimeJSON}} }
 
 // pollNext is poll for a relay that already polled: the reader waits for its tick, the first round signal was taken.
@@ -267,12 +304,6 @@ func (r *relayRig) infoPublic(t *testing.T) string {
 
 	return after[:end+1]
 }
-
-const (
-	openSet     = "open"
-	openObject  = "flags-open"
-	otherObject = "flags-other"
-)
 
 // publicSets are the flag sets of the tests: the tenant, with its key, and flag sets without keys.
 func publicSets(open ...string) []flagspec.FlagSet {
@@ -406,15 +437,13 @@ func TestRunHideBanner(t *testing.T) {
 	}
 }
 
-const opsListeners = "server:\n  listeners:\n    - {name: api, address: \":1031\"}\n" +
-	"    - {name: ops, address: \":1032\", role: ops}\n"
-
 // startWithOps starts a relay from a file with an api and an ops listener; the ops listener is open from the start.
 func startWithOps(t *testing.T, extra string) (*relayRig, string) {
 	t.Helper()
 
 	ops, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = ops.Close() })
 
 	rig := startRelay(t, &rigOptions{
@@ -522,19 +551,6 @@ func TestRunAppliesTheStreamAndValidateSettings(t *testing.T) {
 	assert.NotEqual(t, http.StatusRequestEntityTooLarge, status, "a small body is read")
 }
 
-const (
-	wsPath  = "/stream/v1/ws/flag/change"
-	ssePath = "/stream/v1/sse/flag/change"
-)
-
-// streamClient is a client of the change streams: it reads what the relay sends until it is closed.
-type streamClient struct {
-	events chan string
-	closed chan error
-	// received counts every message the client got.
-	received atomic.Int64
-}
-
 func dialWebsocket(t *testing.T, base, key string) *streamClient {
 	t.Helper()
 
@@ -546,6 +562,7 @@ func dialWebsocket(t *testing.T, base, key string) *streamClient {
 	conn, resp, err := (&websocket.Dialer{}).DialContext(t.Context(), target, nil)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	client := &streamClient{events: make(chan string, 16), closed: make(chan error, 1)}
@@ -578,6 +595,7 @@ func dialWebsocket(t *testing.T, base, key string) *streamClient {
 	// the relay answers a ping only from the loop that reads the socket, which it enters after the socket got its
 	// baseline: the pong tells that the socket is registered and was given the state it is at, so a change that the
 	// test makes after this call is a change the socket gets (and none before it is)
+	//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 	require.NoError(t, conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(waitBound)))
 
 	select {
@@ -603,6 +621,7 @@ func dialSSE(t *testing.T, base, key string) *streamClient {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = resp.Body.Close() })
 
 	client := &streamClient{events: make(chan string, 16), closed: make(chan error, 1)}
@@ -730,8 +749,6 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 1}, "the streams that are open")
 }
 
-const refreshPath = "/admin/v1/retriever/refresh"
-
 // The answer of a refresh is about what the relay serves: the evaluation that follows it already sees the new value.
 func TestRunRefreshAnswersWhatIsServed(t *testing.T) {
 	t.Parallel()
@@ -759,13 +776,6 @@ func TestRunRefreshAnswersWhatIsServed(t *testing.T) {
 		assert.InDelta(t, value, got, 0, "the evaluation after the refresh serves the new generation")
 	}
 }
-
-const (
-	rotatedKey   = "66666666-6666-4666-8666-666666666666"
-	otherSetName = "other-set"
-	otherSetKey  = "77777777-7777-4777-8777-777777777777"
-	otherFlags   = "flags-other-set"
-)
 
 // keyedSets are the flag sets with keys: the tenant with the given keys, and another flag set with its own key.
 func keyedSets(tenantKeys ...string) []flagspec.FlagSet {
@@ -904,11 +914,6 @@ func TestRunKeepsTheFirstPublicFlagSetWhenAnotherDefinesTheSameFlag(t *testing.T
 	assert.NotContains(t, rig.stderr.String(), tenantKey)
 }
 
-const (
-	ofrepBody     = `{"context":{"targetingKey":"u"}}`
-	directSetFile = "apiKeys: [" + tenantKey + "]\nflags:\n  - {key: flags/a.yaml}\n"
-)
-
 // The plain form of the bootstrap file: the `flags` section names the flag files, and there is no flag set file
 // anywhere. With no API key the flag set is public; a changed flag file and a new one below the prefix are served
 // after one pass.
@@ -958,4 +963,51 @@ func TestRunServesTheFlagsSectionWithKeys(t *testing.T) {
 	status, value := rig.evaluate(tenantKey)
 	assert.Equal(t, http.StatusOK, status)
 	assert.InDelta(t, 1, value, 0)
+}
+
+// A client of a public flag set (no key) that was told of a new configuration asks for it with the tag it holds and the
+// flagConfigEtag of the notification: a default relay, whose own poll is far away, checks its flag sources and answers
+// the new flags (as a caller with a key is answered), never a 304 of the old state.
+func TestRunKeylessBulkNamingANewConfigurationIsAnsweredFresh(t *testing.T) {
+	t.Parallel()
+
+	rig := startRelay(t, &rigOptions{})
+	rig.awaitGeneration(1)
+
+	rig.store.publishDocs(publicSets(openSet), map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(100)})
+	rig.poll()
+
+	bulk := func(query string, held string) (int, string, string) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, rig.url+anonymousBulkPath+query,
+			strings.NewReader(bulkBody))
+		require.NoError(t, err)
+
+		req.Header.Set(headerContentType, mimeJSON)
+
+		if held != "" {
+			req.Header.Set("If-None-Match", held)
+		}
+
+		resp, err := rig.client.Do(req)
+		require.NoError(t, err)
+
+		defer func() { require.NoError(t, resp.Body.Close()) }()
+
+		data, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+
+		return resp.StatusCode, string(data), resp.Header.Get("ETag")
+	}
+
+	status, body, tag := bulk("", "")
+	require.Equal(t, http.StatusOK, status)
+	require.Contains(t, body, `"value":100`)
+	require.NotEmpty(t, tag)
+
+	// the flag file changes; the poll of the relay does not come (the rig releases it on the test's word only)
+	rig.store.publishDocs(publicSets(openSet), map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(101)})
+
+	status, body, _ = bulk("?flagConfigEtag=made-up-new-configuration", tag)
+	assert.Equal(t, http.StatusOK, status, "the new configuration is fetched, not answered with a 304")
+	assert.Contains(t, body, `"value":101`)
 }

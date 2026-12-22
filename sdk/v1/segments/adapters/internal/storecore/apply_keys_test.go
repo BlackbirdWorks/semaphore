@@ -19,6 +19,14 @@ import (
 // lockToken is the token of the lease the tests take.
 const lockToken = "tok"
 
+// keyRecorder is a backend that records the member keys of every write, in the order they were asked.
+type keyRecorder struct {
+	*backend
+
+	created []string
+	removed []string
+}
+
 // batchesOf cuts n numbered ids in batches of size.
 func batchesOf(n, size int) [][]string {
 	out := make([][]string, 0, n/size+1)
@@ -109,14 +117,6 @@ func BenchmarkStore_applyKeys(b *testing.B) {
 		_, _, err = core.Apply(b.Context(), ref, &store.Change{Token: lockToken, TTL: time.Hour, Batches: batches})
 		require.NoError(b, err)
 	}
-}
-
-// keyRecorder is a backend that records the member keys of every write, in the order they were asked.
-type keyRecorder struct {
-	*backend
-
-	created []string
-	removed []string
 }
 
 func (k *keyRecorder) SetKeys(ctx context.Context, keys []string) (int64, error) {

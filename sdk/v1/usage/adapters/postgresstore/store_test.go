@@ -18,6 +18,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
+const (
+	flagSetName = "default"
+	flagA       = "a"
+	flagB       = "b"
+)
+
 // The query methods of the drivers' own types are query functions: the adapter takes a pool, a connection or a
 // transaction.
 var (
@@ -27,12 +33,6 @@ var (
 
 // txQuery is the query function of a transaction.
 func txQuery(tx pgx.Tx) postgresstore.QueryFunc { return tx.Query }
-
-const (
-	flagSetName = "default"
-	flagA       = "a"
-	flagB       = "b"
-)
 
 func hourStart(h int) time.Time {
 	return at().Truncate(24 * time.Hour).Add(time.Duration(h) * time.Hour)

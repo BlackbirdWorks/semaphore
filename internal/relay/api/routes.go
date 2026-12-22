@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http"
@@ -36,6 +36,12 @@ type routeSet struct {
 	// patterns are the routes of the mux (method and path, as registered), in the order of the registration.
 	patterns []string
 }
+
+// discardWriter drops the response.
+type discardWriter struct{ header http.Header }
+
+// noUsage is the source of a server without a usage store: every read finds no exporter.
+type noUsage struct{}
 
 // Handle registers a route. It is the only place that registers on the mux: every route of the listener, the ones of
 // huma (it registers its operations and its documents through [routeSet.HandleFunc]) included, is recorded here, so
@@ -105,9 +111,6 @@ func primeDocs(mux http.Handler) {
 	}
 }
 
-// discardWriter drops the response.
-type discardWriter struct{ header http.Header }
-
 func (w discardWriter) Header() http.Header { return w.header }
 
 func (discardWriter) Write(p []byte) (int, error) { return len(p), nil }
@@ -163,8 +166,9 @@ func (s *Server) userKeyAuth() (middleware.ResolvingKeyAuth, error) {
 			return flagset, true
 		}
 
-		// An admin key is accepted and then refused by the handler, as documented.
-		return nil, s.keys.AdminKeyExists(key)
+		// An admin key is no key of a client route: it is refused here with the answer of an unknown key, so that
+		// the main port does not tell a right admin key from a wrong one.
+		return nil, false
 	}
 
 	auth, err := middleware.NewResolvingKeyAuth(middleware.KeyAuthConfig{
@@ -173,13 +177,10 @@ func (s *Server) userKeyAuth() (middleware.ResolvingKeyAuth, error) {
 		// resolver answers "no flag set" for an empty key otherwise.
 		AllowAnonymous: true,
 		Resolve:        resolve,
-		// the flag set resolved here is the one the handler uses, so a reload in between can not make an
-		// authenticated request fail.
+		// no handler reads a context value of the authentication: the routes hand the flag set over as a parameter
+		// or look it up from the key, so the validator only decides.
 		Validator: func(ctx context.Context, key string) (context.Context, bool) {
-			flagset, ok := resolve(key)
-			if ok && flagset != nil {
-				return helper.WithFlagSet(ctx, flagset), true
-			}
+			_, ok := resolve(key)
 
 			return ctx, ok
 		},
@@ -232,7 +233,7 @@ func (s *Server) initRoutes() error {
 	}
 
 	ops := s.newRouteSet(s.settings.Swagger)
-	s.addOpsRoutes(ops, userAuth.KeyAuth)
+	s.addOpsRoutes(ops, userAuth)
 
 	if s.settings.Swagger {
 		// no server is advertised: the requests of the Swagger UI go to the origin of the page, whatever scheme
@@ -258,10 +259,14 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 	// the controllers
 	providers := s.tracingProviders()
 	traced := semaphore.WithTracing(providers)
+	exposed := semaphore.WithExposeErrors(debug)
+	dateOption := semaphore.WithAllowContextDateTime(s.settings.AllowContextDateTime)
 	bodyLimit := semaphore.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes)
-	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit)
-	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit)
-	s.configGate = configsync.NewGate().WithTelemetry(s.logger, providers)
+	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit, dateOption, exposed)
+	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit, exposed, dateOption)
+	s.configGate = configsync.NewGate().
+		WithMinInterval(s.settings.ConfigSyncMinInterval).
+		WithTelemetry(s.logger, providers)
 	cFlagEvalOFREP := ofrep.NewOFREPEvaluate(
 		s.flagSets(),
 		s.services.Metrics,
@@ -270,6 +275,8 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		ofrep.WithConfigGate(s.configGate),
 		ofrep.WithTracing(providers),
 		ofrep.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes),
+		ofrep.WithExposeErrors(debug),
+		ofrep.WithAllowContextDateTime(s.settings.AllowContextDateTime),
 	)
 	cEvalDataCollector := semaphore.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).
@@ -292,11 +299,11 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		routes,
 		optionalKey(userAuth, operationFlagChange()),
 		cFlagChangeAPI.Handle,
-		userAuth.HumaValidated(etag.Policy{}),
+		userAuth.HumaKeyOnlyValidated(etag.Policy{}),
 	)
 
 	if s.settings.InProcessEvaluation {
-		s.addFlagConfigurationRoute(routes, userAuth.KeyAuth, traced)
+		s.addFlagConfigurationRoute(routes, userAuth, traced, exposed)
 	}
 
 	// /ofrep/v1: OpenFeature Remote Evaluation Protocol
@@ -357,7 +364,7 @@ func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) 
 // addOpsRoutes registers the endpoints of the ops listener: the admin API (behind the admin key), the manifest for
 // the OpenFeature tooling (behind the key of a flag set), the health, the info, the probes, the metrics and, when
 // the setting is on, the profiler.
-func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.KeyAuth) {
+func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.ResolvingKeyAuth) {
 	api := routes.api
 	adminAuth := s.adminKeyAuth()
 	debug := s.settings.Debug
@@ -377,7 +384,7 @@ func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.KeyAuth) {
 	s.addUsageRoutes(routes, adminAuth)
 
 	// /openfeature/v0: the tooling of OpenFeature, not a client SDK call
-	register(routes, optionalKey(userAuth, operationManifest()), cManifest.GetManifest, userAuth.Huma())
+	register(routes, optionalKey(userAuth, operationManifest()), cManifest.GetManifest, userAuth.HumaKeyOnly())
 
 	// the health and the probes are served by both listeners: to serve them on the main listener only, drop this
 	// call (the API document keeps describing them, the main listener registers the operations too).
@@ -436,10 +443,6 @@ func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.KeyAuth) {
 	}
 }
 
-// healthPaths are the health and probe endpoints. The main listener serves them always, so that a load balancer or an
-// orchestrator needs no ops listener: they need no API key, they are not traced and their body is not dumped.
-func healthPaths() []string { return []string{"/health", "/livez", "/readyz", "/startupz"} }
-
 // addHealthRoutes registers the health and the probes: the routes that both listeners serve.
 func (s *Server) addHealthRoutes(routes *routeSet) {
 	register(routes, operationHealth(), semaphore.NewHealth(s.services.MonitoringService).Handle)
@@ -495,6 +498,7 @@ func writeProbe(w http.ResponseWriter, code int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
+	//nolint:errcheck // best-effort HTTP response write; client may have disconnected
 	_, _ = w.Write(data)
 }
 
@@ -513,7 +517,7 @@ func OpenAPI() (*huma.OpenAPI, error) {
 	srv.addHealthRoutes(client)
 
 	ops := srv.newRouteSet(true)
-	srv.addOpsRoutes(ops, userAuth.KeyAuth)
+	srv.addOpsRoutes(ops, userAuth)
 	mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
 
 	return ops.api.OpenAPI(), nil
@@ -527,7 +531,7 @@ func OpenAPIJSON() ([]byte, error) {
 		return nil, err
 	}
 
-	doc, err := jsonv2.Marshal(document, jsonkit.Indented("  "))
+	doc, err := json.Marshal(document, jsonkit.Indented("  "))
 	if err != nil {
 		return nil, fmt.Errorf("impossible to encode the OpenAPI document: %w", err)
 	}
@@ -558,9 +562,6 @@ func collectorEventLimit(configured int) int {
 
 	return configured
 }
-
-// noUsage is the source of a server without a usage store: every read finds no exporter.
-type noUsage struct{}
 
 func (noUsage) UsageReader(context.Context, string) (*usage.Client, string, error) {
 	return nil, "", service.ErrNoUsageStore
@@ -598,18 +599,21 @@ func (s *Server) addUsageRoutes(routes *routeSet, adminAuth middleware.KeyAuth) 
 // addFlagConfigurationRoute registers POST /v1/flag/configuration, which the in-process providers of GO Feature Flag
 // read: it is not part of OFREP, so the route exists only when server.inProcessEvaluation is on. The body is bounded
 // like the other bodies of the API.
-func (s *Server) addFlagConfigurationRoute(routes *routeSet, userAuth middleware.KeyAuth, traced semaphore.Option) {
-	cFlagConfiguration := semaphore.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced)
+func (s *Server) addFlagConfigurationRoute(
+	routes *routeSet, userAuth middleware.ResolvingKeyAuth, traced, exposed semaphore.Option,
+) {
+	cFlagConfiguration := semaphore.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced, exposed)
 
 	// the configuration is read through a POST (GO Feature Flag answers 304 to it): this route, and no other, names
 	// POST for the validator, so no other route can answer 304 to a POST
 	// the option list is a constant that the library accepts, so the error cannot happen; were it to, the zero policy
 	// (GET and HEAD) would answer the POST with a full body and never a 304, and TestConditionalRoutes_* would fail
+	//nolint:errcheck // constant option list cannot fail; covered by TestConditionalRoutes_*
 	readPOST, _ := etag.NewPolicy(etag.WithMethods(http.MethodPost))
 
 	configuration := optionalKey(userAuth, operationFlagConfiguration())
 	semaphore.BodyOpts(configuration, s.readTimeout, helper.MaxBodyBytes)
-	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaValidated(readPOST))
+	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaKeyOnlyValidated(readPOST))
 	setRequestBody(routes.api, configuration.OperationID, jsonBody(routes.api,
 		"List of flags to get the configuration from.", false, semaphore.FlagConfigurationRequest{}))
 }

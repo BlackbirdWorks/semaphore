@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // Check makes the client of the connection, if it is not made yet, and sends PING: the cheapest round trip that is
@@ -29,8 +30,9 @@ func (s *Store) Check(ctx context.Context) error {
 		return nil
 	}
 
-	if reply, replied := replyOf(err); replied {
+	if reply, replied := valkeyerr.Reply(err); replied {
 		if refused(reply.Error()) {
+			//idioms:allow errtext: checks Redis/Valkey wire reply code after valkeyerr.Reply unwrap
 			if strings.HasPrefix(reply.Error(), "NOPERM") {
 				return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassPermission))
 			}

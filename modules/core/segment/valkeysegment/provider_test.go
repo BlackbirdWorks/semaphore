@@ -37,6 +37,25 @@ const (
 	callTimeout     = 5 * time.Second
 )
 
+const (
+	nameKeysLayout = "keys layout"
+	shutdownBound  = 5 * time.Second
+	// conformTimeout is the call timeout of the conformance run. PipeliningAuto sees the cancel of a caller only when
+	// the deadline of the call passes (see Pipelining), so the case that cancels a held call ends by this timeout: it
+	// must stay under the bound of the suite, and be far above the time that a starved machine needs to answer a
+	// lookup of the stub. The default of 100 ms is a real-time race for that answer.
+	conformTimeout = 2 * time.Second
+)
+
+type initWant struct {
+	smis      int
+	exists    int
+	readyFlag bool
+}
+
+// stubRacer makes a set of the stub server appear when the first command of a lookup has been served or queued.
+type stubRacer struct{ srv *stubServer }
+
 func lk(seg, id string) segment.Lookup { return segment.Lookup{Segment: seg, ID: id} }
 
 func states(lookups []segment.Lookup) []segment.State {
@@ -652,12 +671,6 @@ func TestExists(t *testing.T) {
 	require.ErrorIs(t, err, valkeysegment.ErrProtocol)
 }
 
-type initWant struct {
-	smis      int
-	exists    int
-	readyFlag bool
-}
-
 func setupInitTest(
 	t *testing.T, optsFn func(*valkeysegment.Options), arrange func(*stubServer),
 ) (*valkeysegment.Provider, *stubServer) {
@@ -739,6 +752,16 @@ func TestInit_Errors(t *testing.T) {
 			arrange: func(s *stubServer) { s.refuse("smismember") },
 			wantErr: valkeysegment.ErrServer,
 			wantMessage: "valkey segment: init failed: the command SMISMEMBER is not available: " +
+				"valkey segment: store returned an error",
+			want: initWant{smis: 1, exists: 2},
+		},
+		{
+			name: "SMISMEMBER answers WRONGTYPE: the key holds another type",
+			arrange: func(s *stubServer) {
+				s.refuseWith("smismember", "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n")
+			},
+			wantErr: valkeysegment.ErrServer,
+			wantMessage: "valkey segment: init failed: the key holds a value of another type: " +
 				"valkey segment: store returned an error",
 			want: initWant{smis: 1, exists: 2},
 		},
@@ -1232,19 +1255,6 @@ func TestClientOption(t *testing.T) {
 	}
 }
 
-const (
-	nameKeysLayout = "keys layout"
-	shutdownBound  = 5 * time.Second
-	// conformTimeout is the call timeout of the conformance run. PipeliningAuto sees the cancel of a caller only when
-	// the deadline of the call passes (see Pipelining), so the case that cancels a held call ends by this timeout: it
-	// must stay under the bound of the suite, and be far above the time that a starved machine needs to answer a
-	// lookup of the stub. The default of 100 ms is a real-time race for that answer.
-	conformTimeout = 2 * time.Second
-)
-
-// stubRacer makes a set of the stub server appear when the first command of a lookup has been served or queued.
-type stubRacer struct{ srv *stubServer }
-
 func (r stubRacer) LoadDuringLookup(seg string, members []string) {
 	key := "seg:{" + seg + "}"
 
@@ -1332,6 +1342,7 @@ func stubFixture(
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = prov.Shutdown(ctx)
 	}
 

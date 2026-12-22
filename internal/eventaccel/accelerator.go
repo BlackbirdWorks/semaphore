@@ -23,9 +23,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// ErrInvalidConfig is wrapped by the error of [New] for a configuration the accelerator can not run with.
-var ErrInvalidConfig = errors.New("eventaccel: invalid configuration")
-
 // The state of the accelerator, in [Status.State].
 const (
 	// StateStarting is the state before the first answer of the queue.
@@ -86,6 +83,12 @@ const (
 	receiveOperation = "receive"
 	attrMessages     = "semaphore.eventaccel.messages"
 )
+
+// ErrInvalidConfig is wrapped by the error of [New] for a configuration the accelerator can not run with.
+var ErrInvalidConfig = errors.New("eventaccel: invalid configuration")
+
+// ErrAlreadyRunning is returned by a second call of [Accelerator.Run].
+var ErrAlreadyRunning = errors.New("eventaccel: already running")
 
 // Poller is the change source as the accelerator sees it: the one way to ask for a poll.
 type Poller interface {
@@ -168,6 +171,14 @@ type Accelerator struct {
 	started       atomic.Bool
 }
 
+// consumer is what the loop of [Accelerator.consume] keeps from one receive to the next.
+type consumer struct {
+	// failures is the number of failed receives in a row.
+	failures int
+	// deletesFailing is true from a failed delete until a delete works: a receive in between proves nothing about it.
+	deletesFailing bool
+}
+
 // New builds an accelerator.
 func New(cfg *Config) (*Accelerator, error) {
 	own := *cfg
@@ -207,9 +218,6 @@ func New(cfg *Config) (*Accelerator, error) {
 
 	return acc, nil
 }
-
-// ErrAlreadyRunning is returned by a second call of [Accelerator.Run].
-var ErrAlreadyRunning = errors.New("eventaccel: already running")
 
 // Run reads the queue until ctx ends, and returns nil then; no goroutine outlives it. A queue that is down, a message
 // that does not parse or a failure inside the accelerator never reach the reader: the accelerator logs, counts, and
@@ -331,14 +339,6 @@ func (a *Accelerator) consume(ctx context.Context) {
 			return
 		}
 	}
-}
-
-// consumer is what the loop of [Accelerator.consume] keeps from one receive to the next.
-type consumer struct {
-	// failures is the number of failed receives in a row.
-	failures int
-	// deletesFailing is true from a failed delete until a delete works: a receive in between proves nothing about it.
-	deletesFailing bool
 }
 
 // backoff is the wait after failed receives: it starts at a second, doubles up to a minute, and keeps half to all

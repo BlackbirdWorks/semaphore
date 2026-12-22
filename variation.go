@@ -30,6 +30,12 @@ const (
 	workersDivisor = 2
 )
 
+// eventBatchSize is the maximum number of events a worker hands to the exporter at once.
+const eventBatchSize = 256
+
+// dropLogInterval is the minimum delay between two warnings about dropped evaluation events.
+const dropLogInterval = 10 * time.Second
+
 var (
 	errSemaphoreIsNotInitialised = errors.New("semaphore is not initialised, default value is used")
 )
@@ -235,6 +241,7 @@ func ownedObject(val map[string]any) map[string]any {
 	}
 
 	// CloneValue returns the type it receives for an object or an array.
+	//nolint:errcheck // CloneValue preserves the concrete container type
 	owned, _ := flagdef.CloneValue(val).(map[string]any)
 
 	return owned
@@ -247,6 +254,7 @@ func ownedArray(val []any) []any {
 	}
 
 	// CloneValue returns the type it receives for an object or an array.
+	//nolint:errcheck // CloneValue preserves the concrete container type
 	owned, _ := flagdef.CloneValue(val).([]any)
 
 	return owned
@@ -430,9 +438,6 @@ func (g *Client) startEventWorker(ctx context.Context) {
 	}
 }
 
-// eventBatchSize is the maximum number of events a worker hands to the exporter at once.
-const eventBatchSize = 256
-
 // runEventWorker moves the events of the queue to the exporters until the client is closed,
 // then drains what is left in the queue. The events that are already waiting are handed over
 // together, which takes the lock of the exporter's store once per batch instead of once per event.
@@ -480,7 +485,7 @@ func (g *Client) runEventWorker(ctx context.Context) {
 // that batch: the worker goes on with the next one, so that a bug of an exporter never crashes the application that
 // embeds the client.
 func (g *Client) queueGuarded(ctx context.Context, batch []*exporter.FeatureEvent) {
-	_ = panicguard.Call(ctx, "queue evaluation events", func() { g.queueEvents(batch) })
+	panicguard.Run(ctx, "queue evaluation events", func() { g.queueEvents(batch) })
 }
 
 // enqueueEvent hands the event to the worker without ever blocking the evaluation. The caller checked that the
@@ -512,9 +517,6 @@ func (g *Client) enqueueEvent(event *exporter.FeatureEvent) {
 		}
 	}
 }
-
-// dropLogInterval is the minimum delay between two warnings about dropped evaluation events.
-const dropLogInterval = 10 * time.Second
 
 // reportDrops writes (at most once every dropLogInterval) the warning about the events dropped
 // because the queue was full. It runs in its own goroutine, which is not waited by Close, so that

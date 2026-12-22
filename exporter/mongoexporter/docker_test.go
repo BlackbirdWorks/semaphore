@@ -39,45 +39,6 @@ const (
 	pathFlag  = "_id.f"
 )
 
-// startMongo starts a server and returns a client of it. The container is removed when the test ends.
-func startMongo(t *testing.T) (*mongo.Client, string) {
-	t.Helper()
-
-	ctx, cancel := context.WithTimeout(t.Context(), bound)
-	defer cancel()
-
-	ctr, err := mongodb.Run(ctx, mongoImage)
-	testcontainers.CleanupContainer(t, ctr)
-	require.NoError(t, err, "the container did not start within %s", bound)
-
-	uri, err := ctr.ConnectionString(ctx)
-	require.NoError(t, err)
-
-	client, err := mongo.Connect(options.Client().ApplyURI(uri))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = client.Disconnect(context.WithoutCancel(t.Context())) })
-
-	return client, uri
-}
-
-// newReal is an exporter on the server, with its own client.
-func newReal(t *testing.T, uri string, clock *testClock) *mongoexporter.Exporter {
-	t.Helper()
-
-	return &mongoexporter.Exporter{
-		Dial: func() (mongoexporter.Database, error) {
-			client, err := mongo.Connect(options.Client().ApplyURI(uri))
-			if err != nil {
-				return nil, fmt.Errorf("connect: %w", err)
-			}
-
-			return mongoexporter.NewDatabase(client, dbName), nil
-		},
-		Now: clock.Now, KeyPrefix: "p", Timeout: bound,
-		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
-	}
-}
-
 type bucketID struct {
 	Set   string `bson:"s"`
 	Res   string `bson:"r"`
@@ -100,6 +61,46 @@ type lastDoc struct {
 	Exp *time.Time `bson:"exp"`
 	ID  lastID     `bson:"_id"`
 	At  int64      `bson:"at"`
+}
+
+// startMongo starts a server and returns a client of it. The container is removed when the test ends.
+func startMongo(t *testing.T) (*mongo.Client, string) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	ctr, err := mongodb.Run(ctx, mongoImage)
+	testcontainers.CleanupContainer(t, ctr)
+	require.NoError(t, err, "the container did not start within %s", bound)
+
+	uri, err := ctr.ConnectionString(ctx)
+	require.NoError(t, err)
+
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
+	t.Cleanup(func() { _ = client.Disconnect(context.WithoutCancel(t.Context())) })
+
+	return client, uri
+}
+
+// newReal is an exporter on the server, with its own client.
+func newReal(t *testing.T, uri string, clock *testClock) *mongoexporter.Exporter {
+	t.Helper()
+
+	return &mongoexporter.Exporter{
+		Dial: func() (mongoexporter.Database, error) {
+			client, err := mongo.Connect(options.Client().ApplyURI(uri))
+			if err != nil {
+				return nil, fmt.Errorf("connect: %w", err)
+			}
+
+			return mongoexporter.NewDatabase(client, dbName), nil
+		},
+		Now: clock.Now, KeyPrefix: "p", Timeout: bound,
+		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
+	}
 }
 
 func readAll[T any](t *testing.T, client *mongo.Client, collection string, filter any) []T {
@@ -141,6 +142,7 @@ func TestExporter_Real_CountsAddAndLastNeverMovesBack(t *testing.T) {
 	clock := newClock(now())
 	exp := newReal(t, uri, clock)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	keys := []string{flagPlain, "a.b", "$dollar", "é-\u65e5", "with\x00nul"}
@@ -217,6 +219,7 @@ func TestExporter_Real_Indexes(t *testing.T) {
 	client, uri := startMongo(t)
 	exp := newReal(t, uri, newClock(now()))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	events := make([]exporter.ExportableEvent, 0, 30)
@@ -306,6 +309,7 @@ func TestExporter_Real_DroppedCollectionNeedsNoIndex(t *testing.T) {
 
 	for i := range all {
 		all[i] = newReal(t, uri, clock)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = all[i].Close() })
 
 		require.NoError(t, all[i].Export(t.Context(), events[:1]), "the first flush ensures the indexes")
@@ -360,6 +364,7 @@ func TestExporter_Real_IndexConflictLosesOnlyThatIndex(t *testing.T) {
 	client, uri := startMongo(t)
 	exp := newReal(t, uri, newClock(now()))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	buckets := client.Database(dbName).Collection("p_buckets")
@@ -401,6 +406,7 @@ func TestExporter_Real_ConcurrentExportersLoseNothing(t *testing.T) {
 
 	for i := range exporters {
 		exp := newReal(t, uri, newClock(now()))
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = exp.Close() })
 
 		wg.Go(func() {
@@ -437,6 +443,7 @@ func TestExporter_Real_RefusedDocumentIsDroppedAndTheRestCountsOnce(t *testing.T
 	client, uri := startMongo(t)
 	exp := newReal(t, uri, newClock(now()))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	err := client.Database(dbName).CreateCollection(t.Context(), "p_buckets", options.CreateCollection().SetValidator(
@@ -476,6 +483,7 @@ func TestExporter_Real_ValidatorRefusingEverythingFailsTheFlush(t *testing.T) {
 	client, uri := startMongo(t)
 	exp := newReal(t, uri, newClock(now()))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	err := client.Database(dbName).CreateCollection(t.Context(), "p_buckets", options.CreateCollection().SetValidator(

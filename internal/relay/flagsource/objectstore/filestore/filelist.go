@@ -14,6 +14,20 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
+// errPageFull stops the walk: the page has its keys and there is one more.
+var errPageFull = errors.New("objectstore: the page is full")
+
+var _ objectstore.Lister = (*Store)(nil)
+
+// listWalk is the state of one listing: the entries found so far.
+type listWalk struct {
+	root    *os.Root
+	entries []objectstore.ListEntry
+	start   string
+	req     objectstore.ListRequest
+	limit   int
+}
+
 // List implements [objectstore.Lister]: the regular files and symbolic links below the directory part of req.Prefix
 // whose key starts with req.Prefix. The marker of an entry is its size and modification time, so a listing reads no
 // file. A symbolic link to a directory is not followed (a link loop cannot make the listing run for ever); a link to a
@@ -31,6 +45,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 		return objectstore.ListPage{}, classifyFileError(err)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = root.Close() }()
 
 	start := "."
@@ -62,18 +77,6 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 
 	return objectstore.ListPage{}, fileFailure(ctx, walkErr)
 }
-
-// listWalk is the state of one listing: the entries found so far.
-type listWalk struct {
-	root    *os.Root
-	entries []objectstore.ListEntry
-	start   string
-	req     objectstore.ListRequest
-	limit   int
-}
-
-// errPageFull stops the walk: the page has its keys and there is one more.
-var errPageFull = errors.New("objectstore: the page is full")
 
 // visit is the function of [fs.WalkDir].
 func (w *listWalk) visit(key string, entry fs.DirEntry, err error) error {
@@ -179,8 +182,6 @@ func markerOf(info fs.FileInfo) string {
 	return strconv.FormatInt(info.Size(), 10) + "/" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 }
 
-var _ objectstore.Lister = (*Store)(nil)
-
 // CanHead implements [objectstore.Lister]: a local file has a stat.
 func (*Store) CanHead() bool { return true }
 
@@ -201,6 +202,7 @@ func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, er
 		return objectstore.ListEntry{}, classifyFileError(err)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = root.Close() }()
 
 	info, err := root.Lstat(FileKeyPath(key))

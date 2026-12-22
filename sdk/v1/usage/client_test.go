@@ -18,6 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
+// nowDay is the day of the month that [now] falls on: the first argument of [at] counts days like it.
+const nowDay = 16
+
 var errBoom = errors.New("boom")
 
 // counting counts the calls that reach the store.
@@ -25,6 +28,12 @@ type counting struct {
 	usage.Store
 
 	calls atomic.Int64
+}
+
+type rig struct {
+	store  *usagetest.Store
+	count  *counting
+	client *usage.Client
 }
 
 func (c *counting) Counts(
@@ -62,9 +71,6 @@ func (c *counting) Scan(ctx context.Context, set string, before time.Time, page 
 	return got, nil
 }
 
-// nowDay is the day of the month that [now] falls on: the first argument of [at] counts days like it.
-const nowDay = 16
-
 // now is the clock of every test and the one instant the others derive from: a day after the static instant of the
 // tests (clocktest.Instant), so that it is noon, with a whole day behind it.
 func now() time.Time { return clocktest.Instant().Add(24 * time.Hour) }
@@ -75,12 +81,6 @@ func at(day, hour, minute int) time.Time {
 
 	return midnight.Add(time.Duration(day-nowDay)*24*time.Hour + time.Duration(hour)*time.Hour +
 		time.Duration(minute)*time.Minute)
-}
-
-type rig struct {
-	store  *usagetest.Store
-	count  *counting
-	client *usage.Client
 }
 
 func newRig(opts ...usage.Option) rig {

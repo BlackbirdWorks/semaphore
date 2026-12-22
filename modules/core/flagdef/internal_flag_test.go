@@ -60,6 +60,8 @@ const (
 	variationTrueName             = "variationTrue"
 )
 
+const errAllSameType = "all variations should have the same type"
+
 type internalFlagValueArgs struct {
 	flagContext flagdef.Context
 	user        ffcontext.Context
@@ -2472,8 +2474,6 @@ func TestInternalFlag_GetVariationValue(t *testing.T) {
 		})
 	}
 }
-
-const errAllSameType = "all variations should have the same type"
 
 func TestInternalFlag_IsValid(t *testing.T) {
 	t.Parallel()

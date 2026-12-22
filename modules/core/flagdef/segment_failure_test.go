@@ -29,6 +29,13 @@ const (
 	ruleOnErrorSkip  = "skip"
 )
 
+// longQuery pads a query to more than 1024 bytes: the engine then finds its evaluator by the hash that the validation
+// saved in the rule, which is another path than the one of the short queries.
+const (
+	formatNikunjy = "nikunjy"
+	formatJSON    = "json"
+)
+
 // recordingProvider answers like a MemoryProvider and records the lookups it receives.
 type recordingProvider struct {
 	segment.NoCapabilities
@@ -37,6 +44,36 @@ type recordingProvider struct {
 	calls [][]string
 	mu    sync.Mutex
 }
+
+// invalidStateProvider answers every lookup with a state that is not one of the three constants.
+type invalidStateProvider struct{ segment.NoCapabilities }
+
+// secretPanicProvider panics with a value that holds an identifier.
+type secretPanicProvider struct{ segment.NoCapabilities }
+
+// memoryAnswers is a provider that answers from memory, whatever the state of the request.
+type memoryAnswers struct{ segment.NoCapabilities }
+
+// answersThenFails answers the lookups of the segment "a" like a MemoryProvider and fails: the others stay unknown.
+type answersThenFails struct {
+	segment.NoCapabilities
+
+	inner segment.Provider
+}
+
+// answersThenPanics sets every state to Member and panics: a provider that panics is not trusted.
+type answersThenPanics struct{ segment.NoCapabilities }
+
+// cancelsAfterAnswering answers the lookups of the segment "a" and then the request ends during the call.
+type cancelsAfterAnswering struct {
+	segment.NoCapabilities
+
+	cancel context.CancelFunc
+	inner  segment.Provider
+}
+
+// panicProvider is a provider that crashes.
+type panicProvider struct{ segment.NoCapabilities }
 
 func (p *recordingProvider) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	ids := make([]string, 0, len(lookups))
@@ -56,9 +93,6 @@ func (p *recordingProvider) Contains(ctx context.Context, lookups []segment.Look
 	return nil
 }
 
-// invalidStateProvider answers every lookup with a state that is not one of the three constants.
-type invalidStateProvider struct{ segment.NoCapabilities }
-
 func (invalidStateProvider) Contains(_ context.Context, lookups []segment.Lookup) error {
 	for i := range lookups {
 		lookups[i].State = segment.State(7)
@@ -66,9 +100,6 @@ func (invalidStateProvider) Contains(_ context.Context, lookups []segment.Lookup
 
 	return nil
 }
-
-// secretPanicProvider panics with a value that holds an identifier.
-type secretPanicProvider struct{ segment.NoCapabilities }
 
 func (secretPanicProvider) Contains(context.Context, []segment.Lookup) error { panic(secretID()) }
 
@@ -78,12 +109,9 @@ func oneLookup() [][]string { return [][]string{{"beta:alice"}} }
 func TestSegmentFailureMatrix(t *testing.T) {
 	t.Parallel()
 
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-
 	tests := []struct {
 		provider   segment.Provider
-		reqCtx     context.Context //nolint:containedctx // the table carries the request context of each case
+		makeCtx    func(context.Context) context.Context // nil: the evaluation has no request context
 		name       string
 		wantCalls  [][]string
 		wantStatus segment.Status
@@ -105,7 +133,7 @@ func TestSegmentFailureMatrix(t *testing.T) {
 		},
 		{
 			name:     "cancelled context: no call",
-			provider: segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}}), reqCtx: cancelled,
+			provider: segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}}), makeCtx: endedContext,
 			wantStatus: segment.StatusStoreError, wantCalls: nil,
 		},
 	}
@@ -127,8 +155,13 @@ func TestSegmentFailureMatrix(t *testing.T) {
 					t.Run(name, func(t *testing.T) {
 						t.Parallel()
 
+						var reqCtx context.Context
+						if tt.makeCtx != nil {
+							reqCtx = tt.makeCtx(t.Context())
+						}
+
 						assertMatrixCell(
-							t, flagdef.Context{RequestContext: tt.reqCtx}, tt.provider, policy, query, onError,
+							t, flagdef.Context{RequestContext: reqCtx}, tt.provider, policy, query, onError,
 							tt.wantStatus, tt.wantCalls,
 						)
 					})
@@ -255,9 +288,6 @@ func TestSegmentEndedRequestContext(t *testing.T) {
 		})
 	}
 }
-
-// memoryAnswers is a provider that answers from memory, whatever the state of the request.
-type memoryAnswers struct{ segment.NoCapabilities }
 
 // Capabilities says that the provider answers from memory.
 func (memoryAnswers) Capabilities() segment.Capabilities {
@@ -546,13 +576,6 @@ func TestSegmentLookupsFollowTheOrderOfTheOperands(t *testing.T) {
 	}
 }
 
-// answersThenFails answers the lookups of the segment "a" like a MemoryProvider and fails: the others stay unknown.
-type answersThenFails struct {
-	segment.NoCapabilities
-
-	inner segment.Provider
-}
-
 func (p answersThenFails) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	answered := make([]segment.Lookup, 0, len(lookups))
 
@@ -562,6 +585,7 @@ func (p answersThenFails) Contains(ctx context.Context, lookups []segment.Lookup
 		}
 	}
 
+	//nolint:errcheck // test checks state or concurrency; return error not under test
 	_ = p.inner.Contains(ctx, answered)
 
 	next := 0
@@ -575,9 +599,6 @@ func (p answersThenFails) Contains(ctx context.Context, lookups []segment.Lookup
 
 	return errStoreDown
 }
-
-// answersThenPanics sets every state to Member and panics: a provider that panics is not trusted.
-type answersThenPanics struct{ segment.NoCapabilities }
 
 func (answersThenPanics) Contains(_ context.Context, lookups []segment.Lookup) error {
 	for i := range lookups {
@@ -697,14 +718,6 @@ func TestSegmentProviderErrorKeepsTheAnswersItGave(t *testing.T) {
 	}
 }
 
-// cancelsAfterAnswering answers the lookups of the segment "a" and then the request ends during the call.
-type cancelsAfterAnswering struct {
-	segment.NoCapabilities
-
-	cancel context.CancelFunc
-	inner  segment.Provider
-}
-
 func (p cancelsAfterAnswering) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	answered := answersThenFails{inner: p.inner}.Contains(ctx, lookups) // sets the answers of "a", reports an error
 
@@ -772,13 +785,6 @@ func TestSegmentRequestEndingDuringTheCallKeepsTheAnswersGiven(t *testing.T) {
 		})
 	}
 }
-
-// longQuery pads a query to more than 1024 bytes: the engine then finds its evaluator by the hash that the validation
-// saved in the rule, which is another path than the one of the short queries.
-const (
-	formatNikunjy = "nikunjy"
-	formatJSON    = "json"
-)
 
 func longQuery(segmentTerm string) string {
 	var padding strings.Builder
@@ -984,9 +990,6 @@ func TestSegmentRuleWithTooManyTerms(t *testing.T) {
 		})
 	}
 }
-
-// panicProvider is a provider that crashes.
-type panicProvider struct{ segment.NoCapabilities }
 
 func (panicProvider) Contains(context.Context, []segment.Lookup) error { panic("provider crashed") }
 

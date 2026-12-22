@@ -59,18 +59,6 @@ const (
 	fieldDatabase = "$db"
 )
 
-// The failures of a request that the fake cannot read.
-var (
-	errLength    = errors.New("mongofake: bad message length")
-	errQuery     = errors.New("mongofake: bad OP_QUERY")
-	errNoBody    = errors.New("mongofake: no body section")
-	errOperation = errors.New("mongofake: unsupported operation")
-	errClosed    = errors.New("mongofake: server closed")
-)
-
-// Fault is what the server does with the next data commands (find, getMore, listCollections).
-type Fault int
-
 // The faults.
 const (
 	// FaultNone answers.
@@ -91,6 +79,18 @@ const (
 	// followed by a socket that the server shuts at once.
 	FaultDropAfterAnswer
 )
+
+// The failures of a request that the fake cannot read.
+var (
+	errLength    = errors.New("mongofake: bad message length")
+	errQuery     = errors.New("mongofake: bad OP_QUERY")
+	errNoBody    = errors.New("mongofake: no body section")
+	errOperation = errors.New("mongofake: unsupported operation")
+	errClosed    = errors.New("mongofake: server closed")
+)
+
+// Fault is what the server does with the next data commands (find, getMore, listCollections).
+type Fault int
 
 // Server is a MongoDB fake on a loopback port. Its listener is open from New on.
 type Server struct {
@@ -126,6 +126,16 @@ type Server struct {
 type cursor struct {
 	namespace string
 	rest      []bson.D
+}
+
+// session is what one connection has done: whether it logged in.
+type session struct{ loggedIn bool }
+
+// message is one request.
+type message struct {
+	command bson.Raw
+	id      uint32
+	legacy  bool
 }
 
 // New starts the server, and closes it when the test ends.
@@ -215,7 +225,9 @@ func (s *Server) DialContext(ctx context.Context, _, _ string) (net.Conn, error)
 
 	clientConn, serverConn := net.Pipe()
 	if !s.attachConn(context.WithoutCancel(ctx), serverConn) {
+		//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 		_ = clientConn.Close()
+		//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 		_ = serverConn.Close()
 
 		return nil, errClosed
@@ -322,10 +334,12 @@ func (s *Server) Close() {
 	s.mu.Unlock()
 
 	if s.listener != nil {
+		//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 		_ = s.listener.Close()
 	}
 
 	for _, conn := range conns {
+		//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 		_ = conn.Close()
 	}
 
@@ -386,6 +400,7 @@ func (s *Server) accept() {
 			// Close took its list of connections before this one was in it: nobody else closes it
 			s.mu.Unlock()
 
+			//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 			_ = conn.Close()
 
 			return
@@ -401,18 +416,9 @@ func (s *Server) accept() {
 	}
 }
 
-// session is what one connection has done: whether it logged in.
-type session struct{ loggedIn bool }
-
-// message is one request.
-type message struct {
-	command bson.Raw
-	id      uint32
-	legacy  bool
-}
-
 func (s *Server) serve(parent context.Context, conn net.Conn) {
 	defer s.wg.Done()
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	defer func() { _ = conn.Close() }()
 
 	ctx, cancel := context.WithCancel(parent)
@@ -502,6 +508,7 @@ func readMessage(conn net.Conn) (*message, error) {
 
 // frame wraps the reply document in the message that answers msg.
 func frame(msg *message, reply bson.D) []byte {
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	doc, _ := bson.Marshal(reply)
 
 	var payload []byte
@@ -710,6 +717,7 @@ func (s *Server) killCursors(command bson.Raw) bson.D {
 
 	list, _ := command.Lookup("cursors").ArrayOK()
 
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	values, _ := list.Values()
 	for _, value := range values {
 		id, isID := value.Int64OK()
@@ -930,6 +938,7 @@ func (s *Server) changeIndexes(name string, command bson.Raw) bson.D {
 		return ok()
 	}
 
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	specs, _ := command.Lookup("indexes").Array().Values()
 
 	for _, spec := range specs {
@@ -937,6 +946,7 @@ func (s *Server) changeIndexes(name string, command bson.Raw) bson.D {
 
 		var keys bson.D
 
+		//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 		_ = bson.Unmarshal(spec.Document().Lookup("key").Document(), &keys)
 		s.addIndexLocked(namespace, index, keys)
 	}

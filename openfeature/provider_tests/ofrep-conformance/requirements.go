@@ -38,6 +38,17 @@ const (
 	KindEnum     = kindEnum
 )
 
+// Exchange is one HTTP exchange with the relay, as a conformance case saw it.
+type Exchange struct {
+	ReqHeaders  http.Header
+	RespHeaders http.Header
+	Query       url.Values
+	Body        []byte
+	Status      int
+	// Authenticated is true when the relay under test requires a key and accepted the request.
+	Authenticated bool
+}
+
 // KindOf returns the kind of a requirement identifier: one of the Kind constants.
 func KindOf(id string) string {
 	kind, _, _ := strings.Cut(id, " ")
@@ -278,17 +289,6 @@ func uniqueSorted(ids []string) []string {
 	}
 
 	return out
-}
-
-// Exchange is one HTTP exchange with the relay, as a conformance case saw it.
-type Exchange struct {
-	ReqHeaders  http.Header
-	RespHeaders http.Header
-	Query       url.Values
-	Body        []byte
-	Status      int
-	// Authenticated is true when the relay under test requires a key and accepted the request.
-	Authenticated bool
 }
 
 func (s *Spec) observedSecurity(req *Exchange) []string {

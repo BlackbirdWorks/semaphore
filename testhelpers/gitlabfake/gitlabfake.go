@@ -110,7 +110,9 @@ func (s *Server) route(r *http.Request) (string, string, bool) {
 	}
 
 	// the path was parsed by net/http, so every escape in it is valid
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	project, _ := url.PathUnescape(parts[0])
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	file, _ := url.PathUnescape(parts[3])
 
 	return project, file, true

@@ -2,7 +2,7 @@ package notifier
 
 import (
 	"cmp"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +11,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+// ChangesUnavailable labels a notification entry for an update whose changes could not be computed.
+const ChangesUnavailable = "Changes could not be computed"
 
 // FieldChange is a single field that changed in a flag, ready to be displayed in a notification.
 type FieldChange struct {
@@ -21,9 +24,6 @@ type FieldChange struct {
 	// To is the readable value after the change, "null" if the field was removed.
 	To string
 }
-
-// ChangesUnavailable labels a notification entry for an update whose changes could not be computed.
-const ChangesUnavailable = "Changes could not be computed"
 
 // FlagChanges returns every field that changed between two versions of a flag,
 // sorted by path, including fields that were added or removed.
@@ -51,7 +51,7 @@ func FlagChanges(before, after any) ([]FieldChange, error) {
 // so pointers and time internals are not shown, and the Go syntax of the value (%#v) otherwise.
 // Characters such as "<" and "&" are kept as typed, not escaped for HTML.
 func ReadableValue(value any) string {
-	out, err := jsonv2.Marshal(value, jsonkit.Readable())
+	out, err := json.Marshal(value, jsonkit.Readable())
 	if err == nil {
 		return string(out)
 	}

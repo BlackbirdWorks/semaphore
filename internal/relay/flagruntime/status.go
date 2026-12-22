@@ -1,6 +1,10 @@
 package flagruntime
 
-import "github.com/blackbirdworks/semaphore/flagspec"
+import (
+	"slices"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
+)
 
 // Status is the immutable status tree of one [Runtime]. It never contains an API key or an admin key.
 type Status struct {
@@ -57,6 +61,8 @@ type FlagSetStatus struct { //nolint:govet // fieldalignment: the field order is
 	Rejected int `json:"rejected"`
 	// Segments counts the segments of the flag set (nil when it has none).
 	Segments *SegmentCounts `json:"segments,omitzero"`
+	// Doc is the name of the flag set document (the flag set file) that defines the flag set; never published.
+	Doc string `json:"-"`
 }
 
 // Problem is one reported problem of a flag set. Subject is a source name or empty.
@@ -78,4 +84,34 @@ type EntryProblem struct {
 	Code flagspec.Code `json:"code"`
 	// Index is the position in the document.
 	Index int `json:"index"`
+}
+
+// DocsOf returns the names of the flag set documents that define the flag set: one for a named flag set, those of
+// every flag set that serves without a key for [PublicName]. A name that is not a flag set has none.
+func (s *Status) DocsOf(name string) []string {
+	if s == nil {
+		return nil
+	}
+
+	if name != PublicName {
+		if set, ok := s.FlagSets[name]; ok && set.Doc != "" {
+			return []string{set.Doc}
+		}
+
+		return nil
+	}
+
+	if s.Public == nil {
+		return nil
+	}
+
+	docs := make([]string, 0, len(s.Public.Sets))
+
+	for _, member := range s.Public.Sets {
+		if set, ok := s.FlagSets[member]; ok && set.Doc != "" && !slices.Contains(docs, set.Doc) {
+			docs = append(docs, set.Doc)
+		}
+	}
+
+	return docs
 }

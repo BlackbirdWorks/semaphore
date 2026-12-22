@@ -1,7 +1,9 @@
 package jsonkit_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
 	"strings"
 	"testing"
 
@@ -49,24 +51,24 @@ func TestWire(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := jsonv2.Marshal(tt.value, jsonkit.Wire())
+			got, err := json.Marshal(tt.value, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, string(got))
 		})
 	}
 
-	_, err := jsonv2.Marshal(jsonkit.Number("abc"), jsonkit.Wire())
+	_, err := json.Marshal(jsonkit.Number("abc"), jsonkit.Wire())
 	require.ErrorIs(t, err, jsonkit.ErrNotNumber)
 }
 
 func TestReadableAndIndented(t *testing.T) {
 	t.Parallel()
 
-	got, err := jsonv2.Marshal("<a>", jsonkit.Readable())
+	got, err := json.Marshal("<a>", jsonkit.Readable())
 	require.NoError(t, err)
 	assert.Equal(t, `"<a>"`, string(got))
 
-	got, err = jsonv2.Marshal(map[string]int{"a": 1}, jsonkit.Indented("  "))
+	got, err = json.Marshal(map[string]int{"a": 1}, jsonkit.Indented("  "))
 	require.NoError(t, err)
 	assert.Equal(t, "{\n  \"a\": 1\n}", string(got))
 }
@@ -78,30 +80,30 @@ func TestLenient(t *testing.T) {
 		Key string `json:"key"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(`{"KEY":"a","key":"b"}`), &plain, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(`{"KEY":"a","key":"b"}`), &plain, jsonkit.Lenient()))
 	assert.Equal(t, "b", plain.Key)
 
 	var text map[string]string
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(badUTF8), &text, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(badUTF8), &text, jsonkit.Lenient()))
 	assert.Equal(t, "x�", text["a"])
 
 	var held holder
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(`{"num":1.0}`), &held, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(`{"num":1.0}`), &held, jsonkit.Lenient()))
 	assert.Equal(t, holder{Num: literalOne}, held)
 
 	held.Num = "5"
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(`{"num":null}`), &held, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(`{"num":null}`), &held, jsonkit.Lenient()))
 	assert.Equal(t, jsonkit.Number("5"), held.Num)
 
-	require.ErrorIs(t, jsonv2.Unmarshal([]byte(`{"num":"x"}`), &held, jsonkit.Lenient()), jsonkit.ErrNotNumber)
+	require.ErrorIs(t, json.Unmarshal([]byte(`{"num":"x"}`), &held, jsonkit.Lenient()), jsonkit.ErrNotNumber)
 
 	// Lenient reads an any as v2 does: two objects of one name are merged
 	merged := map[string]any{}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(`{"a":{"x":1},"a":{"y":2}}`), &merged, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(`{"a":{"x":1},"a":{"y":2}}`), &merged, jsonkit.Lenient()))
 	assert.Equal(t, map[string]any{"a": map[string]any{"x": 1.0, "y": 2.0}}, merged)
 }
 
@@ -112,8 +114,8 @@ func TestStrict(t *testing.T) {
 		Key string `json:"key"`
 	}
 
-	require.Error(t, jsonv2.Unmarshal([]byte(`{"key":"a","other":1}`), &plain, jsonkit.Strict()))
-	require.NoError(t, jsonv2.Unmarshal([]byte(`{"KEY":"a"}`), &plain, jsonkit.Strict()))
+	require.Error(t, json.Unmarshal([]byte(`{"key":"a","other":1}`), &plain, jsonkit.Strict()))
+	require.NoError(t, json.Unmarshal([]byte(`{"KEY":"a"}`), &plain, jsonkit.Strict()))
 }
 
 func TestNumber(t *testing.T) {
@@ -166,7 +168,7 @@ func TestDirectFormsGiveTheBytesOfTheSets(t *testing.T) {
 
 	value := map[string]any{"b": []int(nil), "a": "<x&y> ", "c": map[string]int(nil), "d": jsonkit.Number("1.50")}
 
-	viaSet, err := jsonv2.Marshal(value, jsonkit.Wire())
+	viaSet, err := json.Marshal(value, jsonkit.Wire())
 	require.NoError(t, err)
 
 	direct, err := jsonkit.Marshal(value)
@@ -189,4 +191,35 @@ func TestDirectFormsGiveTheBytesOfTheSets(t *testing.T) {
 	require.NoError(t, jsonkit.Unmarshal([]byte(`{"KEY":"a","key":"b"}`), &key))
 	assert.Equal(t, "b", key.Key)
 	require.Error(t, jsonkit.Unmarshal([]byte(`{`), &key))
+}
+
+func TestCodecError(t *testing.T) {
+	t.Parallel()
+
+	var syntax *jsontext.SyntacticError
+
+	err := json.Unmarshal([]byte(`{"a":`), new(map[string]int))
+	require.Error(t, err)
+
+	tests := []struct {
+		name     string
+		inner    error
+		wantText string
+		wantSyn  bool
+	}{
+		{name: "syntax error keeps its text and its type", inner: err, wantText: err.Error(), wantSyn: true},
+		{name: "plain error keeps its text", inner: assert.AnError, wantText: assert.AnError.Error()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := &jsonkit.CodecError{Err: tt.inner}
+
+			assert.Equal(t, tt.wantText, got.Error())
+			require.ErrorIs(t, got, tt.inner)
+			assert.Equal(t, tt.wantSyn, errors.As(got, &syntax))
+		})
+	}
 }

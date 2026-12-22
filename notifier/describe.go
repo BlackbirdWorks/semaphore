@@ -26,7 +26,36 @@ const (
 	maxPatchParts = 3
 )
 
+// UpdatedByMetadataKey is the metadata key an external flag editor may set to who last changed a flag.
+const UpdatedByMetadataKey = "updatedBy"
+
+// MaxListedChanges is the number of changes ChangeList shows for one flag.
+const MaxListedChanges = 50
+
+// notAppliedInStep marks fields that scheduled rollout steps do not apply.
+const notAppliedInStep = " (not applied by scheduled steps)"
+
 var errImpossibleToDescribeChanges = errors.New("impossible to describe changes between flags of type")
+
+type describer struct {
+	// code formats a name or a value.
+	code  func(string) string
+	lines []string
+	// inStep is true when describing a scheduled rollout step. A step is a partial update:
+	// it only changes the fields it sets, and rules are merged field by field.
+	inStep bool
+}
+
+// ruleKey identifies a rule by name, or by position when it has no name of its own.
+type ruleKey struct {
+	name     string
+	position int
+}
+
+type indexedRules struct {
+	rules map[ruleKey]flagdef.Rule
+	order []ruleKey
+}
 
 // DescribeChanges returns one sentence per change between two versions of a flag,
 // in the order the fields appear in a flag file. Names and values are formatted as
@@ -89,9 +118,6 @@ func describeDiff(before, after flagdef.Flag, code func(string) string) ([]strin
 	return d.lines, nil
 }
 
-// UpdatedByMetadataKey is the metadata key an external flag editor may set to who last changed a flag.
-const UpdatedByMetadataKey = "updatedBy"
-
 // UpdatedBy returns the updatedBy metadata of a *flag.InternalFlag, or "" when it is missing, empty or not a string.
 func UpdatedBy(f flagdef.Flag) string {
 	internalFlag := internal(f)
@@ -99,6 +125,7 @@ func UpdatedBy(f flagdef.Flag) string {
 		return ""
 	}
 
+	//nolint:errcheck // missing or non-string metadata defaults to empty string
 	name, _ := internalFlag.GetMetadata()[UpdatedByMetadataKey].(string)
 
 	return strings.TrimSpace(name)
@@ -123,9 +150,6 @@ func withoutUpdatedBy(metadata map[string]any) map[string]any {
 
 	return filtered
 }
-
-// MaxListedChanges is the number of changes ChangeList shows for one flag.
-const MaxListedChanges = 50
 
 // ChangeList renders changes one per line, each starting with bullet.
 // It shows at most MaxListedChanges changes and, when maxLength is above zero,
@@ -156,18 +180,6 @@ func ChangeList(changes []string, bullet string, maxLength int) string {
 			return ""
 		}
 	}
-}
-
-// notAppliedInStep marks fields that scheduled rollout steps do not apply.
-const notAppliedInStep = " (not applied by scheduled steps)"
-
-type describer struct {
-	// code formats a name or a value.
-	code  func(string) string
-	lines []string
-	// inStep is true when describing a scheduled rollout step. A step is a partial update:
-	// it only changes the fields it sets, and rules are merged field by field.
-	inStep bool
 }
 
 func (d *describer) addf(format string, args ...any) {
@@ -750,23 +762,12 @@ func stepDate(step *flagdef.ScheduledStep, index int) string {
 	return formatDate(step.Date.Time)
 }
 
-// ruleKey identifies a rule by name, or by position when it has no name of its own.
-type ruleKey struct {
-	name     string
-	position int
-}
-
 func (d *describer) ruleLabel(key ruleKey) string {
 	if key.name == "" {
 		return "#" + strconv.Itoa(key.position)
 	}
 
 	return d.code(key.name)
-}
-
-type indexedRules struct {
-	rules map[ruleKey]flagdef.Rule
-	order []ruleKey
 }
 
 func indexRules(rules []flagdef.Rule) indexedRules {

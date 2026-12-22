@@ -17,6 +17,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
+// DefaultEventQueueSize is the default value of Config.EventQueueSize.
+const DefaultEventQueueSize = 65536
+
+// errInitRetrieversFormat is the format of the error of the initialization of the retrievers.
+const errInitRetrieversFormat = "impossible to initialize the retrievers, please check your configuration: %w"
+
 // Client is the main object of the library:
 // it contains the cache, the config, the updater and the exporter.
 type Client struct {
@@ -56,9 +62,6 @@ type Client struct {
 	closing bool
 }
 
-// DefaultEventQueueSize is the default value of Config.EventQueueSize.
-const DefaultEventQueueSize = 65536
-
 // New creates a new semaphore instances that retrieve the config from a YAML file
 // and return everything you need to manage your flags.
 func New(config *Config) (*Client, error) {
@@ -81,7 +84,6 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 	client := &Client{
 		config:         config,
 		evalExporterWg: sync.WaitGroup{},
-		//nolint:contextcheck // flagdef.NewService warns on legacy settings without an operation context
 		evaluationService: flagdef.NewService(
 			flagdef.WithLogger(config.serviceLogger()),
 			flagdef.WithSegments(config.Segments),
@@ -99,7 +101,11 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 	if err != nil && (retrieverManager == nil || !config.StartWithRetrieverError) {
 		if retrieverManager != nil {
 			// the retrievers that started are released: the client that was refused is not there to close them
-			_ = retrieverManager.Shutdown(ctx)
+			shutdownErr := retrieverManager.Shutdown(ctx)
+			if shutdownErr != nil {
+				client.config.internalLogger.LogAttrs(ctx, slog.LevelWarn,
+					"The retrievers of the refused client did not stop cleanly", slog.Any("error", shutdownErr))
+			}
 		}
 
 		return nil, err
@@ -121,9 +127,6 @@ func initializeNotificationService(config *Config) *notification.Dispatcher {
 
 	return notification.NewDispatcher(notifiers)
 }
-
-// errInitRetrieversFormat is the format of the error of the initialization of the retrievers.
-const errInitRetrieversFormat = "impossible to initialize the retrievers, please check your configuration: %w"
 
 // initializeRetrieverManager is a function that will initialize the retriever manager with the retrievers.
 func initializeRetrieverManager(
@@ -147,7 +150,6 @@ func initializeRetrieverManager(
 
 	notificationService := initializeNotificationService(config)
 	// init internal cache
-	//nolint:contextcheck // cache.New initializes InMemoryCache/flagdef without an operation context
 	cacheMngr := cache.New(
 		notificationService,
 		config.PersistentFlagConfigurationFile,
@@ -229,7 +231,11 @@ func (g *Client) CloseWithContext(ctx context.Context) {
 	ctx = nilguard.ContextOrBackground(ctx)
 
 	if g.retrieverManager != nil {
-		_ = g.retrieverManager.Shutdown(ctx)
+		err := g.retrieverManager.Shutdown(ctx)
+		if err != nil {
+			g.config.internalLogger.LogAttrs(ctx, slog.LevelWarn,
+				"The retrievers did not stop cleanly", slog.Any("error", err))
+		}
 	}
 	// we have to wait for the event worker (it drains the queue) before stopping the exporter
 	g.closeOnce.Do(func() {

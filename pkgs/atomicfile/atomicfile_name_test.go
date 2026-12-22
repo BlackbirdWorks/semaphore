@@ -43,6 +43,7 @@ func TestWrite_TempNameCutOnCharacters(t *testing.T) {
 
 			require.NoError(t, os.WriteFile(stale, []byte("old"), 0o600))
 
+			//idioms:allow wallclock: compares file mtime against real OS filesystem clock
 			old := time.Now().Add(-3 * time.Hour)
 			require.NoError(t, os.Chtimes(stale, old, old))
 
@@ -95,6 +96,7 @@ func TestWrite_RemovesLeftoversOfTheEarlierNaming(t *testing.T) {
 				t.Skipf("the file system refuses the name: %v", err)
 			}
 
+			//idioms:allow wallclock: compares file mtime against real OS filesystem clock
 			old := time.Now().Add(-3 * time.Hour)
 			require.NoError(t, os.Chtimes(stale, old, old))
 

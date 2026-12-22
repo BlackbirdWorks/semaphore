@@ -24,6 +24,9 @@ import (
 // when a test fails; the tests never depend on it to pass.
 const waitBound = 30 * time.Second
 
+// objectBogus is a state the engine does not know: content that carries it is rejected.
+const objectBogus flagruntime.ObjectState = "bogus"
+
 // rig runs an engine. Every round ends with a result on rounds, and every change handed to the consumer ends
 // with a signal on emitted, so a test waits for the engine's own signals, bounded by waitBound and by the end of
 // the engine goroutine.
@@ -93,9 +96,6 @@ func newRigLogger(tb testing.TB, logger *slog.Logger, hooks flagruntime.Hooks, o
 	return harness
 }
 
-// objectBogus is a state the engine does not know: content that carries it is rejected.
-const objectBogus flagruntime.ObjectState = "bogus"
-
 func (r *rig) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
@@ -113,12 +113,14 @@ func (r *rig) start() {
 func (r *rig) labelledGoroutines() int {
 	var buf bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&buf, 1)
 
 	count, group := 0, 0
 
 	for line := range strings.SplitSeq(buf.String(), "\n") {
 		if size, _, found := strings.Cut(line, " @ "); found {
+			//nolint:errcheck // test helper parses controlled fixture input
 			group, _ = strconv.Atoi(size)
 
 			continue

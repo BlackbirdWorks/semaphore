@@ -7,6 +7,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // multiExecFrame is the MULTI and the EXEC around the commands of a transaction.
@@ -15,11 +17,11 @@ const multiExecFrame = 2
 // ValkeyRaw is a [Raw] over a valkey-go client.
 type ValkeyRaw struct{ client valkey.Client }
 
-// NewValkeyRaw returns a [ValkeyRaw] over the client.
-func NewValkeyRaw(client valkey.Client) *ValkeyRaw { return &ValkeyRaw{client: client} }
-
 // RedisRaw is a [Raw] over a go-redis client.
 type RedisRaw struct{ client redis.UniversalClient }
+
+// NewValkeyRaw returns a [ValkeyRaw] over the client.
+func NewValkeyRaw(client valkey.Client) *ValkeyRaw { return &ValkeyRaw{client: client} }
 
 // NewRedisRaw returns a [RedisRaw] over the client.
 func NewRedisRaw(client redis.UniversalClient) *RedisRaw { return &RedisRaw{client: client} }
@@ -37,7 +39,7 @@ func (r *ValkeyRaw) Set(ctx context.Context, key, value string) error {
 // Get reads a string key.
 func (r *ValkeyRaw) Get(ctx context.Context, key string) (string, bool, error) {
 	value, err := r.client.Do(ctx, r.client.B().Get().Key(key).Build()).ToString()
-	if valkey.IsValkeyNil(err) {
+	if valkeyerr.IsNil(err) {
 		return "", false, nil
 	}
 

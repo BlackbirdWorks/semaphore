@@ -2,7 +2,7 @@ package manifest_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"os"
@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -34,11 +34,19 @@ const (
 	manifestEndpoint           = "/openfeature/v0/manifest"
 )
 
+// cacheFlagSet is a flag set whose cache answers what the test gives.
+type cacheFlagSet struct {
+	service.FlagSet
+
+	err   error
+	flags map[string]flagdef.Flag
+}
+
 func TestManifestCtrl_GetManifest_DefaultMode(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.FileConfig(manifestConfigFlags)
-	flagsetManager := mock.NewDefault(t, &cfg)
+	cfg := relaymock.FileConfig(manifestConfigFlags)
+	flagsetManager := relaymock.NewDefault(t, &cfg)
 
 	defer flagsetManager.Close()
 
@@ -51,7 +59,7 @@ func TestManifestCtrl_GetManifest_DefaultMode(t *testing.T) {
 		out.Capabilities,
 		"capabilities header missing or wrong",
 	)
-	body, err := jsonv2.Marshal(out.Body, jsonkit.Wire())
+	body, err := json.Marshal(out.Body, jsonkit.Wire())
 	require.NoError(t, err)
 	assertManifestEqual(t, manifestSuccessResponse, body)
 }
@@ -93,8 +101,8 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 			apiKey: "invalid-api-key",
 			want: want{
 				handlerErr:       true,
-				errorCode:        http.StatusBadRequest,
-				errorMsgContains: "error while getting flagset",
+				errorCode:        http.StatusUnauthorized,
+				errorMsgContains: helper.RefusedKeyMessage,
 			},
 		},
 		{
@@ -108,17 +116,17 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 		},
 	}
 
-	flagsetManager := mock.NewNamed(
+	flagsetManager := relaymock.NewNamed(
 		t,
-		mock.Named{
+		relaymock.Named{
 			Name:    "flagset1",
 			APIKeys: []string{"flagset1-api-key"},
-			Config:  mock.FileConfig(manifestConfigFlags),
+			Config:  relaymock.FileConfig(manifestConfigFlags),
 		},
-		mock.Named{
+		relaymock.Named{
 			Name:    "flagset2",
 			APIKeys: []string{"flagset2-api-key"},
-			Config:  mock.FileConfig(manifestConfigFlagsV2),
+			Config:  relaymock.FileConfig(manifestConfigFlagsV2),
 		},
 	)
 	t.Cleanup(func() { flagsetManager.Close() })
@@ -154,7 +162,7 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 			)
 
 			if tt.want.bodyFile != "" {
-				body, marshalErr := jsonv2.Marshal(out.Body, jsonkit.Wire())
+				body, marshalErr := json.Marshal(out.Body, jsonkit.Wire())
 				require.NoError(t, marshalErr)
 				assertManifestEqual(t, tt.want.bodyFile, body)
 			}
@@ -175,14 +183,6 @@ func TestManifestCtrl_GetManifest_NilFlagsetManager(t *testing.T) {
 	assert.True(t, ok, "handler error should be an helper.HTTPError")
 	assert.Equal(t, http.StatusInternalServerError, he.Code)
 	assert.Equal(t, "flagset manager is not initialized", he.Message)
-}
-
-// cacheFlagSet is a flag set whose cache answers what the test gives.
-type cacheFlagSet struct {
-	service.FlagSet
-
-	err   error
-	flags map[string]flagdef.Flag
 }
 
 func (s *cacheFlagSet) GetFlagsFromCacheWithContext(context.Context) (map[string]flagdef.Flag, error) {
@@ -219,7 +219,7 @@ func TestManifestCtrl_GetManifest_Failures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctrl := manifest.NewManifest(&mock.Resolver{Set: tt.set, Default: true}, &metric.Metrics{})
+			ctrl := manifest.NewManifest(&relaymock.Resolver{Set: tt.set, Default: true}, &metric.Metrics{})
 			_, err := ctrl.GetManifest(t.Context(), &manifest.Input{})
 
 			httpErr, ok := errors.AsType[*helper.HTTPError](err)
@@ -241,10 +241,10 @@ func assertManifestEqual(t *testing.T, expectedFile string, actualBody []byte) {
 	assert.NoError(t, err, "Impossible to read expected body file %s", expectedFile)
 
 	var expected model.ManifestSuccessResponse
-	assert.NoError(t, jsonv2.Unmarshal(expectedRaw, &expected, jsonkit.Lenient()), "invalid expected manifest JSON")
+	assert.NoError(t, json.Unmarshal(expectedRaw, &expected, jsonkit.Lenient()), "invalid expected manifest JSON")
 
 	var actual model.ManifestSuccessResponse
-	assert.NoError(t, jsonv2.Unmarshal(actualBody, &actual, jsonkit.Lenient()), "invalid actual manifest JSON")
+	assert.NoError(t, json.Unmarshal(actualBody, &actual, jsonkit.Lenient()), "invalid actual manifest JSON")
 
 	assert.ElementsMatch(t, expected.Flags, actual.Flags, "manifest flags mismatch")
 }

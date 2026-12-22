@@ -10,6 +10,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -40,23 +41,6 @@ type ValidateFlagsLimits struct {
 	MaxTOMLBodySize int64
 }
 
-// WithDefaults returns a copy where the unset (zero) limits are replaced by their default.
-func (l ValidateFlagsLimits) WithDefaults() ValidateFlagsLimits {
-	if l.MaxJSONBodySize == 0 {
-		l.MaxJSONBodySize = DefaultMaxJSONBodySize
-	}
-
-	if l.MaxYAMLBodySize == 0 {
-		l.MaxYAMLBodySize = DefaultMaxYAMLBodySize
-	}
-
-	if l.MaxTOMLBodySize == 0 {
-		l.MaxTOMLBodySize = DefaultMaxTOMLBodySize
-	}
-
-	return l
-}
-
 // ValidateFlags is the controller for the /admin/v1/flags/validate endpoint.
 type ValidateFlags struct {
 	tracing tracing.Providers
@@ -76,6 +60,23 @@ type FlagValidationResponse struct {
 	Version string                `example:"v1.0.0" json:"version"`
 	Errors  []FlagValidationError `json:"errors"`
 	Valid   bool                  `json:"valid"`
+}
+
+// WithDefaults returns a copy where the unset (zero) limits are replaced by their default.
+func (l ValidateFlagsLimits) WithDefaults() ValidateFlagsLimits {
+	if l.MaxJSONBodySize == 0 {
+		l.MaxJSONBodySize = DefaultMaxJSONBodySize
+	}
+
+	if l.MaxYAMLBodySize == 0 {
+		l.MaxYAMLBodySize = DefaultMaxYAMLBodySize
+	}
+
+	if l.MaxTOMLBodySize == 0 {
+		l.MaxTOMLBodySize = DefaultMaxTOMLBodySize
+	}
+
+	return l
 }
 
 // NewValidateFlags initializes the controller for the /admin/v1/flags/validate endpoint.
@@ -109,6 +110,29 @@ func caseVariantErrors(data []byte, format string) []FlagValidationError {
 	}
 
 	return []FlagValidationError{{Flag: keys.Flag, Message: keys.Error()}}
+}
+
+// loaderErrors is what the loader of the relay refuses in a file that the engine's validation accepted (an integer
+// above int64 in a variation): validation and serving agree. A file with other problems is reported by those first.
+func loaderErrors(data []byte, format string, found int) []FlagValidationError {
+	if found > 0 {
+		return nil
+	}
+
+	err := flagfile.ServingProblem(data, format)
+	if err == nil {
+		return nil
+	}
+
+	// the flag that holds the refused value is named by the problem of the check
+	flag := ""
+
+	invalid, ok := errors.AsType[*flagspec.ValidationError](err)
+	if ok && len(invalid.Problems) > 0 {
+		flag = invalid.Problems[0].Name
+	}
+
+	return []FlagValidationError{{Flag: flag, Message: err.Error()}}
 }
 
 // validate runs the validation and returns the outcome used for the metric alongside the handler error.
@@ -182,6 +206,7 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 
 	if err == nil {
 		resp.Errors = append(resp.Errors, caseVariantErrors(data, format)...)
+		resp.Errors = append(resp.Errors, loaderErrors(data, format, len(problems))...)
 	}
 
 	span.SetAttributes(
@@ -210,9 +235,8 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 // size of the body for this format.
 // tooLargeMessage is the error message returned when the body exceeds the limit of its format.
 func tooLargeMessage(maxSize int64, format string) string {
-	// limits are validated as non-negative, the conversion cannot overflow.
-	//nolint:gosec // G115: limits are validated as non-negative, so uint64(maxSize) cannot overflow
-	size := bytesize.FormatIEC(uint64(maxSize))
+	// limits are validated as non-negative; a negative one would print as 0 bytes
+	size := bytesize.FormatIEC(uint64(max(maxSize, 0)))
 
 	return fmt.Sprintf("request body too large (max %s for %s)", size, format)
 }

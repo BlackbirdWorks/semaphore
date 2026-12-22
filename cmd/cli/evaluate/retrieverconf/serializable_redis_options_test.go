@@ -2,7 +2,7 @@ package retrieverconf_test
 
 import (
 	"crypto/tls"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"testing"
 	"time"
 
@@ -164,11 +164,11 @@ func TestSerializableRedisOptions_JSONSerialization(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			jsonData, err := jsonv2.Marshal(tt.opts, jsonkit.Wire())
+			jsonData, err := json.Marshal(tt.opts, jsonkit.Wire())
 			require.NoError(t, err)
 
 			var decoded retrieverconf.SerializableRedisOptions
-			require.NoError(t, jsonv2.Unmarshal(jsonData, &decoded, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(jsonData, &decoded, jsonkit.Lenient()))
 
 			assert.Equal(t, tt.wantDecoded, &decoded)
 		})
@@ -192,7 +192,7 @@ func TestSerializableRedisOptions_JSONStructure(t *testing.T) {
 
 	var opts retrieverconf.SerializableRedisOptions
 
-	err := jsonv2.Unmarshal([]byte(jsonStr), &opts, jsonkit.Lenient())
+	err := json.Unmarshal([]byte(jsonStr), &opts, jsonkit.Lenient())
 	require.NoError(t, err)
 
 	assert.Equal(t, localhost6379, opts.Addr)

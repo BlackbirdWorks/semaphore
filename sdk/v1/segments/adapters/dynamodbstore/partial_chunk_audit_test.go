@@ -96,7 +96,7 @@ func TestStore_Apply_CountsPartiallyWrittenChunk(t *testing.T) {
 					}
 				}
 
-				if tt.stealLock && op == opRenew && writes == 1 && !stolen {
+				if tt.stealLock && op == opUpdate && writes == 1 && !stolen {
 					stolen = true
 					env.fake.items[dynamoproto.MetaPK(segKeys)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockOwner] = str(ownerB)
 				}

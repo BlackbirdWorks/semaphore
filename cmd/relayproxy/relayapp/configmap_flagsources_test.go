@@ -1,7 +1,7 @@
 package relayapp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -226,7 +226,7 @@ func TestE2E_RelayConfigMapSourceWatch(t *testing.T) {
 
 	var info model.InfoResponse
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 	require.Len(t, info.Config.KubernetesWatches, 1)
 	assert.Equal(t, connName, info.Config.KubernetesWatches[0].Connection)

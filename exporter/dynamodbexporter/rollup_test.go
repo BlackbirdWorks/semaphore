@@ -30,6 +30,14 @@ const (
 	flagB        = "flag-b"
 )
 
+// failingWrites refuses the writes of the shard aggregate of one flag.
+type failingWrites struct {
+	*ddbglobal.Client
+
+	flag string
+	fail atomic.Bool
+}
+
 // firstPass is the time of the tests when the hour of the start is due for its first roll-up pass (it ended at 11h):
 // 12h20 and a little more.
 func firstPass() time.Duration {
@@ -49,10 +57,10 @@ func (w *world) roller(t *testing.T, client dynamodbrollup.Client) *dynamodbroll
 	return roller
 }
 
-func (w *world) rollUp(t *testing.T, client dynamodbrollup.Client) (dynamodbrollup.RollUpReport, error) {
+func (w *world) rollUp(t *testing.T, client dynamodbrollup.Client) (store.RollUpReport, error) {
 	t.Helper()
 
-	report, err := w.roller(t, client).RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	report, err := w.roller(t, client).RollUp(t.Context(), &store.RollUpOptions{
 		From: hourOfStart(), Until: hourOfStart().Add(time.Hour), FlagSets: []string{globalSet},
 		Kinds: []store.Granularity{store.Hour},
 	})
@@ -172,11 +180,11 @@ func TestRollUp_TwiceIsTheSame(t *testing.T) {
 	report, err := w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
 
-	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsDone: 1, Reads: 1}, report, "the marker covers the pass")
+	assert.Equal(t, store.RollUpReport{BucketsDone: 1, Reads: 1}, report, "the marker covers the pass")
 	assert.Len(t, w.table.Items(eastRegion), items)
 	assert.Equal(t, stats.Writes, w.table.Stats(eastRegion).Writes, "no write at all")
 
-	forced, err := w.roller(t, w.table.Region(eastRegion)).RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	forced, err := w.roller(t, w.table.Region(eastRegion)).RollUp(t.Context(), &store.RollUpOptions{
 		From: hourOfStart(), Until: hourOfStart().Add(time.Hour), FlagSets: []string{globalSet},
 		Kinds: []store.Granularity{store.Hour}, Force: true,
 	})
@@ -285,19 +293,12 @@ func TestRollUp_LegacyItemsAreFolded(t *testing.T) {
 	assert.Equal(t, int64(10), w.read(t, eastRegion, "mixed"))
 }
 
-// failingWrites refuses the writes of the shard aggregate of one flag.
-type failingWrites struct {
-	*ddbglobal.Client
-
-	flag string
-	fail atomic.Bool
-}
-
 func (f *failingWrites) BatchWriteItem(
 	ctx context.Context, input *dynamodb.BatchWriteItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.BatchWriteItemOutput, error) {
 	for _, requests := range input.RequestItems {
 		for _, request := range requests {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			sortKey, _ := request.PutRequest.Item["sk"].(*types.AttributeValueMemberS)
 			if f.fail.Load() && sortKey != nil &&
 				sortKey.Value == dynamoschema.AggShardSK(dynamoschema.Shard(f.flag), 0) {
@@ -332,6 +333,7 @@ func TestRollUp_FailedShardLeavesNoMarker(t *testing.T) {
 		count := 0
 
 		for _, held := range w.table.Items(eastRegion) {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			if sortKey, _ := held["sk"].(*types.AttributeValueMemberS); sortKey != nil &&
 				sortKey.Value == dynamoschema.MarkerSK {
 				count++
@@ -365,7 +367,7 @@ func TestRollUp_YoungBucketIsReadPacked(t *testing.T) {
 
 	report, err := w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
-	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsWaiting: 1}, report, "the first pass is not due, no call")
+	assert.Equal(t, store.RollUpReport{BucketsWaiting: 1}, report, "the first pass is not due, no call")
 
 	partition := dynamoschema.AggHourPK(globalSet, hourOfStart())
 	put := func(sortKey string, attrs map[string]types.AttributeValue) {
@@ -462,7 +464,7 @@ func TestRollUp_FinalPass(t *testing.T) {
 
 	report, err = w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
-	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsDone: 1, Reads: 1}, report)
+	assert.Equal(t, store.RollUpReport{BucketsDone: 1, Reads: 1}, report)
 
 	w.table.Advance(dynamoschema.ConfirmDelay)
 
@@ -473,7 +475,7 @@ func TestRollUp_FinalPass(t *testing.T) {
 
 	report, err = w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
-	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsDone: 1, Reads: 1}, report, "only confirmed stops the passes")
+	assert.Equal(t, store.RollUpReport{BucketsDone: 1, Reads: 1}, report, "only confirmed stops the passes")
 
 	w.pastMargin()
 	assert.Equal(t, want, w.whole(t, eastRegion))
@@ -545,7 +547,7 @@ func TestRollUp_Cost(t *testing.T) {
 
 	beforeOne, beforeWhole := delta(oneFlag), delta(wholeSet)
 
-	var report dynamodbrollup.RollUpReport
+	var report store.RollUpReport
 
 	fold := delta(func() {
 		var err error

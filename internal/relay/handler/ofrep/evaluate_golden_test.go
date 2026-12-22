@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -25,17 +25,32 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-//go:embed testdata/fixtures
-var goldenFixtures embed.FS
-
 const (
 	goldenKey     = "tenant-a"
 	goldenBody    = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
 	goldenFlagKey = "f"
 )
 
+//go:embed testdata/fixtures
+var goldenFixtures embed.FS
+
 // goldenError is an error of the lookup of a flag set.
 type goldenError string
+
+// goldenAnswer is what the stub flag set answers.
+type goldenAnswer struct {
+	result model.RawVarResult
+	name   string
+}
+
+// goldenRequest is one request to send to a controller.
+type goldenRequest struct {
+	headers     map[string]string
+	name, body  string
+	contentType string
+	length      int64
+	noKey       bool
+}
 
 func (e goldenError) Error() string { return string(e) }
 
@@ -49,12 +64,6 @@ func goldenResult(reason string, change func(*model.RawVarResult)) model.RawVarR
 	change(&result)
 
 	return result
-}
-
-// goldenAnswer is what the stub flag set answers.
-type goldenAnswer struct {
-	result model.RawVarResult
-	name   string
 }
 
 func goldenValues() []goldenAnswer {
@@ -130,15 +139,6 @@ func goldenErrors() []goldenAnswer {
 	}
 
 	return out
-}
-
-// goldenRequest is one request to send to a controller.
-type goldenRequest struct {
-	headers     map[string]string
-	name, body  string
-	contentType string
-	length      int64
-	noKey       bool
 }
 
 func goldenRequests() []goldenRequest {
@@ -231,8 +231,8 @@ func TestEvaluate_SingleAnswersGolden(t *testing.T) {
 	for i := range answers {
 		answer := &answers[i]
 		set := &metadataFlagSet{result: answer.result}
-		resolver := &mock.Resolver{
-			Keyed: map[string]mock.KeyedAnswer{"": {Set: set}, goldenKey: {Set: set}}, Default: false,
+		resolver := &relaymock.Resolver{
+			Keyed: map[string]relaymock.KeyedAnswer{"": {Set: set}, goldenKey: {Set: set}}, Default: false,
 		}
 		ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
@@ -244,7 +244,7 @@ func TestEvaluate_SingleAnswersGolden(t *testing.T) {
 	ok := &metadataFlagSet{result: goldenResult(flagdef.ReasonStatic, func(r *model.RawVarResult) {
 		r.VariationType, r.Value, r.Cacheable = "on", true, true
 	})}
-	resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: ok}}}
+	resolver := &relaymock.Resolver{Keyed: map[string]relaymock.KeyedAnswer{"": {Set: ok}}}
 	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 	for _, request := range goldenRefusals() {
@@ -257,10 +257,10 @@ func TestEvaluate_SingleAnswersGolden(t *testing.T) {
 	}
 	notLoaded := goldenError("the flag set is not loaded yet")
 	unknownKey := goldenError("no flag set for the API key")
-	refused := map[string]*mock.Resolver{
-		"unauthorised":       {Keyed: map[string]mock.KeyedAnswer{unknownAPIKey: {Err: unknownKey}}},
-		"flag-set-not-ready": {Keyed: map[string]mock.KeyedAnswer{unknownAPIKey: {Err: notLoaded}}},
-		"admin-key":          {Keyed: map[string]mock.KeyedAnswer{unknownAPIKey: {Err: service.ErrAdminKey}}},
+	refused := map[string]*relaymock.Resolver{
+		"unauthorised":       {Keyed: map[string]relaymock.KeyedAnswer{unknownAPIKey: {Err: unknownKey}}},
+		"flag-set-not-ready": {Keyed: map[string]relaymock.KeyedAnswer{unknownAPIKey: {Err: notLoaded}}},
+		"admin-key":          {Keyed: map[string]relaymock.KeyedAnswer{unknownAPIKey: {Err: service.ErrAdminKey}}},
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(refused)) {

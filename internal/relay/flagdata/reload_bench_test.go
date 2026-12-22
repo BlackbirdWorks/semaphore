@@ -22,6 +22,14 @@ const (
 	benchTenEach = 100
 )
 
+// reloadRig is a consumer whose generations are built by a builder, as the relay does.
+type reloadRig struct {
+	cons    *flagdata.Consumer
+	builder *flagruntime.Builder
+	rec     *recorder
+	seen    int
+}
+
 // benchFlagText is count realistic flags named prefix-0 to prefix-(count-1): plain, rule, percentage and scheduled
 // shapes in turn. variant changes the value of the variation "A" of the first flag only.
 func benchFlagText(prefix string, count, variant int) string {
@@ -55,14 +63,6 @@ func benchFlagText(prefix string, count, variant int) string {
 	}
 
 	return text.String()
-}
-
-// reloadRig is a consumer whose generations are built by a builder, as the relay does.
-type reloadRig struct {
-	cons    *flagdata.Consumer
-	builder *flagruntime.Builder
-	rec     *recorder
-	seen    int
 }
 
 func newReloadRig(b *testing.B) *reloadRig {

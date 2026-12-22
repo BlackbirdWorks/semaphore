@@ -12,6 +12,10 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
+// answerAll answers every lookup NotMember and keeps no record of the calls, so that the cost of a benchmark does
+// not grow with its own history.
+type answerAll struct{ segment.NoCapabilities }
+
 func benchLookups(count int) []segment.Lookup {
 	lookups := make([]segment.Lookup, count)
 	for i := range lookups {
@@ -32,13 +36,10 @@ func BenchmarkResolverHit(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
+		//nolint:errcheck // benchmark measures steady-state call
 		_ = res.Contains(ctx, lookups)
 	}
 }
-
-// answerAll answers every lookup NotMember and keeps no record of the calls, so that the cost of a benchmark does
-// not grow with its own history.
-type answerAll struct{ segment.NoCapabilities }
 
 func (answerAll) Contains(_ context.Context, lookups []segment.Lookup) error {
 	for i := range lookups {
@@ -60,6 +61,7 @@ func BenchmarkResolverMiss(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_ = res.Contains(ctx, lookups)
 			}
 		})
@@ -80,6 +82,7 @@ func BenchmarkResolverHitParallel(b *testing.B) {
 			b.RunParallel(func(pb *testing.PB) {
 				lookups := benchLookups(8)
 				for pb.Next() {
+					//nolint:errcheck // benchmark measures steady-state call
 					_ = res.Contains(ctx, lookups)
 				}
 			})
@@ -98,11 +101,13 @@ func BenchmarkResolverBreakerOpen(b *testing.B) {
 	ctx := context.Background()
 	lookups := benchLookups(1)
 
+	//nolint:errcheck // benchmark measures steady-state call
 	_ = res.Contains(ctx, lookups) // opens the breaker
 
 	b.ReportAllocs()
 
 	for b.Loop() {
+		//nolint:errcheck // benchmark measures steady-state call
 		_ = res.Contains(ctx, lookups)
 	}
 }

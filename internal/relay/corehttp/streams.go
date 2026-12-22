@@ -64,6 +64,41 @@ type Transports struct {
 	SSE, Websocket bool
 }
 
+// ClientCounts are the clients connected to each stream service.
+type ClientCounts struct {
+	Websocket, SSE int
+}
+
+// DropCounts are the flag set changes that a stream service lost to a panic in its send, by service.
+type DropCounts struct {
+	Websocket, SSE uint64
+}
+
+// lane is the queue and the worker of one stream service. The queue holds one entry per flag set: a new change of a
+// set is merged into the entry that waits, so the queue is bounded by the number of flag sets and a set never loses
+// its newest state.
+type lane struct {
+	pending map[string]*flagruntime.Change
+	wake    chan struct{}
+	stop    chan struct{}
+	done    chan struct{}
+	// started is closed when the worker entered its run loop.
+	started chan struct{}
+	send    func(*flagruntime.Change)
+	onPanic func(string)
+	order   []string
+	dropped atomic.Uint64
+	sent    atomic.Uint64
+	mu      sync.Mutex
+	closed  bool
+}
+
+// keyState is what a diff says of one flag: its value before and after.
+type keyState struct {
+	before, after       flagdef.Flag
+	hadBefore, hasAfter bool
+}
+
 // NewStreams returns the streams of both transports on the stream package services, built with its options. The
 // workers carry the profiler labels of labels, so that what started them can find them (a leak test lists them by
 // label).
@@ -153,6 +188,7 @@ func startSSE(out *Streams, cfg *StreamsConfig) {
 
 		config.Snapshot = change.Snapshot
 
+		//nolint:errcheck // best-effort config-change broadcast on stream service
 		_ = out.sse.BroadcastConfigChange(change.FlagSet, config)
 	}, func(flagSet string) {
 		out.sse.DisconnectFlagSet(flagSet)
@@ -185,7 +221,7 @@ func (s *Streams) Drain(
 // it as the AfterSwap hook of the core: it runs before the changes of the swap are queued, so a closed client gets
 // none of them. It never waits for a client: the clients are out of the lists when it returns, and the sockets are
 // closed by a worker of their own.
-func (s *Streams) Revalidate(current *flagruntime.Runtime) {
+func (s *Streams) Revalidate(ctx context.Context, current *flagruntime.Runtime) {
 	keep := ""
 	if current.Public != nil {
 		keep = flagruntime.PublicName
@@ -201,16 +237,16 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 		}
 	}
 
-	ctx := logctx.With(context.Background(), s.log)
+	ctx = logctx.With(ctx, s.log)
 
 	if s.ws != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {
+		panicguard.Run(ctx, "corehttp revalidate websocket anonymous", func() {
 			s.reaper.offer(s.ws.DisconnectAnonymous(keep))
 		})
 	}
 
 	if s.sse != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate sse anonymous", func() {
+		panicguard.Run(ctx, "corehttp revalidate sse anonymous", func() {
 			s.sse.DisconnectAnonymous(keep)
 		})
 	}
@@ -224,21 +260,16 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 	}
 
 	if s.sse != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate sse revoked", func() {
+		panicguard.Run(ctx, "corehttp revalidate sse revoked", func() {
 			s.sse.DisconnectRevoked(routes)
 		})
 	}
 
 	if s.ws != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate websocket revoked", func() {
+		panicguard.Run(ctx, "corehttp revalidate websocket revoked", func() {
 			s.reaper.offer(s.ws.DisconnectRevoked(routes))
 		})
 	}
-}
-
-// ClientCounts are the clients connected to each stream service.
-type ClientCounts struct {
-	Websocket, SSE int
 }
 
 // Connected is the number of clients connected to each stream service.
@@ -254,6 +285,18 @@ func (s *Streams) Connected() ClientCounts {
 	}
 
 	return counts
+}
+
+// Stats returns the counts of the limiter with the registered clients of each transport: the clients that a change
+// published now reaches. A stream holds its slot (Open) before it is registered, so a test or an operator that waits
+// to publish waits on Registered.
+func (s *Streams) Stats() stream.Stats {
+	stats := s.limiter.Stats()
+	counts := s.Connected()
+	stats.Registered[stream.TransportSSE] = int64(counts.SSE)
+	stats.Registered[stream.TransportWebsocket] = int64(counts.Websocket)
+
+	return stats
 }
 
 // Broadcast queues the change of a flag set for the clients connected to it and returns at once. A change that
@@ -280,6 +323,23 @@ func (s *Streams) WebsocketStats() stream.WebsocketStats {
 	return s.ws.Stats()
 }
 
+// Sent returns the number of flag set changes that the lane of the transport handed to its service, whatever the
+// clients did with them. A change that was broadcast is merged with the next one of its flag set until the lane takes
+// it, so a caller that must not have two changes merged waits for this count to reach the change before it
+// publishes the next.
+func (s *Streams) Sent(transport stream.Transport) uint64 {
+	idx := 0 // lane[0] is the websocket lane, lane[1] the SSE lane
+	if transport == stream.TransportSSE {
+		idx = 1
+	}
+
+	if l := s.lane[idx]; l != nil {
+		return l.sent.Load()
+	}
+
+	return 0
+}
+
 // Dropped returns the number of flag set changes that a service lost because its send panicked. The queues never drop
 // a change for being full: a flag set waits as one merged entry.
 func (s *Streams) Dropped() DropCounts {
@@ -294,11 +354,6 @@ func (s *Streams) Dropped() DropCounts {
 	}
 
 	return drops
-}
-
-// DropCounts are the flag set changes that a stream service lost to a panic in its send, by service.
-type DropCounts struct {
-	Websocket, SSE uint64
 }
 
 // Close stops the workers, then closes the SSE service and the websocket service, all within ctx. It returns when
@@ -344,6 +399,7 @@ func (s *Streams) Close(ctx context.Context) error {
 	if stopped && s.ws != nil {
 		// the changes that the workers handed over reach the clients that take them, within the budget of ctx; a
 		// client that does not is closed by the service with the rest
+		//nolint:errcheck // wait stops on shutdown context; result cannot change drain path
 		_ = s.ws.WaitIdle(ctx)
 	}
 
@@ -382,24 +438,6 @@ func (s *Streams) lanes() []*lane {
 	}
 
 	return out
-}
-
-// lane is the queue and the worker of one stream service. The queue holds one entry per flag set: a new change of a
-// set is merged into the entry that waits, so the queue is bounded by the number of flag sets and a set never loses
-// its newest state.
-type lane struct {
-	pending map[string]*flagruntime.Change
-	wake    chan struct{}
-	stop    chan struct{}
-	done    chan struct{}
-	// started is closed when the worker entered its run loop.
-	started chan struct{}
-	send    func(*flagruntime.Change)
-	onPanic func(string)
-	order   []string
-	dropped atomic.Uint64
-	mu      sync.Mutex
-	closed  bool
 }
 
 func startLane(labels context.Context, label string, send func(*flagruntime.Change), onPanic func(string)) *lane {
@@ -519,19 +557,15 @@ func (l *lane) run(ctx context.Context) {
 				l.dropped.Add(1)
 
 				if l.onPanic != nil {
-					_ = panicguard.Call(ctx, "corehttp stream disconnect after panic", func() {
+					panicguard.Run(ctx, "corehttp stream disconnect after panic", func() {
 						l.onPanic(change.FlagSet)
 					})
 				}
 			}
+
+			l.sent.Add(1)
 		}
 	}
-}
-
-// keyState is what a diff says of one flag: its value before and after.
-type keyState struct {
-	before, after       flagdef.Flag
-	hadBefore, hasAfter bool
 }
 
 // mergeChanges returns the change that has the net effect of the older change followed by the newer one. The

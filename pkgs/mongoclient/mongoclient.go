@@ -23,6 +23,19 @@ import (
 
 const appName = "semaphore"
 
+// The error codes of the server that mean the credentials or the permission are refused (see the MongoDB error
+// codes): UserNotFound, Unauthorized, AuthenticationFailed, RoleNotFound and the authentication failure of Atlas.
+const (
+	codeUserNotFound  = 11
+	codeUnauthorized  = 13
+	codeAuthFailed    = 18
+	codeRoleNotFound  = 31
+	codeAtlasAuthFail = 8000
+)
+
+// authFailureText starts the text of every error that the driver raises for a failed login (auth.Error).
+const authFailureText = "unable to authenticate using mechanism"
+
 var (
 	// ErrURI is the cause of a URI that the driver cannot parse. The cause of the driver is dropped: it may quote a
 	// part of the URI.
@@ -48,6 +61,23 @@ var (
 	)
 )
 
+// TLS is the TLS setting of a connection.
+type TLS struct {
+	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on.
+	CABundlePEM []byte
+	// MinVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
+	MinVersion uint16
+	// InsecureSkipVerify turns the check of the server certificate off. Only a connection that uses TLS accepts it.
+	InsecureSkipVerify bool
+}
+
+// retryablePoolError is the error of a connection pool that a retry can pass (the driver's RetryablePoolError, which
+// is not an error type).
+type retryablePoolError interface {
+	error
+	Retryable() bool
+}
+
 // Direct tells whether the options connect to one server whatever its role (directConnection=true): the read
 // preference does not choose the server then, so the caller asks the server for its role, see [RequirePrimary].
 func Direct(opts *options.ClientOptions) bool { return opts.Direct != nil && *opts.Direct }
@@ -72,16 +102,6 @@ func RequirePrimary(ctx context.Context, database *mongo.Database) error {
 	return nil
 }
 
-// TLS is the TLS setting of a connection.
-type TLS struct {
-	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on.
-	CABundlePEM []byte
-	// MinVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
-	MinVersion uint16
-	// InsecureSkipVerify turns the check of the server certificate off. Only a connection that uses TLS accepts it.
-	InsecureSkipVerify bool
-}
-
 // insecureParam tells whether the (lower case) name of a URI parameter turns a part of the check of the server
 // certificate off.
 func insecureParam(name string) bool {
@@ -103,6 +123,7 @@ func uriSkipsVerification(uri string) bool {
 
 	// the driver takes ";" as a separator too. A query that does not parse leaves the values that did parse: the
 	// driver refuses such a URI after this check.
+	//nolint:errcheck // best-effort query parsing for optional connection parameters
 	values, _ := url.ParseQuery(strings.ReplaceAll(query, ";", "&"))
 
 	for key, list := range values {
@@ -196,19 +217,6 @@ func ApplyTLS(opts *options.ClientOptions, setting TLS) error {
 	return nil
 }
 
-// The error codes of the server that mean the credentials or the permission are refused (see the MongoDB error
-// codes): UserNotFound, Unauthorized, AuthenticationFailed, RoleNotFound and the authentication failure of Atlas.
-const (
-	codeUserNotFound  = 11
-	codeUnauthorized  = 13
-	codeAuthFailed    = 18
-	codeRoleNotFound  = 31
-	codeAtlasAuthFail = 8000
-)
-
-// authFailureText starts the text of every error that the driver raises for a failed login (auth.Error).
-const authFailureText = "unable to authenticate using mechanism"
-
 // Refused tells an error of authentication or authorisation: a retry does not pass it.
 func Refused(err error) bool {
 	if authErr, isAuth := errors.AsType[*auth.Error](err); isAuth {
@@ -246,13 +254,6 @@ func serverReplied(err error) bool {
 	command, isCommand := errors.AsType[mongo.CommandError](err)
 
 	return isCommand && command.Code != 0
-}
-
-// retryablePoolError is the error of a connection pool that a retry can pass (the driver's RetryablePoolError, which
-// is not an error type).
-type retryablePoolError interface {
-	error
-	Retryable() bool
 }
 
 // refusedBehindPool tells a failed login that the driver reports as a pool that was cleared. The first attempt of a

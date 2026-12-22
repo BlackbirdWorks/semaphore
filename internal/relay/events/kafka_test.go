@@ -33,6 +33,9 @@ const kafkaBase = `exporters:
       addresses: ["h:9092"]
 `
 
+const kafkaTLSFull = "      net: {tls: {enable: true, insecureSkipVerify: true, serverName: broker.example,\n" +
+	"        caFile: /ca.pem, certFile: /cert.pem, keyFile: /key.pem}}\n"
+
 // pemPair returns a self-signed certificate and its key, as PEM.
 func pemPair(tb testing.TB) ([]byte, []byte) {
 	tb.Helper()
@@ -346,9 +349,6 @@ func TestKafkaWithoutProducerSettingsKeepsTheSaramaDefaults(t *testing.T) {
 	assert.True(t, cfg.Producer.Return.Errors)
 }
 
-const kafkaTLSFull = "      net: {tls: {enable: true, insecureSkipVerify: true, serverName: broker.example,\n" +
-	"        caFile: /ca.pem, certFile: /cert.pem, keyFile: /key.pem}}\n"
-
 // pemFiles returns the files of a certificate authority and a client certificate, and a file that is no PEM.
 func pemFiles(tb testing.TB) map[string][]byte {
 	tb.Helper()
@@ -465,6 +465,27 @@ func TestKafkaSettingsErrors(t *testing.T) {
 			name:     "a version that is not one",
 			settings: &bootstrap.KafkaSettings{Topic: "t", Addresses: []string{kafkaBroker}, Version: "three"},
 			wantErr:  events.ErrInvalidSettings,
+		},
+		{
+			name: "a sasl version of 2",
+			settings: &bootstrap.KafkaSettings{Topic: "t", Addresses: []string{kafkaBroker}, Net: &bootstrap.KafkaNet{
+				SASL: &bootstrap.KafkaSASL{Version: 2},
+			}},
+			wantErr: events.ErrInvalidSettings,
+		},
+		{
+			name: "a negative sasl version",
+			settings: &bootstrap.KafkaSettings{Topic: "t", Addresses: []string{kafkaBroker}, Net: &bootstrap.KafkaNet{
+				SASL: &bootstrap.KafkaSASL{Version: -1},
+			}},
+			wantErr: events.ErrInvalidSettings,
+		},
+		{
+			name: "a large sasl version",
+			settings: &bootstrap.KafkaSettings{Topic: "t", Addresses: []string{kafkaBroker}, Net: &bootstrap.KafkaNet{
+				SASL: &bootstrap.KafkaSASL{Version: 40000},
+			}},
+			wantErr: events.ErrInvalidSettings,
 		},
 		{
 			name: "a password that does not resolve",

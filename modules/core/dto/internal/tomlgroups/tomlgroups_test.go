@@ -27,6 +27,14 @@ const (
 	twoFlags   = "[a]\n[b]\n"
 )
 
+// tomlGen writes TOML flag files of the shapes that make a cut wrong, at random, from a seed.
+type tomlGen struct {
+	rng    *rand.Rand
+	bodies []string
+	risky  []string
+	odd    []string
+}
+
 // wholeTOML is the decode of a flag file by the library in one piece, the decode that groups must agree with.
 func wholeTOML(data []byte) (map[string]dto.DTO, error) {
 	var out map[string]dto.DTO
@@ -166,14 +174,6 @@ func sameDecode(data []byte, size int) string {
 	}
 
 	return ""
-}
-
-// tomlGen writes TOML flag files of the shapes that make a cut wrong, at random, from a seed.
-type tomlGen struct {
-	rng    *rand.Rand
-	bodies []string
-	risky  []string
-	odd    []string
 }
 
 func newTOMLGen(seed uint64) *tomlGen {

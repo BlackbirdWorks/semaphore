@@ -78,8 +78,13 @@ type Deps struct {
 // DefaultDeps returns the dependencies of the real command.
 func DefaultDeps() Deps {
 	return Deps{
-		LookupEnv: os.LookupEnv, ReadFile: os.ReadFile, Stdin: os.Stdin, Connect: connector(),
-		Open: func(name string) (io.ReadCloser, error) { return os.Open(name) },
+		LookupEnv: os.LookupEnv,
+		ReadFile:  os.ReadFile,
+		Stdin:     os.Stdin,
+		Connect:   connector(),
+		Open: func(name string) (io.ReadCloser, error) {
+			return os.Open(name) //nolint:gosec // operator-configured path
+		},
 	}
 }
 
@@ -127,6 +132,7 @@ func connector(options ...connection.Option) Connector {
 
 			seg, err := redisstore.New(client)
 			if err != nil {
+				//nolint:errcheck // best-effort close during teardown or error rollback
 				_ = client.Close()
 
 				return nil, fmt.Errorf("redis: %w", err)

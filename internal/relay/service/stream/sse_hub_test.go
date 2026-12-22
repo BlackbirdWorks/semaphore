@@ -25,6 +25,16 @@ type brokenWriter struct {
 	writes atomic.Int32
 }
 
+// deadlineHook is a response that revokes the key of its stream while the service sets its Nth write deadline: the
+// moment a revocation can come between the check of the writer and the write.
+type deadlineHook struct {
+	*bubbleWriter
+
+	revoke func()
+	calls  atomic.Int32
+	at     int32
+}
+
 func (w *brokenWriter) Write(data []byte) (int, error) {
 	if w.writes.Add(1) > 1 {
 		return 0, errBroken
@@ -40,6 +50,7 @@ func TestSSEServiceEndsTheStreamOfAClientThatDoesNotTakeAWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		writer := &brokenWriter{bubbleWriter: newBubbleWriter()}
@@ -68,6 +79,7 @@ func TestSSEServiceTakesNoClientOnceClosed(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = svc.Close(context.Background())
 
 		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
@@ -76,16 +88,6 @@ func TestSSEServiceTakesNoClientOnceClosed(t *testing.T) {
 		assert.Zero(t, client.status)
 		assert.Zero(t, svc.Connections())
 	})
-}
-
-// deadlineHook is a response that revokes the key of its stream while the service sets its Nth write deadline: the
-// moment a revocation can come between the check of the writer and the write.
-type deadlineHook struct {
-	*bubbleWriter
-
-	revoke func()
-	calls  atomic.Int32
-	at     int32
 }
 
 func (w *deadlineHook) SetWriteDeadline(time.Time) error {
@@ -117,6 +119,7 @@ func TestSSEServiceRevocationDuringTheDeadlineOfAWrite(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				writer := &deadlineHook{
@@ -157,6 +160,7 @@ func TestSSEServiceCloseDuringAHeldWriteDoesNotWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		held := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
@@ -169,6 +173,7 @@ func TestSSEServiceCloseDuringAHeldWriteDoesNotWait(t *testing.T) {
 		// the idle client is told of the event before the service closes
 		synctest.Wait()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = svc.Close(context.Background())
 
 		synctest.Wait()
@@ -193,17 +198,19 @@ func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		const clients = 50
 
 		for i := range clients {
-			name := resumeStream
 			if i%2 == 1 {
-				name = stream.AnonymousStreamPrefix + resumeStream
+				bubblePublicClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
+
+				continue
 			}
 
-			bubbleClient(t, svc, name, atSnapshot(etagA, 1), "")
+			bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
 		}
 
 		held := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
@@ -213,6 +220,7 @@ func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
 		<-held.entered
 		assert.Equal(t, clients+1, svc.Connections())
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = svc.Close(context.Background())
 
 		synctest.Wait()
@@ -236,6 +244,7 @@ func TestSSEServiceAClientLeavingDuringPublicationsDoesNotBlockThem(t *testing.T
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		ctx, leave := context.WithCancel(t.Context())

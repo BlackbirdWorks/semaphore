@@ -30,6 +30,18 @@ const (
 	msgColumn   = "column"
 )
 
+const goffWant = `{"alpha":{"count":3,"off":false,"percentage":12.5},` +
+	`"zeta":{"targeting":[{"query":"key eq \"x\"","variation":"on"}],"variations":{"on":true}}}`
+
+// limitArg is the bind parameter that carries the limit of the tests.
+const limitArg = "1048576"
+
+// lockedBuffer is a log destination that two goroutines can write.
+type lockedBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
 // read is one Get at the size limit of the tests.
 func read(ctx context.Context, store *postgresstore.Store, key, etag string) (objectstore.Object, error) {
 	got, err := store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
@@ -52,6 +64,7 @@ func storeOn(t *testing.T, uri string, mod func(*postgresstore.Config)) *postgre
 	store, err := postgresstore.New(t.Context(), cfg)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	return store
@@ -72,15 +85,6 @@ func goffRows() []pgfake.Row {
 		pgfake.JSON("zeta", `{"variations":{"on":true},"targeting":[{"query":"key eq \"x\"","variation":"on"}]}`),
 		pgfake.JSON("alpha", `{"percentage":12.5,"count":3,"off":false}`),
 	}
-}
-
-const goffWant = `{"alpha":{"count":3,"off":false,"percentage":12.5},` +
-	`"zeta":{"targeting":[{"query":"key eq \"x\"","variation":"on"}],"variations":{"on":true}}}`
-
-// lockedBuffer is a log destination that two goroutines can write.
-type lockedBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (l *lockedBuffer) Write(p []byte) (int, error) {
@@ -108,9 +112,6 @@ func capturedLogger() (*slog.Logger, *lockedBuffer) {
 
 	return slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug})), out
 }
-
-// limitArg is the bind parameter that carries the limit of the tests.
-const limitArg = "1048576"
 
 // guarded is the statement of a read: the columns and the relation are quoted names, where is "" or the quoted flag set
 // column.

@@ -181,7 +181,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.net.sasl.password` | secret |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.sasl.scramAuthzId` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.sasl.user` | string |  |  | restart |  |  |
-| `exporters.<name>.kafka.net.sasl.version` | integer |  |  | restart | at least 0 |  |
+| `exporters.<name>.kafka.net.sasl.version` | integer |  |  | restart | at least 0; at most 1 |  |
 | `exporters.<name>.kafka.net.tls` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.tls.caFile` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.tls.certFile` | string |  |  | restart |  |  |
@@ -225,7 +225,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.maxEventInMemory` | integer |  | `100000` | restart | at least 1 |  |
 | `exporters.<name>.meta` | map of string |  |  | restart |  |  |
 | `exporters.<name>.outputDir` | string | for `file` |  | restart |  | Only for `file`. |
-| `exporters.<name>.overflowPolicy` | string |  | `dropNewest` | restart | one of `dropNewest`, `dropOldest`, `block` | What a full queue of the exporter does: dropNewest drops the new event, dropOldest drops the oldest queued one, block waits up to blockTimeout for room and then drops the new event. An empty value is the default. |
+| `exporters.<name>.overflowPolicy` | string |  | `dropNewest` | restart | one of `dropNewest`, `dropOldest`, `block` | What a full queue of the exporter does: dropNewest drops the new event, dropOldest drops the oldest queued one, block waits up to blockTimeout for room (in the queue and in the event store) and then drops the new event. An empty value is the default. |
 | `exporters.<name>.parquetCompressionCodec` | string |  |  | restart |  | Only for `azureBlobStorage`, `file`, `googleStorage`, `s3`. |
 | `exporters.<name>.path` | string |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`, `s3`. |
 | `exporters.<name>.projectId` | string | for `bigquery`, `pubsub` |  | restart |  | Only for `bigquery`, `pubsub`. |
@@ -312,13 +312,22 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `segments.resolver.shutdownGrace` | duration |  |  | restart |  |  |
 | `segments.waitForStores` | boolean |  |  | restart |  |  |
 | `server` | object |  |  | per key |  |  |
+| `server.allowContextDateTime` | boolean |  | `true` | restart |  |  |
 | `server.collector` | object |  |  | restart |  |  |
 | `server.collector.maxBodySize` | size |  |  | restart |  |  |
 | `server.collector.maxEvents` | integer |  |  | restart | at least 0 | Largest number of events in one request of the data collector. Default 20000, applied by the endpoint when unset or zero. A request with more events gets a 413 and nothing of it is queued. |
+| `server.configSync` | object |  |  | restart |  |  |
+| `server.configSync.minInterval` | duration |  |  | restart |  |  |
 | `server.evaluation` | object |  |  | restart |  |  |
 | `server.evaluation.maxBodySize` | size |  |  | restart |  |  |
 | `server.hideBanner` | boolean |  |  | restart |  |  |
-| `server.inProcessEvaluation` | boolean |  |  | restart |  |  |
+| `server.inProcessEvaluation` | boolean or object |  |  | restart |  |  |
+| `server.inProcessEvaluation.enabled` | boolean |  |  | restart |  |  |
+| `server.inProcessEvaluation.maxInlinedFlagBytes` | size |  |  | restart |  |  |
+| `server.inProcessEvaluation.maxInlinedFlagSetBytes` | size |  |  | restart |  |  |
+| `server.inProcessEvaluation.maxInlinedSegmentSize` | object |  |  | restart |  |  |
+| `server.inProcessEvaluation.maxInlinedSegmentSize.bytes` | size |  |  | restart |  |  |
+| `server.inProcessEvaluation.maxInlinedSegmentSize.ids` | integer |  |  | restart | at least 1; at most 10000 |  |
 | `server.listeners` | list of object |  |  | restart |  |  |
 | `server.listeners[].address` | string |  |  | restart |  |  |
 | `server.listeners[].name` | string | yes |  | restart | matches `^[a-z][a-z0-9-]{0,62}$` |  |

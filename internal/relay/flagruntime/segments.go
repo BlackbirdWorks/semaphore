@@ -36,6 +36,21 @@ type segState struct {
 	loaded        bool
 }
 
+// SegmentRejection is a segments object that the build met with a problem. It is reported once, for the build that
+// met the content, not for each build that finds the same content again.
+type SegmentRejection struct {
+	// Object is the name of the segments object.
+	Object string
+	// Checksum is the checksum of the content.
+	Checksum string
+	// Reason says what is wrong, with the path of each field: it quotes no value of the document.
+	Reason string
+	// Definitions is the number of dynamic definitions that the connections of the bootstrap file cannot serve and
+	// that were rejected alone: the object and its other definitions are applied. Zero means that the whole object was
+	// rejected and keeps its last good content.
+	Definitions int
+}
+
 // segObject computes the state of one segments object; it returns prev itself when nothing changed.
 func (st *stage) segObject(name string, obj *Object, prev, donor *segState) *segState {
 	state := obj.state()
@@ -215,19 +230,4 @@ func (st *stage) segDonorOf(obj *Object, prev *segState) *segState {
 	}
 
 	return st.segByOrigin[obj.Origin]
-}
-
-// SegmentRejection is a segments object that the build met with a problem. It is reported once, for the build that
-// met the content, not for each build that finds the same content again.
-type SegmentRejection struct {
-	// Object is the name of the segments object.
-	Object string
-	// Checksum is the checksum of the content.
-	Checksum string
-	// Reason says what is wrong, with the path of each field: it quotes no value of the document.
-	Reason string
-	// Definitions is the number of dynamic definitions that the connections of the bootstrap file cannot serve and
-	// that were rejected alone: the object and its other definitions are applied. Zero means that the whole object was
-	// rejected and keeps its last good content.
-	Definitions int
 }

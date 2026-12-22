@@ -90,6 +90,7 @@ func TestExporter_Export_MemoryCapNeverHoldsAHealthySet(t *testing.T) {
 	clk := &stepClock{}
 	exp.Now = clk.now
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)
@@ -175,6 +176,7 @@ func TestExporter_Export_Remembered(t *testing.T) {
 			}})
 			exp.MaxRemembered = tt.limit
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			used := now().Add(-time.Minute)
@@ -220,6 +222,7 @@ func TestExporter_Export_EmptyBatchClearsMemory(t *testing.T) {
 		return failingSet{Client: client, set: "c", down: &down}, nil
 	}})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)
@@ -244,6 +247,7 @@ func TestExporter_Export_TransactionsRefused(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	exp := hourOnly(store)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)

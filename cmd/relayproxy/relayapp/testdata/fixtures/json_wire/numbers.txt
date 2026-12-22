@@ -3,7 +3,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: "3096-fe2a376489a1bf95aa3c0876dbc973c7bc77dd5d"
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"flags":[{"key":"j-exp_lower","value":1000,"reason":"STATIC","variant":"v"},{"key":"j-exp_upper","value":1000,"reason":"STATIC","variant":"v"},{"key":"j-float_max","value":1.7976931348623157e+308,"reason":"STATIC","variant":"v"},{"key":"j-fraction_exp","value":0.0025,"reason":"STATIC","variant":"v"},{"key":"j-int","value":1,"reason":"STATIC","variant":"v"},{"key":"j-long_fraction","value":0.12345678901234568,"reason":"STATIC","variant":"v"},{"key":"j-minus_zero","value":-0,"reason":"STATIC","variant":"v"},{"key":"j-negative","value":-12.5,"reason":"STATIC","variant":"v"},{"key":"j-trailing_zero","value":0.1,"reason":"STATIC","variant":"v"},{"key":"j-zero_fraction","value":1,"reason":"STATIC","variant":"v"},{"key":"jo-exp_lower","value":{"n":[1000,{"deep":1000}]},"reason":"STATIC","variant":"v"},{"key":"jo-exp_upper","value":{"n":[1000,{"deep":1000}]},"reason":"STATIC","variant":"v"},{"key":"jo-float_max","value":{"n":[1.7976931348623157e+308,{"deep":1.7976931348623157e+308}]},"reason":"STATIC","variant":"v"},{"key":"jo-fraction_exp","value":{"n":[0.0025,{"deep":0.0025}]},"reason":"STATIC","variant":"v"},{"key":"jo-int","value":{"n":[1,{"deep":1}]},"reason":"STATIC","variant":"v"},{"key":"jo-long_fraction","value":{"n":[0.12345678901234568,{"deep":0.12345678901234568}]},"reason":"STATIC","variant":"v"},{"key":"jo-minus_zero","value":{"n":[-0,{"deep":-0}]},"reason":"STATIC","variant":"v"},{"key":"jo-negative","value":{"n":[-12.5,{"deep":-12.5}]},"reason":"STATIC","variant":"v"},{"key":"jo-trailing_zero","value":{"n":[0.1,{"deep":0.1}]},"reason":"STATIC","variant":"v"},{"key":"jo-zero_fraction","value":{"n":[1,{"deep":1}]},"reason":"STATIC","variant":"v"},{"key":"t-exp_lower","value":1000,"reason":"STATIC","variant":"v"},{"key":"t-exp_upper","value":1000,"reason":"STATIC","variant":"v"},{"key":"t-float_max","value":1.7976931348623157e+308,"reason":"STATIC","variant":"v"},{"key":"t-fraction_exp","value":0.0025,"reason":"STATIC","variant":"v"},{"key":"t-int","value":1,"reason":"STATIC","variant":"v"},{"key":"t-long_fraction","value":0.12345678901234568,"reason":"STATIC","variant":"v"},{"key":"t-minus_zero","value":0,"reason":"STATIC","variant":"v"},{"key":"t-negative","value":-12.5,"reason":"STATIC","variant":"v"},{"key":"t-trailing_zero","value":0.1,"reason":"STATIC","variant":"v"},{"key":"t-zero_fraction","value":1,"reason":"STATIC","variant":"v"},{"key":"y-exp_lower","value":1000,"reason":"STATIC","variant":"v"},{"key":"y-exp_upper","value":1000,"reason":"STATIC","variant":"v"},{"key":"y-float_max","value":1.7976931348623157e+308,"reason":"STATIC","variant":"v"},{"key":"y-fraction_exp","value":0.0025,"reason":"STATIC","variant":"v"},{"key":"y-int","value":1,"reason":"STATIC","variant":"v"},{"key":"y-long_fraction","value":0.12345678901234568,"reason":"STATIC","variant":"v"},{"key":"y-minus_zero","value":0,"reason":"STATIC","variant":"v"},{"key":"y-negative","value":-12.5,"reason":"STATIC","variant":"v"},{"key":"y-trailing_zero","value":0.1,"reason":"STATIC","variant":"v"},{"key":"y-zero_fraction","value":1,"reason":"STATIC","variant":"v"}]}
 
@@ -13,7 +13,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"flags":{"j-exp_lower":{"value":1000,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"j-exp_upper":{"value":1000,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"j-float_max":{"value":1.7976931348623157e+308,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"j-fraction_exp":{"value":0.0025,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"j-int":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"j-long_fraction":{"value":0.12345678901234568,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"j-minus_zero":{"value":-0,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"j-negative":{"value":-12.5,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"j-trailing_zero":{"value":0.1,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"j-zero_fraction":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"jo-exp_lower":{"value":{"n":[1000,{"deep":1000}]},"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"jo-exp_upper":{"value":{"n":[1000,{"deep":1000}]},"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"jo-float_max":{"value":{"n":[1.7976931348623157e+308,{"deep":1.7976931348623157e+308}]},"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"jo-fraction_exp":{"value":{"n":[0.0025,{"deep":0.0025}]},"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"jo-int":{"value":{"n":[1,{"deep":1}]},"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"jo-long_fraction":{"value":{"n":[0.12345678901234568,{"deep":0.12345678901234568}]},"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"jo-minus_zero":{"value":{"n":[-0,{"deep":-0}]},"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"jo-negative":{"value":{"n":[-12.5,{"deep":-12.5}]},"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"jo-trailing_zero":{"value":{"n":[0.1,{"deep":0.1}]},"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"jo-zero_fraction":{"value":{"n":[1,{"deep":1}]},"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"t-exp_lower":{"value":1000,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"t-exp_upper":{"value":1000,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"t-float_max":{"value":1.7976931348623157e+308,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"t-fraction_exp":{"value":0.0025,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"t-int":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"t-long_fraction":{"value":0.12345678901234568,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"t-minus_zero":{"value":0,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"t-negative":{"value":-12.5,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"t-trailing_zero":{"value":0.1,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"t-zero_fraction":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"y-exp_lower":{"value":1000,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"y-exp_upper":{"value":1000,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"y-float_max":{"value":1.7976931348623157e+308,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"y-fraction_exp":{"value":0.0025,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"y-int":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"y-long_fraction":{"value":0.12345678901234568,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"y-minus_zero":{"value":0,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"y-negative":{"value":-12.5,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"y-trailing_zero":{"value":0.1,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"},"y-zero_fraction":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":true,"errorCode":"","reason":"STATIC"}},"valid":true}
 
@@ -22,10 +22,10 @@ POST /v1/flag/configuration
 body sent: "{}"
 status: 200
 Content-Type: application/json
-Etag: "cfg-eba515b4102744c0"
-Cache-Control: 
+Etag: "cfg-9fc38edc1238017"
+Cache-Control: private, no-store
 
-{"flags":{"j-exp_lower":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"j-exp_upper":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"j-float_max":{"variations":{"v":1.7976931348623157e+308,"w":1.7976931348623157e+308},"defaultRule":{"variation":"v"},"trackEvents":true},"j-fraction_exp":{"variations":{"v":0.0025,"w":0.0025},"defaultRule":{"variation":"v"},"trackEvents":true},"j-int":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true},"j-long_fraction":{"variations":{"v":0.12345678901234568,"w":0.12345678901234568},"defaultRule":{"variation":"v"},"trackEvents":true},"j-minus_zero":{"variations":{"v":-0,"w":-0},"defaultRule":{"variation":"v"},"trackEvents":true},"j-negative":{"variations":{"v":-12.5,"w":-12.5},"defaultRule":{"variation":"v"},"trackEvents":true},"j-trailing_zero":{"variations":{"v":0.1,"w":0.1},"defaultRule":{"variation":"v"},"trackEvents":true},"j-zero_fraction":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-exp_lower":{"variations":{"v":{"n":[1000,{"deep":1000}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-exp_upper":{"variations":{"v":{"n":[1000,{"deep":1000}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-float_max":{"variations":{"v":{"n":[1.7976931348623157e+308,{"deep":1.7976931348623157e+308}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-fraction_exp":{"variations":{"v":{"n":[0.0025,{"deep":0.0025}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-int":{"variations":{"v":{"n":[1,{"deep":1}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-long_fraction":{"variations":{"v":{"n":[0.12345678901234568,{"deep":0.12345678901234568}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-minus_zero":{"variations":{"v":{"n":[-0,{"deep":-0}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-negative":{"variations":{"v":{"n":[-12.5,{"deep":-12.5}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-trailing_zero":{"variations":{"v":{"n":[0.1,{"deep":0.1}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-zero_fraction":{"variations":{"v":{"n":[1,{"deep":1}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"t-exp_lower":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"t-exp_upper":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"t-float_max":{"variations":{"v":1.7976931348623157e+308,"w":1.7976931348623157e+308},"defaultRule":{"variation":"v"},"trackEvents":true},"t-fraction_exp":{"variations":{"v":0.0025,"w":0.0025},"defaultRule":{"variation":"v"},"trackEvents":true},"t-int":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true},"t-long_fraction":{"variations":{"v":0.12345678901234568,"w":0.12345678901234568},"defaultRule":{"variation":"v"},"trackEvents":true},"t-minus_zero":{"variations":{"v":0,"w":0},"defaultRule":{"variation":"v"},"trackEvents":true},"t-negative":{"variations":{"v":-12.5,"w":-12.5},"defaultRule":{"variation":"v"},"trackEvents":true},"t-trailing_zero":{"variations":{"v":0.1,"w":0.1},"defaultRule":{"variation":"v"},"trackEvents":true},"t-zero_fraction":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true},"y-exp_lower":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"y-exp_upper":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"y-float_max":{"variations":{"v":1.7976931348623157e+308,"w":1.7976931348623157e+308},"defaultRule":{"variation":"v"},"trackEvents":true},"y-fraction_exp":{"variations":{"v":0.0025,"w":0.0025},"defaultRule":{"variation":"v"},"trackEvents":true},"y-int":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true},"y-long_fraction":{"variations":{"v":0.12345678901234568,"w":0.12345678901234568},"defaultRule":{"variation":"v"},"trackEvents":true},"y-minus_zero":{"variations":{"v":0,"w":0},"defaultRule":{"variation":"v"},"trackEvents":true},"y-negative":{"variations":{"v":-12.5,"w":-12.5},"defaultRule":{"variation":"v"},"trackEvents":true},"y-trailing_zero":{"variations":{"v":0.1,"w":0.1},"defaultRule":{"variation":"v"},"trackEvents":true},"y-zero_fraction":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true}}}
+{"flags":{"j-exp_lower":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"j-exp_upper":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"j-float_max":{"variations":{"v":1.7976931348623157e+308,"w":1.7976931348623157e+308},"defaultRule":{"variation":"v"},"trackEvents":true,"disable":true,"metadata":{"semaphore_in_process_refused":"the flag holds an integer outside the 32-bit range (-2147483648 to 2147483647), which an in-process client built for 32 bits reads wrongly; evaluate it on the relay; the number is in: variation \"v\""}},"j-fraction_exp":{"variations":{"v":0.0025,"w":0.0025},"defaultRule":{"variation":"v"},"trackEvents":true},"j-int":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true},"j-long_fraction":{"variations":{"v":0.12345678901234568,"w":0.12345678901234568},"defaultRule":{"variation":"v"},"trackEvents":true},"j-minus_zero":{"variations":{"v":-0,"w":-0},"defaultRule":{"variation":"v"},"trackEvents":true},"j-negative":{"variations":{"v":-12.5,"w":-12.5},"defaultRule":{"variation":"v"},"trackEvents":true},"j-trailing_zero":{"variations":{"v":0.1,"w":0.1},"defaultRule":{"variation":"v"},"trackEvents":true},"j-zero_fraction":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-exp_lower":{"variations":{"v":{"n":[1000,{"deep":1000}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-exp_upper":{"variations":{"v":{"n":[1000,{"deep":1000}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-float_max":{"variations":{"v":{"n":[1.7976931348623157e+308,{"deep":1.7976931348623157e+308}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-fraction_exp":{"variations":{"v":{"n":[0.0025,{"deep":0.0025}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-int":{"variations":{"v":{"n":[1,{"deep":1}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-long_fraction":{"variations":{"v":{"n":[0.12345678901234568,{"deep":0.12345678901234568}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-minus_zero":{"variations":{"v":{"n":[-0,{"deep":-0}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-negative":{"variations":{"v":{"n":[-12.5,{"deep":-12.5}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-trailing_zero":{"variations":{"v":{"n":[0.1,{"deep":0.1}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"jo-zero_fraction":{"variations":{"v":{"n":[1,{"deep":1}]},"w":{"n":[]}},"defaultRule":{"variation":"v"},"trackEvents":true},"t-exp_lower":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"t-exp_upper":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"t-float_max":{"variations":{"v":1.7976931348623157e+308,"w":1.7976931348623157e+308},"defaultRule":{"variation":"v"},"trackEvents":true,"disable":true,"metadata":{"semaphore_in_process_refused":"the flag holds an integer outside the 32-bit range (-2147483648 to 2147483647), which an in-process client built for 32 bits reads wrongly; evaluate it on the relay; the number is in: variation \"v\""}},"t-fraction_exp":{"variations":{"v":0.0025,"w":0.0025},"defaultRule":{"variation":"v"},"trackEvents":true},"t-int":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true},"t-long_fraction":{"variations":{"v":0.12345678901234568,"w":0.12345678901234568},"defaultRule":{"variation":"v"},"trackEvents":true},"t-minus_zero":{"variations":{"v":0,"w":0},"defaultRule":{"variation":"v"},"trackEvents":true},"t-negative":{"variations":{"v":-12.5,"w":-12.5},"defaultRule":{"variation":"v"},"trackEvents":true},"t-trailing_zero":{"variations":{"v":0.1,"w":0.1},"defaultRule":{"variation":"v"},"trackEvents":true},"t-zero_fraction":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true},"y-exp_lower":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"y-exp_upper":{"variations":{"v":1000,"w":1000},"defaultRule":{"variation":"v"},"trackEvents":true},"y-float_max":{"variations":{"v":1.7976931348623157e+308,"w":1.7976931348623157e+308},"defaultRule":{"variation":"v"},"trackEvents":true,"disable":true,"metadata":{"semaphore_in_process_refused":"the flag holds an integer outside the 32-bit range (-2147483648 to 2147483647), which an in-process client built for 32 bits reads wrongly; evaluate it on the relay; the number is in: variation \"v\""}},"y-fraction_exp":{"variations":{"v":0.0025,"w":0.0025},"defaultRule":{"variation":"v"},"trackEvents":true},"y-int":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true},"y-long_fraction":{"variations":{"v":0.12345678901234568,"w":0.12345678901234568},"defaultRule":{"variation":"v"},"trackEvents":true},"y-minus_zero":{"variations":{"v":0,"w":0},"defaultRule":{"variation":"v"},"trackEvents":true},"y-negative":{"variations":{"v":-12.5,"w":-12.5},"defaultRule":{"variation":"v"},"trackEvents":true},"y-trailing_zero":{"variations":{"v":0.1,"w":0.1},"defaultRule":{"variation":"v"},"trackEvents":true},"y-zero_fraction":{"variations":{"v":1,"w":1},"defaultRule":{"variation":"v"},"trackEvents":true}}}
 
 ----
 POST /ofrep/v1/evaluate/flags/y-int
@@ -33,7 +33,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"y-int","value":1,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -43,7 +43,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1,"cacheable":true}
 
@@ -53,7 +53,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"y-zero_fraction","value":1,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -63,7 +63,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1,"cacheable":true}
 
@@ -73,7 +73,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"y-exp_lower","value":1000,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -83,7 +83,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1000,"cacheable":true}
 
@@ -93,7 +93,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"y-exp_upper","value":1000,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -103,7 +103,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1000,"cacheable":true}
 
@@ -113,7 +113,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"y-minus_zero","value":0,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -123,7 +123,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0,"cacheable":true}
 
@@ -133,7 +133,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"y-trailing_zero","value":0.1,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -143,7 +143,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0.1,"cacheable":true}
 
@@ -153,7 +153,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"y-float_max","value":1.7976931348623157e+308,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -163,7 +163,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1.7976931348623157e+308,"cacheable":true}
 
@@ -173,7 +173,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"y-long_fraction","value":0.12345678901234568,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -183,7 +183,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0.12345678901234568,"cacheable":true}
 
@@ -193,7 +193,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"y-negative","value":-12.5,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -203,7 +203,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":-12.5,"cacheable":true}
 
@@ -213,7 +213,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"y-fraction_exp","value":0.0025,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -223,7 +223,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0.0025,"cacheable":true}
 
@@ -233,7 +233,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"j-int","value":1,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -243,7 +243,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1,"cacheable":true}
 
@@ -253,7 +253,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"j-zero_fraction","value":1,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -263,7 +263,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1,"cacheable":true}
 
@@ -273,7 +273,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"j-exp_lower","value":1000,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -283,7 +283,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1000,"cacheable":true}
 
@@ -293,7 +293,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"j-exp_upper","value":1000,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -303,7 +303,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1000,"cacheable":true}
 
@@ -313,7 +313,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"j-minus_zero","value":-0,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -323,7 +323,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":-0,"cacheable":true}
 
@@ -333,7 +333,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"j-trailing_zero","value":0.1,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -343,7 +343,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0.1,"cacheable":true}
 
@@ -353,7 +353,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"j-float_max","value":1.7976931348623157e+308,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -363,7 +363,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1.7976931348623157e+308,"cacheable":true}
 
@@ -373,7 +373,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"j-long_fraction","value":0.12345678901234568,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -383,7 +383,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0.12345678901234568,"cacheable":true}
 
@@ -393,7 +393,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"j-negative","value":-12.5,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -403,7 +403,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":-12.5,"cacheable":true}
 
@@ -413,7 +413,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"j-fraction_exp","value":0.0025,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -423,7 +423,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0.0025,"cacheable":true}
 
@@ -433,7 +433,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"jo-int","value":{"n":[1,{"deep":1}]},"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -443,7 +443,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"n":[1,{"deep":1}]},"cacheable":true}
 
@@ -453,7 +453,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"jo-zero_fraction","value":{"n":[1,{"deep":1}]},"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -463,7 +463,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"n":[1,{"deep":1}]},"cacheable":true}
 
@@ -473,7 +473,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"jo-exp_lower","value":{"n":[1000,{"deep":1000}]},"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -483,7 +483,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"n":[1000,{"deep":1000}]},"cacheable":true}
 
@@ -493,7 +493,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"jo-exp_upper","value":{"n":[1000,{"deep":1000}]},"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -503,7 +503,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"n":[1000,{"deep":1000}]},"cacheable":true}
 
@@ -513,7 +513,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"jo-minus_zero","value":{"n":[-0,{"deep":-0}]},"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -523,7 +523,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"n":[-0,{"deep":-0}]},"cacheable":true}
 
@@ -533,7 +533,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"jo-trailing_zero","value":{"n":[0.1,{"deep":0.1}]},"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -543,7 +543,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"n":[0.1,{"deep":0.1}]},"cacheable":true}
 
@@ -553,7 +553,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"jo-float_max","value":{"n":[1.7976931348623157e+308,{"deep":1.7976931348623157e+308}]},"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -563,7 +563,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"n":[1.7976931348623157e+308,{"deep":1.7976931348623157e+308}]},"cacheable":true}
 
@@ -573,7 +573,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"jo-long_fraction","value":{"n":[0.12345678901234568,{"deep":0.12345678901234568}]},"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -583,7 +583,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"n":[0.12345678901234568,{"deep":0.12345678901234568}]},"cacheable":true}
 
@@ -593,7 +593,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"jo-negative","value":{"n":[-12.5,{"deep":-12.5}]},"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -603,7 +603,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"n":[-12.5,{"deep":-12.5}]},"cacheable":true}
 
@@ -613,7 +613,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"jo-fraction_exp","value":{"n":[0.0025,{"deep":0.0025}]},"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -623,7 +623,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"n":[0.0025,{"deep":0.0025}]},"cacheable":true}
 
@@ -633,7 +633,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"t-int","value":1,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -643,7 +643,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1,"cacheable":true}
 
@@ -653,7 +653,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"t-zero_fraction","value":1,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -663,7 +663,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1,"cacheable":true}
 
@@ -673,7 +673,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"t-exp_lower","value":1000,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -683,7 +683,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1000,"cacheable":true}
 
@@ -693,7 +693,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"t-exp_upper","value":1000,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -703,7 +703,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1000,"cacheable":true}
 
@@ -713,7 +713,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"t-minus_zero","value":0,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -723,7 +723,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0,"cacheable":true}
 
@@ -733,7 +733,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"t-trailing_zero","value":0.1,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -743,7 +743,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0.1,"cacheable":true}
 
@@ -753,7 +753,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"t-float_max","value":1.7976931348623157e+308,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -763,7 +763,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":1.7976931348623157e+308,"cacheable":true}
 
@@ -773,7 +773,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"t-long_fraction","value":0.12345678901234568,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -783,7 +783,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0.12345678901234568,"cacheable":true}
 
@@ -793,7 +793,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"t-negative","value":-12.5,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -803,7 +803,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":-12.5,"cacheable":true}
 
@@ -813,7 +813,7 @@ body sent: "{\"context\":{\"targetingKey\":\"u1\"}}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"key":"t-fraction_exp","value":0.0025,"reason":"STATIC","variant":"v","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 
@@ -823,7 +823,7 @@ body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":0}"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"trackEvents":true,"variationType":"v","failed":false,"version":"","reason":"STATIC","errorCode":"","value":0.0025,"cacheable":true}
 
@@ -833,7 +833,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":1},\"defaultRule\":{\"variation\":\"v\
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -843,7 +843,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":1.0},\"defaultRule\":{\"variation\":\"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -853,7 +853,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":1e3},\"defaultRule\":{\"variation\":\"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -863,7 +863,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":1E3},\"defaultRule\":{\"variation\":\"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -873,7 +873,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":-0},\"defaultRule\":{\"variation\":\"v
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -883,19 +883,19 @@ body sent: "{\"f\":{\"variations\":{\"v\":0.10},\"defaultRule\":{\"variation\":\
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
 ----
 POST /admin/v1/flags/validate
 body sent: "{\"f\":{\"variations\":{\"v\":12345678901234567890},\"defaultRule\":{\"variation\":\"v\"}}}"
-status: 200
+status: 422
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
-{"version":"","errors":[],"valid":true}
+{"version":"","errors":[{"flag":"f","message":"the relay refuses the file: flagspec: invalid document: f.variations.v: must have a value of a supported type, not null"}],"valid":false}
 
 ----
 POST /admin/v1/flags/validate
@@ -903,7 +903,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":1.7976931348623157e308},\"defaultRule\
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -913,7 +913,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":12345678901234567890123456789012345678
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -923,7 +923,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":0.1234567890123456789012345},\"default
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -933,7 +933,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":-12.50},\"defaultRule\":{\"variation\"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 
@@ -943,7 +943,7 @@ body sent: "{\"f\":{\"variations\":{\"v\":2.5e-3},\"defaultRule\":{\"variation\"
 status: 200
 Content-Type: application/json
 Etag: 
-Cache-Control: 
+Cache-Control: private, no-store
 
 {"version":"","errors":[],"valid":true}
 

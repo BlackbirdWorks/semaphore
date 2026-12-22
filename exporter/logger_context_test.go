@@ -137,6 +137,7 @@ func TestManager_ExporterLoggerFromContext(t *testing.T) {
 				}},
 				exporter.DefaultExporterCleanQueueInterval, service)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = mgr.Stop(context.Background()) })
 
 			tt.act(t, mgr)
@@ -200,7 +201,9 @@ func TestManager_ExporterLoggersAreIndependent(t *testing.T) {
 		}}, exporter.DefaultExporterCleanQueueInterval, service)
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = mgrFirst.Stop(context.Background())
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = mgrSecond.Stop(context.Background())
 	})
 

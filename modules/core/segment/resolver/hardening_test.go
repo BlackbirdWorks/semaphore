@@ -18,12 +18,91 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
+const (
+	segGamma = "gamma"
+	segOther = "other"
+)
+
+const (
+	evInit     = "init"
+	evExists   = "exists"
+	evShutdown = "shutdown"
+	nameInit   = "Init"
+	nameExists = "Exists"
+)
+
+const (
+	segSlow = "slow"
+	segBad  = "bad"
+)
+
+var errLeaky = errors.New(
+	"dial tcp 10.9.8.7:6379: AUTH failed password=" + testsecret.Decode(
+		"aHVudGVyMg==",
+	) + " key=semaphore:segment:{vault} id=secret-id-42 AKIA-secret",
+)
+
 // segRecorder keeps the observations of the calls in order.
 type segRecorder struct {
 	segments []resolver.SegmentObservation
 	calls    []resolver.CallObservation
 	counters resolver.Counters
 	mu       sync.Mutex
+}
+
+// answersThenPanics sets an answer and then panics: the engine does not trust a provider that panicked.
+type answersThenPanics struct{ segment.NoCapabilities }
+
+// leakyLifecycle is a store whose Init and Exists fail with a message that holds secrets.
+type leakyLifecycle struct {
+	*fakeStore
+}
+
+// blockingShutdown is a store whose Shutdown waits for a gate.
+type blockingShutdown struct {
+	*fakeStore
+
+	entered chan struct{}
+	release chan struct{}
+}
+
+// gatedExists answers Exists, like existsStore, but only once its gate opens (it ignores its context).
+type gatedExists struct {
+	existsStore
+
+	gate    chan struct{}
+	entered chan struct{}
+}
+
+// panicky is a store that panics in the method that it is told to.
+type panicky struct {
+	*fakeStore
+
+	panicIn string
+}
+
+// routedStore holds the lookups of the segment segSlow until its gate opens, and fails the ones of segBad when its gate
+// opens.
+type routedStore struct {
+	segment.NoCapabilities
+
+	slowGate chan struct{}
+	badGate  chan struct{}
+	entered  chan string
+}
+
+// failureHook counts the calls and runs a hook when a call failed.
+type failureHook struct {
+	*resolver.Counters
+
+	onFailed func()
+}
+
+type panicBreakerObserver struct {
+	resolver.Observer
+
+	panicOnSegment string
+	panicOnState   resolver.BreakerState
 }
 
 // Snapshot returns the totals of the observed calls.
@@ -172,7 +251,7 @@ func TestIDsThatCannotBeLookedUp(t *testing.T) {
 			name:          "one byte over the default is not looked up",
 			opts:          &resolver.Options{},
 			ids:           []string{long, idAlice},
-			wantStates:    []segment.State{segment.Unknown, segment.Member},
+			wantStates:    []segment.State{segment.NotMember, segment.Member},
 			wantCalls:     [][]string{{callAlice}},
 			wantOversized: 1,
 		},
@@ -180,7 +259,7 @@ func TestIDsThatCannotBeLookedUp(t *testing.T) {
 			name:          "a raw id far over the limit is not looked up even without normalisation",
 			opts:          &resolver.Options{},
 			ids:           []string{strings.Repeat("a", 3*resolver.DefaultMaxIDBytes)},
-			wantStates:    []segment.State{segment.Unknown},
+			wantStates:    []segment.State{segment.NotMember},
 			wantCalls:     [][]string{},
 			wantOversized: 1,
 		},
@@ -190,7 +269,7 @@ func TestIDsThatCannotBeLookedUp(t *testing.T) {
 			ids: []string{
 				strings.Repeat("\u023a", resolver.DefaultMaxIDBytes/2),
 			}, // 2 bytes each, 3 bytes lowered
-			wantStates:    []segment.State{segment.Unknown},
+			wantStates:    []segment.State{segment.NotMember},
 			wantCalls:     [][]string{},
 			wantOversized: 1,
 		},
@@ -212,7 +291,7 @@ func TestIDsThatCannotBeLookedUp(t *testing.T) {
 			name:          "a custom limit",
 			opts:          &resolver.Options{MaxIDBytes: 4},
 			ids:           []string{idAlice, "bob"},
-			wantStates:    []segment.State{segment.Unknown, segment.NotMember},
+			wantStates:    []segment.State{segment.NotMember, segment.NotMember},
 			wantCalls:     [][]string{{"beta:bob"}},
 			wantOversized: 1,
 		},
@@ -461,13 +540,12 @@ func TestObservationsPerSegment(t *testing.T) {
 		Misses:     2,
 		Coalesced:  1,
 		Oversized:  1,
-		Unknown:    1,
 		StoreCalls: 1,
 		Duration:   calls[1].Duration,
 	}, calls[1])
 	assert.Equal(t, []resolver.SegmentObservation{
 		{Segment: segBeta, Lookups: 1, Hits: 0, Misses: 1},
-		{Segment: segBeta, Lookups: 4, Hits: 1, Misses: 1, Coalesced: 1, Unknown: 1, Failure: resolver.ReasonOversized},
+		{Segment: segBeta, Lookups: 4, Hits: 1, Misses: 1, Coalesced: 1, Failure: resolver.ReasonOversized},
 		{Segment: segGamma, Lookups: 1, Misses: 1},
 	}, segs)
 }
@@ -495,6 +573,7 @@ func TestObserverSeesTheReasons(t *testing.T) {
 			name: "an open breaker", store: &fakeStore{fail: errStore},
 			opts: &resolver.Options{Default: resolver.SegmentOptions{BreakerFailures: 1}},
 			prepare: func(res *resolver.Resolver) {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, "warm")})
 			},
 			wantReason: resolver.ReasonCircuitOpen,
@@ -502,6 +581,7 @@ func TestObserverSeesTheReasons(t *testing.T) {
 		{
 			name: "a segment that is not loaded", store: existsStore{&fakeStore{data: members(map[string][]string{})}},
 			prepare: func(res *resolver.Resolver) {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, "warm")})
 			},
 			wantReason: resolver.ReasonNotLoaded,
@@ -528,6 +608,7 @@ func TestObserverSeesTheReasons(t *testing.T) {
 				waitIdle(t, res)
 			}
 
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
 
 			_, segs := rec.observed()
@@ -577,11 +658,13 @@ func TestNoSecretEverAppears(t *testing.T) {
 		{
 			name: "breaker open", store: &fakeStore{fail: leaky}, ids: []string{"secret-id-43"},
 			pre: func(res *resolver.Resolver) {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.Contains(context.Background(), []segment.Lookup{lk("vault", secretID())})
 			},
 		},
 		{
 			name: "closed", store: &fakeStore{}, ids: []string{secretID()},
+			//nolint:errcheck // best-effort cleanup in test teardown
 			pre: func(res *resolver.Resolver) { _ = res.Shutdown(context.Background()) },
 		},
 	}
@@ -631,17 +714,6 @@ func TestNoSecretEverAppears(t *testing.T) {
 	require.ErrorIs(t, storeErr.Err, leaky)
 }
 
-const (
-	segGamma = "gamma"
-	segOther = "other"
-)
-
-var errLeaky = errors.New(
-	"dial tcp 10.9.8.7:6379: AUTH failed password=" + testsecret.Decode(
-		"aHVudGVyMg==",
-	) + " key=semaphore:segment:{vault} id=secret-id-42 AKIA-secret",
-)
-
 // awaitEntered waits for a call to reach the store. A caller that joined another call never gets there: the gate is
 // opened so that the test can end, and the test fails.
 func awaitEntered(t *testing.T, entered <-chan struct{}, gate chan struct{}) {
@@ -655,9 +727,6 @@ func awaitEntered(t *testing.T, entered <-chan struct{}, gate chan struct{}) {
 		require.FailNow(t, "the caller did not make a call of its own")
 	}
 }
-
-// answersThenPanics sets an answer and then panics: the engine does not trust a provider that panicked.
-type answersThenPanics struct{ segment.NoCapabilities }
 
 func (answersThenPanics) Contains(_ context.Context, lookups []segment.Lookup) error {
 	lookups[0].State = segment.Member
@@ -707,11 +776,6 @@ func TestAnUnansweredLookupWithoutAnExistencerSaysNothingAboutTheSegment(t *test
 	assert.Equal(t, "unanswered", resolver.ReasonUnanswered.String())
 }
 
-// leakyLifecycle is a store whose Init and Exists fail with a message that holds secrets.
-type leakyLifecycle struct {
-	*fakeStore
-}
-
 func (leakyLifecycle) Init(context.Context) error { return errLeaky }
 
 func (leakyLifecycle) Exists(context.Context, []string) ([]segment.State, error) {
@@ -743,14 +807,6 @@ func TestAHugeMaxIDBytesDoesNotOverflow(t *testing.T) {
 	require.NoError(t, res.Contains(context.Background(), lookups))
 	assert.Equal(t, []segment.State{segment.Member}, states(lookups))
 	assert.Equal(t, [][]string{{callAlice}}, store.callList())
-}
-
-// blockingShutdown is a store whose Shutdown waits for a gate.
-type blockingShutdown struct {
-	*fakeStore
-
-	entered chan struct{}
-	release chan struct{}
 }
 
 func (b blockingShutdown) Shutdown(context.Context) error {
@@ -798,14 +854,6 @@ func TestEveryShutdownCallerIsBoundedByItsOwnContext(t *testing.T) {
 		require.Fail(t, "the first Shutdown returned before the store did", "%v", err)
 	default:
 	}
-}
-
-// gatedExists answers Exists, like existsStore, but only once its gate opens (it ignores its context).
-type gatedExists struct {
-	existsStore
-
-	gate    chan struct{}
-	entered chan struct{}
 }
 
 func (g gatedExists) Exists(ctx context.Context, names []string) ([]segment.State, error) {
@@ -862,13 +910,6 @@ func TestASlowExistsOfOneSegmentDoesNotHoldBackTheAnswersOfAnother(t *testing.T)
 	again := []segment.Lookup{lk(segGamma, idAlice)}
 	require.NoError(t, res.Contains(context.Background(), again))
 	assert.Equal(t, uint64(1), res.Status().Segments[segGamma].NotLoaded, "the check said the segment is not loaded")
-}
-
-// panicky is a store that panics in the method that it is told to.
-type panicky struct {
-	*fakeStore
-
-	panicIn string
 }
 
 func (p panicky) Init(context.Context) error {
@@ -992,14 +1033,6 @@ func TestARepeatShutdownWithAnEndedContextReturnsTheFinishedResult(t *testing.T)
 	assert.Equal(t, []string{evShutdown}, full.events)
 }
 
-const (
-	evInit     = "init"
-	evExists   = "exists"
-	evShutdown = "shutdown"
-	nameInit   = "Init"
-	nameExists = "Exists"
-)
-
 // Capabilities states the behaviour of the fake.
 func (x leakyLifecycle) Capabilities() segment.Capabilities {
 	return segment.Capabilities{Existencer: x, Initializer: x}
@@ -1115,21 +1148,6 @@ func TestACallerThatLeavesIsNotAStoreFailure(t *testing.T) {
 	}
 }
 
-const (
-	segSlow = "slow"
-	segBad  = "bad"
-)
-
-// routedStore holds the lookups of the segment segSlow until its gate opens, and fails the ones of segBad when its gate
-// opens.
-type routedStore struct {
-	segment.NoCapabilities
-
-	slowGate chan struct{}
-	badGate  chan struct{}
-	entered  chan string
-}
-
 func (s *routedStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	name := lookups[0].Segment
 	s.entered <- name
@@ -1154,13 +1172,6 @@ func (s *routedStore) Contains(ctx context.Context, lookups []segment.Lookup) er
 	}
 
 	return nil
-}
-
-// failureHook counts the calls and runs a hook when a call failed.
-type failureHook struct {
-	*resolver.Counters
-
-	onFailed func()
 }
 
 // ObserveSegment runs the hook when the lookups of a segment stayed unknown because the store failed.
@@ -1220,6 +1231,7 @@ func TestACallerThatLeavesAfterAStoreFailureIsAFailedCall(t *testing.T) {
 			hook.onFailed = cancel
 
 			// one caller holds the flight of segSlow, another the flight of segBad
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segSlow, idAlice)}) })
 			require.Equal(t, segSlow, <-store.entered)
 
@@ -1229,6 +1241,7 @@ func TestACallerThatLeavesAfterAStoreFailureIsAFailedCall(t *testing.T) {
 			wg.Go(func() {
 				defer close(badCaller)
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.Contains(context.Background(), []segment.Lookup{lk(segBad, idAlice)})
 			})
 			require.Equal(t, segBad, <-store.entered)
@@ -1324,13 +1337,6 @@ func TestACallTheStoreEndedAsCanceledIsNotAStoreFailure(t *testing.T) {
 			assert.Equal(t, []segment.State{segment.Member}, states(lookups))
 		})
 	}
-}
-
-type panicBreakerObserver struct {
-	resolver.Observer
-
-	panicOnSegment string
-	panicOnState   resolver.BreakerState
 }
 
 func (o *panicBreakerObserver) ObserveBreaker(ev resolver.BreakerEvent) {

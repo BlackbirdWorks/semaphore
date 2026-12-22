@@ -13,6 +13,9 @@ var (
 	errInitializationFailed = errors.New("initialization failed")
 )
 
+// compile-time check of the interface implemented by the type.
+var _ retriever.InitializableRetriever = (*InitializableRetriever)(nil)
+
 // InitializableRetriever implements the standard InitializableRetriever interface.
 type InitializableRetriever struct {
 	// ReceivedLogger is the logger that Init found in its context, ShutdownLogger the one of Shutdown.
@@ -74,6 +77,3 @@ func (m *InitializableRetriever) Status() retriever.Status {
 func (m *InitializableRetriever) GetName() string {
 	return m.Name
 }
-
-// compile-time check of the interface implemented by the type.
-var _ retriever.InitializableRetriever = (*InitializableRetriever)(nil)

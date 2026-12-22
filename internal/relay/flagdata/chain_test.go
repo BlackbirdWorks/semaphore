@@ -3,7 +3,7 @@ package flagdata_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -34,6 +34,15 @@ type chainStore struct {
 	objects  map[string][]byte
 	modified map[string]time.Time
 	mu       sync.Mutex
+}
+
+// chain is a change source on a store, joined to a consumer, with the passes run one at a time and no goroutine.
+type chain struct {
+	src  *polling.Source
+	cons *flagdata.Consumer
+	rec  *recorder
+	clk  *fakeClock
+	logs *bytes.Buffer
 }
 
 func newChainStore(files map[string]string) *chainStore {
@@ -110,15 +119,6 @@ func (s *chainStore) remove(key string) {
 	defer s.mu.Unlock()
 
 	delete(s.objects, key)
-}
-
-// chain is a change source on a store, joined to a consumer, with the passes run one at a time and no goroutine.
-type chain struct {
-	src  *polling.Source
-	cons *flagdata.Consumer
-	rec  *recorder
-	clk  *fakeClock
-	logs *bytes.Buffer
 }
 
 func newChain(t *testing.T, store *chainStore, tune func(*polling.Config)) *chain {
@@ -200,7 +200,7 @@ func TestChain_NoSecretIsShown(t *testing.T) {
 	status := chain.cons.Status()
 	require.Len(t, status.Invalid, 4)
 
-	dump, err := jsonv2.Marshal(status, jsonkit.Wire())
+	dump, err := json.Marshal(status, jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.NotContains(t, string(dump), secret)

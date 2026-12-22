@@ -14,6 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
+// maxCodeLength bounds the error code that is kept in a cause.
+const maxCodeLength = 64
+
 // The causes of a failed read. None of them holds an endpoint, a table, an account, a role or a request id: the text of
 // the SDK error has them and is dropped; only the short error code of the service is kept.
 var (
@@ -26,9 +29,6 @@ var (
 	// ErrUnavailable is the cause of every other failure: no answer, a lost connection, a server error.
 	ErrUnavailable = errors.New("objectstore: DynamoDB is not available")
 )
-
-// maxCodeLength bounds the error code that is kept in a cause.
-const maxCodeLength = 64
 
 // classify maps the error of a call to the results of [objectstore.ObjectStore]. A context that has ended is its own
 // cause, so that the reader tells a cancellation and a deadline from a failure of the service. A missing table is

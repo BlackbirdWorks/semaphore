@@ -2,7 +2,7 @@ package evaluate
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"time"
 
@@ -20,16 +20,16 @@ const (
 	noPolling = -1
 )
 
+// ShutdownTimeout is the longest that the command waits for the retriever to shut down, after the evaluation is done:
+// a store that keeps the connection open and never answers must not hold the result back.
+const ShutdownTimeout = 5 * time.Second
+
 type evaluate struct {
 	retriever     retriever.Retriever
 	fileFormat    string
 	flag          string
 	evaluationCtx string
 }
-
-// ShutdownTimeout is the longest that the command waits for the retriever to shut down, after the evaluation is done:
-// a store that keeps the connection open and never answers must not hold the result back.
-const ShutdownTimeout = 5 * time.Second
 
 // Evaluate evaluates the flags that the retriever reads, for the evaluation context given as JSON; flag names the one
 // flag to evaluate, empty for all of them.
@@ -96,7 +96,7 @@ func (e evaluate) parseEvaluationContext() (ffcontext.EvaluationContext, error) 
 
 	var ctxAsMap map[string]any
 
-	err := jsonv2.Unmarshal([]byte(e.evaluationCtx), &ctxAsMap, jsonkit.Lenient())
+	err := json.Unmarshal([]byte(e.evaluationCtx), &ctxAsMap, jsonkit.Lenient())
 	if err != nil {
 		return ffcontext.EvaluationContext{}, fmt.Errorf("parsing the evaluation context: %w", err)
 	}

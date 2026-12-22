@@ -2,11 +2,6 @@ package relaycore_test
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -31,42 +26,15 @@ type cloudWire struct {
 	reads atomic.Int64
 }
 
-func startCloudWire(t *testing.T, target string) *cloudWire {
-	t.Helper()
-
-	upstream, err := url.Parse(target)
-	require.NoError(t, err)
-
-	wire := &cloudWire{}
-	proxy := httputil.NewSingleHostReverseProxy(upstream)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Query().Get("comp") == "list", strings.HasSuffix(r.URL.Path, "/o"):
-			wire.lists.Add(1)
-		case r.Method == http.MethodHead:
-			wire.heads.Add(1)
-		case r.Method == http.MethodGet:
-			wire.reads.Add(1)
-		}
-
-		proxy.ServeHTTP(w, r)
-	}))
-	t.Cleanup(srv.Close)
-
-	wire.URL = srv.URL
-
-	return wire
-}
-
-// total is every request that reached the emulator.
-func (w *cloudWire) total() int64 { return w.lists.Load() + w.heads.Load() + w.reads.Load() }
-
 // spanSink records the spans of a test and turns tracing on in the dependencies of the core.
 type spanSink struct {
 	*tracetest.SpanRecorder
 
 	provider *sdktrace.TracerProvider
 }
+
+// total is every request that reached the emulator.
+func (w *cloudWire) total() int64 { return w.lists.Load() + w.heads.Load() + w.reads.Load() }
 
 func newSpanSink(t *testing.T) *spanSink {
 	t.Helper()

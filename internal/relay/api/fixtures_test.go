@@ -22,7 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -56,6 +56,13 @@ const (
 	v1FlagConfiguration         = "/v1/flag/configuration"
 )
 
+const (
+	fixtureVersion  = "v0.0.0-fixture"
+	fixtureEvalKey  = "fixture-eval-key"
+	fixtureAdminKey = "fixture-admin-key"
+	flagBody        = `{"evaluationContext":{"key":"user-1"},"defaultValue":false}`
+)
+
 // The fixture tests pin what the relay proxy sends for every route and for the requests that no route (or no
 // method of a route) serves: status, the headers that are part of the contract and the body. The files in
 // testdata/fixtures were captured from the echo implementation, the router migration must not change them.
@@ -63,13 +70,6 @@ const (
 
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
-
-const (
-	fixtureVersion  = "v0.0.0-fixture"
-	fixtureEvalKey  = "fixture-eval-key"
-	fixtureAdminKey = "fixture-admin-key"
-	flagBody        = `{"evaluationContext":{"key":"user-1"},"defaultValue":false}`
-)
 
 type fixtureCase struct {
 	headers map[string]string
@@ -842,7 +842,7 @@ func TestServer_Fixtures(t *testing.T) {
 		{
 			name: "auth",
 			configure: func(c *testConf) {
-				c.keys = mock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
+				c.keys = relaymock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
 			},
 			cases: fixtureAuthCases(),
 		},
@@ -945,7 +945,9 @@ func startStreamingServer(
 
 	t.Cleanup(func() { srv.Stop(context.Background()) })
 	// cleanups run last in, first out: the streams end first, so the graceful shutdown has nothing to wait for.
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
 	baseURL := fmt.Sprintf(httpLocalhostD, port)
@@ -1013,12 +1015,15 @@ func recordFixture(t *testing.T, baseURL string, tt *fixtureCase) string {
 	resp := doReq(nil)
 	if tt.followETag {
 		etag := resp.Header.Get("ETag")
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, resp.Body)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 
 		require.NotEmpty(t, etag, "the first response has no ETag")
 		resp = doReq(map[string]string{protocol.HeaderIfNoneMatch: etag})
 	}
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	var buf strings.Builder
@@ -1036,15 +1041,18 @@ func recordFixture(t *testing.T, baseURL string, tt *fixtureCase) string {
 	case tt.headersOnly:
 		_, _ = buf.WriteString("(stream, body not recorded)\n")
 	case tt.noBody:
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, resp.Body)
 
 		_, _ = buf.WriteString(bodyNotRecordedN)
 	case strings.HasPrefix(tt.fixture, "swagger_"):
 		// the document changes with the swagger library, status and content type are what is pinned.
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, resp.Body)
 
 		_, _ = buf.WriteString(bodyNotRecordedN)
 	case strings.HasPrefix(tt.path, debugPprof) && resp.StatusCode == http.StatusOK:
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, resp.Body)
 
 		_, _ = buf.WriteString(bodyNotRecordedN)
@@ -1091,6 +1099,7 @@ func checkMetricSeries(t *testing.T, conf *testConf, baseURL string) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	var lines []string

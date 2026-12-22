@@ -2,7 +2,7 @@ package bootstrap_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"os"
 	"testing"
 	"time"
@@ -26,6 +26,20 @@ const evaluationBodyRefused = "server.evaluation.maxBodySize (line 7): " +
 
 const opsListeners = "server:\n  listeners:\n    - {name: api, address: \":1031\"}\n" +
 	"    - {name: ops, address: \":1032\", role: ops}\n"
+
+// A cache directory flag that is given empty means "no cache directory" and wins over the variable and the file; a
+// flag that is not given leaves them in charge.
+const fromEnvDir = "/from-env"
+
+const enrichmentPath = "evaluation.contextEnrichment"
+
+const (
+	accelPlane = "version: 2\nconnections:\n" +
+		"  s3c: {type: s3, region: r, bucket: b}\n" +
+		"  events: {type: sqs, region: r, queueUrl: \"https://sqs.r.amazonaws.com/1/flagset-events\"}\n" +
+		"  noqueue: {type: sqs, region: r}\n  disk: {type: file, path: /srv/control}\n"
+	acceleratorPath = "flagSets.eventAccelerator"
+)
 
 // serverSettingsRow is one row of the tables of TestServerSettings and TestServerSettings_Streams.
 type serverSettingsRow struct {
@@ -88,6 +102,33 @@ func TestServerSettings(t *testing.T) {
 			name:    "a negative collector event limit",
 			doc:     settingsBase + "server:\n  collector: {maxEvents: -1}\n",
 			wantErr: "server.collector.maxEvents (line 7): invalid value: expected zero (the default) or more",
+		},
+		{
+			name:    "a flag source check interval under a second",
+			doc:     settingsBase + "server:\n  configSync: {minInterval: 500ms}\n",
+			wantErr: "server.configSync.minInterval (line 7): invalid value: expected at least 1s",
+		},
+		{
+			name: "a flag source check interval over the wait of a request",
+			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\n" +
+				"flagSets:\n  pollInterval: 1m\n  sources: [{connection: c}]\n" +
+				"server:\n  configSync: {minInterval: 5s}\n",
+			wantErr: "server.configSync.minInterval (line 8): invalid value: expected at most 2s, " +
+				"the longest a request waits for a check",
+		},
+		{
+			name: "a flag source check interval over the poll interval",
+			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\n" +
+				"flagSets:\n  pollInterval: 1m\n  sources: [{connection: c}]\n" +
+				"server:\n  configSync: {minInterval: 2m}\n",
+			wantErr: "server.configSync.minInterval",
+		},
+		{
+			name: "a flag source check interval over the default poll interval of a relay with the plain flags section",
+			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\n" +
+				"flags:\n  sources:\n    - {connection: c, key: a.yaml}\n" +
+				"server:\n  configSync: {minInterval: 2m}\n",
+			wantErr: "server.configSync.minInterval",
 		},
 		{
 			name:    "a collector event limit that is not a number",
@@ -414,10 +455,6 @@ func TestAddressPortRuleOfBrokersAndOTLPEndpoint(t *testing.T) {
 	}
 }
 
-// A cache directory flag that is given empty means "no cache directory" and wins over the variable and the file; a
-// flag that is not given leaves them in charge.
-const fromEnvDir = "/from-env"
-
 func TestCacheDirFlagGivenEmpty(t *testing.T) {
 	t.Parallel()
 
@@ -472,8 +509,6 @@ func TestStateDirIsAnUnknownKey(t *testing.T) {
 	assert.Contains(t, err.Error(), "flagSets.stateDir")
 }
 
-const enrichmentPath = "evaluation.contextEnrichment"
-
 func enrichmentDoc(body string) string {
 	return "version: 2\nevaluation:\n  contextEnrichment:\n" + body
 }
@@ -522,7 +557,7 @@ func TestContextEnrichmentIsFreeForm(t *testing.T) {
 			require.NoError(t, parseErr)
 			assert.Equal(t, tt.want, cfg.Evaluation.ContextEnrichment)
 
-			_, jsonErr := jsonv2.Marshal(cfg.Evaluation.ContextEnrichment, jsonkit.Wire())
+			_, jsonErr := json.Marshal(cfg.Evaluation.ContextEnrichment, jsonkit.Wire())
 			require.NoError(t, jsonErr, "what the loader accepts is encodable as JSON")
 		})
 	}
@@ -582,14 +617,6 @@ func TestContextEnrichmentRejections(t *testing.T) {
 		})
 	}
 }
-
-const (
-	accelPlane = "version: 2\nconnections:\n" +
-		"  s3c: {type: s3, region: r, bucket: b}\n" +
-		"  events: {type: sqs, region: r, queueUrl: \"https://sqs.r.amazonaws.com/1/flagset-events\"}\n" +
-		"  noqueue: {type: sqs, region: r}\n  disk: {type: file, path: /srv/control}\n"
-	acceleratorPath = "flagSets.eventAccelerator"
-)
 
 func accelDoc(conn, accelerator string) string {
 	return accelPlane + "flagSets:\n  sources:\n    - {connection: " + conn + "}\n" + accelerator

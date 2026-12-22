@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	promdto "github.com/prometheus/client_model/go"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protodelim"
@@ -26,7 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -56,6 +56,25 @@ const (
 	xGofeatureflagVersion             = "X-Gofeatureflag-Version"
 )
 
+// testConf is what a server test configures: the settings of the HTTP layer, the API keys and the flag sets.
+type testConf struct {
+	flags *relaymock.FlagSets
+	// live, when set, is the source of the API keys instead of keys: the test replaces them while the server runs.
+	live *relaymock.LiveKeys
+	keys relaymock.Keys
+	// opsURL is the base URL of the ops listener, set by the servers that start one.
+	opsURL   string
+	settings api.Settings
+	// withoutInProcess leaves server.inProcessEvaluation off, as it is by default: every other test server has it on.
+	withoutInProcess bool
+}
+
+type authMiddlewareTestCase struct {
+	configAPIKeys *relaymock.Keys
+	name          string
+	want          int // http status code
+}
+
 // newTestLogger returns a logger that writes to stderr. server.go reports a failed bind with a fatal log,
 // and its default reaction is [os.Exit](1): fired from the background goroutine that runs StartWithContext, it
 // takes the test binary down and every remaining test in the package is silently skipped. The servers of these
@@ -65,19 +84,6 @@ func newTestLogger(t *testing.T) *slogkit.Logger {
 	t.Helper()
 
 	return slogkit.NewDefault()
-}
-
-// testConf is what a server test configures: the settings of the HTTP layer, the API keys and the flag sets.
-type testConf struct {
-	flags *mock.FlagSets
-	// live, when set, is the source of the API keys instead of keys: the test replaces them while the server runs.
-	live *mock.LiveKeys
-	keys mock.Keys
-	// opsURL is the base URL of the ops listener, set by the servers that start one.
-	opsURL   string
-	settings api.Settings
-	// withoutInProcess leaves server.inProcessEvaluation off, as it is by default: every other test server has it on.
-	withoutInProcess bool
 }
 
 // withOps gives conf an ops listener, bound and kept open, and returns the option that serves it and its base URL.
@@ -114,13 +120,13 @@ func (c *testConf) serverURL(baseURL, path string) string {
 }
 
 // newDefaultFlags serves fixtures.FlagConfigYAMLParentPath as the only flag set; the notifiers hear its changes.
-func newDefaultFlags(tb testing.TB, notifiers []notifier.Notifier) *mock.FlagSets {
+func newDefaultFlags(tb testing.TB, notifiers []notifier.Notifier) *relaymock.FlagSets {
 	tb.Helper()
 
-	cfg := mock.FileConfig(fixtures.FlagConfigYAMLParentPath)
+	cfg := relaymock.FileConfig(fixtures.FlagConfigYAMLParentPath)
 	cfg.Notifiers = notifiers
 
-	return mock.NewDefault(tb, &cfg)
+	return relaymock.NewDefault(tb, &cfg)
 }
 
 // newTestServer builds a server whose fatal errors (a failed bind, ...) fail the test and end the goroutine of
@@ -152,7 +158,7 @@ func newTestServer(
 		all = append(all, api.WithFlagSetResolver(conf.flags))
 
 		if svc.MonitoringService == nil {
-			svc.MonitoringService = mock.NewMonitoring(conf.flags)
+			svc.MonitoringService = relaymock.NewMonitoring(conf.flags)
 		}
 	}
 
@@ -181,6 +187,7 @@ func waitForServer(t *testing.T, baseURL string) {
 			return false
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 
 		return true
@@ -208,6 +215,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = wsService.Close(context.Background()) }() // close all the open connections
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
@@ -243,6 +251,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	response, err := testclient.New(t).Do(req5)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = response.Body.Close() }()
 
 	// the health is served by the main listener too
@@ -253,6 +262,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	responseM, err := testclient.New(t).Do(req6)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = responseM.Body.Close() }()
 
 	assert.Equal(t, http.StatusNotFound, responseM.StatusCode)
@@ -262,6 +272,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	responseI, err := testclient.New(t).Do(req7)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = responseI.Body.Close() }()
 
 	assert.Equal(t, http.StatusNotFound, responseI.StatusCode)
@@ -271,6 +282,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	responseH1, err := testclient.New(t).Do(req8)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = responseH1.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, responseH1.StatusCode)
@@ -280,6 +292,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	responseM1, err := testclient.New(t).Do(req9)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = responseM1.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, responseM1.StatusCode)
@@ -289,6 +302,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	responseI1, err := testclient.New(t).Do(req10)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = responseI1.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, responseI1.StatusCode)
@@ -300,7 +314,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	listener, port := testhelpers.ListenLocal(t)
 	proxyConf := &testConf{
 		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
-		keys: mock.Keys{
+		keys: relaymock.Keys{
 			Admin:      nil,
 			Evaluation: []string{fixtures.PlaceholderTest},
 		},
@@ -318,6 +332,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = wsService.Close(context.Background()) }() // close all the open connections
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
@@ -348,6 +363,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	response, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = response.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
@@ -361,6 +377,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	response, err = testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = response.Body.Close() }()
 
 	assert.Equal(t, http.StatusNotFound, response.StatusCode)
@@ -374,6 +391,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	response, err = testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = response.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
@@ -392,6 +410,7 @@ func Test_Middleware_VersionHeader_Enabled_Default(t *testing.T) {
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = wsService.Close(context.Background()) }()
 
 	flagsetManager := newDefaultFlags(t, nil)
@@ -415,6 +434,7 @@ func Test_Middleware_VersionHeader_Enabled_Default(t *testing.T) {
 	response, err := testclient.New(t).Do(req11)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = response.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
@@ -434,6 +454,7 @@ func Test_VersionHeader_Disabled(t *testing.T) {
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = wsService.Close(context.Background()) }()
 
 	flagsetManager := newDefaultFlags(t, nil)
@@ -457,6 +478,7 @@ func Test_VersionHeader_Disabled(t *testing.T) {
 	response, err := testclient.New(t).Do(req12)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = response.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
@@ -477,17 +499,17 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 			},
 			{
 				name:          "Evaluation key provided",
-				configAPIKeys: &mock.Keys{Evaluation: []string{fixtures.PlaceholderTest}},
+				configAPIKeys: &relaymock.Keys{Evaluation: []string{fixtures.PlaceholderTest}},
 				want:          http.StatusUnauthorized,
 			},
 			{
 				name:          "Admin key provided, no evaluation key provided",
-				configAPIKeys: &mock.Keys{Admin: []string{fixtures.PlaceholderTest}},
+				configAPIKeys: &relaymock.Keys{Admin: []string{fixtures.PlaceholderTest}},
 				want:          http.StatusOK,
 			},
 			{
 				name: "Evaluation and Admin key provided",
-				configAPIKeys: &mock.Keys{
+				configAPIKeys: &relaymock.Keys{
 					Evaluation: []string{fixtures.PlaceholderTest},
 					Admin:      []string{fixtures.PlaceholderTest},
 				},
@@ -526,17 +548,17 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 			},
 			{
 				name:          "Evaluation key provided",
-				configAPIKeys: &mock.Keys{Evaluation: []string{fixtures.PlaceholderTest}},
+				configAPIKeys: &relaymock.Keys{Evaluation: []string{fixtures.PlaceholderTest}},
 				want:          http.StatusUnauthorized,
 			},
 			{
 				name:          "Admin key provided, no evaluation key provided",
-				configAPIKeys: &mock.Keys{Admin: []string{fixtures.PlaceholderTest}},
+				configAPIKeys: &relaymock.Keys{Admin: []string{fixtures.PlaceholderTest}},
 				want:          http.StatusOK,
 			},
 			{
 				name: "Evaluation and Admin key provided",
-				configAPIKeys: &mock.Keys{
+				configAPIKeys: &relaymock.Keys{
 					Evaluation: []string{fixtures.PlaceholderTest},
 					Admin:      []string{fixtures.PlaceholderTest},
 				},
@@ -568,12 +590,6 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 	})
 }
 
-type authMiddlewareTestCase struct {
-	configAPIKeys *mock.Keys
-	name          string
-	want          int // http status code
-}
-
 // runAuthMiddlewareTests starts a relay proxy for each test case, issues the
 // request returned by doRequest, and asserts the resulting HTTP status code.
 // It holds the shared table-test setup so Test_AuthenticationMiddleware stays flat.
@@ -602,6 +618,7 @@ func runAuthMiddlewareTests(
 			require.NoError(t, err)
 
 			wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = wsService.Close(context.Background()) }()
 
 			flagsetManager := newDefaultFlags(t, nil)
@@ -623,6 +640,7 @@ func runAuthMiddlewareTests(
 			response, err := doRequest(t, tt, baseURL, opsURL)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = response.Body.Close() }()
 
 			assert.Equal(t, tt.want, response.StatusCode)
@@ -678,6 +696,7 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = wsService.Close(context.Background()) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
@@ -704,6 +723,7 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 			return false
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		return true
@@ -723,6 +743,7 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 		response, reqErr := client.Do(req)
 		require.NoError(t, reqErr)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = response.Body.Close()
 
 		assert.Equal(t, http.StatusNotFound, response.StatusCode, target)
@@ -759,6 +780,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = wsService.Close(context.Background()) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
@@ -785,6 +807,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 			return false
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		return true
@@ -803,7 +826,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	responseH1, err := testclient.New(t).Do(req16)
 	require.NoError(t, err)
 
-	defer responseH1.Body.Close()
+	defer func() { assert.NoError(t, responseH1.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, responseH1.StatusCode)
 
@@ -813,7 +836,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	responseM1, err := testclient.New(t).Do(req17)
 	require.NoError(t, err)
 
-	defer responseM1.Body.Close()
+	defer func() { assert.NoError(t, responseM1.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, responseM1.StatusCode)
 
@@ -823,7 +846,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	responseI, err := testclient.New(t).Do(req18)
 	require.NoError(t, err)
 
-	defer responseI.Body.Close()
+	defer func() { assert.NoError(t, responseI.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, responseI.StatusCode)
 }
@@ -839,7 +862,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 
 	proxyConf := &testConf{
 		settings: api.Settings{Mode: api.ServerModeUnixSocket, UnixSocketPath: socketPath},
-		keys: mock.Keys{
+		keys: relaymock.Keys{
 			Admin:      nil,
 			Evaluation: []string{fixtures.PlaceholderTest},
 		},
@@ -857,6 +880,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = wsService.Close(context.Background()) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
@@ -883,6 +907,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 			return false
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		return true
@@ -905,6 +930,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 	response, err := client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = response.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
@@ -919,6 +945,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 	response, err = client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = response.Body.Close() }()
 
 	assert.Equal(t, http.StatusNotFound, response.StatusCode)
@@ -933,6 +960,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 	response, err = client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = response.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
@@ -949,6 +977,7 @@ func awaitUnixSocket(t *testing.T, socketPath string) {
 			return false
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		return true
@@ -990,7 +1019,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		configAPIKeys *mock.Keys
+		configAPIKeys *relaymock.Keys
 		endpoint      string
 		method        string
 		body          string
@@ -1006,7 +1035,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Evaluation endpoint - with valid key",
-			configAPIKeys: &mock.Keys{Evaluation: []string{"test-key"}},
+			configAPIKeys: &relaymock.Keys{Evaluation: []string{"test-key"}},
 			endpoint:      httpUnixOfrepV,
 			method:        http.MethodPost,
 			body:          contextTargetingKeySomeKeyCompact,
@@ -1015,7 +1044,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Evaluation endpoint - without key (should fail)",
-			configAPIKeys: &mock.Keys{Evaluation: []string{"test-key"}},
+			configAPIKeys: &relaymock.Keys{Evaluation: []string{"test-key"}},
 			endpoint:      httpUnixOfrepV,
 			method:        http.MethodPost,
 			body:          contextTargetingKeySomeKeyCompact,
@@ -1024,7 +1053,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Admin endpoint - with valid admin key",
-			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			configAPIKeys: &relaymock.Keys{Admin: []string{adminKey}},
 			endpoint:      "http://ops/admin/v1/retriever/refresh",
 			method:        http.MethodPost,
 			authHeader:    bearerAdminKey,
@@ -1032,7 +1061,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Admin endpoint - without admin key (should fail)",
-			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			configAPIKeys: &relaymock.Keys{Admin: []string{adminKey}},
 			endpoint:      "http://ops/admin/v1/retriever/refresh",
 			method:        http.MethodPost,
 			authHeader:    "",
@@ -1040,7 +1069,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Admin validate endpoint - with valid admin key",
-			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			configAPIKeys: &relaymock.Keys{Admin: []string{adminKey}},
 			endpoint:      opsValidateURL,
 			method:        http.MethodPost,
 			body:          `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}}}`,
@@ -1049,7 +1078,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Admin validate endpoint - a flag name written twice is invalid",
-			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			configAPIKeys: &relaymock.Keys{Admin: []string{adminKey}},
 			endpoint:      opsValidateURL,
 			method:        http.MethodPost,
 			body: `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}},` +
@@ -1059,7 +1088,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Admin validate endpoint - without admin key (should fail)",
-			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			configAPIKeys: &relaymock.Keys{Admin: []string{adminKey}},
 			endpoint:      opsValidateURL,
 			method:        http.MethodPost,
 			body:          `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}}}`,
@@ -1094,6 +1123,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			require.NoError(t, err)
 
 			wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = wsService.Close(context.Background()) }()
 
 			flagsetManager := newDefaultFlags(t, nil)
@@ -1129,6 +1159,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			response, err := client.Do(req)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = response.Body.Close() }()
 
 			assert.Equal(t, tt.want, response.StatusCode)
@@ -1184,6 +1215,7 @@ func TestStartingRelayProxyUnixSocketVersionHeader(t *testing.T) {
 			require.NoError(t, err)
 
 			wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = wsService.Close(context.Background()) }()
 
 			flagsetManager := newDefaultFlags(t, nil)
@@ -1207,6 +1239,7 @@ func TestStartingRelayProxyUnixSocketVersionHeader(t *testing.T) {
 					return false
 				}
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = conn.Close()
 
 				return true
@@ -1225,6 +1258,7 @@ func TestStartingRelayProxyUnixSocketVersionHeader(t *testing.T) {
 			response, err := client.Do(req19)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = response.Body.Close() }()
 
 			assert.Equal(t, http.StatusOK, response.StatusCode)
@@ -1256,6 +1290,7 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = wsService.Close(context.Background()) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
@@ -1284,6 +1319,7 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 	healthResp, err := testclient.New(t).Do(req20)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = healthResp.Body.Close()
 
 	req21, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+info, http.NoBody)
@@ -1291,6 +1327,7 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 	infoResp, err := testclient.New(t).Do(req21)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = infoResp.Body.Close()
 
 	// Scrape /metrics with protobuf Accept header
@@ -1305,17 +1342,18 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	// Decode delimited protobuf stream
-	var histogramFamilies []*promdto.MetricFamily
+	var histogramFamilies []*dto.MetricFamily
 
 	reader := bufio.NewReader(resp.Body)
 
 	for {
-		var family promdto.MetricFamily
+		var family dto.MetricFamily
 
 		unmarshalFromErr := protodelim.UnmarshalFrom(reader, &family)
 		if errors.Is(unmarshalFromErr, io.EOF) {
@@ -1325,7 +1363,7 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 		require.NoError(t, unmarshalFromErr)
 
 		// Only check histogram metric families from our subsystem
-		if family.GetType() == promdto.MetricType_HISTOGRAM {
+		if family.GetType() == dto.MetricType_HISTOGRAM {
 			if strings.HasPrefix(family.GetName(), "semaphore_") {
 				histogramFamilies = append(histogramFamilies, &family)
 			}
@@ -1403,6 +1441,7 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 			return false
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 
 		return resp.StatusCode == http.StatusOK
@@ -1411,6 +1450,7 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 	// Cancel the context to simulate Ctrl+C.
 	cancel()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = wsService.Close(context.Background())
 
 	// Wait for StartWithContext to return.
@@ -1424,6 +1464,7 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 	ln2, err := (&net.ListenConfig{}).Listen(t.Context(), protocol.NetworkTCP, fmt.Sprintf("127.0.0.1:%d", port))
 	require.NoError(t, err, "port %d should be free after shutdown", port)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = ln2.Close()
 }
 
@@ -1434,6 +1475,7 @@ func Test_StopBeforeStart(t *testing.T) {
 	// another test take the port in between, and the server closes it when it is stopped before it started.
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), protocol.NetworkTCP, "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
@@ -1498,6 +1540,7 @@ func shortSocketDir(tb testing.TB) string {
 	//nolint:usetesting // t.TempDir() embeds the test name, exceeding the ~104-byte unix socket path limit
 	dir, err := os.MkdirTemp("", "sock")
 	require.NoError(tb, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	tb.Cleanup(func() { _ = os.RemoveAll(dir) })
 
 	return dir

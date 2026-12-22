@@ -28,6 +28,13 @@ type slowStore struct {
 	smu   sync.Mutex
 }
 
+type startRun struct {
+	src    *polling.Source
+	out    chan flagsource.Event
+	cancel context.CancelFunc
+	done   chan error
+}
+
 func (s *slowStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	err := s.take(ctx)
 	if err != nil {
@@ -86,13 +93,6 @@ func (s *slowStore) take(ctx context.Context) error {
 	case <-ctx.Done():
 		return fmt.Errorf("request: %w", context.Cause(ctx))
 	}
-}
-
-type startRun struct {
-	src    *polling.Source
-	out    chan flagsource.Event
-	cancel context.CancelFunc
-	done   chan error
 }
 
 // runWithDeadline runs the source on the slow stores with the start deadline of one bound from now.

@@ -37,6 +37,52 @@ const (
 
 var errRandom = errors.New("random err")
 
+// batchRecorder is a bulk exporter that records the size of every batch it receives.
+type batchRecorder struct {
+	batches []int
+	mu      sync.Mutex
+}
+
+type batchAdder interface {
+	AddAll([]testhelpers.ExportableMockEvent)
+}
+
+type countingExporter struct {
+	events atomic.Int64
+	calls  atomic.Int64
+	bulk   bool
+	fail   bool
+}
+
+// firstFailsExporter blocks its first Export until release is closed, then fails it; the following
+// calls succeed. It records, on the clock of the test, when each call starts and when the first one ended.
+type firstFailsExporter struct {
+	clock    *stepClock
+	firstEnd time.Time
+	release  chan struct{}
+	started  chan struct{}
+	starts   []time.Time
+	mu       sync.Mutex
+}
+
+type addRecorder struct {
+	exporter.NoDrops
+
+	got []*exporter.FeatureEvent
+}
+
+// stepClock is a clock that the test moves.
+type stepClock struct {
+	at time.Time
+	mu sync.Mutex
+}
+
+// downThenUp fails until recovered is set; it counts its calls.
+type downThenUp struct {
+	recovered atomic.Bool
+	calls     atomic.Int64
+}
+
 func TestDataExporterManager_flushWithTime(t *testing.T) {
 	t.Parallel()
 
@@ -75,6 +121,7 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 			)
 
 			go mgr.Start()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
@@ -147,6 +194,7 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 			)
 
 			go mgr.Start()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
@@ -214,6 +262,7 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 				dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
 
 			go mgr.Start()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
@@ -262,8 +311,11 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 		},
 	}
 
-	file, _ := os.CreateTemp(t.TempDir(), "log")
+	file, createErr := os.CreateTemp(t.TempDir(), "log")
+	require.NoError(t, createErr)
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = file.Close() }()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = os.Remove(file.Name()) }()
 
 	logger, logs := slogutil.NewObserver(slog.LevelInfo)
@@ -272,6 +324,7 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 		exporter.DefaultExporterCleanQueueInterval, logger)
 
 	go mgr.Start()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	// Initialize inputEvents slice
@@ -337,6 +390,7 @@ func TestDataExporterManager_nonBulkExporter(t *testing.T) {
 
 	mgr := exporter.NewManager[*exporter.FeatureEvent](
 		dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	// Initialize inputEvents slice
@@ -476,6 +530,7 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 		dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	events := make([]*exporter.FeatureEvent, bulkSize)
@@ -519,12 +574,6 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 
 	assert.Equal(t, want, mockExporter2.GetExportedEvents())
 	assert.Equal(t, want, mockExporter1.GetExportedEvents())
-}
-
-// batchRecorder is a bulk exporter that records the size of every batch it receives.
-type batchRecorder struct {
-	batches []int
-	mu      sync.Mutex
 }
 
 func (r *batchRecorder) Export(_ context.Context, events []exporter.ExportableEvent) error {
@@ -592,6 +641,7 @@ func TestDataExporterManagerMultipleExportersWithDifferentFlushInterval(t *testi
 		}, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	assert.Empty(t, timed.sizes())
@@ -652,9 +702,13 @@ func TestDataExporterManager_ValidateNumberOfEvents(t *testing.T) {
 				Build()
 			user2 := ffcontext.NewEvaluationContext("332460b9-a8aa-4f7a-bc5d-9cc33632df9a")
 
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user1, false)
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user2, false)
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.StringVariation("test-flag2", user1, "defaultValue")
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.JSONVariation(
 				"test-flag2",
 				user1,
@@ -671,7 +725,9 @@ func TestDataExporterManager_ValidateNumberOfEvents(t *testing.T) {
 
 			// Close() waits for the in-flight collect goroutines and then flushes, so the last
 			// 2 events are exported synchronously and this assertion needs no waiting.
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user1, false)
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user2, false)
 			client.Close() // a flush is triggered here
 			assert.Len(t, mockExporter.GetExportedEvents(), 6)
@@ -769,10 +825,12 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 
 					started = max(started, goroutinesLabeled(leakcheck, label))
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = mgr.Stop(ctx)
 					// Close() can legitimately be called twice, and Stop() used to panic with
 					// "close of closed channel" on the second call.
 					if tt.wantStopTwice {
+						//nolint:errcheck // call is asserted for panic behavior, not return error
 						assert.NotPanics(t, func() { _ = mgr.Stop(ctx) })
 					}
 				}
@@ -785,10 +843,6 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 				"Stop() leaked goroutines of the %d managers of the test", tt.nbManagers)
 		})
 	}
-}
-
-type batchAdder interface {
-	AddAll([]testhelpers.ExportableMockEvent)
 }
 
 func Test_EventStore_AddAll(t *testing.T) {
@@ -843,14 +897,8 @@ func Test_EventStore_AddAll(t *testing.T) {
 	}
 }
 
-type countingExporter struct {
-	events atomic.Int64
-	calls  atomic.Int64
-	bulk   bool
-	fail   bool
-}
-
 func (c *countingExporter) IsBulk() bool { return c.bulk }
+
 func (c *countingExporter) Export(_ context.Context, evts []exporter.ExportableEvent) error {
 	c.calls.Add(1)
 
@@ -931,6 +979,7 @@ func Test_Manager_QueueEvents(t *testing.T) {
 				total += tt.batchSize
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 
 			if tt.wantAll {
@@ -951,18 +1000,8 @@ func Test_Manager_QueueEvents(t *testing.T) {
 	}
 }
 
-// firstFailsExporter blocks its first Export until release is closed, then fails it; the following
-// calls succeed. It records, on the clock of the test, when each call starts and when the first one ended.
-type firstFailsExporter struct {
-	clock    *stepClock
-	firstEnd time.Time
-	release  chan struct{}
-	started  chan struct{}
-	starts   []time.Time
-	mu       sync.Mutex
-}
-
 func (*firstFailsExporter) IsBulk() bool { return true }
+
 func (e *firstFailsExporter) Export(_ context.Context, _ []exporter.ExportableEvent) error {
 	e.mu.Lock()
 	e.starts = append(e.starts, e.clock.now())
@@ -1052,15 +1091,10 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 			assert.GreaterOrEqual(t, gap, tt.wantMinGap,
 				"the retry of a failed export must wait for the backoff")
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 		})
 	}
-}
-
-type addRecorder struct {
-	exporter.NoDrops
-
-	got []*exporter.FeatureEvent
 }
 
 func (r *addRecorder) AddEvent(event *exporter.FeatureEvent) { r.got = append(r.got, event) }
@@ -1160,15 +1194,10 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 
 			sink.Release()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 		})
 	}
-}
-
-// stepClock is a clock that the test moves.
-type stepClock struct {
-	at time.Time
-	mu sync.Mutex
 }
 
 func (c *stepClock) now() time.Time {
@@ -1183,12 +1212,6 @@ func (c *stepClock) advance(d time.Duration) {
 	defer c.mu.Unlock()
 
 	c.at = c.at.Add(d)
-}
-
-// downThenUp fails until recovered is set; it counts its calls.
-type downThenUp struct {
-	recovered atomic.Bool
-	calls     atomic.Int64
 }
 
 func (*downThenUp) IsBulk() bool { return true }
@@ -1236,6 +1259,7 @@ func TestManager_FlushPauseGrowsWhileFailing(t *testing.T) {
 				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = mgr.Stop(context.Background()) })
 
 			for range 60 {
@@ -1329,6 +1353,7 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				total += n
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())

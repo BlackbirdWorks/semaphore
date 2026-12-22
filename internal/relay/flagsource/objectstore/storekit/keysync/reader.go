@@ -21,6 +21,23 @@ import (
 // AllScores asks [Source.Probe] for every member of the set.
 const AllScores = -1
 
+// backstopEvery is how often a full read is due when the config gives no interval. These stores read the whole file at
+// every pass before the sorted set, so the 10 minutes still save nearly every read; and a change that the set cannot
+// show (a key evicted, expired or deleted with its member left, a writer that stopped between its two commands, a
+// writer clock more than the overlap behind) is seen at the next full read, so this is also the bound of that
+// staleness.
+const backstopEvery = 10 * time.Minute
+
+// maxFullAttempts bounds the reads of one full read: a read whose keys differ from the members of a set that did not
+// change is read again, as a flag that lived and died between the two reads of the set shows as a key with no member.
+const maxFullAttempts = 3
+
+// driftScanEvery is how often the keys under a prefix with a sorted set are listed by a SCAN to find the ones the set
+// does not list (the first full read after the start does it too). Between two scans a full read reads the members and
+// the unlisted keys the last scan found, so a key the writer did not add to the set is served within this time, and a
+// listed key within a poll.
+const driftScanEvery = time.Hour
+
 // ErrRefused is the cause of a probe that the server refused (the ACL of the user lacks one of its commands): the file
 // is then read in full at every pass, as before the sorted set.
 var ErrRefused = errors.New("the sorted set cannot be read")
@@ -29,13 +46,6 @@ var ErrRefused = errors.New("the sorted set cannot be read")
 // string named <prefix>:updated, for example a flag once called ":updated"): there is no usable set, and the file is
 // read in full at every pass, as before the sorted set.
 var ErrWrongType = errors.New("the key of the sorted set holds another kind of value")
-
-// backstopEvery is how often a full read is due when the config gives no interval. These stores read the whole file at
-// every pass before the sorted set, so the 10 minutes still save nearly every read; and a change that the set cannot
-// show (a key evicted, expired or deleted with its member left, a writer that stopped between its two commands, a
-// writer clock more than the overlap behind) is seen at the next full read, so this is also the bound of that
-// staleness.
-const backstopEvery = 10 * time.Minute
 
 // Source is what a [Reader] needs of the client of a store. Every error it returns is the final result of the store
 // (already classified), except [ErrRefused] and [ErrWrongType].
@@ -81,6 +91,33 @@ type Reader struct {
 	overlap  time.Duration
 	backstop time.Duration
 	mu       sync.Mutex
+}
+
+// difference identifies the keys and the members that disagree in one read: how many, and a hash of their names (a
+// name is never kept or logged). Two reads with the same difference show the state of the store, not a race.
+type difference struct {
+	hash  uint64
+	count int
+}
+
+// fullAttempt is one read of every key under a prefix, with the set read before it.
+type fullAttempt struct {
+	items  []deltaset.Item
+	prefix string
+	snap   Snapshot
+	state  setState
+	// usable tells that the set is there; counted that it was the same after the keys were read.
+	usable  bool
+	counted bool
+	// primary tells that the set was read from a primary before the keys and, when it is usable, after them too.
+	primary bool
+}
+
+// driftState is what the last drift scan of a file found: when (elapsed) and the keys under the prefix that the set did
+// not list.
+type driftState struct {
+	unlisted []string
+	at       time.Duration
 }
 
 // NewReader makes the reader of a store called name (in the lines it logs). The sets run in [deltaset.CountMode]:
@@ -332,30 +369,6 @@ func (r *Reader) fullRead(
 	return res, nil
 }
 
-// maxFullAttempts bounds the reads of one full read: a read whose keys differ from the members of a set that did not
-// change is read again, as a flag that lived and died between the two reads of the set shows as a key with no member.
-const maxFullAttempts = 3
-
-// difference identifies the keys and the members that disagree in one read: how many, and a hash of their names (a
-// name is never kept or logged). Two reads with the same difference show the state of the store, not a race.
-type difference struct {
-	hash  uint64
-	count int
-}
-
-// fullAttempt is one read of every key under a prefix, with the set read before it.
-type fullAttempt struct {
-	items  []deltaset.Item
-	prefix string
-	snap   Snapshot
-	state  setState
-	// usable tells that the set is there; counted that it was the same after the keys were read.
-	usable  bool
-	counted bool
-	// primary tells that the set was read from a primary before the keys and, when it is usable, after them too.
-	primary bool
-}
-
 // difference is the keys with no member and the members with no key of the read.
 func (a *fullAttempt) difference() difference {
 	scores := a.snap.scores(a.prefix)
@@ -469,19 +482,6 @@ func (r *Reader) attempt(ctx context.Context, file, prefix string, limit int64) 
 	return fullAttempt{
 		snap: snap, state: state, items: items, prefix: prefix, usable: usable, counted: counted, primary: primary,
 	}, nil
-}
-
-// driftScanEvery is how often the keys under a prefix with a sorted set are listed by a SCAN to find the ones the set
-// does not list (the first full read after the start does it too). Between two scans a full read reads the members and
-// the unlisted keys the last scan found, so a key the writer did not add to the set is served within this time, and a
-// listed key within a poll.
-const driftScanEvery = time.Hour
-
-// driftState is what the last drift scan of a file found: when (elapsed) and the keys under the prefix that the set did
-// not list.
-type driftState struct {
-	unlisted []string
-	at       time.Duration
 }
 
 // fullKeys is the keys a full read reads. A prefix with a usable sorted set reads its members (the flag keys the writer

@@ -15,31 +15,20 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 )
 
+// helpGap is the space between a flag and its help.
+const helpGap = 2
+
+// flagIndent is the indentation of a flag in the help.
+const flagIndent = "      "
+
 // ErrUsage is wrapped by the error of command line flags that do not parse.
 var ErrUsage = errors.New("invalid command line")
-
-// VersionText is what --version prints.
-func VersionText(build buildinfo.Linked) string {
-	return buildinfo.Text("semaphore", build, buildinfo.Read(), fips140.Enabled())
-}
 
 // stringFlag is a string flag that knows whether it was given: an explicit empty value (--cache-dir=) is given, and
 // differs from no flag. Its value is the next argument whatever it starts with (--config -a.yaml).
 type stringFlag struct {
 	Value string
 	Given bool
-}
-
-// Decode implements [kong.MapperValue].
-func (o *stringFlag) Decode(ctx *kong.DecodeContext) error {
-	token := ctx.Scan.Pop()
-	if token.IsEOL() {
-		return fmt.Errorf("%w: %s needs a value", ErrUsage, ctx.Value.Summary())
-	}
-
-	o.Value, o.Given = token.String(), true
-
-	return nil
 }
 
 // cli is the command line of the relay: the override flags, --config, --help and --version. A flag wins over its
@@ -58,11 +47,32 @@ type cli struct {
 	Help bool `help:"Print this help and exit (wins over --version)" name:"help" short:"h"`
 }
 
-// helpGap is the space between a flag and its help.
-const helpGap = 2
+// CommandLine is what the command line says: the overrides of the file, and the two flags that answer without
+// starting the relay.
+type CommandLine struct {
+	Overrides *bootstrap.Overrides
+	// Help is --help: it wins over Version when both are true.
+	Help bool
+	// Version is --version.
+	Version bool
+}
 
-// flagIndent is the indentation of a flag in the help.
-const flagIndent = "      "
+// VersionText is what --version prints.
+func VersionText(build buildinfo.Linked) string {
+	return buildinfo.Text("semaphore", build, buildinfo.Read(), fips140.Enabled())
+}
+
+// Decode implements [kong.MapperValue].
+func (o *stringFlag) Decode(ctx *kong.DecodeContext) error {
+	token := ctx.Scan.Pop()
+	if token.IsEOL() {
+		return fmt.Errorf("%w: %s needs a value", ErrUsage, ctx.Value.Summary())
+	}
+
+	o.Value, o.Given = token.String(), true
+
+	return nil
+}
 
 // printHelp prints the help of the relay. It does not wrap: kong wraps at the width of the terminal (COLUMNS), and the
 // text of --help must not depend on it.
@@ -111,16 +121,6 @@ func helpVars() kong.Vars {
 		"helpListen":    "Address of the api listener (or " + bootstrap.EnvListen + ")",
 		"helpOpsListen": "Address of the ops listener (or " + bootstrap.EnvOpsListen + ")",
 	}
-}
-
-// CommandLine is what the command line says: the overrides of the file, and the two flags that answer without
-// starting the relay.
-type CommandLine struct {
-	Overrides *bootstrap.Overrides
-	// Help is --help: it wins over Version when both are true.
-	Help bool
-	// Version is --version.
-	Version bool
 }
 
 // newParser builds the kong parser of the relay; its output goes to out.

@@ -17,6 +17,17 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
+// stopWatcher wraps a manager: when Stop is entered, it first calls WaitDrains under a context that is done, and
+// reports the result. From the first instruction of Stop the exporter is closing, so a shutdown must already
+// have published it as retired: WaitDrains then has an unfinished exporter to wait for and returns the error of
+// its context, where an empty retired list would make it return nil.
+type stopWatcher struct {
+	events.EventManager
+
+	wait   func(context.Context) error
+	result chan<- error
+}
+
 func TestDispatcher_ReloadKeepsUnchangedExporter(t *testing.T) {
 	t.Parallel()
 
@@ -429,6 +440,7 @@ func TestDispatcher_CancelledReloadDoesNotCutTheDrains(t *testing.T) {
 	done := make(chan events.ReloadSet, 1)
 
 	go func() {
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		set, _ := disp.Apply(canceled(), nil)
 		done <- set
 	}()
@@ -459,6 +471,7 @@ func TestDispatcher_ShutdownDoesNotWaitForAReload(t *testing.T) {
 
 	go func() {
 		// "a" leaves and its Stop hangs: the reload waits for it (for an hour)
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		set, _ := disp.Apply(context.Background(), defs("b"))
 		reloaded <- set
 	}()
@@ -468,6 +481,7 @@ func TestDispatcher_ShutdownDoesNotWaitForAReload(t *testing.T) {
 	finished := make(chan events.ShutdownReport, 1)
 
 	go func() {
+		//nolint:errcheck // shutdown error is secondary to the report under test
 		report, _ := disp.Shutdown(canceled())
 		finished <- report
 	}()
@@ -540,6 +554,7 @@ func TestDispatcher_ReloadBuildErrorChangesNothing(t *testing.T) {
 	disp := newDispatcher(t, &events.DispatcherConfig{NewManager: fac.build})
 	require.NoError(t, disp.Start(context.Background()))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _, _ = disp.Shutdown(canceled()) })
 
 	_, err := disp.Apply(context.Background(), defs("a"))
@@ -795,6 +810,7 @@ func TestDispatcher_CollectDuringShutdown(t *testing.T) {
 	acceptedKeys := []string{}
 
 	accepted.Range(func(key, _ any) bool {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		keyString, _ := key.(string)
 		acceptedKeys = append(acceptedKeys, keyString)
 
@@ -870,6 +886,7 @@ func TestDispatcher_WaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			_, err := disp.Apply(context.Background(), defs("a"))
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			go func() { _, _ = disp.Shutdown(context.Background()) }()
 
 			// the exporter is being closed, and its Stop holds
@@ -907,17 +924,6 @@ func TestDispatcher_WaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			assert.Equal(t, tt.wantOrder, order)
 		})
 	}
-}
-
-// stopWatcher wraps a manager: when Stop is entered, it first calls WaitDrains under a context that is done, and
-// reports the result. From the first instruction of Stop the exporter is closing, so a shutdown must already
-// have published it as retired: WaitDrains then has an unfinished exporter to wait for and returns the error of
-// its context, where an empty retired list would make it return nil.
-type stopWatcher struct {
-	events.EventManager
-
-	wait   func(context.Context) error
-	result chan<- error
 }
 
 func (s *stopWatcher) Stop(ctx context.Context) error {

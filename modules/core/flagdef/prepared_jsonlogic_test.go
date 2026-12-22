@@ -102,6 +102,7 @@ func TestPreparedContext_JSONLogicDataFollowsTheAttributes(t *testing.T) {
 
 func value(flg *flagdef.InternalFlag, ctx ffcontext.Context, flagCtx flagdef.Context) bool {
 	got, _ := flg.Value("flag", ctx, flagCtx)
+	//nolint:errcheck // optional type assertion in test fake or helper
 	on, _ := got.(bool)
 
 	return on

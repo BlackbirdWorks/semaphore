@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -21,7 +21,7 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 	t.Parallel()
 
 	conf := testConfig(t)
-	conf.keys = mock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
 	baseURL := startFixtureServer(t, conf)
 
 	routes := []struct {
@@ -72,7 +72,9 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 				}
 
 				first := send(fixtureEvalKey, "")
+				//nolint:errcheck // drains response body for connection reuse in test
 				_, _ = io.Copy(io.Discard, first.Body)
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = first.Body.Close()
 
 				tag := first.Header.Get(protocol.HeaderETag)
@@ -81,6 +83,7 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 
 				resp := send(cred.apiKey, tag)
 
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = resp.Body.Close() }()
 
 				assert.Equal(t, cred.wantStatus, resp.StatusCode)

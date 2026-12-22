@@ -1,8 +1,9 @@
 package flagruntime
 
 import (
+	"context"
 	"crypto/sha256"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"slices"
@@ -22,6 +23,74 @@ const MaxUnknownFieldPaths = 10
 
 // MaxUnknownFieldPathBytes is the maximum byte length kept for each unknown field path.
 const MaxUnknownFieldPathBytes = 128
+
+// parseConfig carries per-build options into flag parsing.
+type parseConfig struct {
+	maxSteps  int
+	inProcess bool
+}
+
+// parsedFlags is the result of parsing one flags object. It is cached by checksum and never changed.
+type parsedFlags struct {
+	err    error
+	valid  map[string]*flagdef.InternalFlag
+	hashes map[string]uint64
+	refs   map[string][]string // the names of the segments that a flag uses, only for the flags that use some
+	wide   map[string]string   // wide-number refusal reasons, only for the flags that hold one
+	// sources is what a later build needs to take a flag over unread: by flag name, only for a file that was read as a
+	// tree (see [parseTree]); nil for the other formats.
+	sources       map[string]flagSource
+	rejected      []rejection
+	unknownFields []string
+	unknownCount  int
+	// checksReused is the number of flags whose format check was made by the validation of the file, on the tree that
+	// was handed over, and not again by the build.
+	checksReused int
+	// reused is the number of flags taken over from the previous generation without being decoded or validated.
+	reused int
+	// treeTaken says that the object was read from the tree that its caller handed over, not parsed from its bytes.
+	treeTaken bool
+	// inProcess records whether wide-number refusal scans ran while parsing this object.
+	inProcess bool
+}
+
+// flagSource ties a flag to the text it was read from, so that the next build can tell that the text did not change.
+// It is held by the generation and never changed.
+type flagSource struct {
+	// unknown and steps are the result of the format check of the flag, when checked.
+	unknown []string
+	steps   int
+	// digest is the digest of the flag's node tree.
+	digest [sha256.Size]byte
+	// valid says the flag was accepted and its hash is the one of its content: the definition, hash and segment
+	// references the generation holds for the name are the ones of this text.
+	valid   bool
+	checked bool
+}
+
+type rejection struct {
+	flag   string
+	reason string
+}
+
+// parsedDoc is the result of decoding one flag-set document. It is cached by checksum and never changed.
+type parsedDoc struct {
+	err           error
+	doc           *flagspec.FlagSetFile
+	unknownFields []string
+	unknownCount  int
+}
+
+// tables is the effective flag table of a source object.
+type tables struct {
+	flags    map[string]*flagdef.InternalFlag
+	hashes   map[string]uint64
+	enc      encodings
+	refs     map[string][]string
+	wide     map[string]string
+	rejected []FlagRejection
+	encoded  int // the number of variation values that were encoded to build the table
+}
 
 // CapUnknownFieldPaths returns at most [MaxUnknownFieldPaths] unknown field paths, each sanitized by replacing
 // control characters with spaces and truncated to [MaxUnknownFieldPathBytes] bytes on a valid UTF-8 boundary.
@@ -58,86 +127,49 @@ func sanitizeUnknownFieldPath(path string, maxBytes int) string {
 	return builder.String()
 }
 
-// parsedFlags is the result of parsing one flags object. It is cached by checksum and never changed.
-type parsedFlags struct {
-	err    error
-	valid  map[string]*flagdef.InternalFlag
-	hashes map[string]uint64
-	refs   map[string][]string // the names of the segments that a flag uses, only for the flags that use some
-	// sources is what a later build needs to take a flag over unread: by flag name, only for a file that was read as a
-	// tree (see [parseTree]); nil for the other formats.
-	sources       map[string]flagSource
-	rejected      []rejection
-	unknownFields []string
-	unknownCount  int
-	// checksReused is the number of flags whose format check was made by the validation of the file, on the tree that
-	// was handed over, and not again by the build.
-	checksReused int
-	// treeTaken says that the object was read from the tree that its caller handed over, not parsed from its bytes.
-	treeTaken bool
-	// reused is the number of flags taken over from the previous generation without being decoded or validated.
-	reused int
-}
-
-// flagSource ties a flag to the text it was read from, so that the next build can tell that the text did not change.
-// It is held by the generation and never changed.
-type flagSource struct {
-	// unknown and steps are the result of the format check of the flag, when checked.
-	unknown []string
-	steps   int
-	// digest is the digest of the flag's node tree.
-	digest [sha256.Size]byte
-	// valid says the flag was accepted and its hash is the one of its content: the definition, hash and segment
-	// references the generation holds for the name are the ones of this text.
-	valid   bool
-	checked bool
-}
-
-type rejection struct {
-	flag   string
-	reason string
-}
-
-// parsedDoc is the result of decoding one flag-set document. It is cached by checksum and never changed.
-type parsedDoc struct {
-	err           error
-	doc           *flagspec.FlagSetFile
-	unknownFields []string
-	unknownCount  int
-}
-
 // parseFlags decodes a flags object with the engine parser and validates every flag with the shared service.
 //
 // prev is the state of the same object in the running generation, or nil. A YAML file (that is not JSON text) or an
 // explicit JSON file is read once into a tree; a flag whose text equals the one of the same name in prev is taken from
 // prev as it is (see [parseTree]).
-func parseFlags(svc *flagdef.Service, obj *Object, prev *objState, maxSteps int) *parsedFlags {
+func parseFlags(ctx context.Context, svc *flagdef.Service, obj *Object, prev *objState, cfg parseConfig) *parsedFlags {
 	if (yamlFormat(obj.Format) && !jsonkit.Valid(obj.Bytes)) || strings.EqualFold(obj.Format, flagspec.FormatJSON) {
-		return parseTree(svc, obj, prev, maxSteps)
+		return parseTree(ctx, svc, obj, prev, cfg)
 	}
 
-	return parseRaw(svc, obj, maxSteps)
+	return parseRaw(ctx, svc, obj, cfg)
 }
 
-func parseRaw(svc *flagdef.Service, obj *Object, maxSteps int) *parsedFlags {
+func parseRaw(ctx context.Context, svc *flagdef.Service, obj *Object, cfg parseConfig) *parsedFlags {
 	sum := obj.checksum()
 
 	// the parser of the engine, as the version 1 relay calls it: nothing is decoded or rewritten here
-	raw, err := dto.ConvertToFlagStruct(obj.Bytes, obj.Format)
-	if err != nil {
-		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, err)}
+	// a TOML file that the validation decoded is not decoded again: it hands the decode over (see [DecodedFlags])
+	var raw map[string]dto.DTO
+	if strings.EqualFold(obj.Format, flagspec.FormatTOML) {
+		raw = obj.Decoded.take()
+	}
+
+	if raw == nil {
+		var err error
+
+		raw, err = dto.ConvertToFlagStruct(obj.Bytes, obj.Format)
+		if err != nil {
+			return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, err)}
+		}
 	}
 
 	names := slices.Sorted(maps.Keys(raw))
 
 	out := &parsedFlags{
-		valid:  make(map[string]*flagdef.InternalFlag, len(raw)),
-		hashes: make(map[string]uint64, len(raw)),
-		refs:   map[string][]string{},
+		valid:     make(map[string]*flagdef.InternalFlag, len(raw)),
+		hashes:    make(map[string]uint64, len(raw)),
+		refs:      map[string][]string{},
+		inProcess: cfg.inProcess,
 	}
 
 	if obj.Format != flagspec.FormatTOML {
-		info, taken := unknownFieldsOf(obj, maxSteps)
+		info, taken := unknownFieldsOf(obj, cfg.maxSteps)
 		if len(info.UnknownFields) > 0 {
 			out.unknownCount = len(info.UnknownFields)
 			out.unknownFields = CapUnknownFieldPaths(info.UnknownFields)
@@ -154,7 +186,7 @@ func parseRaw(svc *flagdef.Service, obj *Object, maxSteps int) *parsedFlags {
 		def := raw[name]
 		converted := def.Convert()
 
-		verr := converted.IsValid(svc)
+		verr := converted.IsValidContext(ctx, svc)
 		if verr != nil {
 			out.rejected = append(out.rejected, rejection{flag: name, reason: verr.Error()})
 
@@ -166,6 +198,12 @@ func parseRaw(svc *flagdef.Service, obj *Object, maxSteps int) *parsedFlags {
 
 		if used := converted.SegmentNames(svc); len(used) > 0 {
 			out.refs[name] = used
+		}
+
+		if cfg.inProcess {
+			if reason := converted.WideNumberRefusal(); reason != "" {
+				out.setWide(name, reason)
+			}
 		}
 	}
 
@@ -215,7 +253,7 @@ func parseDoc(obj *Object) *parsedDoc {
 // no JSON encoding (for example a NaN in its metadata) gets a hash of the checksum of its object and of its key:
 // it may report a change that is not one, and never misses a change.
 func contentHash(fl *flagdef.InternalFlag, checksum, key string) (uint64, bool) {
-	data, err := jsonv2.Marshal(fl, jsonkit.Wire())
+	data, err := json.Marshal(fl, jsonkit.Wire())
 	if err != nil {
 		return mixString(mixString(fnvOffset, checksum), key), false
 	}
@@ -233,21 +271,32 @@ func yamlFormat(format string) bool {
 	}
 }
 
-// tables is the effective flag table of a source object.
-type tables struct {
-	flags    map[string]*flagdef.InternalFlag
-	hashes   map[string]uint64
-	enc      encodings
-	refs     map[string][]string
-	rejected []FlagRejection
-	encoded  int // the number of variation values that were encoded to build the table
-}
-
 // copyRef copies the segments that a flag uses from one table to another, when it uses some.
 func copyRef(dst, src map[string][]string, flag string) {
 	if names, ok := src[flag]; ok {
 		dst[flag] = names
 	}
+}
+
+func (p *parsedFlags) setWide(name, reason string) {
+	if p.wide == nil {
+		p.wide = map[string]string{}
+	}
+
+	p.wide[name] = reason
+}
+
+// copyWide copies the wide-number refusal reason of a flag from one table to another, when it has one.
+func copyWide(dst, src map[string]string, flag string) map[string]string {
+	if reason, ok := src[flag]; ok {
+		if dst == nil {
+			dst = map[string]string{}
+		}
+
+		dst[flag] = reason
+	}
+
+	return dst
 }
 
 // buildTable merges a parse result with the previous table of the same object (last-known-good per flag):
@@ -266,6 +315,7 @@ func buildTable(parsed *parsedFlags, prev *objState, fresh bool) tables {
 			hashes:   parsed.hashes,
 			enc:      enc,
 			refs:     parsed.refs,
+			wide:     parsed.wide,
 			rejected: rejected,
 			encoded:  encoded,
 		}
@@ -274,6 +324,7 @@ func buildTable(parsed *parsedFlags, prev *objState, fresh bool) tables {
 	flags := make(map[string]*flagdef.InternalFlag, len(parsed.valid)+len(parsed.rejected))
 	hashes := make(map[string]uint64, len(parsed.valid)+len(parsed.rejected))
 	refs := maps.Clone(parsed.refs)
+	wide := maps.Clone(parsed.wide)
 	carried := encodings{}
 	toEncode := make([]string, 0, len(parsed.valid))
 
@@ -309,6 +360,7 @@ func buildTable(parsed *parsedFlags, prev *objState, fresh bool) tables {
 				report.Kept = true
 
 				copyRef(refs, prev.refs, rej.flag)
+				wide = copyWide(wide, prev.wide, rej.flag)
 			}
 		}
 
@@ -317,7 +369,9 @@ func buildTable(parsed *parsedFlags, prev *objState, fresh bool) tables {
 
 	enc, encoded := encodeFlags(flags, toEncode, carried)
 
-	return tables{flags: flags, hashes: hashes, enc: enc, refs: refs, rejected: rejected, encoded: encoded}
+	return tables{
+		flags: flags, hashes: hashes, enc: enc, refs: refs, wide: wide, rejected: rejected, encoded: encoded,
+	}
 }
 
 // keepEncoding puts the encodings that the running flag holds in a table, when it holds some.

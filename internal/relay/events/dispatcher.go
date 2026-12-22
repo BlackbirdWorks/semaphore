@@ -15,6 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // Defaults of the dispatcher.
@@ -54,10 +56,13 @@ type DispatcherConfig struct {
 	// with the lifecycle lock held (the deadline starts with the closing of what left): it must return at once and
 	// must not call back into the dispatcher (Apply, Reload, Shutdown would wait for the lock it holds).
 	DrainContext DrainContextFunc
-	// After is the timer of the block deadline and of the retry waits, Now the clock of the time budget of a retry
-	// and Rand the source of the jitter of the waits (a value in [0, 1)). The defaults are [time.After],
+	// After is the timer of the block deadline, Wait the pause between the attempts of a retry (it returns early
+	// when the wake channel, the drain deadline, delivers), Now the clock of the time budget of a retry and Rand the
+	// source of the jitter of the waits (a value in [0, 1)). The timer returns its channel and the function that
+	// stops it (a timer that is not needed any more must be stopped). The defaults are [time.NewTimer], [poller.Wait],
 	// [clock.Mono] (elapsed time) and [rand.Float64]; a test injects them.
-	After        func(time.Duration) <-chan time.Time
+	After        func(time.Duration) (<-chan time.Time, func())
+	Wait         poller.Waiter
 	Now          func() time.Time
 	Rand         func() float64
 	Builder      Builder
@@ -65,44 +70,6 @@ type DispatcherConfig struct {
 	BatchSize    int
 	HandoffSize  int
 	DrainTimeout time.Duration
-}
-
-func (c *DispatcherConfig) defaults() {
-	c.Logger = nilguard.LoggerOrDiscard(c.Logger)
-
-	if c.NewManager == nil {
-		c.NewManager = func(_ string, cfg exporter.Config, logger *slog.Logger) EventManager {
-			return exporter.NewManager[Event]([]exporter.Config{cfg}, 0, logger)
-		}
-	}
-
-	if c.After == nil {
-		c.After = time.After
-	}
-
-	if c.Now == nil {
-		c.Now = clock.Mono
-	}
-
-	if c.Rand == nil {
-		c.Rand = rand.Float64
-	}
-
-	if c.QueueSize <= 0 {
-		c.QueueSize = DefaultQueueSize
-	}
-
-	if c.BatchSize <= 0 {
-		c.BatchSize = DefaultBatchSize
-	}
-
-	if c.HandoffSize <= 0 {
-		c.HandoffSize = DefaultHandoffSize
-	}
-
-	if c.DrainTimeout <= 0 {
-		c.DrainTimeout = DefaultDrainTimeout
-	}
 }
 
 // Dispatcher owns the one bounded event channel, the one worker that hands every event to every exporter, and the
@@ -162,6 +129,51 @@ type Dispatcher struct {
 type dispatchState struct {
 	active  []*managed
 	retired []*managed
+}
+
+// lockedRead is what [nameEntry.readLocked] reads.
+type lockedRead struct{ held, heldBytes, overflow, exported, drain uint64 }
+
+func (c *DispatcherConfig) defaults() {
+	c.Logger = nilguard.LoggerOrDiscard(c.Logger)
+
+	if c.NewManager == nil {
+		c.NewManager = func(_ string, cfg exporter.Config, logger *slog.Logger) EventManager {
+			return exporter.NewManager[Event]([]exporter.Config{cfg}, 0, logger)
+		}
+	}
+
+	if c.After == nil {
+		c.After = newTimer
+	}
+
+	if c.Wait == nil {
+		c.Wait = poller.Wait
+	}
+
+	if c.Now == nil {
+		c.Now = clock.Mono
+	}
+
+	if c.Rand == nil {
+		c.Rand = rand.Float64
+	}
+
+	if c.QueueSize <= 0 {
+		c.QueueSize = DefaultQueueSize
+	}
+
+	if c.BatchSize <= 0 {
+		c.BatchSize = DefaultBatchSize
+	}
+
+	if c.HandoffSize <= 0 {
+		c.HandoffSize = DefaultHandoffSize
+	}
+
+	if c.DrainTimeout <= 0 {
+		c.DrainTimeout = DefaultDrainTimeout
+	}
 }
 
 // NewDispatcher returns a dispatcher with no exporter. It takes events as soon as it has one, and delivers them
@@ -232,7 +244,11 @@ func (d *Dispatcher) Start(ctx context.Context) error {
 		drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.longestDrain())
 		defer cancel()
 
-		_, _ = d.Shutdown(drain)
+		_, err := d.Shutdown(drain)
+		if err != nil {
+			d.cfg.Logger.LogAttrs(drain, slog.LevelWarn,
+				"The dispatcher did not shut down cleanly after the end of the context", slogkit.Err(err))
+		}
 	})
 
 	return nil
@@ -348,9 +364,6 @@ func (e *nameEntry) readLocked(running []*managed) lockedRead {
 	return out
 }
 
-// lockedRead is what [nameEntry.readLocked] reads.
-type lockedRead struct{ held, heldBytes, overflow, exported, drain uint64 }
-
 // status returns the cumulative state of the name; running are the instances that may still hold events.
 //
 // Every counter that only grows is read before the counter of the events handed, which is read last, and the part of
@@ -379,7 +392,7 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 		Exported:      exported,
 		FlushFailures: stats.failures.Load(),
 		Flushes:       stats.flushes.Load(),
-		FlushSeconds:  float64(stats.flushNanos.Load()) / 1e9, //nolint:mnd // nanoseconds per second
+		FlushSeconds:  time.Duration(stats.flushNanos.Load()).Seconds(),
 	}
 
 	if gone := exported + overflow + drain + blocked + exhausted + skipped; handed > gone {
@@ -553,4 +566,11 @@ func (d *Dispatcher) admit(event Event, within func(exporter.ExportableEvent) bo
 
 		return false
 	}
+}
+
+// newTimer is the default timer of the block deadline: the channel of a [time.Timer] and its Stop.
+func newTimer(wait time.Duration) (<-chan time.Time, func()) {
+	timer := time.NewTimer(wait)
+
+	return timer.C, func() { timer.Stop() }
 }

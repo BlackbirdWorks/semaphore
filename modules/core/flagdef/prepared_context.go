@@ -10,6 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
+var _ ffcontext.Context = (*PreparedContext)(nil)
+
 // PreparedContext is the evaluation context of one request, prepared once for every flag of the request: the
 // enrichment is merged in once, and the attribute map that the targeting queries read is built once, at the first rule
 // that needs it, instead of once per flag.
@@ -52,8 +54,6 @@ type PreparedContext struct {
 	once    sync.Once
 }
 
-var _ ffcontext.Context = (*PreparedContext)(nil)
-
 // overlayContext is one snapshot of the attributes of a prepared context after a write. It is immutable once stored.
 type overlayContext struct {
 	base      ffcontext.Context
@@ -72,6 +72,7 @@ func (o *overlayContext) IsAnonymous() bool {
 		return o.base.IsAnonymous()
 	}
 
+	//nolint:errcheck // missing or non-bool anonymous flag defaults to false
 	flag, _ := o.custom[anonymous].(bool)
 
 	return flag
@@ -119,6 +120,7 @@ func PrepareContext(ctx ffcontext.Context, enrichment map[string]any) *PreparedC
 
 // preparedOf returns ctx as a PreparedContext when it is one, else nil.
 func preparedOf(ctx ffcontext.Context) *PreparedContext {
+	//nolint:errcheck // nil check handles non-prepared Context
 	prepared, _ := ctx.(*PreparedContext)
 
 	return prepared

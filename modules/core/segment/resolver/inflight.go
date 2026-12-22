@@ -11,6 +11,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
+const (
+	flightAnswered flightVerdict = iota
+	flightTimedOut
+	callerGone
+)
+
 // Inflight is a call of [Resolver.Begin] that waits for the store.
 type Inflight struct {
 	start   time.Time
@@ -22,6 +28,16 @@ type Inflight struct {
 	accs    segAccs
 	obs     CallObservation
 }
+
+// decision is what the breaker of a segment said to this call.
+type decision struct {
+	sst *segState
+	gen uint64
+	ok  bool
+}
+
+// flightVerdict is how the wait for one flight ended.
+type flightVerdict uint8
 
 // Begin is the first half of [Resolver.Contains]: it answers the lookups that the cache has and starts the call to the
 // store for the others, without waiting for it. It returns nil when the call does not wait (every lookup was answered,
@@ -66,7 +82,7 @@ func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflig
 	}
 
 	if tally := tallyOf(ctx); r.observer != nil || tally != nil {
-		r.report(lookups, &obs, &accs, err, start, tally)
+		r.report(ctx, lookups, &obs, &accs, err, start, tally)
 	}
 
 	return nil, err
@@ -85,17 +101,10 @@ func (in *Inflight) Wait(ctx context.Context) error {
 	}
 
 	if in.res.observer != nil || in.tally != nil {
-		in.res.report(in.lookups, &in.obs, &in.accs, err, in.start, in.tally)
+		in.res.report(ctx, in.lookups, &in.obs, &in.accs, err, in.start, in.tally)
 	}
 
 	return err
-}
-
-// decision is what the breaker of a segment said to this call.
-type decision struct {
-	sst *segState
-	gen uint64
-	ok  bool
 }
 
 // waitFor reads the answers of the flights. Each lookup waits for its own flight, until the context of the caller
@@ -116,6 +125,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 		switch verdict {
 		case flightAnswered:
 			lookups[pnd.idx].State = pnd.flt.state
+			lookups[pnd.idx].Absent = pnd.flt.absent
 
 			storeErrs = accountAnswer(accs, pnd, storeErrs)
 		case flightTimedOut:
@@ -191,7 +201,7 @@ func accountAnswer(accs *segAccs, pnd *pending, storeErrs []error) []error {
 		}
 
 		storeErrs = appendOnce(storeErrs, pnd.flt.err)
-	case pnd.flt.state == segment.Unknown:
+	case pnd.flt.state == segment.Unknown && !pnd.flt.absent:
 		acc.mark(ReasonUnanswered) // the store replied without an answer for it
 	}
 
@@ -214,6 +224,7 @@ func keepAnswered(
 		switch {
 		case isDone(pnd.flt):
 			lookups[pnd.idx].State = pnd.flt.state
+			lookups[pnd.idx].Absent = pnd.flt.absent
 
 			storeErrs = accountAnswer(accs, pnd, storeErrs)
 		case pnd.flt.call.ctx.Err() != nil:
@@ -229,15 +240,6 @@ func keepAnswered(
 
 	return storeErrs, waitErrs
 }
-
-// flightVerdict is how the wait for one flight ended.
-type flightVerdict uint8
-
-const (
-	flightAnswered flightVerdict = iota
-	flightTimedOut
-	callerGone
-)
 
 // awaitFlight waits for a flight, and tells how the wait ended: a flight that timed out ended with the context of its
 // call, a caller that is gone with its own context.

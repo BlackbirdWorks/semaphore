@@ -80,6 +80,7 @@ func (t *topology) route(self *Stub, name string, args []string) (string, bool) 
 		_, _ = out.WriteString("*" + strconv.Itoa(len(t.nodes)) + "\r\n")
 
 		for i, node := range t.nodes {
+			//nolint:errcheck // best-effort stub teardown or simulated partial write
 			host, port, _ := net.SplitHostPort(node.Address())
 			start, end := t.firstSlot(i), t.firstSlot(i+1)-1
 

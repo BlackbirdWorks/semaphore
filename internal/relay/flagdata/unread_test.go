@@ -22,6 +22,18 @@ const (
 	setSecond   = "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n"
 )
 
+type unreadCase struct {
+	name         string
+	restored     *flagdata.Restored
+	expected     []flagsource.Scope
+	events       []flagsource.Event
+	wantUnread   []string // the sources of Status.Unread before the bound
+	wantFailed   []string // the sources of the start error; nil when the start does not fail
+	wantCauses   []string // texts that the start error holds
+	wantReady    bool
+	wantErrLines int // the ERROR lines of a failure while waiting
+}
+
 // srcPlace is the place of the flag set files of the tests of this file.
 func srcPlace() flagsource.Scope { return flagsource.Scope{Connection: connSrc, Prefix: dirSets} }
 
@@ -67,18 +79,6 @@ func refusedObject(key string, withDefinition bool) flagsource.Event {
 	}
 
 	return event
-}
-
-type unreadCase struct {
-	name         string
-	restored     *flagdata.Restored
-	expected     []flagsource.Scope
-	events       []flagsource.Event
-	wantUnread   []string // the sources of Status.Unread before the bound
-	wantFailed   []string // the sources of the start error; nil when the start does not fail
-	wantCauses   []string // texts that the start error holds
-	wantReady    bool
-	wantErrLines int // the ERROR lines of a failure while waiting
 }
 
 // A flag source blocks readiness, and fails the start at the bound, only while it could not be read at all and has

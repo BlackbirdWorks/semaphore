@@ -17,6 +17,21 @@ const batchSize = 1000
 // notString marks the planned length of a key that holds no string.
 const notString = -1
 
+// pending is a key, its planned length and the command that reads it.
+type pending struct {
+	cmd  *redis.StringCmd
+	key  string
+	size int64
+}
+
+// answer is what a key gave: its value, or nothing when it is gone or holds no string.
+type answer struct {
+	key   string
+	value []byte
+	end   int64 // the last byte that was asked for
+	ok    bool
+}
+
 // values reads the string values of keys, in order, and hands each one that exists to visit. A key that is gone, or
 // that holds no string, is left out. For each batch of keys (at most 1000, one pipeline each) the lengths are asked
 // first (STRLEN) and added to a running total: when the total passes limit the read is [objectstore.ErrTooLarge], and
@@ -137,21 +152,6 @@ func countOf(sizes []int64, n int64) int {
 	}
 
 	return count
-}
-
-// pending is a key, its planned length and the command that reads it.
-type pending struct {
-	cmd  *redis.StringCmd
-	key  string
-	size int64
-}
-
-// answer is what a key gave: its value, or nothing when it is gone or holds no string.
-type answer struct {
-	key   string
-	value []byte
-	end   int64 // the last byte that was asked for
-	ok    bool
 }
 
 // fetch is the GETRANGE of each key that holds a string, up to the byte that endOf gives for its length, in one

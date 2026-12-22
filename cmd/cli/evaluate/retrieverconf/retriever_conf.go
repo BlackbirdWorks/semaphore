@@ -9,13 +9,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
 )
 
-var errGitHubTokenAndApp = errors.New(
-	"invalid retriever: token and GitHub App fields (githubAppId, githubInstallationId, " +
-		"githubAppPrivateKey / githubAppPrivateKeyFile) are mutually exclusive for kind",
-)
-
-var errInvalidRetrieverKind = errors.New("invalid retriever: kind")
-
 // The defaults of the retriever configuration.
 const (
 	// DefaultTimeout is the timeout of a retriever that does not set one.
@@ -25,6 +18,40 @@ const (
 	// DefaultGitBranch is the branch of the git retrievers that do not set one.
 	DefaultGitBranch = "main"
 )
+
+const (
+	// HTTPRetriever is the kind of retriever that retrieves flags over HTTP.
+	HTTPRetriever RetrieverKind = "http"
+	// GitHubRetriever is the kind of retriever that retrieves flags from GitHub repositories.
+	GitHubRetriever RetrieverKind = "github"
+	// GitlabRetriever is the kind of retriever that retrieves flags from GitLab repositories.
+	GitlabRetriever RetrieverKind = "gitlab"
+	// S3Retriever is the kind of retriever that retrieves flags from Amazon S3.
+	S3Retriever RetrieverKind = "s3"
+	// FileRetriever is the kind of retriever that retrieves flags from local files.
+	FileRetriever RetrieverKind = "file"
+	// GoogleStorageRetriever is the kind of retriever that retrieves flags from Google Cloud Storage.
+	GoogleStorageRetriever RetrieverKind = "googleStorage"
+	// KubernetesRetriever is the kind of retriever that retrieves flags from Kubernetes resources.
+	KubernetesRetriever RetrieverKind = "configmap"
+	// MongoDBRetriever is the kind of retriever that retrieves flags from MongoDB.
+	MongoDBRetriever RetrieverKind = "mongodb"
+	// RedisRetriever is the kind of retriever that retrieves flags from Redis.
+	RedisRetriever RetrieverKind = "redis"
+	// BitbucketRetriever is the kind of retriever that retrieves flags from Bitbucket.
+	BitbucketRetriever RetrieverKind = "bitbucket"
+	// AzBlobStorageRetriever is the kind of retriever that retrieves flags from Azure Blob Storage.
+	AzBlobStorageRetriever RetrieverKind = "azureBlobStorage"
+	// PostgreSQLRetriever is the kind of retriever that retrieves flags from PostgreSQL.
+	PostgreSQLRetriever RetrieverKind = "postgresql"
+)
+
+var errGitHubTokenAndApp = errors.New(
+	"invalid retriever: token and GitHub App fields (githubAppId, githubInstallationId, " +
+		"githubAppPrivateKey / githubAppPrivateKeyFile) are mutually exclusive for kind",
+)
+
+var errInvalidRetrieverKind = errors.New("invalid retriever: kind")
 
 // RetrieverConf contains all the field to configure a retriever.
 type RetrieverConf struct {
@@ -78,6 +105,9 @@ type RetrieverConf struct {
 	Timeout              int64 `mapstructure:"timeout"`
 	Recursive            bool  `mapstructure:"recursive"`
 }
+
+// RetrieverKind is an enum containing all accepted Retriever kind.
+type RetrieverKind string
 
 // IsValid validates the configuration of the retriever.
 func (c *RetrieverConf) IsValid() error {
@@ -283,36 +313,6 @@ func (c *RetrieverConf) validateAzBlobStorageRetriever() error {
 
 	return nil
 }
-
-// RetrieverKind is an enum containing all accepted Retriever kind.
-type RetrieverKind string
-
-const (
-	// HTTPRetriever is the kind of retriever that retrieves flags over HTTP.
-	HTTPRetriever RetrieverKind = "http"
-	// GitHubRetriever is the kind of retriever that retrieves flags from GitHub repositories.
-	GitHubRetriever RetrieverKind = "github"
-	// GitlabRetriever is the kind of retriever that retrieves flags from GitLab repositories.
-	GitlabRetriever RetrieverKind = "gitlab"
-	// S3Retriever is the kind of retriever that retrieves flags from Amazon S3.
-	S3Retriever RetrieverKind = "s3"
-	// FileRetriever is the kind of retriever that retrieves flags from local files.
-	FileRetriever RetrieverKind = "file"
-	// GoogleStorageRetriever is the kind of retriever that retrieves flags from Google Cloud Storage.
-	GoogleStorageRetriever RetrieverKind = "googleStorage"
-	// KubernetesRetriever is the kind of retriever that retrieves flags from Kubernetes resources.
-	KubernetesRetriever RetrieverKind = "configmap"
-	// MongoDBRetriever is the kind of retriever that retrieves flags from MongoDB.
-	MongoDBRetriever RetrieverKind = "mongodb"
-	// RedisRetriever is the kind of retriever that retrieves flags from Redis.
-	RedisRetriever RetrieverKind = "redis"
-	// BitbucketRetriever is the kind of retriever that retrieves flags from Bitbucket.
-	BitbucketRetriever RetrieverKind = "bitbucket"
-	// AzBlobStorageRetriever is the kind of retriever that retrieves flags from Azure Blob Storage.
-	AzBlobStorageRetriever RetrieverKind = "azureBlobStorage"
-	// PostgreSQLRetriever is the kind of retriever that retrieves flags from PostgreSQL.
-	PostgreSQLRetriever RetrieverKind = "postgresql"
-)
 
 // IsValid is checking if the value is part of the enum.
 func (r RetrieverKind) IsValid() error {

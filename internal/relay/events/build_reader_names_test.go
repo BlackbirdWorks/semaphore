@@ -26,25 +26,41 @@ import (
 // noRows is the answer of a table with nothing in it.
 type noRows struct{}
 
-func (noRows) Close()                                       {}
-func (noRows) Err() error                                   { return nil }
-func (noRows) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
-func (noRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
-func (noRows) Next() bool                                   { return false }
-func (noRows) Scan(...any) error                            { return nil }
-func (noRows) Values() ([]any, error)                       { return nil, nil }
-func (noRows) RawValues() [][]byte                          { return nil }
-func (noRows) Conn() *pgx.Conn                              { return nil }
-func (noRows) TypeMap() *pgtype.Map                         { return nil }
-
 // fakePool is a pool that records the statements it is asked.
 type fakePool struct {
 	sqls []string
 	mu   sync.Mutex
 }
 
+// fakeMongo is a client that records the collections it is asked.
+type fakeMongo struct {
+	collections []string
+	mu          sync.Mutex
+}
+
+func (noRows) Close() {}
+
+func (noRows) Err() error { return nil }
+
+func (noRows) CommandTag() pgconn.CommandTag { return pgconn.CommandTag{} }
+
+func (noRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
+
+func (noRows) Next() bool { return false }
+
+func (noRows) Scan(...any) error { return nil }
+
+func (noRows) Values() ([]any, error) { return nil, nil }
+
+func (noRows) RawValues() [][]byte { return nil }
+
+func (noRows) Conn() *pgx.Conn { return nil }
+
+func (noRows) TypeMap() *pgtype.Map { return nil }
+
 func (*fakePool) Ping(context.Context) error { return nil }
-func (*fakePool) Close()                     {}
+
+func (*fakePool) Close() {}
 
 func (p *fakePool) Querier() postgresstore.QueryFunc {
 	return func(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
@@ -57,13 +73,8 @@ func (p *fakePool) Querier() postgresstore.QueryFunc {
 	}
 }
 
-// fakeMongo is a client that records the collections it is asked.
-type fakeMongo struct {
-	collections []string
-	mu          sync.Mutex
-}
+func (*fakeMongo) Ping(context.Context) error { return nil }
 
-func (*fakeMongo) Ping(context.Context) error       { return nil }
 func (*fakeMongo) Disconnect(context.Context) error { return nil }
 
 func (m *fakeMongo) Find(
@@ -132,7 +143,7 @@ func TestBuilder_PostgresReader(t *testing.T) {
 			reader, closer, err := built[0].Usage.Open(t.Context())
 			require.NoError(t, err)
 
-			defer closer.Close()
+			defer func() { assert.NoError(t, closer.Close()) }()
 
 			at := time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC)
 
@@ -199,7 +210,7 @@ func TestBuilder_MongoReader(t *testing.T) {
 			reader, closer, err := built[0].Usage.Open(t.Context())
 			require.NoError(t, err)
 
-			defer closer.Close()
+			defer func() { assert.NoError(t, closer.Close()) }()
 
 			at := time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC)
 

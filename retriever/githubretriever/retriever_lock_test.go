@@ -20,6 +20,13 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/githubretriever"
 )
 
+// blockedMint holds the access_tokens request until released.
+type blockedMint struct {
+	entered chan struct{}
+	release chan struct{}
+	inner   appMockHTTP
+}
+
 // pkcs8PEM is the PKCS#8 encoding of a key made at run time: the repository holds no key.
 func pkcs8PEM(t *testing.T) string {
 	t.Helper()
@@ -95,13 +102,6 @@ func TestGitHubAppAuth_ConcurrentCallsMintOnce(t *testing.T) {
 	assert.Equal(t, 1, mock.tokenCalls, "the token is minted once")
 }
 
-// blockedMint holds the access_tokens request until released.
-type blockedMint struct {
-	entered chan struct{}
-	release chan struct{}
-	inner   appMockHTTP
-}
-
 func (b *blockedMint) Do(req *http.Request) (*http.Response, error) {
 	if strings.HasSuffix(req.URL.Path, "/access_tokens") {
 		b.entered <- struct{}{}
@@ -128,6 +128,7 @@ func TestGitHubAppAuth_LockNotHeldAcrossTheTokenRequest(t *testing.T) {
 
 	var wg sync.WaitGroup
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	wg.Go(func() { _, _ = r.Retrieve(t.Context()) })
 
 	<-mock.entered

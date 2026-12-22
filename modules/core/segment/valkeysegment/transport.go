@@ -14,7 +14,17 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
+
+// txOverhead is the commands of a transaction that are not the commands of the lookups: MULTI and EXEC.
+const txOverhead = 2
+
+// group is the commands of one DoMulti, by index, and whether they run in a transaction.
+type group struct {
+	idx []int
+	tx  bool
+}
 
 // commands builds the command of each step.
 func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Completed {
@@ -81,12 +91,6 @@ func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool,
 	}
 
 	return out, len(groups)
-}
-
-// group is the commands of one DoMulti, by index, and whether they run in a transaction.
-type group struct {
-	idx []int
-	tx  bool
 }
 
 // groupsOf splits the commands of a transaction on a cluster into the DoMulti calls of do (any other call is one
@@ -218,7 +222,7 @@ func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx
 // isDenied tells whether err is the reply of a store that refuses a command to this user: a permission error (NOPERM)
 // or a command that the server does not know. No other error says anything of the permissions of the user.
 func isDenied(err error) bool {
-	reply, ok := errorReplyOf(err)
+	reply, ok := valkeyerr.Reply(err)
 	if !ok {
 		return false
 	}
@@ -347,9 +351,6 @@ func (p *Provider) retryTx(ctx context.Context) {
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo,
 		"valkey segments: the user may run MULTI and EXEC again, so the segment lookups run in a transaction again")
 }
-
-// txOverhead is the commands of a transaction that are not the commands of the lookups: MULTI and EXEC.
-const txOverhead = 2
 
 // fillAll sets err as the reply of each command at idx (every command for a nil idx).
 func (*Provider) fillAll(out []reply, idx []int, err error) {

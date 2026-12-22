@@ -1,7 +1,7 @@
 package model_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"testing"
 
@@ -13,6 +13,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+// errBrokenWriter is the failure of the writer of a test.
+var errBrokenWriter = errors.New("the writer is broken")
+
+type brokenWriter struct{}
 
 func TestOFREPEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
 	t.Parallel()
@@ -107,7 +112,7 @@ func TestOFREPEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			raw, err := jsonv2.Marshal(tt.resp, jsonkit.Wire())
+			raw, err := json.Marshal(tt.resp, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.wantJSON, string(raw))
 		})
@@ -171,7 +176,7 @@ func TestOFREPFlagBulkEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			raw, err := jsonv2.Marshal(tt.resp, jsonkit.Wire())
+			raw, err := json.Marshal(tt.resp, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.wantJSON, string(raw))
 		})
@@ -258,21 +263,16 @@ func TestOFREPResponses_StoredValueSameBytes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			want, wantErr := jsonv2.Marshal(tt.plain, jsonkit.Wire())
+			want, wantErr := json.Marshal(tt.plain, jsonkit.Wire())
 			require.NoError(t, wantErr)
 
-			got, gotErr := jsonv2.Marshal(tt.store, jsonkit.Wire())
+			got, gotErr := json.Marshal(tt.store, jsonkit.Wire())
 			require.NoError(t, gotErr)
 
 			assert.Equal(t, string(want), string(got))
 		})
 	}
 }
-
-// errBrokenWriter is the failure of the writer of a test.
-var errBrokenWriter = errors.New("the writer is broken")
-
-type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, errBrokenWriter }
 
@@ -285,6 +285,6 @@ func TestOFREPEvaluateSuccessResponse_WriteFails(t *testing.T) {
 
 	resp := &model.OFREPEvaluateSuccessResponse{Key: "k", Value: stored, Reason: "STATIC", Variant: "A", Metadata: nil}
 
-	err = jsonv2.MarshalWrite(brokenWriter{}, resp, jsonkit.Wire())
+	err = json.MarshalWrite(brokenWriter{}, resp, jsonkit.Wire())
 	require.ErrorIs(t, err, errBrokenWriter)
 }

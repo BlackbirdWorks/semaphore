@@ -5,6 +5,19 @@ import (
 	"time"
 )
 
+// Accelerator states, in [AcceleratorStatus.State].
+const (
+	// AcceleratorIdle is the state of an accelerator that no lookup has used yet.
+	AcceleratorIdle = "idle"
+	// AcceleratorConnecting is the state of an accelerator whose client is still being built: no request was answered
+	// yet and none failed. It ends with the first answer or, after a bound, as a failure.
+	AcceleratorConnecting = "connecting"
+	// AcceleratorOK is the state of an accelerator whose last request succeeded.
+	AcceleratorOK = "ok"
+	// AcceleratorFailing is the state of an accelerator whose last request failed.
+	AcceleratorFailing = "failing"
+)
+
 // The interfaces below are optional behaviour of a [Provider]: it states which it has in [Provider.Capabilities], and
 // the code that owns the provider (the relay proxy) reaches them there, so it can start, stop and report on any store
 // in the same way. The engine calls only [StaleReporter] and the marker of [Capabilities.AnswersFromMemory].
@@ -41,9 +54,6 @@ type Capabilities struct {
 // that has some defines the method itself, which wins over the embedded one.
 type NoCapabilities struct{}
 
-// Capabilities returns none.
-func (NoCapabilities) Capabilities() Capabilities { return Capabilities{} }
-
 // Initializer is implemented by a provider that has something to check or prepare before the first lookup. Init
 // returns an error when the store cannot serve lookups.
 type Initializer interface {
@@ -78,18 +88,6 @@ type AtomicExistencer interface {
 	AtomicExistence() bool
 }
 
-// HasAtomicExistence reports whether provider is an [AtomicExistencer] that reports true. A nil provider, one that is
-// not an AtomicExistencer, and one that reports false give false: the caller falls back to the non-atomic behaviour.
-func HasAtomicExistence(provider Provider) bool {
-	if provider == nil {
-		return false
-	}
-
-	atomic := provider.Capabilities().Atomic
-
-	return atomic != nil && atomic.AtomicExistence()
-}
-
 // Health is a snapshot of the health of a provider.
 type Health struct {
 	// Failure is the class of the failure of the last call, empty when it succeeded. It never holds an id or a key.
@@ -99,19 +97,6 @@ type Health struct {
 	// Closed is true after Shutdown.
 	Closed bool
 }
-
-// Accelerator states, in [AcceleratorStatus.State].
-const (
-	// AcceleratorIdle is the state of an accelerator that no lookup has used yet.
-	AcceleratorIdle = "idle"
-	// AcceleratorConnecting is the state of an accelerator whose client is still being built: no request was answered
-	// yet and none failed. It ends with the first answer or, after a bound, as a failure.
-	AcceleratorConnecting = "connecting"
-	// AcceleratorOK is the state of an accelerator whose last request succeeded.
-	AcceleratorOK = "ok"
-	// AcceleratorFailing is the state of an accelerator whose last request failed.
-	AcceleratorFailing = "failing"
-)
 
 // AcceleratorChecker is implemented by a provider that has a cache in front of its store.
 type AcceleratorChecker interface {
@@ -171,4 +156,19 @@ type ReconnectReporter interface {
 	// Reconnects returns the counts of the reconnects of the connection of the provider. The counts of a connection
 	// that several providers share are the sum of all of them.
 	Reconnects() Reconnects
+}
+
+// Capabilities returns none.
+func (NoCapabilities) Capabilities() Capabilities { return Capabilities{} }
+
+// HasAtomicExistence reports whether provider is an [AtomicExistencer] that reports true. A nil provider, one that is
+// not an AtomicExistencer, and one that reports false give false: the caller falls back to the non-atomic behaviour.
+func HasAtomicExistence(provider Provider) bool {
+	if provider == nil {
+		return false
+	}
+
+	atomic := provider.Capabilities().Atomic
+
+	return atomic != nil && atomic.AtomicExistence()
 }

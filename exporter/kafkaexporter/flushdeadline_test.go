@@ -30,6 +30,32 @@ const (
 	failBound = 30 * time.Second
 )
 
+// hungLeader is a broker in front of a real one: it passes every request on, the produce requests excepted, which it
+// reads and never answers. The flush of a producer that talks to it is held until the test lets go of the connections.
+type hungLeader struct {
+	// reached is told of each produce request read, with the number of the connection it came on.
+	reached  chan int
+	listener net.Listener
+	upstream string
+	conns    []net.Conn
+	// held are the produce requests that the broker read and keeps until [hungLeader.acknowledge].
+	held []heldRequest
+	// accepted counts the connections taken.
+	accepted int
+	// produced counts the produce requests read.
+	produced atomic.Int64
+	// released is set when the broker lets go of the connections, before it closes them.
+	released atomic.Bool
+	wg       sync.WaitGroup
+	mu       sync.Mutex
+}
+
+// heldRequest is a produce request that the broker keeps, with the connection to the real broker it goes on.
+type heldRequest struct {
+	onward net.Conn
+	frame  []byte
+}
+
 // awaitConn waits for the next connection number on the channel, or fails the test with the message when none comes
 // within failBound.
 func awaitConn(tb testing.TB, ch <-chan int, what string) {
@@ -54,26 +80,6 @@ func awaitErr(tb testing.TB, ch <-chan error, what string) error {
 
 		return nil
 	}
-}
-
-// hungLeader is a broker in front of a real one: it passes every request on, the produce requests excepted, which it
-// reads and never answers. The flush of a producer that talks to it is held until the test lets go of the connections.
-type hungLeader struct {
-	// reached is told of each produce request read, with the number of the connection it came on.
-	reached  chan int
-	listener net.Listener
-	upstream string
-	conns    []net.Conn
-	// held are the produce requests that the broker read and keeps until [hungLeader.acknowledge].
-	held []heldRequest
-	// accepted counts the connections taken.
-	accepted int
-	// produced counts the produce requests read.
-	produced atomic.Int64
-	// released is set when the broker lets go of the connections, before it closes them.
-	released atomic.Bool
-	wg       sync.WaitGroup
-	mu       sync.Mutex
 }
 
 func newHungLeader(tb testing.TB) *hungLeader {
@@ -109,6 +115,7 @@ func (h *hungLeader) accept() {
 
 		onward, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", h.upstream)
 		if err != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 
 			continue
@@ -125,6 +132,7 @@ func (h *hungLeader) accept() {
 		go func() {
 			defer h.wg.Done()
 
+			//nolint:errcheck // best-effort body read/copy in test fake
 			_, _ = io.Copy(conn, onward)
 		}()
 
@@ -170,12 +178,6 @@ func (h *hungLeader) read(conn, onward net.Conn, number int) {
 	}
 }
 
-// heldRequest is a produce request that the broker keeps, with the connection to the real broker it goes on.
-type heldRequest struct {
-	onward net.Conn
-	frame  []byte
-}
-
 // acknowledge passes the held produce requests on to the real broker: its answers reach the producer, and the sends
 // that wait for them end with success.
 func (h *hungLeader) acknowledge(tb testing.TB) {
@@ -200,6 +202,7 @@ func (h *hungLeader) release() {
 	defer h.mu.Unlock()
 
 	for _, conn := range h.conns {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 	}
 
@@ -207,6 +210,7 @@ func (h *hungLeader) release() {
 }
 
 func (h *hungLeader) stop() {
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = h.listener.Close()
 
 	h.release()

@@ -2,7 +2,7 @@ package ofrep_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -38,6 +38,13 @@ type metadataFlagSet struct {
 	service.FlagSet
 
 	result model.RawVarResult
+}
+
+// usageMetadataFlagSet is a metadataFlagSet that counts the answers for usage.
+type usageMetadataFlagSet struct {
+	*metadataFlagSet
+
+	usage *usageRecorder
 }
 
 func (s *metadataFlagSet) RawVariation(
@@ -130,7 +137,7 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 				ErrorCode: "", ErrorDetails: "", Value: true,
 				Cacheable: tt.cacheable, Metadata: tt.metadata, SegmentStatus: tt.status,
 			}}
-			resolver := &mock.Resolver{Set: set, Default: true}
+			resolver := &relaymock.Resolver{Set: set, Default: true}
 			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
@@ -143,7 +150,7 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var body map[string]any
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 
 			got, present := body["metadata"]
 			if tt.want == nil {
@@ -218,7 +225,7 @@ func TestEvaluate_TypedMetadataAnswersAreCounted(t *testing.T) {
 				ErrorCode: "", ErrorDetails: "", Value: true,
 				Cacheable: tt.cacheable, Metadata: tt.metadata, SegmentStatus: tt.status, MetadataOwned: false,
 			}}
-			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
+			ctrl := ofrep.NewOFREPEvaluate(&relaymock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
 				strings.NewReader(`{"context":{"targetingKey":"u"}}`))
@@ -258,7 +265,7 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 				ErrorCode: "", ErrorDetails: "", Value: true, Cacheable: true,
 				Metadata: metadata, SegmentStatus: segment.StatusNone, MetadataOwned: tt.owned,
 			}}
-			resolver := &mock.Resolver{Set: set, Default: true}
+			resolver := &relaymock.Resolver{Set: set, Default: true}
 			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
@@ -273,18 +280,11 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 				Metadata map[string]any `json:"metadata"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 			assert.Equal(t, map[string]any{metaTeam: metaCore, keyCacheable: true, keyLegacy: true}, body.Metadata)
 			assert.Equal(t, tt.wantWritten, metadata[keyCacheable] != nil)
 		})
 	}
-}
-
-// usageMetadataFlagSet is a metadataFlagSet that counts the answers for usage.
-type usageMetadataFlagSet struct {
-	*metadataFlagSet
-
-	usage *usageRecorder
 }
 
 func (s *usageMetadataFlagSet) Capabilities() service.FlagSetCapabilities {
@@ -321,7 +321,7 @@ func TestEvaluate_TypedAnswerIsCountedOnceForUsage(t *testing.T) {
 				ErrorCode: "", ErrorDetails: "", Value: true,
 				Cacheable: true, Metadata: tt.metadata, SegmentStatus: segment.StatusNone, MetadataOwned: false,
 			}
-			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
+			ctrl := ofrep.NewOFREPEvaluate(&relaymock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
 				strings.NewReader(`{"context":{"targetingKey":"u"}}`))

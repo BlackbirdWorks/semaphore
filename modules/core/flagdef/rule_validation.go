@@ -13,6 +13,10 @@ const (
 	wrapNotExistFormat = "%w %s does not exist"
 )
 
+// maxProgressivePercentage is the largest percentage that a progressive rollout starts from. An end percentage above
+// it reads as it, as GO Feature Flag does.
+const maxProgressivePercentage = 100
+
 var (
 	errRolloutInitialNotLowerThanEnd = errors.New(
 		"invalid progressive rollout, initial percentage should be lower than end percentage",
@@ -38,6 +42,10 @@ var (
 	)
 )
 
+// heldQuery is the resolved query that a validation keeps alive: it is empty (nil query) for a rule without a nikunjy
+// query.
+type heldQuery struct{ query *ResolvedQuery }
+
 // IsValid is checking if the rule is valid.
 func (r *Rule) IsValid(svc *Service, defaultRule bool, variations map[string]*any) error {
 	_, err := r.validate(svc, defaultRule, variations)
@@ -46,46 +54,45 @@ func (r *Rule) IsValid(svc *Service, defaultRule bool, variations map[string]*an
 }
 
 // validate is IsValid. It also returns the resolved query of a nikunjy query, with the evaluator that validated it, so
-// that the caller does not look the query up again and keeps it alive until a rule points to it. It is nil if the rule
-// has no nikunjy query to validate.
+// that the caller does not look the query up again and keeps it alive until a rule points to it. The held query is
+// empty if the rule has no nikunjy query to validate.
 func (r *Rule) validate(
 	svc *Service, defaultRule bool, variations map[string]*any,
-) (*ResolvedQuery, error) {
+) (heldQuery, error) {
 	if !defaultRule && r.IsDisable() {
-		//nolint:nilnil // a nil evaluator means the rule has no nikunjy query to validate (documented on validate)
-		return nil, nil
+		return heldQuery{}, nil
 	}
 
 	if r.Percentages == nil && r.ProgressiveRollout == nil && r.VariationResult == nil {
-		return nil, errImpossibleToReturnValue
+		return heldQuery{}, errImpossibleToReturnValue
 	}
 
-	resolved, queryErr := r.validateQuery(svc, defaultRule)
-	if queryErr != nil {
-		return nil, queryErr
-	}
-
-	err := r.validateOnError()
+	held, err := r.validateQuery(svc, defaultRule)
 	if err != nil {
-		return nil, err
+		return heldQuery{}, err
+	}
+
+	err = r.validateOnError()
+	if err != nil {
+		return heldQuery{}, err
 	}
 
 	err = r.validatePercentages(variations)
 	if err != nil {
-		return nil, err
+		return heldQuery{}, err
 	}
 
 	err = r.validateProgressiveRollout(variations)
 	if err != nil {
-		return nil, err
+		return heldQuery{}, err
 	}
 
 	err = r.validateVariationResult(variations)
 	if err != nil {
-		return nil, err
+		return heldQuery{}, err
 	}
 
-	return resolved, nil
+	return held, nil
 }
 
 // validatePercentages validates the percentage configuration of the rule.
@@ -137,10 +144,6 @@ func (*Rule) validateSinglePercentage(p float64, errCtx string) error {
 
 	return nil
 }
-
-// maxProgressivePercentage is the largest percentage that a progressive rollout starts from. An end percentage above
-// it reads as it, as GO Feature Flag does.
-const maxProgressivePercentage = 100
 
 // validateProgressiveRollout validates the progressive rollout configuration of the rule.
 // It checks that the initial percentage is lower than the end percentage, and that
@@ -212,18 +215,19 @@ func (r *Rule) validateVariationResult(variations map[string]*any) error {
 }
 
 // validateQuery validates the query configuration of the rule: that the query is not empty and that its format is
-// valid, JSONLogic or Nikunjy. It also returns the resolved query of a nikunjy query.
-func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*ResolvedQuery, error) {
+// valid, JSONLogic or Nikunjy. It also returns the resolved query of a nikunjy query; the held query is empty for the
+// query of a default rule and for a JSONLogic query.
+func (r *Rule) validateQuery(svc *Service, defaultRule bool) (heldQuery, error) {
 	if defaultRule {
 		if r.Query != nil && hasSegmentTerm(r.GetQuery()) {
-			return nil, errSegmentInDefaultRule
+			return heldQuery{}, errSegmentInDefaultRule
 		}
 
-		return nil, nil //nolint:nilnil // a nil evaluator means there is no nikunjy query to validate (default rule)
+		return heldQuery{}, nil
 	}
 
 	if r.Query == nil {
-		return nil, errEachTargetingShouldHave
+		return heldQuery{}, errEachTargetingShouldHave
 	}
 
 	// Validate the query with the parser
@@ -232,15 +236,20 @@ func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*ResolvedQuery, er
 		// the JsonLogic library does not know inSegment: the compilation of the decoded query validates it
 		compiled, segErr := compileQuery(r.GetQuery())
 		if segErr != nil || compiled.jlSeg != nil {
-			return nil, segErr
+			return heldQuery{}, segErr
 		}
 
 		if !jsonlogic.IsValid(strings.NewReader(r.GetQuery())) {
-			return nil, errInvalidJsonlogicQuery
+			return heldQuery{}, errInvalidJsonlogicQuery
 		}
 
-		return nil, nil //nolint:nilnil // a nil evaluator means the query is JSONLogic, not nikunjy
+		return heldQuery{}, nil
 	default:
-		return svc.validateNikunjy(r.GetQuery())
+		resolved, err := svc.validateNikunjy(r.GetQuery())
+		if err != nil {
+			return heldQuery{}, err
+		}
+
+		return heldQuery{query: resolved}, nil
 	}
 }

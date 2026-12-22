@@ -14,6 +14,17 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
+const fieldCount = 12
+
+// pools are shared by the generated flags, so that two flags can hold the very same pointer or map.
+type pools struct {
+	strs   []*string
+	bools  []*bool
+	floats []*float64
+	pcts   []*map[string]float64
+	times  []*flagspec.UTCTime
+}
+
 // oracleSame is the comparison of two flags before the typed helpers, every field with [reflect.DeepEqual].
 func oracleSame(left, right *flagdef.InternalFlag, withRelaySettings bool) bool {
 	if left == right {
@@ -90,15 +101,6 @@ func oracleScheduled(left, right *[]flagdef.ScheduledStep) bool {
 	}
 
 	return true
-}
-
-// pools are shared by the generated flags, so that two flags can hold the very same pointer or map.
-type pools struct {
-	strs   []*string
-	bools  []*bool
-	floats []*float64
-	pcts   []*map[string]float64
-	times  []*flagspec.UTCTime
 }
 
 func newPools() *pools {
@@ -182,8 +184,6 @@ func (pool *pools) rules(rng *rand.Rand) *[]flagdef.Rule {
 
 	return &list
 }
-
-const fieldCount = 12
 
 // flag builds a flag where every field comes from its own random stream: equal seeds make equal flags.
 func (pool *pools) flag(seeds *[fieldCount]uint64, depth int) *flagdef.InternalFlag {

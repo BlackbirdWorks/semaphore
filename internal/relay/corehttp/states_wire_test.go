@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net/http/httptest"
 	"path"
@@ -161,7 +161,7 @@ func TestStatesWire_SameBytesAsMain(t *testing.T) {
 				got[prefix+"v1 all list"] = compactAnswer(record(rec), false)
 			}
 
-			raw, err := jsonv2.Marshal(got, jsonkit.Indented("  "))
+			raw, err := json.Marshal(got, jsonkit.Indented("  "))
 			require.NoError(t, err)
 
 			fixture.Assert(t, fixturesFS, path.Join("states", tt.want), append(raw, '\n'))
@@ -249,7 +249,7 @@ func TestStatesWire_SegmentStatusIsSent(t *testing.T) {
 		got[prefix+"v1 all"] = compactAnswer(record(rec), false)
 	}
 
-	raw, err := jsonv2.Marshal(got, jsonkit.Indented("  "))
+	raw, err := json.Marshal(got, jsonkit.Indented("  "))
 	require.NoError(t, err)
 
 	assert.Contains(t, string(raw), "semaphore_segmentStatus", "the status of the lookups is sent")

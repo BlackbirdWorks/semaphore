@@ -42,6 +42,14 @@ const (
 	keyThird = "conformance/third.json"
 )
 
+// deadlineInstant is the one deadline the context reports for its whole life, as a context must: a fixed instant,
+// far ahead. The test signals that the deadline has passed through Done and Err, as a timer would, and a store that
+// copies Deadline() once into an I/O deadline and ignores Done never sees it.
+const deadlineInstant = 1 << 40
+
+// bitsPerByte is the number of single-bit masks of a byte.
+const bitsPerByte = 8
+
 // manualDeadline is a context whose deadline passes when the test says so: it ends with
 // [context.DeadlineExceeded] without a timer and without reading the clock, so "the deadline passes while the
 // store is reading" does not depend on the speed of the machine.
@@ -52,16 +60,20 @@ type manualDeadline struct {
 	once sync.Once
 }
 
+// readResult is what a read returned.
+type readResult struct {
+	err error
+	obj objectstore.Object
+}
+
+// waitBoundKey is the key of the context value that carries a shorter wait bound.
+type waitBoundKey struct{}
+
 func newManualDeadline(parent context.Context) *manualDeadline {
 	return &manualDeadline{Context: parent, done: make(chan struct{})}
 }
 
 func (m *manualDeadline) Done() <-chan struct{} { return m.done }
-
-// deadlineInstant is the one deadline the context reports for its whole life, as a context must: a fixed instant,
-// far ahead. The test signals that the deadline has passed through Done and Err, as a timer would, and a store that
-// copies Deadline() once into an I/O deadline and ignores Done never sees it.
-const deadlineInstant = 1 << 40
 
 // Deadline implements [context.Context]: the same result on every call.
 func (*manualDeadline) Deadline() (time.Time, bool) { return time.Unix(deadlineInstant, 0), true }
@@ -519,6 +531,7 @@ func pseudoRandom(seed uint64, size int) []byte {
 	binary.LittleEndian.PutUint64(key[:], seed)
 
 	out := make([]byte, size)
+	//nolint:errcheck // math/rand/v2.ChaCha8.Read never returns an error
 	_, _ = rand.NewChaCha8(key).Read(out) // the same bytes for the same seed, on every run
 
 	return out
@@ -650,9 +663,6 @@ func caseETagStable(t TB, fixture Fixture) {
 		require.ErrorIs(t, err, objectstore.ErrNotModified)
 	}
 }
-
-// bitsPerByte is the number of single-bit masks of a byte.
-const bitsPerByte = 8
 
 // randomBit is a byte with one bit set.
 func randomBit(rng *rand.Rand) byte { return byte(1) << rng.IntN(bitsPerByte) }
@@ -866,23 +876,30 @@ func caseEndedContext(t TB, fixture Fixture) {
 	mustPut(t, fixture, keyMain, []byte("x"))
 	etag := mustGet(t, fixture, keyMain, "", bigLimit).ETag
 
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
+	canceled := func(parent context.Context) context.Context {
+		ctx, cancel := context.WithCancel(parent)
+		cancel()
 
-	expired := newManualDeadline(t.Context())
-	expired.expire()
+		return ctx
+	}
+	expired := func(parent context.Context) context.Context {
+		ctx := newManualDeadline(parent)
+		ctx.expire()
+
+		return ctx
+	}
 
 	tests := []struct {
-		ctx     context.Context //nolint:containedctx // the table is the list of contexts
+		makeCtx func(context.Context) context.Context
 		want    error
 		name    string
 		etag    string
 		missing bool
 	}{
-		{name: "canceled", ctx: canceled, want: context.Canceled},
-		{name: "canceled, conditional", ctx: canceled, etag: etag, want: context.Canceled},
-		{name: "expired", ctx: expired, want: context.DeadlineExceeded},
-		{name: "canceled, object missing", ctx: canceled, want: context.Canceled, missing: true},
+		{name: "canceled", makeCtx: canceled, want: context.Canceled},
+		{name: "canceled, conditional", makeCtx: canceled, etag: etag, want: context.Canceled},
+		{name: "expired", makeCtx: expired, want: context.DeadlineExceeded},
+		{name: "canceled, object missing", makeCtx: canceled, want: context.Canceled, missing: true},
 	}
 
 	for _, tt := range tests {
@@ -891,7 +908,7 @@ func caseEndedContext(t TB, fixture Fixture) {
 			key = keyThird
 		}
 
-		_, err := get(tt.ctx, t, fixture, key, tt.etag, bigLimit)
+		_, err := get(tt.makeCtx(t.Context()), t, fixture, key, tt.etag, bigLimit)
 		require.ErrorIs(t, err, tt.want, "[ended-context-error] "+tt.name)
 		require.NotErrorIs(t, err, objectstore.ErrNotFound, tt.name)
 		require.NotErrorIs(t, err, objectstore.ErrNotModified, tt.name)
@@ -938,15 +955,6 @@ func hungRead(ctx context.Context, t TB, fixture Fixture, hang *Hang) <-chan rea
 
 	return done
 }
-
-// readResult is what a read returned.
-type readResult struct {
-	err error
-	obj objectstore.Object
-}
-
-// waitBoundKey is the key of the context value that carries a shorter wait bound.
-type waitBoundKey struct{}
 
 // waitBound is how long a case waits for a read to return after its context ended: [wait], unless the context of the
 // test carries a shorter bound (see [CheckWithin]), which a store that is known to ignore its context does not need to
@@ -1144,10 +1152,15 @@ func caseGetsLeaveNothing(t TB, fixture Fixture) {
 	cancel()
 
 	for range leakGets {
+		//nolint:errcheck // leak test exercises all get outcomes; results are not under test
 		_, _ = get(t.Context(), t, fixture, keyMain, "", bigLimit)
+		//nolint:errcheck // leak test exercises all get outcomes; results are not under test
 		_, _ = get(t.Context(), t, fixture, keyMain, etag, bigLimit)
+		//nolint:errcheck // leak test exercises all get outcomes; results are not under test
 		_, _ = get(t.Context(), t, fixture, keyOther, "", bigLimit)
+		//nolint:errcheck // leak test exercises all get outcomes; results are not under test
 		_, _ = get(t.Context(), t, fixture, keyMain, "", 1)
+		//nolint:errcheck // leak test exercises all get outcomes; results are not under test
 		_, _ = get(canceled, t, fixture, keyMain, "", bigLimit)
 	}
 }

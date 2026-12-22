@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -35,6 +35,22 @@ const (
 	corsPreflightStatus = http.StatusNoContent
 )
 
+// reply is what a handler answered: the status, the headers and the body.
+type reply struct {
+	header http.Header
+	body   string
+	status int
+}
+
+// grant is what an answer says to a browser.
+type grant struct {
+	allowOrigin string
+	expose      string
+	retryAfter  string
+	noSniff     string
+	status      int
+}
+
 // corsServer is a server with both listeners (opsPort 1) or the main one only (opsPort 0), the evaluation key, the
 // admin key, the profiler, the Swagger UI and the given stream limiter.
 func corsServer(t *testing.T, opsPort int, limiter *stream.Limiter) *api.Server {
@@ -45,13 +61,14 @@ func corsServer(t *testing.T, opsPort int, limiter *stream.Limiter) *api.Server 
 
 	sse := stream.NewSSEBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = sse.Close(context.Background()) })
 
 	conf := testConfig(t)
 	conf.settings.MonitoringPort = opsPort
 	conf.settings.Pprof = true
 	conf.settings.Swagger = true
-	conf.keys = mock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
 	conf.flags = newDefaultFlags(t, nil)
 
 	srv := newTestServer(t, conf, &service.Services{
@@ -64,13 +81,6 @@ func corsServer(t *testing.T, opsPort int, limiter *stream.Limiter) *api.Server 
 	}, newTestLogger(t).Slog)
 
 	return &srv
-}
-
-// reply is what a handler answered: the status, the headers and the body.
-type reply struct {
-	header http.Header
-	body   string
-	status int
 }
 
 // serve sends one request to the handler and returns the answer.
@@ -86,15 +96,6 @@ func serve(t *testing.T, handler http.Handler, method, path, body string, header
 	handler.ServeHTTP(rec, req)
 
 	return reply{status: rec.Code, header: rec.Header(), body: rec.Body.String()}
-}
-
-// grant is what an answer says to a browser.
-type grant struct {
-	allowOrigin string
-	expose      string
-	retryAfter  string
-	noSniff     string
-	status      int
 }
 
 func grantOf(resp reply) grant {

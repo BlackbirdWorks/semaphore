@@ -9,10 +9,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
-
-// itemState says what became of an item of the table.
-type itemState int
 
 const (
 	// itemKept is a flag or a tombstone, as the delta set takes it.
@@ -25,6 +23,9 @@ const (
 	// is, so nothing is invented and it is counted and left out.
 	itemNoKey
 )
+
+// itemState says what became of an item of the table.
+type itemState int
 
 // itemOf maps an item of the table, or of a BatchGetItem, to the item of the delta set.
 //
@@ -64,12 +65,11 @@ func itemOf(attrs map[string]types.AttributeValue) (deltaset.Item, itemState) {
 }
 
 func stringOf(value types.AttributeValue) string {
-	text, _ := value.(*types.AttributeValueMemberS)
-	if text == nil {
-		return ""
+	if text, ok := value.(*types.AttributeValueMemberS); ok {
+		return text.Value
 	}
 
-	return text.Value
+	return ""
 }
 
 func numberOf(value types.AttributeValue) (string, bool) {
@@ -114,7 +114,7 @@ func revOf(value types.AttributeValue) int64 {
 func assemble(live []deltaset.Item) ([]byte, error) {
 	var buf bytes.Buffer
 
-	out := &writer{enc: jsontext.NewEncoder(&buf)}
+	out := &writer{enc: jsontext.NewEncoder(&buf, jsonkit.Wire())}
 
 	out.token(jsontext.BeginObject)
 

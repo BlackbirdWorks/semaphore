@@ -1,7 +1,7 @@
 package relaycore_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -30,7 +30,7 @@ func TestFlagSourcesStatus_RunningIsAlwaysWritten(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			body, err := jsonv2.Marshal(relaycore.FlagSourcesStatus{Source: tt.stats}, jsonkit.Wire())
+			body, err := json.Marshal(relaycore.FlagSourcesStatus{Source: tt.stats}, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.Contains(t, string(body), `"passes":0`)
 			assert.Contains(t, string(body), tt.wantRunning)

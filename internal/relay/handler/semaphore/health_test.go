@@ -1,7 +1,7 @@
 package semaphore_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"os"
 	"testing"
@@ -11,7 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -25,14 +25,14 @@ func Test_health_Handler(t *testing.T) {
 	}
 
 	tests := []struct {
-		srv      *mock.MockMonitoringService
+		srv      *relaymock.MockMonitoringService
 		name     string
 		want     want
 		wantInit bool
 	}{
 		{
 			name: "valid health",
-			srv:  &mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
+			srv:  &relaymock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
 			want: want{
 				httpCode: http.StatusOK,
 				bodyFile: testdataDir + "/health/valid.json",
@@ -72,7 +72,7 @@ func Test_health_Handler(t *testing.T) {
 
 			body, err := os.ReadFile(tt.want.bodyFile)
 			require.NoError(t, err, "Impossible the expected body file %s", tt.want.bodyFile)
-			got, err := jsonv2.Marshal(out.Body, jsonkit.Wire())
+			got, err := json.Marshal(out.Body, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.JSONEq(t, string(body), string(got), "Invalid response body")
 		})

@@ -46,32 +46,6 @@ type ObjectRef struct {
 	Prefix bool
 }
 
-// ParseObjectURL reads s3://bucket/key and s3://bucket/prefix/. The key is the percent-decoded path, kept as it is: no
-// dot segment is resolved and no slash is merged, so two different keys stay different and a prefix cannot be left
-// through "..". A literal "?", "#" or "%" in a key is written %3F, %23, %25. A query, a fragment (even an empty one),
-// a user name, a port and a bucket with a character other than a letter, a digit, a dot, a dash or an underscore are
-// refused: a "?versionId=" would be dropped without a word, and a user name would be ignored.
-func ParseObjectURL(raw string) (ObjectRef, error) {
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "s3" || !validBucket(parsed.Host) || parsed.User != nil ||
-		strings.ContainsAny(raw, "?#") {
-		return ObjectRef{}, ErrObjectURL
-	}
-
-	key := strings.TrimPrefix(parsed.Path, "/")
-	prefix := key == "" || strings.HasSuffix(key, "/")
-
-	return ObjectRef{Bucket: parsed.Host, Key: key, Prefix: prefix}, nil
-}
-
-func validBucket(name string) bool {
-	return name != "" && !strings.ContainsFunc(name, func(r rune) bool {
-		ok := r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '-' || r == '_')
-
-		return !ok
-	})
-}
-
 // ObjectInfo is what a listing or a HEAD says about an object.
 type ObjectInfo struct {
 	// Key is the key of the object.
@@ -119,6 +93,32 @@ type ObjectSource struct {
 	maxObjects int
 }
 
+// ParseObjectURL reads s3://bucket/key and s3://bucket/prefix/. The key is the percent-decoded path, kept as it is: no
+// dot segment is resolved and no slash is merged, so two different keys stay different and a prefix cannot be left
+// through "..". A literal "?", "#" or "%" in a key is written %3F, %23, %25. A query, a fragment (even an empty one),
+// a user name, a port and a bucket with a character other than a letter, a digit, a dot, a dash or an underscore are
+// refused: a "?versionId=" would be dropped without a word, and a user name would be ignored.
+func ParseObjectURL(raw string) (ObjectRef, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "s3" || !validBucket(parsed.Host) || parsed.User != nil ||
+		strings.ContainsAny(raw, "?#") {
+		return ObjectRef{}, ErrObjectURL
+	}
+
+	key := strings.TrimPrefix(parsed.Path, "/")
+	prefix := key == "" || strings.HasSuffix(key, "/")
+
+	return ObjectRef{Bucket: parsed.Host, Key: key, Prefix: prefix}, nil
+}
+
+func validBucket(name string) bool {
+	return name != "" && !strings.ContainsFunc(name, func(r rune) bool {
+		ok := r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '-' || r == '_')
+
+		return !ok
+	})
+}
+
 // NewObjectSource returns the source of ref in the bucket of api. A prefix may hold maxObjects objects at most (zero
 // means [DefaultMaxObjects]).
 func NewObjectSource(api ObjectAPI, ref ObjectRef, maxObjects int) *ObjectSource {
@@ -134,6 +134,7 @@ func fingerprintOf(objects []ObjectInfo) string {
 	sum := sha256.New()
 
 	for _, info := range objects {
+		//nolint:errcheck // hash.Hash.Write never returns an error
 		_, _ = io.WriteString(sum, info.Key+"\x00"+info.ETag+"\x00"+strconv.FormatInt(info.Size, 10)+"\n")
 	}
 

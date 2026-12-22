@@ -8,8 +8,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
+
+const roleMaster = "master"
 
 func TestStore_Close(t *testing.T) {
 	t.Parallel()
@@ -234,7 +237,7 @@ func TestStore_GetAndExpiry(t *testing.T) {
 
 	for _, key := range []string{"never", "old"} {
 		_, err = client.Do(t.Context(), client.B().Get().Key(key).Build()).ToString()
-		assert.True(t, valkey.IsValkeyNil(err), key)
+		assert.True(t, valkeyerr.IsNil(err), key)
 	}
 }
 
@@ -370,8 +373,6 @@ func TestStore_LostExecFiresOnTheNextExec(t *testing.T) {
 	assert.NotContains(t, last.Error().Error(), "EXECABORT", "the answer was lost, not given")
 	assert.Zero(t, fake.Pending(), "the fault is used up by that EXEC")
 }
-
-const roleMaster = "master"
 
 func TestStore_Role(t *testing.T) {
 	t.Parallel()

@@ -9,9 +9,6 @@ import (
 	"net"
 )
 
-// Class is the kind of failure of a call.
-type Class uint8
-
 const (
 	// ClassNone means no failure.
 	ClassNone Class = iota
@@ -34,6 +31,38 @@ const (
 
 	numClasses
 )
+
+// Class is the kind of failure of a call.
+type Class uint32
+
+// AnsweredError is the text of a failure in which the store answered with an error about one set: the store works (see
+// [segment.IsStoreAnswered]). The sentinels ErrServer and ErrProtocol of the providers are of this type.
+type AnsweredError string
+
+// Call is what a provider knows about the end of a call when it classifies an error.
+type Call struct {
+	// Caller is the error of the context of the caller (nil while it runs).
+	Caller error
+	// Timer is the error of the context of the call itself, the one that holds the timeout of the provider.
+	Timer error
+	// Closed tells that the provider was shut down.
+	Closed bool
+	// CallerBound tells that the deadline of the caller is no later than the deadline of the call: the call ended at
+	// the deadline of the caller, whatever error reached the provider first (the deadline of the socket and the
+	// context of the caller end at one instant, and the client reports either of them first).
+	CallerBound bool
+}
+
+// Reading is what the provider found out about an error by looking at its client library.
+type Reading struct {
+	// Protocol: the reply of the store is not the one that the command returns.
+	Protocol bool
+	// Reply: the store answered with an error reply (no permission, wrong key type, loading, cluster down).
+	Reply bool
+	// Timeout: the client library reports a timeout of the call in its own error type (an API error that is no reply
+	// of the store), as the DAX client does for the timeout of its socket.
+	Timeout bool
+}
 
 // Classes lists the failure classes, ClassNone excluded.
 func Classes() []Class {
@@ -62,37 +91,11 @@ func (c Class) String() string {
 	return "invalid"
 }
 
-// AnsweredError is the text of a failure in which the store answered with an error about one set: the store works (see
-// [segment.IsStoreAnswered]). The sentinels ErrServer and ErrProtocol of the providers are of this type.
-type AnsweredError string
-
 // Error implements error.
 func (e AnsweredError) Error() string { return string(e) }
 
 // StoreAnswered implements the interface of [segment.IsStoreAnswered].
 func (AnsweredError) StoreAnswered() bool { return true }
-
-// Call is what a provider knows about the end of a call when it classifies an error.
-type Call struct {
-	// Caller is the error of the context of the caller (nil while it runs).
-	Caller error
-	// Timer is the error of the context of the call itself, the one that holds the timeout of the provider.
-	Timer error
-	// Closed tells that the provider was shut down.
-	Closed bool
-	// CallerBound tells that the deadline of the caller is no later than the deadline of the call: the call ended at
-	// the deadline of the caller, whatever error reached the provider first (the deadline of the socket and the
-	// context of the caller end at one instant, and the client reports either of them first).
-	CallerBound bool
-}
-
-// Reading is what the provider found out about an error by looking at its client library.
-type Reading struct {
-	// Protocol: the reply of the store is not the one that the command returns.
-	Protocol bool
-	// Reply: the store answered with an error reply (no permission, wrong key type, loading, cluster down).
-	Reply bool
-}
 
 // endedBy tells whether the error or one of the contexts of the call ended with cause.
 func endedBy(err error, call Call, cause error) bool {
@@ -107,7 +110,7 @@ func endedBy(err error, call Call, cause error) bool {
 //   - a reply that is not the one of the command: [ClassProtocol];
 //   - the deadline of the caller bounded the call ([Call].CallerBound) and the error is the end of a deadline:
 //     [ClassCanceled] whichever of the socket and the context reported it, so the class never depends on which
-//     error came first;
+//     error came first (a [Reading].Timeout counts as the end of a deadline);
 //   - the timeout of the provider passed while the caller was still waiting, or a network timeout: [ClassTimeout];
 //   - an error reply of the store: [ClassServer];
 //   - anything else (a lost or refused connection): [ClassUnavailable].
@@ -117,9 +120,9 @@ func Classify(err error, call Call, reading Reading) Class {
 		return ClassCanceled
 	case reading.Protocol:
 		return ClassProtocol
-	case call.CallerBound && DeadlineError(err, call):
+	case call.CallerBound && (DeadlineError(err, call) || reading.Timeout):
 		return ClassCanceled
-	case endedBy(err, call, context.DeadlineExceeded):
+	case endedBy(err, call, context.DeadlineExceeded), reading.Timeout:
 		return ClassTimeout
 	}
 

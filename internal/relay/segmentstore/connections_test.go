@@ -47,6 +47,8 @@ connections:
 	tick    = 5 * time.Millisecond
 )
 
+const stuckLine = "a segment store dial has not returned"
+
 var errDial = errors.New("dial refused")
 
 // fakeHandle is a connected store over an in-memory source.
@@ -60,6 +62,32 @@ type fakeHandle struct {
 	noSource    bool
 	noSizer     bool
 	failSize    bool
+}
+
+// gatedDial is a dialer that blocks on a channel: every call announces itself on entered, then waits for the test to
+// give it its answer on release.
+type gatedDial struct {
+	entered chan struct{}
+	release chan error
+	handle  *fakeHandle
+	dial    segmentstore.Dialer
+}
+
+type lookupResult struct {
+	err   error
+	state segment.State
+}
+
+// fakeTimer is the timer of the wait for a first dial: each wait is announced, and the test ends it.
+type fakeTimer struct {
+	waits     chan chan time.Time
+	durations chan time.Duration
+}
+
+// lockedBuffer is a log destination that the test reads while the loop writes.
+type lockedBuffer struct {
+	buf strings.Builder
+	mu  sync.Mutex
 }
 
 func (h *fakeHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
@@ -666,15 +694,6 @@ func TestConnectionsMembersBeforeTheConnectionIsUp(t *testing.T) {
 	require.ErrorIs(t, errs[0], segmentstore.ErrNotConnected)
 }
 
-// gatedDial is a dialer that blocks on a channel: every call announces itself on entered, then waits for the test to
-// give it its answer on release.
-type gatedDial struct {
-	entered chan struct{}
-	release chan error
-	handle  *fakeHandle
-	dial    segmentstore.Dialer
-}
-
 func newGatedDial() *gatedDial {
 	gated := &gatedDial{
 		entered: make(chan struct{}, 8), release: make(chan error, 8),
@@ -760,11 +779,6 @@ func gatedRig(
 	}
 
 	return binding, start
-}
-
-type lookupResult struct {
-	err   error
-	state segment.State
 }
 
 // lookupAsync runs one lookup and reports its result.
@@ -921,14 +935,9 @@ func BenchmarkLookupOnAConnectedStore(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
+		//nolint:errcheck // benchmark measures steady-state call
 		_ = binding.Provider.Contains(ctx, lookups)
 	}
-}
-
-// fakeTimer is the timer of the wait for a first dial: each wait is announced, and the test ends it.
-type fakeTimer struct {
-	waits     chan chan time.Time
-	durations chan time.Duration
 }
 
 func newFakeTimer() *fakeTimer {
@@ -1122,14 +1131,6 @@ connections:
 	awaitSignal(t, entered)
 	assert.Zero(t, overlaps.Load())
 	assert.Equal(t, 1, strings.Count(logs.String(), stuckLine))
-}
-
-const stuckLine = "a segment store dial has not returned"
-
-// lockedBuffer is a log destination that the test reads while the loop writes.
-type lockedBuffer struct {
-	buf strings.Builder
-	mu  sync.Mutex
 }
 
 func (b *lockedBuffer) Write(p []byte) (int, error) {

@@ -34,9 +34,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
-// Build is what the linker stamps into the binary (-X main.version=...).
-type Build = buildinfo.Linked
-
 // logFormatText is the format of the file that the logger calls logfmt.
 const logFormatText = "text"
 
@@ -46,11 +43,30 @@ const exitUsage = 2
 // stopSteps is the number of steps of the shutdown that can fail.
 const stopSteps = 5
 
+const banner = `█▀ █▀▀ █▀▄▀█ ▄▀█ █▀█ █ █ █▀█ █▀█ █▀▀
+▄█ ██▄ █ ▀ █ █▀█ █▀▀ █▀█ █▄█ █▀▄ ██▄
+
+Semaphore Relay Proxy - Version %s
+_____________________________________________`
+
+// startFailureCloseBound bounds the close of the streams of a start that failed.
+const startFailureCloseBound = time.Second
+
+// msgUndelivered is the record of a shutdown that ended with events that were not confirmed delivered.
+const msgUndelivered = "shutdown finished with undelivered events"
+
+// stopTelemetryBound bounds the stop of OpenTelemetry: a collector that does not answer must not hold the exit of the
+// relay for long. It is the stop's own bound, not part of the shutdown timeout.
+const stopTelemetryBound = 3 * time.Second
+
 // errLoopsNotStopped is wrapped by the error of a shutdown whose loops outlived its deadline.
 var errLoopsNotStopped = errors.New("the loops of the relay did not stop")
 
 // errMetricsSetup is wrapped by the error of the metrics that can not be set up.
 var errMetricsSetup = errors.New("impossible to initialize the prometheus metrics")
+
+// Build is what the linker stamps into the binary (-X main.version=...).
+type Build = buildinfo.Linked
 
 // Options are the settings of a run of the relay: what the process gives it, and the seams that a caller of [Main]
 // replaces (a listener, a scheduler, the contexts of the shutdown).
@@ -97,6 +113,27 @@ type Options struct {
 // Option changes the [Options] of a run of [Main].
 type Option func(*Options)
 
+// relay is a started relay: the core, the streams and the HTTP server.
+type relay struct {
+	log       *slog.Logger
+	drainWait func(ctx context.Context, delay time.Duration) error
+	core      *relaycore.Core
+	streams   *corehttp.Streams
+	ready     *corehttp.Readiness
+	server    *api.Server
+	otel      *opentelemetry.OtelService
+	runCancel context.CancelFunc
+	// failedCtx ends when the core or a listener failed after the start; fail ends it.
+	failedCtx   context.Context //nolint:containedctx // the failure of the relay, read by wait
+	fail        context.CancelFunc
+	onDraining  func(ctx context.Context)
+	withTimeout func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
+	withWindow  func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
+	loops       ctxwait.Group
+	timeout     time.Duration
+	drainDelay  time.Duration
+}
+
 // WithKlog routes the logs of client-go, which go through klog, into the logger of the relay: the one place that sets
 // the global of klog, called by the process only. The verbosity of klog follows the level of the logger (a debug level
 // shows what client-go logs at verbosity 1 to 4; the default shows its warnings and errors).
@@ -126,12 +163,6 @@ func WithRedisLogSetter(set func(redislog.Logger)) Option {
 		}
 	}
 }
-
-const banner = `█▀ █▀▀ █▀▄▀█ ▄▀█ █▀█ █ █ █▀█ █▀█ █▀▀
-▄█ ██▄ █ ▀ █ █▀█ █▀▀ █▀█ █▄█ █▀▄ ██▄
-
-Semaphore Relay Proxy - Version %s
-_____________________________________________`
 
 // Main runs the relay on the environment that lookupEnv reads (the process reads it only in main.go) until ctx is
 // cancelled (SIGTERM, SIGINT) and returns the exit code. SIGHUP reloads the bootstrap file. The options change what
@@ -256,18 +287,21 @@ func run(ctx context.Context, opts *Options) int {
 	// one strict parse decides: --version does not excuse an unknown flag, and --help wins over --version
 	line, err := cmdline.Parse(opts.Args)
 	if err != nil {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintf(opts.Stderr, "semaphore: %v\n\n%s", err, cmdline.Usage())
 
 		return exitUsage
 	}
 
 	if line.Help {
+		//nolint:errcheck // best-effort CLI/report output write
 		_ = cmdline.WriteUsage(opts.Stdout) // a closed stdout leaves nothing to report to
 
 		return 0
 	}
 
 	if line.Version {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprint(opts.Stdout, cmdline.VersionText(opts.Build))
 
 		return 0
@@ -290,6 +324,7 @@ func run(ctx context.Context, opts *Options) int {
 	}
 
 	if !cfg.Server.HideBanner {
+		//nolint:errcheck // best-effort CLI/report output write
 		_, _ = fmt.Fprintf(opts.Stdout, banner+"\n", opts.Build.Version)
 	}
 
@@ -324,30 +359,6 @@ func logFatal(ctx context.Context, msg string, attrs ...slog.Attr) {
 	logctx.From(ctx).LogAttrs(ctx, slogkit.LevelFatal, "fatal error in relay proxy",
 		append([]slog.Attr{slog.String("reason", msg)}, attrs...)...)
 }
-
-// relay is a started relay: the core, the streams and the HTTP server.
-type relay struct {
-	log       *slog.Logger
-	drainWait func(ctx context.Context, delay time.Duration) error
-	core      *relaycore.Core
-	streams   *corehttp.Streams
-	ready     *corehttp.Readiness
-	server    *api.Server
-	otel      *opentelemetry.OtelService
-	runCancel context.CancelFunc
-	// failedCtx ends when the core or a listener failed after the start; fail ends it.
-	failedCtx   context.Context //nolint:containedctx // the failure of the relay, read by wait
-	fail        context.CancelFunc
-	onDraining  func(ctx context.Context)
-	withTimeout func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
-	withWindow  func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
-	loops       ctxwait.Group
-	timeout     time.Duration
-	drainDelay  time.Duration
-}
-
-// startFailureCloseBound bounds the close of the streams of a start that failed.
-const startFailureCloseBound = time.Second
 
 // closeStreamsOfFailedStart closes the streams of a start that failed with a context that is alive (a cancelled one
 // would not wait for their workers), within [startFailureCloseBound]. Streams that do not stop in time are named in
@@ -387,7 +398,6 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 	getenv := environmentOf(opts)
 	otelService := startTelemetry(ctx, &settings.Telemetry, getenv)
 
-	//nolint:contextcheck // coreDeps builds AfterSwap hooks (Revalidate) without an operation context
 	deps := coreDeps(opts, logger, streams, metrics, getenv)
 	deps.Tracing = otelService.Providers()
 
@@ -436,14 +446,18 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 		UsageStore:     core.UsageReaders(),
 	}
 
-	server, err := corehttp.New( //nolint:contextcheck // Stop ends the server, not a context
+	server, err := corehttp.New( //nolint:contextcheck // the routes are built once, not per request
 		core,
 		serverCfg,
 		serverOpts...)
 	if err != nil {
 		rel.drainDelay = 0 // the start failed: there is no traffic to drain
 
-		_ = rel.Shutdown(context.WithoutCancel(ctx))
+		shutdownErr := rel.Shutdown(context.WithoutCancel(ctx))
+		if shutdownErr != nil {
+			rel.log.LogAttrs(ctx, slog.LevelWarn, "shutdown after a failed start did not finish cleanly",
+				slogkit.Err(shutdownErr))
+		}
 
 		return nil, fmt.Errorf("server: %w", err)
 	}
@@ -587,13 +601,13 @@ func newStreams(
 	streams := corehttp.NewStreamsFor(ctx, enabled, streamOptions(cfg, logctx.From(ctx))...)
 
 	if metrics.Enabled() && (enabled.SSE || enabled.Websocket) {
-		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats, transports(enabled)...)
+		_, err := metric.NewStreams(metrics.Registry, streams.Stats, transports(enabled)...)
 		if err == nil && enabled.Websocket {
 			_, err = metric.NewWebsocketBroadcast(metrics.Registry, streams.WebsocketStats)
 		}
 
 		if err != nil {
-			_ = streams.Close(ctx)
+			closeStreamsOfFailedStart(ctx, streams)
 
 			return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
 		}
@@ -661,7 +675,7 @@ func streamOptions(cfg *bootstrap.Config, logger *slog.Logger) []stream.Option {
 		stream.WithLogger(logger),
 		// the definitions of the flags (targeting rules, variations) go to the clients of a stream only where the relay
 		// already serves them
-		stream.WithFlagDetails(cfg.Server.InProcessEvaluation),
+		stream.WithFlagDetails(cfg.Server.InProcessEvaluation.Enabled),
 	}
 
 	// unset, the limits are derived from the cap by the limiter
@@ -742,6 +756,7 @@ func (r *relay) reload(ctx context.Context, load func() (*bootstrap.Config, erro
 func (r *relay) drain(ctx context.Context) {
 	if r.drainDelay <= 0 || ctx.Err() != nil {
 		// no delay, or the shutdown is already a hard stop: new streams are refused all the same
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = r.streams.Drain(ctx, 0, nil)
 
 		return
@@ -775,9 +790,6 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 
 	return nil
 }
-
-// msgUndelivered is the record of a shutdown that ended with events that were not confirmed delivered.
-const msgUndelivered = "shutdown finished with undelivered events"
 
 // drainEvents is the step that flushes the exporters and the notifiers, side by side. Its window is the longest drain
 // deadline of the exporters (or the drain timeout of the notifiers, when longer), from the end of the servers,
@@ -900,11 +912,11 @@ func wireStreams(deps *relaycore.Deps, streams *corehttp.Streams) {
 	}
 
 	next := deps.Hooks.AfterSwap
-	deps.Hooks.AfterSwap = func(rt *flagruntime.Runtime) {
-		streams.Revalidate(rt)
+	deps.Hooks.AfterSwap = func(ctx context.Context, rt *flagruntime.Runtime) {
+		streams.Revalidate(ctx, rt)
 
 		if next != nil {
-			next(rt)
+			next(ctx, rt)
 		}
 	}
 }
@@ -922,6 +934,7 @@ func coreDeps(
 
 	// the name of the machine is read once, here, and handed down
 	if deps.Hostname == "" {
+		//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 		deps.Hostname, _ = os.Hostname()
 	}
 
@@ -987,10 +1000,6 @@ func startTelemetry(
 
 	return &service
 }
-
-// stopTelemetryBound bounds the stop of OpenTelemetry: a collector that does not answer must not hold the exit of the
-// relay for long. It is the stop's own bound, not part of the shutdown timeout.
-const stopTelemetryBound = 3 * time.Second
 
 // stopTelemetry flushes and stops OpenTelemetry within its own bound. A stop that gives up is one warning (spans may
 // be lost), never a failure of the shutdown.

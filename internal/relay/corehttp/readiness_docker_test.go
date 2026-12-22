@@ -40,6 +40,7 @@ func newGateProxy(tb testing.TB, target string) *gateProxy {
 	tb.Cleanup(func() {
 		close(proxy.stop)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		proxy.wg.Wait()
@@ -65,7 +66,8 @@ func (p *gateProxy) accept() {
 }
 
 func (p *gateProxy) forward(client net.Conn) {
-	defer client.Close()
+	//nolint:errcheck // best-effort cleanup in defer
+	defer func() { _ = client.Close() }() // the proxy stop or the peer may have closed it first
 
 	// the connection is held until the gate opens, or until the test ends
 	select {
@@ -79,17 +81,20 @@ func (p *gateProxy) forward(client net.Conn) {
 		return
 	}
 
-	defer upstream.Close()
+	//nolint:errcheck // best-effort cleanup in defer
+	defer func() { _ = upstream.Close() }() // the proxy stop or the peer may have closed it first
 
 	done := make(chan struct{}, 2)
 
 	go func() {
+		//nolint:errcheck // best-effort proxy copy in test helper
 		_, _ = io.Copy(upstream, client)
 
 		done <- struct{}{}
 	}()
 
 	go func() {
+		//nolint:errcheck // best-effort proxy copy in test helper
 		_, _ = io.Copy(client, upstream)
 
 		done <- struct{}{}

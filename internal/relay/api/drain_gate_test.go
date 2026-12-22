@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -26,6 +26,21 @@ import (
 type servedSet struct {
 	service.UnorderedConfig
 	service.FlagSet
+}
+
+// heldCheckResolver is a resolver whose flag source check is held until the test releases it, and that remembers
+// whether the context of the check was still alive when it was released.
+type heldCheckResolver struct {
+	*relaymock.Resolver
+
+	entered  chan struct{}
+	release  chan struct{}
+	ctxAfter atomic.Pointer[error]
+}
+
+type gateCheckResult struct {
+	err    error
+	status int
 }
 
 func (s servedSet) Capabilities() service.FlagSetCapabilities {
@@ -38,16 +53,6 @@ func (s servedSet) Capabilities() service.FlagSetCapabilities {
 func (servedSet) ConfigETag() string { return "served" }
 
 func (servedSet) ConfigModified() time.Time { return time.Unix(1000, 0) }
-
-// heldCheckResolver is a resolver whose flag source check is held until the test releases it, and that remembers
-// whether the context of the check was still alive when it was released.
-type heldCheckResolver struct {
-	*mock.Resolver
-
-	entered  chan struct{}
-	release  chan struct{}
-	ctxAfter atomic.Pointer[error]
-}
 
 func (r *heldCheckResolver) Capabilities() service.ResolverCapabilities {
 	return service.ResolverCapabilities{Refresher: r}
@@ -73,7 +78,7 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 	require.NoError(t, err)
 
 	resolver := &heldCheckResolver{
-		Resolver: &mock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
+		Resolver: &relaymock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
 		entered:  make(chan struct{}, 1), release: make(chan struct{}),
 	}
 	conf := testConfig(t)
@@ -112,6 +117,7 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 			return
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 
 		status <- resp.StatusCode
@@ -134,6 +140,7 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 			return true
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		return false
@@ -147,11 +154,6 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 	cause := resolver.ctxAfter.Load()
 	require.NotNil(t, cause)
 	assert.NoError(t, *cause, "the check was not cut by the drain")
-}
-
-type gateCheckResult struct {
-	err    error
-	status int
 }
 
 func postGateCheck(ctx context.Context, client *http.Client, baseURL string, results chan<- gateCheckResult) {
@@ -172,6 +174,7 @@ func postGateCheck(ctx context.Context, client *http.Client, baseURL string, res
 		return
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	results <- gateCheckResult{status: resp.StatusCode}
@@ -186,6 +189,7 @@ func awaitListenerClosed(t *testing.T, addr string) {
 			return true
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		return false
@@ -231,7 +235,7 @@ func TestServer_StartWithContext_DrainGate(t *testing.T) {
 			require.NoError(t, err)
 
 			resolver := &heldCheckResolver{
-				Resolver: &mock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
+				Resolver: &relaymock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
 				entered:  make(chan struct{}, 1),
 				release:  make(chan struct{}),
 			}
@@ -271,6 +275,7 @@ func TestServer_StartWithContext_DrainGate(t *testing.T) {
 			healthResp, doErr := testclient.New(t).Do(healthReq)
 			require.NoError(t, doErr)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = healthResp.Body.Close()
 			assert.Equal(t, tt.wantHealthStatus, healthResp.StatusCode)
 			assert.InDelta(t, tt.wantPanics, panicSeries(t, metrics.Registry)["api"], 0)
@@ -298,4 +303,9 @@ func TestServer_StartWithContext_DrainGate(t *testing.T) {
 			assert.NoError(t, *cause)
 		})
 	}
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *heldCheckResolver) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return r.Refresh(ctx)
 }

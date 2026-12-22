@@ -32,6 +32,25 @@ const (
 	ruleSegmentAorB  = `targetingKey in segment("a") or email in segment("b")`
 )
 
+const segmentKeyword = "segment"
+
+// The rewrite of the segment() calls is a text transformation in front of the generated lexer. These tests are its
+// safety argument: the rules that the evaluator takes for calls of segment() are compared with the token stream
+// that the real lexer reads.
+
+// lexErrorCounter counts the errors that the lexer reports.
+type lexErrorCounter struct {
+	*antlr.DefaultErrorListener
+
+	errs int
+}
+
+type lexedToken struct {
+	text       string
+	start, end int // byte offsets, end excluded
+	kind       int
+}
+
 func TestSegmentRuleParsing(t *testing.T) {
 	t.Parallel()
 
@@ -488,7 +507,9 @@ func FuzzSegmentRule(f *testing.F) {
 				states[i] = state
 			}
 
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			first, _ := evaluator.ProcessSegments(map[string]any{}, states)
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			second, _ := evaluator.ProcessSegments(map[string]any{}, states)
 
 			require.Equal(t, first, second, "evaluation is not stable")
@@ -733,27 +754,8 @@ func TestProcessSegmentsEvaluatesWhatItReaches(t *testing.T) {
 	}
 }
 
-// The rewrite of the segment() calls is a text transformation in front of the generated lexer. These tests are its
-// safety argument: the rules that the evaluator takes for calls of segment() are compared with the token stream
-// that the real lexer reads.
-
-// lexErrorCounter counts the errors that the lexer reports.
-type lexErrorCounter struct {
-	*antlr.DefaultErrorListener
-
-	errs int
-}
-
 func (l *lexErrorCounter) SyntaxError(antlr.Recognizer, any, int, int, string, antlr.RecognitionException) {
 	l.errs++
-}
-
-const segmentKeyword = "segment"
-
-type lexedToken struct {
-	text       string
-	start, end int // byte offsets, end excluded
-	kind       int
 }
 
 // lexAll returns the tokens of text and whether the lexer reported no error. Positions are in bytes.

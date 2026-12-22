@@ -1,7 +1,7 @@
 package relayapp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,6 +33,8 @@ type brokenFS struct {
 	mu       sync.Mutex
 }
 
+type brokenRoot struct{ statedir.Root }
+
 //nolint:ireturn // implements the FS seam, which returns an interface
 func (b *brokenFS) Open(dir string) (statedir.Root, error) {
 	root, err := b.FS.Open(dir)
@@ -51,8 +53,6 @@ func (b *brokenFS) Open(dir string) (statedir.Root, error) {
 
 	return &brokenRoot{Root: root}, nil
 }
-
-type brokenRoot struct{ statedir.Root }
 
 func (*brokenRoot) Rename(string, string) error { return errDiskGone }
 
@@ -164,7 +164,7 @@ func TestRunServesWhenTheCacheDirectoryCannotBeWritten(t *testing.T) {
 		} `json:"config"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	assert.True(t, info.Config.State.Enabled)
 	assert.Equal(t, statedir.ReasonIO, info.Config.State.LastSaveError)
 	assert.GreaterOrEqual(t, info.Config.State.SaveErrors, uint64(1))
@@ -291,7 +291,7 @@ func (r *relayRig) awaitPassesHandled(apiKey string) {
 			} `json:"config"`
 		}
 
-		if jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()) != nil {
+		if json.Unmarshal([]byte(body), &info, jsonkit.Lenient()) != nil {
 			return false
 		}
 
@@ -333,5 +333,6 @@ func takeDown(t *testing.T, held *store) {
 	}
 
 	require.NoError(t, os.Chmod(held.dir, 0o000))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = os.Chmod(held.dir, 0o750) })
 }

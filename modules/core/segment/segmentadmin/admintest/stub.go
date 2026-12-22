@@ -40,6 +40,18 @@ const (
 	scriptLoadArgs = 3
 )
 
+// errWrongType is the reply of a server to a hash command on a key that holds a string.
+const errWrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
+
+// stubPage is how many members a page of SSCAN holds, so that a client has to follow the cursor.
+const stubPage = 2
+
+// versionOnlyArg is the place of the version-only flag among the arguments of the metadata script.
+const versionOnlyArg = 7
+
+// epochArg is the place of the epoch among the arguments of the metadata script.
+const epochArg = 8
+
 // Stub is a loopback server that speaks the RESP of the commands that the write side sends, over a small
 // keyspace. Its listener is open from the start. It lets the two client implementations run without a container.
 type Stub struct {
@@ -99,12 +111,14 @@ func StartStub(t *testing.T, noUnlink bool) *Stub {
 	go srv.accept()
 
 	t.Cleanup(func() {
+		//nolint:errcheck // test stub parses/writes controlled protocol fixture
 		_ = lis.Close()
 
 		srv.accepting.Wait() // no connection is accepted (and tracked) after this
 
 		srv.mu.Lock()
 		for conn := range srv.conns {
+			//nolint:errcheck // test stub parses/writes controlled protocol fixture
 			_ = conn.Close()
 		}
 		srv.mu.Unlock()
@@ -284,7 +298,8 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 }
 
 func (s *Stub) serve(conn net.Conn) {
-	defer conn.Close()
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
+	defer func() { _ = conn.Close() }() // Stop may have closed it first, a stub has no one to tell
 
 	reader, writer := bufio.NewReader(conn), bufio.NewWriter(conn)
 
@@ -321,6 +336,7 @@ func (s *Stub) serve(conn net.Conn) {
 			return // the command was applied and the reply is lost: the connection ends
 		}
 
+		//nolint:errcheck // test stub parses/writes controlled protocol fixture
 		_, _ = writer.WriteString(reply)
 
 		if reader.Buffered() == 0 && writer.Flush() != nil {
@@ -476,9 +492,6 @@ func unknownCommand(name string, args []string) string {
 	return "-ERR unknown command '" + name + "', with args beginning with: " + list.String() + "\r\n"
 }
 
-// errWrongType is the reply of a server to a hash command on a key that holds a string.
-const errWrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
-
 // isString tells whether the key holds a string.
 func (s *Stub) isString(key string) bool {
 	_, str := s.strs[key]
@@ -540,13 +553,11 @@ func btoi(on bool) int {
 	return 0
 }
 
-// stubPage is how many members a page of SSCAN holds, so that a client has to follow the cursor.
-const stubPage = 2
-
 // sscan answers the members a page at a time, in order; the cursor is the index of the next member.
 func (s *Stub) sscan(key, cursor string) string {
 	members := slices.Sorted(maps.Keys(s.sets[key]))
 
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
 	from, _ := strconv.Atoi(cursor)
 	from = min(from, len(members))
 	end := min(from+stubPage, len(members))
@@ -664,6 +675,7 @@ func (s *Stub) pttl(key string) string {
 		return integer(-1)
 	}
 
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
 	millis, _ := strconv.Atoi(s.ttl[key])
 
 	return integer(millis)
@@ -699,6 +711,7 @@ func (s *Stub) scan(args []string) string {
 		},
 	} {
 		group(func(key string) {
+			//nolint:errcheck // test stub parses/writes controlled protocol fixture
 			if ok, _ := path.Match(pattern, key); ok { // the same wildcards and escapes as a server's MATCH
 				seen[key] = true
 			}
@@ -733,6 +746,7 @@ func (s *Stub) eval(args []string) string {
 		return "-NOPERM this user has no permissions to run the '" + s.denyCommand + "' command\r\n"
 	}
 
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
 	count, _ := strconv.Atoi(args[2])
 	keys, argv := args[3:3+count], args[3+count:]
 
@@ -794,12 +808,13 @@ func (s *Stub) evalRenew(keys, argv []string) string {
 }
 
 // extend is the extend function of the scripts: the life of the key moves only when the new one is longer.
-func (s *Stub) extend(key, ms string) {
+func (s *Stub) extend(key, ttlMS string) {
 	left, set := strconv.Atoi(s.ttl[key])
-	want, _ := strconv.Atoi(ms)
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
+	want, _ := strconv.Atoi(ttlMS)
 
 	if set != nil || left < want { // a key without an expiry gets one
-		s.ttl[key] = ms
+		s.ttl[key] = ttlMS
 	}
 }
 
@@ -844,18 +859,12 @@ func (s *Stub) scriptLoad(args []string) string {
 	return bulk(sha)
 }
 
-// versionOnlyArg is the place of the version-only flag among the arguments of the metadata script.
-const versionOnlyArg = 7
-
 // setIfAbsent is the set of a field that is missing and not empty.
 func setIfAbsent(hash map[string]string, field, value string) {
 	if _, has := hash[field]; !has && value != "" {
 		hash[field] = value
 	}
 }
-
-// epochArg is the place of the epoch among the arguments of the metadata script.
-const epochArg = 8
 
 // setLayoutAndMode sets the layout and mode of a record; a writer that lost its lock sets them only where they are
 // missing (HGET, then HSET), so that the record always decodes.
@@ -1033,6 +1042,7 @@ func (s *Stub) evalStage(keys, argv []string) string {
 }
 
 func (s *Stub) evalCommit(keys, argv []string) string {
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
 	want, _ := strconv.Atoi(argv[1])
 
 	switch {

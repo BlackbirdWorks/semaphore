@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -14,6 +15,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
+
+// recordingNotifier keeps the differences that it is told about.
+type recordingNotifier struct {
+	got []notifier.DiffCache
+	mu  sync.Mutex
+}
 
 func TestDispatcher_Notify_Difference(t *testing.T) {
 	t.Parallel()
@@ -96,17 +103,11 @@ func TestDispatcher_Notify_Difference(t *testing.T) {
 			svc := notification.NewDispatcher([]notifier.Notifier{rec})
 
 			svc.Notify(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), tt.args.oldCache, tt.args.newCache)
-			svc.Close()
+			require.NoError(t, svc.Close(t.Context()))
 
 			assert.Equal(t, []notifier.DiffCache{tt.want}, rec.diffs())
 		})
 	}
-}
-
-// recordingNotifier keeps the differences that it is told about.
-type recordingNotifier struct {
-	got []notifier.DiffCache
-	mu  sync.Mutex
 }
 
 func (r *recordingNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {

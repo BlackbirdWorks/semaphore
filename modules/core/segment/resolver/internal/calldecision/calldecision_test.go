@@ -8,12 +8,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/calldecision"
 )
 
-type event string
-
 const (
 	expire event = "expire"
 	ret    event = "return"
 )
+
+type event string
 
 func TestDecision(t *testing.T) {
 	t.Parallel()

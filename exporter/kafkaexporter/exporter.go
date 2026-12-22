@@ -2,7 +2,7 @@ package kafkaexporter
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"sync"
@@ -65,6 +65,28 @@ type Exporter struct {
 	mu sync.Mutex
 	// closed is set when Close began: Export refuses to start.
 	closed bool
+}
+
+// sendSpan is the producer span of one send; the zero value (tracing off) does nothing.
+type sendSpan struct {
+	span trace.Span
+}
+
+// dialCall is the one dial in flight: the callers that come meanwhile wait on done.
+type dialCall struct {
+	err  error
+	done chan struct{}
+}
+
+// claimed is what one locked step of [Exporter.ensureProducer] found: an error, a ready producer, or the dial in
+// flight (owned by the caller when owner is set, with what the dial needs).
+type claimed struct {
+	err       error
+	call      *dialCall
+	config    *sarama.Config
+	addresses []string
+	ready     bool
+	owner     bool
 }
 
 // Export will produce a message to the Kafka topic. The message's value will contain the event encoded in the
@@ -134,11 +156,6 @@ func (e *Exporter) Close() error {
 // IsBulk returns false: this exporter sends each event on its own as a Kafka message, it does not batch events.
 func (*Exporter) IsBulk() bool {
 	return false
-}
-
-// sendSpan is the producer span of one send; the zero value (tracing off) does nothing.
-type sendSpan struct {
-	span trace.Span
 }
 
 // startSend starts the producer span of a send, a child of the span of ctx, and injects the trace context (never
@@ -233,12 +250,6 @@ func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage)
 	return nil
 }
 
-// dialCall is the one dial in flight: the callers that come meanwhile wait on done.
-type dialCall struct {
-	err  error
-	done chan struct{}
-}
-
 // ensureProducer creates the producer at the first use; it refuses once Close began. The lock is held to read and to
 // set the producer, never while the dial runs: a broker that does not answer must not hold [Exporter.Close]. One dial
 // is in flight at a time: the other callers wait for its result (or for their context). When Close came during the
@@ -266,17 +277,6 @@ func (e *Exporter) ensureProducer(ctx context.Context) error {
 			return step.call.err
 		}
 	}
-}
-
-// claimed is what one locked step of [Exporter.ensureProducer] found: an error, a ready producer, or the dial in
-// flight (owned by the caller when owner is set, with what the dial needs).
-type claimed struct {
-	err       error
-	call      *dialCall
-	config    *sarama.Config
-	addresses []string
-	ready     bool
-	owner     bool
 }
 
 // claim is the step of ensureProducer that holds the lock: it reads the state, and makes the dial reservation when
@@ -356,6 +356,7 @@ func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sara
 
 		sender, ok = producer.(sarama.SyncProducerContext)
 		if !ok {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = producer.Close()
 
 			err = errNoContext
@@ -375,6 +376,7 @@ func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sara
 	close(call.done)
 
 	if err == nil && closed {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = producer.Close()
 
 		return ErrClosed
@@ -385,7 +387,7 @@ func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sara
 
 // formatMessage returns the event encoded in the selected format. Will always use JSON for now.
 func (*Exporter) formatMessage(event exporter.ExportableEvent) ([]byte, error) {
-	b, err := jsonv2.Marshal(event, jsonkit.Wire())
+	b, err := json.Marshal(event, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal kafka event: %w", err)
 	}

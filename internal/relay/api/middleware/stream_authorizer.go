@@ -5,6 +5,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
 // StreamAuthorizer is a middleware that checks the API key of a streaming connection (websocket / SSE): the X-API-Key
@@ -14,9 +15,16 @@ import (
 func StreamAuthorizer(keys service.APIKeys, flagsetManager service.FlagSetResolver, exposeError bool) Func {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			apiKey := helper.StreamAPIKey(r)
 			if keys.AuthenticationEnabled() {
-				req, ok := streamKeyAccepted(r, keys, flagsetManager, apiKey)
+				key, source, _ := parseCredentials(
+					firstValue(r.Header[helper.XAPIKeyHeader]),
+					r.Header[protocol.HeaderAuthorization],
+				)
+				if source != helper.KeyFromXAPIKey && source != helper.KeyFromBearer {
+					key = helper.QueryValue(r.URL.RawQuery, "apiKey")
+				}
+
+				req, ok := streamKeyAccepted(r, keys, flagsetManager, key)
 				if !ok {
 					helper.WriteRefusal(w, r, http.StatusUnauthorized, streamRefusal(exposeError))
 
@@ -38,12 +46,13 @@ func streamKeyAccepted(
 		return r, keys.KeyExists(apiKey)
 	}
 
-	// An admin key is accepted and then refused by the handler, as documented.
+	// An admin key is no key of a stream: it is refused like an unknown key, so that the main port does not tell a
+	// right admin key from a wrong one.
 	if ctx, ok := helper.AuthenticateFlagSetName(r.Context(), flagsetManager, apiKey); ok {
 		return r.WithContext(ctx), true
 	}
 
-	return r, keys.AdminKeyExists(apiKey)
+	return r, false
 }
 
 // streamRefusal is the body of the refusal of a stream: the error of the status is added at the debug level.

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 // ErrPacedOptions is returned by [RunPaced] for options that cannot describe a run.
@@ -35,22 +37,6 @@ type Windows struct {
 	mu    sync.Mutex
 }
 
-// Begin marks the start of a disturbance.
-func (w *Windows) Begin() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	w.open = time.Since(w.start)
-}
-
-// End marks the end of the disturbance that Begin started.
-func (w *Windows) End() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	w.spans = append(w.spans, [2]time.Duration{w.open, time.Since(w.start)})
-}
-
 // Latency summarises the answers of one class of requests.
 type Latency struct {
 	Requests int
@@ -75,6 +61,22 @@ type pacedSample struct {
 	failed  bool
 }
 
+// Begin marks the start of a disturbance.
+func (w *Windows) Begin() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.open = time.Since(w.start)
+}
+
+// End marks the end of the disturbance that Begin started.
+func (w *Windows) End() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.spans = append(w.spans, [2]time.Duration{w.open, time.Since(w.start)})
+}
+
 // RunPaced sends opts.Rate requests per second to t for opts.Duration while disturb runs on its own goroutine (it
 // brackets each disturbance with Begin and End on the windows it is given, and returns when ctx ends or it fails).
 // It returns the latency of the requests due inside the windows and outside them. The latency is the real elapsed
@@ -90,6 +92,7 @@ func RunPaced(
 	gap := time.Second / time.Duration(opts.Rate)
 	samples := make([]pacedSample, total)
 	due := make(chan int, total)
+	//nolint:forbidigo // load generator measures real elapsed time; clock is frozen in tests
 	windows := &Windows{start: time.Now()}
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -113,17 +116,22 @@ func RunPaced(
 		})
 	}
 
+	dispatched := 0
+
 	for i := range total {
 		samples[i].due = time.Duration(i) * gap
 
 		if wait := samples[i].due - time.Since(windows.start); wait > 0 {
-			select {
-			case <-time.After(wait):
-			case <-runCtx.Done():
+			err := ctxwait.Sleep(runCtx, wait)
+			if err != nil {
+				// runCtx canceled; stop pacing remaining requests
+				break
 			}
 		}
 
 		due <- i
+
+		dispatched++
 	}
 
 	close(due)
@@ -135,7 +143,7 @@ func RunPaced(
 		return PacedReport{}, fmt.Errorf("disturbance: %w", disturbErr)
 	}
 
-	return summarisePaced(samples, windows, opts.Tail, time.Since(windows.start)), nil
+	return summarisePaced(samples[:dispatched], windows, opts.Tail, time.Since(windows.start)), nil
 }
 
 func summarisePaced(samples []pacedSample, windows *Windows, tail, elapsed time.Duration) PacedReport {

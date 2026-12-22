@@ -64,6 +64,7 @@ func TestExporter_Export_RealServerDocumentedACL(t *testing.T) {
 	}})
 	exp.KeyPrefix = valkeyexporter.DefaultKeyPrefix
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	logger, logs := slogutil.NewObserver(-8)

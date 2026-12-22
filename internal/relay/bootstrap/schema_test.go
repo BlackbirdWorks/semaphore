@@ -2,7 +2,7 @@ package bootstrap_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"os"
@@ -20,6 +20,58 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+const (
+	keyFormat      = "format"
+	keyAutoMigrate = "autoMigrate"
+)
+
+const (
+	envRef  = "{fromEnv: X}"
+	slugKey = "repositorySlug"
+)
+
+const (
+	typeInteger = "integer"
+	typeNumber  = "number"
+)
+
+// emptyValueCase writes an empty string for one enumerated setting. The loader treats an empty value as unset and
+// applies the default, except for the discriminators, which have no default.
+type emptyValueCase struct {
+	// got reads the effective value from the loaded configuration, for the cases that are accepted
+	got         func(*bootstrap.Config) string
+	setting     string
+	doc         string
+	wantDefault string
+	wantAccept  bool
+}
+
+// yamlKeys lists the yaml keys of a struct, with a sample value and an empty value of the type of each.
+type keyCase struct {
+	name   string
+	value  string
+	empty  string
+	hasEmp bool
+}
+
+// keysSpec is one table case: a base document that is valid, the keys documented as allowed for it besides the
+// ones already in the base, and a builder of the document with one more key.
+type keysSpec struct {
+	build   func(extra string) string
+	skip    []string
+	allowed []string
+}
+
+// schemaChecker is a small JSON Schema validator for the keywords the bootstrap schema uses. The repository has no
+// JSON Schema validation dependency and none is added for a test. Patterns that need a lookahead are skipped:
+// the regexp package of the standard library does not support them.
+type schemaChecker struct {
+	defs map[string]any
+}
+
+// schemaObject is a decoded JSON object.
+type schemaObject = map[string]any
 
 // TestCommittedSchemaIsCurrent fails when .schema/bootstrap-schema.json is stale. Regenerate it with
 // go run ./cmd/jsonschema-generator --schema-location .schema/flag-schema.json
@@ -52,7 +104,7 @@ func TestSchemaDescribesTheContextEnrichmentValues(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	description := doc.Defs["Evaluation"].Properties["contextEnrichment"].Description
 	kinds := []string{"strings", "integers", "finite numbers", "booleans", "lists", "mappings with string keys"}
@@ -76,7 +128,7 @@ func TestSchemaShape(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		name         string
@@ -335,7 +387,7 @@ func TestSchemaDefaults(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		want     any
@@ -374,7 +426,7 @@ func TestSchemaDurationPattern(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	// the pattern is written with a lookahead for "at least one non-zero digit", which the regexp package does
 	// not run: split it into the lookahead and the rest
@@ -433,7 +485,7 @@ func TestSchemaByteSizePattern(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	pattern := regexp.MustCompile(doc.Defs["ByteSize"].Pattern)
 
@@ -494,11 +546,11 @@ func TestSchemaByteSizeKnownLimitations(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	pattern := regexp.MustCompile(doc.Defs["ByteSize"].Pattern)
 
-	assert.Contains(t, doc.Defs["ByteSize"].Description, "at least one byte, or exactly zero")
+	assert.Contains(t, doc.Defs["ByteSize"].Description, "at least one byte; exactly zero is allowed only where")
 
 	for _, value := range []string{"0.0001KiB", "0.0000001MiB"} {
 		t.Run(value, func(t *testing.T) {
@@ -512,17 +564,6 @@ func TestSchemaByteSizeKnownLimitations(t *testing.T) {
 			assert.Contains(t, parseErr.Error(), "the size is below one byte")
 		})
 	}
-}
-
-// emptyValueCase writes an empty string for one enumerated setting. The loader treats an empty value as unset and
-// applies the default, except for the discriminators, which have no default.
-type emptyValueCase struct {
-	// got reads the effective value from the loaded configuration, for the cases that are accepted
-	got         func(*bootstrap.Config) string
-	setting     string
-	doc         string
-	wantDefault string
-	wantAccept  bool
 }
 
 // emptyValueCases is the one list of the enumerated settings: it is the source of the paired loader and schema
@@ -743,7 +784,7 @@ func TestEveryEnumSettingHasAnEmptyValueCase(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	acceptsEmpty, rejectsEmpty := map[string]bool{}, map[string]bool{}
 
@@ -777,24 +818,6 @@ func TestEveryEnumSettingHasAnEmptyValueCase(t *testing.T) {
 
 	assert.ElementsMatch(t, slices.Sorted(maps.Keys(wantAccept)), slices.Sorted(maps.Keys(acceptsEmpty)))
 	assert.ElementsMatch(t, slices.Sorted(maps.Keys(wantReject)), slices.Sorted(maps.Keys(rejectsEmpty)))
-}
-
-const (
-	keyFormat      = "format"
-	keyAutoMigrate = "autoMigrate"
-)
-
-const (
-	envRef  = "{fromEnv: X}"
-	slugKey = "repositorySlug"
-)
-
-// yamlKeys lists the yaml keys of a struct, with a sample value and an empty value of the type of each.
-type keyCase struct {
-	name   string
-	value  string
-	empty  string
-	hasEmp bool
 }
 
 func keyCases(t *testing.T, typ reflect.Type) []keyCase {
@@ -866,14 +889,6 @@ func secretFields() []string {
 		tcSessiontoken(),
 		tcExternalid,
 	}
-}
-
-// keysSpec is one table case: a base document that is valid, the keys documented as allowed for it besides the
-// ones already in the base, and a builder of the document with one more key.
-type keysSpec struct {
-	build   func(extra string) string
-	skip    []string
-	allowed []string
 }
 
 // checkKeys writes every key of the universe, with a value and with an empty value, and asserts the verdict of
@@ -1206,24 +1221,15 @@ func TestRedshiftExclusions(t *testing.T) {
 	}
 }
 
-// schemaChecker is a small JSON Schema validator for the keywords the bootstrap schema uses. The repository has no
-// JSON Schema validation dependency and none is added for a test. Patterns that need a lookahead are skipped:
-// the regexp package of the standard library does not support them.
-type schemaChecker struct {
-	defs map[string]any
-}
-
-// schemaObject is a decoded JSON object.
-type schemaObject = map[string]any
-
 func newSchemaChecker(raw []byte) (*schemaChecker, schemaObject, error) {
 	var doc schemaObject
 
-	err := jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient())
+	err := json.Unmarshal(raw, &doc, jsonkit.Lenient())
 	if err != nil {
 		return nil, nil, fmt.Errorf("decode schema: %w", err)
 	}
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	defs, _ := doc["$defs"].(schemaObject)
 
 	return &schemaChecker{defs: defs}, doc, nil
@@ -1235,6 +1241,7 @@ func (c *schemaChecker) resolve(schema schemaObject) schemaObject {
 		return schema
 	}
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	target, _ := c.defs[strings.TrimPrefix(ref, "#/$defs/")].(schemaObject)
 
 	merged := schemaObject{}
@@ -1278,8 +1285,10 @@ func (c *schemaChecker) checkNot(path string, schema schemaObject, value any) []
 func (c *schemaChecker) checkAllOf(path string, schema schemaObject, value any) []string {
 	var out []string
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	all, _ := schema["allOf"].([]any)
 	for _, item := range all {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		condition, _ := item.(schemaObject)
 		ifSchema, hasIf := condition["if"].(schemaObject)
 		thenSchema, hasThen := condition["then"].(schemaObject)
@@ -1303,6 +1312,7 @@ func (c *schemaChecker) checkAnyOf(path string, schema schemaObject, value any) 
 	}
 
 	for _, item := range alternatives {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		alternative, _ := item.(schemaObject)
 		if len(c.check(path, alternative, value)) == 0 {
 			return nil
@@ -1323,6 +1333,7 @@ func (c *schemaChecker) checkOneOf(path string, schema schemaObject, value any) 
 	var nested []string
 
 	for _, item := range alternatives {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		alternative, _ := item.(schemaObject)
 
 		violations := c.check(path, alternative, value)
@@ -1363,6 +1374,7 @@ func (c *schemaChecker) checkItems(path string, schema schemaObject, value any) 
 	for i, item := range list {
 		out = append(out, c.check(fmt.Sprintf("%s[%d]", path, i), items, item)...)
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		if unique, _ := schema["uniqueItems"].(bool); unique && slices.IndexFunc(list, func(other any) bool {
 			return reflect.DeepEqual(other, item)
 		}) != i {
@@ -1372,11 +1384,6 @@ func (c *schemaChecker) checkItems(path string, schema schemaObject, value any) 
 
 	return out
 }
-
-const (
-	typeInteger = "integer"
-	typeNumber  = "number"
-)
 
 func checkType(path string, schema schemaObject, value any) []string {
 	want, found := schema["type"].(string)
@@ -1498,8 +1505,10 @@ func (c *schemaChecker) checkObject(path string, schema schemaObject, value any)
 
 	var out []string
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	required, _ := schema["required"].([]any)
 	for _, item := range required {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		name, _ := item.(string)
 		if _, present := obj[name]; !present {
 			out = append(out, path+": missing "+name)
@@ -1514,6 +1523,7 @@ func (c *schemaChecker) checkObject(path string, schema schemaObject, value any)
 
 	out = append(out, checkPropertyCount(path, schema, len(obj))...)
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	props, _ := schema["properties"].(schemaObject)
 
 	for name, item := range obj {
@@ -1561,7 +1571,7 @@ func (c *schemaChecker) checkProperty(path string, schema schemaObject, known, v
 func TestDynamicSegmentsPageExampleLoads(t *testing.T) {
 	t.Parallel()
 
-	page, err := os.ReadFile("../../../docs/configure-flags/segments-dynamic.md")
+	page, err := os.ReadFile("../../../docs/userguide/reference/segments-store-setup.md")
 	require.NoError(t, err)
 
 	_, after, found := strings.Cut(string(page), "<!-- full-example -->\n```yaml\n")

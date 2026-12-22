@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 
 	"cloud.google.com/go/storage"
@@ -15,6 +16,8 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
+
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
 
 // Retriever is a configuration struct for a Google Cloud Storage retriever.
 type Retriever struct {
@@ -95,16 +98,17 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	reader, err := obj.NewReader(ctx)
 	if err != nil {
 		if held > 0 && isNotModified(err) {
-			return cached, nil
+			return slices.Clone(cached), nil // a copy: the caller may write into what it gets
 		}
 
 		return nil, fmt.Errorf("open GCS object reader: %w", err)
 	}
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = reader.Close() }()
 
 	if held > 0 && reader.Attrs.Generation == held {
 		// a server that ignores the precondition: the body is not read
-		return cached, nil
+		return slices.Clone(cached), nil
 	}
 
 	// Read all contents from the Reader.
@@ -122,7 +126,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	// Update the cache along with its generation. A server that gives no generation leaves nothing to compare, so the
 	// object is read again every time.
 	r.mu.Lock()
-	r.cache = content
+	r.cache = slices.Clone(content) // the caller owns content, the cache owns its own copy
 	r.generation = reader.Attrs.Generation
 	r.mu.Unlock()
 
@@ -194,5 +198,3 @@ func (r *Retriever) handle(ctx context.Context) (*storage.ObjectHandle, error) {
 
 	return obj, nil
 }
-
-var _ retriever.InitializableRetriever = (*Retriever)(nil)

@@ -28,6 +28,26 @@ type Item struct {
 	Unreadable bool
 }
 
+// bound is the latest update time that is not in the future: the store time plus the overlap, when the adapter
+// supplied the store time.
+type bound struct {
+	at    int64
+	known bool
+}
+
+type merged struct {
+	next        map[string]Item
+	applied     int
+	tombstones  int
+	liveChanged bool
+}
+
+type tally struct {
+	live          int
+	withoutUpdate int
+	tombstones    int
+}
+
 func (i Item) clone() Item {
 	i.Definition = jsontext.Value(bytes.Clone(i.Definition))
 
@@ -52,13 +72,6 @@ func (i Item) beats(cur Item) bool {
 // version order of every item, in the apply rule and in the memory of removed items.
 func (i Item) newerThan(updated, rev int64) bool {
 	return i.Updated > updated || i.Updated == updated && i.Rev > rev
-}
-
-// bound is the latest update time that is not in the future: the store time plus the overlap, when the adapter
-// supplied the store time.
-type bound struct {
-	at    int64
-	known bool
 }
 
 // future tells whether an update time is past the bound. Nothing is in the future while the store time is unknown.
@@ -89,13 +102,6 @@ func liveChange(cur Item, ok bool, change Item) bool {
 	}
 }
 
-type merged struct {
-	next        map[string]Item
-	applied     int
-	tombstones  int
-	liveChanged bool
-}
-
 // merge applies items to a copy of held with the apply rule.
 func merge(held map[string]Item, items []Item, limit bound) merged {
 	out := merged{next: maps.Clone(held)}
@@ -122,12 +128,6 @@ func merge(held map[string]Item, items []Item, limit bound) merged {
 	}
 
 	return out
-}
-
-type tally struct {
-	live          int
-	withoutUpdate int
-	tombstones    int
 }
 
 func count(items map[string]Item) tally {

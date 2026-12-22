@@ -144,6 +144,23 @@ type Report struct {
 	DryRun bool
 }
 
+// importRun is the state of one import.
+type importRun struct {
+	store  Store
+	target *Target
+	rep    *Report
+	keys   RunKeys
+	token  string
+	batch  []string
+	opts   ImportOptions
+	locked bool
+	staged bool
+	// lockUncertain is set when a try of the lock got no clear answer: a later refusal does not prove it was not taken
+	lockUncertain bool
+	// stageSent is set before the first batch goes out: from then on a temporary key may exist, whatever the reply.
+	stageSent bool
+}
+
 func (opts *ImportOptions) fill() error {
 	if opts.BatchSize == 0 {
 		opts.BatchSize = DefaultBatchSize
@@ -170,23 +187,6 @@ func (opts *ImportOptions) fill() error {
 	}
 
 	return nil
-}
-
-// importRun is the state of one import.
-type importRun struct {
-	store  Store
-	target *Target
-	rep    *Report
-	keys   RunKeys
-	token  string
-	batch  []string
-	opts   ImportOptions
-	locked bool
-	staged bool
-	// lockUncertain is set when a try of the lock got no clear answer: a later refusal does not prove it was not taken
-	lockUncertain bool
-	// stageSent is set before the first batch goes out: from then on a temporary key may exist, whatever the reply.
-	stageSent bool
 }
 
 // Import loads the ids of src into the set of the segment and swaps it in. It is safe by construction:
@@ -436,16 +436,16 @@ func (run *importRun) accept(rec *Record) (string, Reason) {
 		return "", rec.Reason
 	}
 
-	id, ok := resolver.NormalizeID(run.target.Normalize, rec.ID)
+	id, ok, tooLong := resolver.KeyWithin(run.target.Normalize, rec.ID, run.target.MaxIDBytes)
 	if !ok {
 		return "", ReasonInvalid
 	}
 
 	switch {
+	case tooLong:
+		return "", ReasonTooLong
 	case id == "":
 		return "", ReasonEmpty
-	case run.target.MaxIDBytes > 0 && len(id) > run.target.MaxIDBytes:
-		return "", ReasonTooLong
 	case strings.ContainsFunc(id, unicode.IsControl):
 		return "", ReasonInvalid
 	}
@@ -629,6 +629,7 @@ func (run *importRun) commit(ctx context.Context) (CommitResult, bool, error) {
 		}
 
 		if try < tries-1 {
+			//nolint:errcheck // best-effort wait pause; caller checks context or retries
 			_ = segseam.Wait(context.WithoutCancel(ctx), retryPause(try))
 		}
 	}

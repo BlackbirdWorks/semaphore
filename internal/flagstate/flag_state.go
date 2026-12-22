@@ -9,6 +9,13 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
+// MetadataSegmentStatus is the response metadata key of the health of the segment lookups of an evaluation.
+const MetadataSegmentStatus = "semaphore_segmentStatus"
+
+// MetadataDefaultRule is the response metadata key of an OFREP answer that the default rule gave after the targeting
+// rules of the flag were evaluated and none matched.
+const MetadataDefaultRule = "semaphore_defaultRule"
+
 // FlagState represents the state of an individual feature flag, with regard to a specific user, when it was called.
 type FlagState struct { //nolint:govet // fieldalignment: field order is the key order of the CLI and API output
 	Value         any                      `json:"value"`
@@ -23,9 +30,6 @@ type FlagState struct { //nolint:govet // fieldalignment: field order is the key
 	// SegmentStatus is the health of the segment lookups; it is not part of the JSON, see [WithSegmentStatus].
 	SegmentStatus segment.Status `json:"-"`
 }
-
-// MetadataSegmentStatus is the response metadata key of the health of the segment lookups of an evaluation.
-const MetadataSegmentStatus = "semaphore_segmentStatus"
 
 // MetadataWithStatus is the metadata of the state as it is sent: the metadata itself when the segment lookups were
 // healthy or there was none, else a copy of the metadata with MetadataSegmentStatus set (the map of a state can be
@@ -136,10 +140,6 @@ func statusValue(status segment.Status) any {
 
 	return ""
 }
-
-// MetadataDefaultRule is the response metadata key of an OFREP answer that the default rule gave after the targeting
-// rules of the flag were evaluated and none matched.
-const MetadataDefaultRule = "semaphore_defaultRule"
 
 // WithDefaultRule adds the MetadataDefaultRule key to the metadata of an answer. The map of an answer can be shared by
 // every answer of its flag (see CopyMetadata), so the key is written into a copy.

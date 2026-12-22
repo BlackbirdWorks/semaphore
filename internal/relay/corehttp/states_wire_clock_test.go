@@ -1,7 +1,7 @@
 package corehttp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -62,7 +62,7 @@ func TestStatesWire_TimestampIsTheRequestInstant(t *testing.T) {
 
 			var got stampedFlags
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()), tt.name)
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()), tt.name)
 
 			stamps := map[string]int64{}
 			wantStamps := map[string]int64{}

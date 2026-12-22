@@ -17,6 +17,28 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
+// crashMode is one way of crashing: what the disk keeps (the process died, or the power was cut), when the new state
+// is found, and what was saved before.
+type crashMode struct {
+	survive func(*memDisk) *memDisk
+	// newFrom is the first step from which the new state is found, given the steps of the rename of the snapshot and
+	// of the flush of the directory after it
+	newFrom    func(snapshotRename, syncRoot int) int
+	old        *cachestate.Persist
+	wantOldErr error
+	name       string
+	wantOld    wantRestored
+}
+
+// saveFailure is a failure of the file system during a save, and the reason the status reports it under. A nil
+// failStep fails the creation of the first object.
+type saveFailure struct {
+	err        error
+	failStep   func(t *testing.T, ops []string) int
+	name       string
+	wantReason string
+}
+
 // firstStep finds the first operation that starts with prefix.
 func firstStep(prefix string) func(*testing.T, []string) int {
 	return func(t *testing.T, ops []string) int {
@@ -116,19 +138,6 @@ func restoreStatusOf(want wantRestored) cachestate.StateStatus {
 	}
 }
 
-// crashMode is one way of crashing: what the disk keeps (the process died, or the power was cut), when the new state
-// is found, and what was saved before.
-type crashMode struct {
-	survive func(*memDisk) *memDisk
-	// newFrom is the first step from which the new state is found, given the steps of the rename of the snapshot and
-	// of the flush of the directory after it
-	newFrom    func(snapshotRename, syncRoot int) int
-	old        *cachestate.Persist
-	wantOldErr error
-	name       string
-	wantOld    wantRestored
-}
-
 func runCrashTable(
 	t *testing.T, mode *crashMode, stateB cachestate.Persist, wantB wantRestored,
 ) {
@@ -206,15 +215,6 @@ func runCrashTable(
 				[]string{versionName, objectFile("b-only"), objectFile(contentShared), snapshotName}, disk.names())
 		})
 	}
-}
-
-// saveFailure is a failure of the file system during a save, and the reason the status reports it under. A nil
-// failStep fails the creation of the first object.
-type saveFailure struct {
-	err        error
-	failStep   func(t *testing.T, ops []string) int
-	name       string
-	wantReason string
 }
 
 func TestStore_SaveFailuresAreReportedAndTheNextSaveRecovers(t *testing.T) {
@@ -475,7 +475,7 @@ func TestStore_ASaveNeverRemovesAnObjectTheSnapshotStillNeeds(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir, MaxBytes: tt.budget})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir, MaxBytes: tt.budget})
 			run.saveAndFlush(tt.first)
 
 			for _, content := range tt.blocked {

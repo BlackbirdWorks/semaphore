@@ -26,6 +26,8 @@ const (
 // ErrDeleteFailed is the error of a delete that the queue answered but did not do for some of the messages.
 var ErrDeleteFailed = errors.New("sqsqueue: the queue did not delete some messages")
 
+var _ eventaccel.Queue = (*Queue)(nil)
+
 // Client is the part of the SQS client that the queue uses; the client of the SDK is one.
 type Client interface {
 	ReceiveMessage(
@@ -41,8 +43,6 @@ type Queue struct {
 	client Client
 	url    string
 }
-
-var _ eventaccel.Queue = (*Queue)(nil)
 
 // New returns the queue at queueURL, read with client.
 func New(client Client, queueURL string) *Queue {

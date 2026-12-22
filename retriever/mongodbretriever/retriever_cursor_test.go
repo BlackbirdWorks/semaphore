@@ -36,6 +36,7 @@ func TestRetriever_CursorFailsMidway(t *testing.T) {
 	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
 
 	require.NoError(t, r.Init(ctx, nil))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
 
 	got, err := r.Retrieve(ctx)

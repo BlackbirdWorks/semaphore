@@ -1,6 +1,8 @@
 package evalcore
 
-import "strings"
+import (
+	"strings"
+)
 
 // StrTrim returns query as a single line, for the rules-format grammar: the leading spaces of every line, the line ends
 // (LF or CRLF) and the blank lines are removed. Two lines are joined with a space unless the text already has a

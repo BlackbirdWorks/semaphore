@@ -50,6 +50,14 @@ const (
 	replyReadOnly = "-READONLY You can't write against a read only replica.\r\n"
 )
 
+// connBound is the dial and write bound of the test client. It only ends a hang: a test that asserts a timeout sets its
+// own short bound. A loopback dial or write must never fail on it, even when the CI runner starves the process (a 1 s
+// bound turned a refused command into "cannot be reached" there).
+const connBound = 30 * time.Second
+
+// backend arranges the keys of a stub for the conformance suites.
+type backend struct{ stub *dialtest.Stub }
+
 // read is one Get at the size limit of the tests.
 func read(ctx context.Context, store objectstore.ObjectStore, key, etag string) (objectstore.Object, error) {
 	got, err := store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
@@ -59,9 +67,6 @@ func read(ctx context.Context, store objectstore.ObjectStore, key, etag string) 
 
 	return got, nil
 }
-
-// backend arranges the keys of a stub for the conformance suites.
-type backend struct{ stub *dialtest.Stub }
 
 func (b backend) Put(key string, content []byte) error {
 	b.stub.Put(key, string(content))
@@ -95,6 +100,7 @@ func (b backend) Fail(key string, fault storetest.Fault) error {
 func (b backend) Hang(key string) (*storetest.Hang, error) {
 	hang := storetest.NewHang()
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	b.stub.HoldKey(key, func(ctx context.Context) { _ = hang.Block(ctx) })
 
 	return hang, nil
@@ -103,6 +109,7 @@ func (b backend) Hang(key string) (*storetest.Hang, error) {
 func (b backend) HangBody(key string) (*storetest.Hang, error) {
 	hang := storetest.NewHang()
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	b.stub.StallKey(key, func(ctx context.Context) { _ = hang.Block(ctx) })
 
 	return hang, nil
@@ -153,11 +160,6 @@ func optionOn(address string, mod func(*valkey.ClientOption)) valkey.ClientOptio
 	return optionsOn([]string{address}, mod)
 }
 
-// connBound is the dial and write bound of the test client. It only ends a hang: a test that asserts a timeout sets its
-// own short bound. A loopback dial or write must never fail on it, even when the CI runner starves the process (a 1 s
-// bound turned a refused command into "cannot be reached" there).
-const connBound = 30 * time.Second
-
 // optionsOn is the option of several addresses.
 func optionsOn(addresses []string, mod func(*valkey.ClientOption)) valkey.ClientOption {
 	opt := valkey.ClientOption{
@@ -203,6 +205,7 @@ func storeWith(
 
 // slotsReply is the CLUSTER SLOTS answer of one primary at addr that holds the given ranges of slots.
 func slotsReply(addr string, ranges [][2]int) string {
+	//nolint:errcheck // test helper parses controlled fixture input
 	host, port, _ := net.SplitHostPort(addr)
 
 	var out strings.Builder

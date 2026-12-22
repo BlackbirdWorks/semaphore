@@ -25,9 +25,6 @@ const codeValidation = "ValidationException"
 // answer is an error of the service with a code, as the SDK reports one.
 type answer struct{ code string }
 
-func (a answer) Error() string     { return "answer " + a.code }
-func (a answer) ErrorCode() string { return a.code }
-
 // refusing is a client whose first BatchWriteItem answers with the code (the later ones go through), and which records
 // the deadline of every call.
 type refusing struct {
@@ -38,6 +35,10 @@ type refusing struct {
 	writes    int
 	mu        sync.Mutex
 }
+
+func (a answer) Error() string { return "answer " + a.code }
+
+func (a answer) ErrorCode() string { return a.code }
 
 func (r *refusing) Query(
 	ctx context.Context, input *dynamodb.QueryInput, opts ...func(*dynamodb.Options),
@@ -91,7 +92,7 @@ func TestRoller_RollUp_CancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := w.roller(t, w.client).RollUp(ctx, &dynamodbrollup.RollUpOptions{
+	_, err := w.roller(t, w.client).RollUp(ctx, &store.RollUpOptions{
 		From: rollHour(), Until: rollEnd().Add(24 * time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour},
 	})
@@ -210,6 +211,7 @@ func TestRoller_RollUp_ForcedFoldExtendsTheExpiryOfAnUnchangedShard(t *testing.T
 
 	expiry := func() int64 {
 		for _, held := range w.table.Items(rollRegn) {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			sortKey, _ := held[dynamoschema.AttrSK].(*types.AttributeValueMemberS)
 			if sortKey == nil {
 				continue
@@ -217,6 +219,7 @@ func TestRoller_RollUp_ForcedFoldExtendsTheExpiryOfAnUnchangedShard(t *testing.T
 
 			shard, _, isShard := dynamoschema.ParseAggShardSK(sortKey.Value)
 			if isShard && shard == dynamoschema.Shard(rollFlag) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				exp, _ := held[dynamoschema.AttrExp].(*types.AttributeValueMemberN)
 				n, convErr := strconv.ParseInt(exp.Value, 10, 64)
 				require.NoError(t, convErr)

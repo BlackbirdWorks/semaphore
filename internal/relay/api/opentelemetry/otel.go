@@ -23,7 +23,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -31,6 +31,24 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+// Environment variables that turn a signal on or off. The SDK and the contrib packages read the values; the relay only
+// decides whether to start at all, because its default is off (the SDK default would export to localhost).
+const (
+	envSDKDisabled     = "OTEL_SDK_DISABLED"
+	envEndpoint        = "OTEL_EXPORTER_OTLP_ENDPOINT"
+	envTracesEndpoint  = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+	envMetricsEndpoint = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"
+	envTracesExporter  = "OTEL_TRACES_EXPORTER"
+	envMetricsExporter = "OTEL_METRICS_EXPORTER"
+	exporterNone       = "none"
+)
+
+const (
+	defaultSamplerURL              = "http://localhost:5778/sampling"
+	defaultSamplingRefreshInterval = 1 * time.Minute
+	defaultSamplingMaxOperations   = 256
 )
 
 // OtelService owns the OpenTelemetry providers of the relay proxy: the tracer provider and, with the same
@@ -60,6 +78,24 @@ type propagationOnce struct {
 
 // Option customizes an OtelService.
 type Option func(*OtelService)
+
+// textMapPropagator wraps [propagation.TextMapPropagator] so newPropagator returns a concrete type.
+type textMapPropagator struct {
+	propagation.TextMapPropagator
+}
+
+// traceSampler holds an optional [sdktrace.Sampler] selected at startup.
+type traceSampler struct {
+	sampler sdktrace.Sampler
+	close   func()
+}
+
+// jaegerSamplerOptions are the settings of the Jaeger remote sampler.
+type jaegerSamplerOptions struct {
+	url             string
+	refreshInterval time.Duration
+	maxOperations   int
+}
 
 // WithMetricReader makes the metrics go to the reader instead of the exporter that the OTEL_* environment
 // variables select. It is for the tests, which read the metrics themselves.
@@ -105,18 +141,6 @@ func (s *OtelService) Providers() tracing.Providers {
 
 	return tracing.New(s.otelTraceProvider, meter, s.built().propagator)
 }
-
-// Environment variables that turn a signal on or off. The SDK and the contrib packages read the values; the relay only
-// decides whether to start at all, because its default is off (the SDK default would export to localhost).
-const (
-	envSDKDisabled     = "OTEL_SDK_DISABLED"
-	envEndpoint        = "OTEL_EXPORTER_OTLP_ENDPOINT"
-	envTracesEndpoint  = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
-	envMetricsEndpoint = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"
-	envTracesExporter  = "OTEL_TRACES_EXPORTER"
-	envMetricsExporter = "OTEL_METRICS_EXPORTER"
-	exporterNone       = "none"
-)
 
 // Enabled reports whether tracing is on: an endpoint of the bootstrap file or of the standard variables (the general
 // one or the one of the traces), or an exporter chosen with OTEL_TRACES_EXPORTER, and neither OTEL_SDK_DISABLED=true
@@ -180,12 +204,16 @@ func ExportEnvironment(getenv func(string) string, cfg *Settings) {
 	}
 	// jaeger_remote is built here, any other sampler is the one the SDK builds from the variable
 	if cfg.Sampler != "" && cfg.Sampler != samplerJaegerRemote {
+		//nolint:errcheck // process env key is constant; bootstrap validates value
 		_ = os.Setenv(envSampler, cfg.Sampler)
 	}
 
 	if endpoint := bootstrapEndpoint(cfg); endpoint != "" {
+		//nolint:errcheck // process env key is constant; bootstrap validates value
 		_ = os.Setenv(envEndpoint, endpoint)
+		//nolint:errcheck // process env key is constant; bootstrap validates value
 		_ = os.Unsetenv(envTracesEndpoint)
+		//nolint:errcheck // process env key is constant; bootstrap validates value
 		_ = os.Unsetenv(envMetricsEndpoint)
 	}
 }
@@ -297,7 +325,11 @@ func (s *OtelService) InitMetrics(ctx context.Context, cfg *Settings) error {
 
 	err = runtime.Start(runtime.WithMeterProvider(provider))
 	if err != nil {
-		_ = provider.Shutdown(ctx)
+		shutdownErr := provider.Shutdown(ctx)
+		if shutdownErr != nil {
+			logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "the meter provider did not shut down cleanly",
+				slogkit.Err(shutdownErr))
+		}
 
 		return fmt.Errorf("starting the Go runtime metrics: %w", err)
 	}
@@ -373,11 +405,6 @@ func newErrorHandler(ctx context.Context) otel.ErrorHandlerFunc {
 	})
 }
 
-// textMapPropagator wraps [propagation.TextMapPropagator] so newPropagator returns a concrete type.
-type textMapPropagator struct {
-	propagation.TextMapPropagator
-}
-
 // newPropagator is the propagator of the relay proxy: the one OTEL_PROPAGATORS names (the official autoprop package
 // reads it), W3C trace context and baggage by default.
 func newPropagator() textMapPropagator {
@@ -423,12 +450,6 @@ func initResource(ctx context.Context, cfg *Settings) (*resource.Resource, error
 	return res, nil
 }
 
-// traceSampler holds an optional [sdktrace.Sampler] selected at startup.
-type traceSampler struct {
-	sampler sdktrace.Sampler
-	close   func()
-}
-
 // initSampler determines which sampling strategy to use. The sampler of the bootstrap file wins over
 // OTEL_TRACES_SAMPLER.
 // If neither is set, no sampler is passed and the SDK uses its default, parentbased_always_on.
@@ -466,19 +487,6 @@ func initSampler(getenv func(string) string, serviceName string, conf *Settings)
 		sampler: remoteSampler,
 		close:   remoteSampler.Close,
 	}, nil
-}
-
-const (
-	defaultSamplerURL              = "http://localhost:5778/sampling"
-	defaultSamplingRefreshInterval = 1 * time.Minute
-	defaultSamplingMaxOperations   = 256
-)
-
-// jaegerSamplerOptions are the settings of the Jaeger remote sampler.
-type jaegerSamplerOptions struct {
-	url             string
-	refreshInterval time.Duration
-	maxOperations   int
 }
 
 func jaegerRemoteSamplerOpts(conf *Settings) (jaegerSamplerOptions, error) {

@@ -3,7 +3,7 @@ package events
 import (
 	"context"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"hash"
 	"hash/fnv"
@@ -28,11 +28,6 @@ type Specs struct {
 	Notifiers   map[string]bootstrap.Notifier
 	// Hostname is the name of the machine that the notifiers put in their messages and metadata; the runtime sets it.
 	Hostname string
-}
-
-// SpecsFrom takes the sections of a bootstrap configuration.
-func SpecsFrom(cfg *bootstrap.Config) Specs {
-	return Specs{Connections: cfg.Connections, Exporters: cfg.Exporters, Notifiers: cfg.Notifiers}
 }
 
 // Builder builds exporters and notifiers from [Specs].
@@ -65,13 +60,18 @@ type identity struct {
 	secrets []string
 }
 
+// SpecsFrom takes the sections of a bootstrap configuration.
+func SpecsFrom(cfg *bootstrap.Config) Specs {
+	return Specs{Connections: cfg.Connections, Exporters: cfg.Exporters, Notifiers: cfg.Notifiers}
+}
+
 func newIdentity(kind string, spec any) (*identity, error) {
 	id := &identity{sum: fnv.New128a()}
 
 	_, _ = id.sum.Write([]byte(kind + "\n"))
 
 	// the secrets of the spec marshal as their reference or as the redaction marker, never as their value.
-	raw, err := jsonv2.Marshal(spec, jsonkit.Wire())
+	raw, err := json.Marshal(spec, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("%w: identity: %w", ErrInvalidSettings, err)
 	}
@@ -124,12 +124,9 @@ func (b Builder) secret(id *identity, label string, s bootstrap.Secret) (string,
 }
 
 // headers resolves a header map, one value per name, in the order of the names. Two names that differ only in case
-// are one header set twice: that is a settings error.
+// are one header set twice: that is a settings error. The caller does not ask for an empty map: it leaves the headers
+// nil.
 func (b Builder) headers(id *identity, headers map[string]bootstrap.Secret) (map[string][]string, error) {
-	if len(headers) == 0 {
-		return nil, nil //nolint:nilnil // no header is not an error
-	}
-
 	out := make(http.Header, len(headers))
 	spelled := make(map[string]string, len(headers))
 
@@ -175,7 +172,7 @@ func connectionOf(conns map[string]bootstrap.Connection, name, wantType string) 
 // connectionIdentity mixes the connection in the identity: its settings and the number of times the factory
 // built its configuration, which grows when the connection (credentials included) changes.
 func (b Builder) connectionIdentity(id *identity, name string, conn bootstrap.Connection) error {
-	raw, err := jsonv2.Marshal(conn, jsonkit.Wire())
+	raw, err := json.Marshal(conn, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("%w: identity: %w", ErrInvalidSettings, err)
 	}

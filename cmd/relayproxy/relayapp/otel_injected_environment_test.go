@@ -1,7 +1,7 @@
 package relayapp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"testing"
 
@@ -66,7 +66,7 @@ func TestRun_OpenTelemetryReadsTheInjectedEnvironment(t *testing.T) {
 			} `json:"openTelemetry"`
 		}
 
-		require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 
 		assert.True(t, info.OpenTelemetry.Enabled, "%s: the variables of the process switch it off: not read", tt.name)
 		assert.Nil(t, info.OpenTelemetry.Metrics, tt.name)

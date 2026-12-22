@@ -13,6 +13,38 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// Generation is a generation of flag data as the cache directory keeps it: the computed document with its
+// generation, and the objects it names. It is read-only.
+type Generation struct {
+	Objects  map[string]GenerationObject
+	ETag     string
+	Document []byte
+	Number   uint64
+	Revision uint64
+}
+
+// GenerationObject is one object of a [Generation].
+type GenerationObject struct {
+	Kind     string
+	Format   string
+	Checksum flagspec.Checksum
+	Bytes    []byte
+}
+
+// claimHolder is the file that serves a claim and the flag set it serves.
+type claimHolder struct {
+	file string
+	set  string
+}
+
+// claimMove is a claim that went from the file of one source to the file of another.
+type claimMove struct {
+	kind string
+	set  string
+	from string
+	to   string
+}
+
 // apply hands the result of a pass to the applier when its content is new, and records the status.
 func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, now time.Time) {
 	prevGen := c.gen
@@ -60,6 +92,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Unconfirmed:     len(c.restored),
 		ClaimMoves:      c.claimMoves,
 		Ready:           c.pulled,
+		SetFiles:        c.setFiles(),
 	}
 
 	c.mu.Lock()
@@ -246,38 +279,6 @@ func stamp(when time.Time) string {
 	return strconv.FormatInt(when.UnixNano(), 10)
 }
 
-// Generation is a generation of flag data as the cache directory keeps it: the computed document with its
-// generation, and the objects it names. It is read-only.
-type Generation struct {
-	Objects  map[string]GenerationObject
-	ETag     string
-	Document []byte
-	Number   uint64
-	Revision uint64
-}
-
-// GenerationObject is one object of a [Generation].
-type GenerationObject struct {
-	Kind     string
-	Format   string
-	Checksum flagspec.Checksum
-	Bytes    []byte
-}
-
-// claimHolder is the file that serves a claim and the flag set it serves.
-type claimHolder struct {
-	file string
-	set  string
-}
-
-// claimMove is a claim that went from the file of one source to the file of another.
-type claimMove struct {
-	kind string
-	set  string
-	from string
-	to   string
-}
-
 // noteMoves logs the claims that changed hands while the first pull was open: the file of a later source served them
 // until the earlier source loaded. It names the flag set and the files, never a key.
 func (c *Consumer) noteMoves(ctx context.Context) {
@@ -297,4 +298,18 @@ func (c *Consumer) noteMoves(ctx context.Context) {
 
 	c.claimMoves += uint64(len(c.moves))
 	c.moves = nil
+}
+
+// setFiles are the flag set files that a source lists, by the name of their document: what a refresh of one flag set
+// needs to find the places to look at.
+func (c *Consumer) setFiles() map[string]flagsource.Ref {
+	files := make(map[string]flagsource.Ref, len(c.units))
+
+	for ref, unt := range c.units {
+		if !unt.ghost {
+			files[unt.id] = ref
+		}
+	}
+
+	return files
 }

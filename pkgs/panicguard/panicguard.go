@@ -54,14 +54,26 @@ func Call(ctx context.Context, name string, work func()) (err error) {
 	return nil
 }
 
-// Go starts f in a new goroutine under [Call]: a panic is logged and the goroutine ends, the process lives on.
+// Run executes work synchronously under a recover that logs any panic through [Report] without returning an error.
+func Run(ctx context.Context, name string, work func()) {
+	defer func() {
+		if v := recover(); v != nil {
+			Report(ctx, name, v)
+		}
+	}()
+
+	work()
+}
+
+// Go starts f in a new goroutine under [Run]: a panic is logged and the goroutine ends, the process lives on.
 func Go(ctx context.Context, name string, work func()) {
-	go func() { _ = Call(ctx, name, work) }()
+	go Run(ctx, name, work)
 }
 
 // Report logs a recovered panic value v of the work called name. It must be called by the deferred function that
 // recovered, so that the stack still shows the panic.
 func Report(ctx context.Context, name string, v any) {
+	//nolint:errcheck // discards recovered panic value in defer
 	defer func() { _ = recover() }()
 
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelError, Message, attrs(name, v)...)

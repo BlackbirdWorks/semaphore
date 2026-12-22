@@ -32,6 +32,28 @@ const (
 	badKeyBearer  = `{"message":"authenticating the API key: code=401, message=invalid key"}` + "\n"
 )
 
+// wireBodySize is the size of the body that a refused raw request offers to the server.
+const wireBodySize = 8 << 20
+
+// countingListener counts the bytes that the server reads from its connections.
+type countingListener struct {
+	net.Listener
+
+	closed chan struct{}
+	// closeOnce closes closed when the first connection is closed: the listener serves more than one connection
+	// (a client may open a second one), and a channel is closed once.
+	closeOnce sync.Once
+	read      atomic.Int64
+}
+
+type countingConn struct {
+	net.Conn
+
+	owner *countingListener
+}
+
+type zeroReader struct{}
+
 // publicRig is a rig with a flag set that has a UUID shaped key and a flag set that has no key (the public flags).
 func publicRig(tb testing.TB) *v2 {
 	tb.Helper()
@@ -75,7 +97,7 @@ func TestBadKey(t *testing.T) {
 		},
 		{name: "no key reaches the public flags", wantStatus: http.StatusOK},
 		{
-			name: "wrong plain key is refused beside public flags", header: xAPIKey, value: "wrong-key",
+			name: "wrong plain key is refused beside public flags", header: xAPIKey, value: badPlainKey,
 			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
 		},
 		{
@@ -139,23 +161,6 @@ func TestBadKey(t *testing.T) {
 			}
 		})
 	}
-}
-
-// countingListener counts the bytes that the server reads from its connections.
-type countingListener struct {
-	net.Listener
-
-	closed chan struct{}
-	// closeOnce closes closed when the first connection is closed: the listener serves more than one connection
-	// (a client may open a second one), and a channel is closed once.
-	closeOnce sync.Once
-	read      atomic.Int64
-}
-
-type countingConn struct {
-	net.Conn
-
-	owner *countingListener
 }
 
 func (l *countingListener) Accept() (net.Conn, error) {
@@ -258,6 +263,7 @@ func TestBadKey_UnreadBody(t *testing.T) {
 			// the server may close the connection while the client still writes: the answer is still read.
 			require.NoError(t, err)
 
+			//nolint:errcheck // drains response body for connection reuse in test
 			_, _ = io.Copy(io.Discard, resp.Body)
 			require.NoError(t, resp.Body.Close())
 
@@ -270,8 +276,6 @@ func TestBadKey_UnreadBody(t *testing.T) {
 		})
 	}
 }
-
-type zeroReader struct{}
 
 func (zeroReader) Read(p []byte) (int, error) {
 	clear(p)
@@ -403,9 +407,6 @@ func TestBadKey_Flood(t *testing.T) {
 	assert.Equal(t, baseSeries, endSeries, "the number of series after 200k distinct keys")
 }
 
-// wireBodySize is the size of the body that a refused raw request offers to the server.
-const wireBodySize = 8 << 20
-
 // startCounting serves the handler on a listener that counts the bytes the server reads.
 func startCounting(t *testing.T, handler http.Handler) (*httptest.Server, *countingListener) {
 	t.Helper()
@@ -460,6 +461,7 @@ func TestBadKey_UnreadChunkedBody(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			head := "POST " + endpoint.path + " HTTP/1.1\r\nHost: example\r\nX-Api-Key: wrong\r\n" +
@@ -472,6 +474,7 @@ func TestBadKey_UnreadChunkedBody(t *testing.T) {
 			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 			require.NoError(t, err)
 
+			//nolint:errcheck // drains response body for connection reuse in test
 			_, _ = io.Copy(io.Discard, resp.Body)
 			require.NoError(t, resp.Body.Close())
 
@@ -505,6 +508,7 @@ func TestBadKey_ExpectContinue(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			head := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: example\r\nX-Api-Key: wrong\r\n"+
@@ -557,6 +561,7 @@ func TestBadKey_KeepAliveWithoutBody(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			reader := bufio.NewReader(conn)
@@ -568,6 +573,7 @@ func TestBadKey_KeepAliveWithoutBody(t *testing.T) {
 				resp, readErr := http.ReadResponse(reader, nil)
 				require.NoError(t, readErr)
 
+				//nolint:errcheck // drains response body for connection reuse in test
 				_, _ = io.Copy(io.Discard, resp.Body)
 				require.NoError(t, resp.Body.Close())
 
@@ -624,6 +630,7 @@ func TestBadKey_HTTP2StreamReset(t *testing.T) {
 		resp, doErr := client.Do(req)
 		require.NoError(t, doErr)
 
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, resp.Body)
 		require.NoError(t, resp.Body.Close())
 

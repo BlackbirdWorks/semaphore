@@ -17,18 +17,20 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
-// errBroken is the failure of a connection, not a reply of a server.
-var errBroken = errors.New("connection broke")
-
-// execReply is how the answer of the first transaction that a client carries is damaged after the server applied it.
-type execReply int
-
 const (
 	// replyBroken is a failure of the connection, with the server having run the transaction.
 	replyBroken execReply = iota
 	// replyNotAnArray is an answer of EXEC that is not the array of a transaction.
 	replyNotAnArray
+	// replyNull is a null answer of EXEC, which the client reports as the nil reply and never as an error reply.
+	replyNull
 )
+
+// errBroken is the failure of a connection, not a reply of a server.
+var errBroken = errors.New("connection broke")
+
+// execReply is how the answer of the first transaction that a client carries is damaged after the server applied it.
+type execReply int
 
 // damagedExec is a client whose first transaction (not the probe of two commands) is applied by the server and whose
 // EXEC answer is replaced by a failure while MULTI and the queued commands answer as the server did.
@@ -37,6 +39,14 @@ type damagedExec struct {
 
 	armed *atomic.Bool
 	kind  execReply
+}
+
+// cancelOnRead is a client whose first read ends the context of the flush (a read that used up the deadline) and fails.
+type cancelOnRead struct {
+	valkey.Client
+
+	cancel context.CancelFunc
+	armed  *atomic.Bool
 }
 
 func (c damagedExec) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {
@@ -52,6 +62,8 @@ func (c damagedExec) DoMulti(ctx context.Context, multi ...valkey.Completed) []v
 		replies[len(replies)-1] = valkey.NewResult(valkey.ValkeyMessage{}, errBroken)
 	case replyNotAnArray:
 		replies[len(replies)-1] = valkey.NewResult(valkey.ValkeyMessage{}, nil)
+	case replyNull:
+		replies[len(replies)-1] = valkey.NewResult(valkey.ValkeyMessage{}, valkey.Nil)
 	}
 
 	return replies
@@ -73,6 +85,7 @@ func damagedEnv(t *testing.T, kind execReply) (*valkeyfake.Store, *valkeyexporte
 		return damagedExec{Client: client, armed: armed, kind: kind}, nil
 	}})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	return fake, exp
@@ -90,6 +103,7 @@ func TestExporter_Export_ExecAnswerDamaged(t *testing.T) {
 	}{
 		{name: "the connection broke after MULTI was answered", kind: replyBroken},
 		{name: "EXEC answered something that is not an array", kind: replyNotAnArray},
+		{name: "EXEC answered null, which is not a reply of the server", kind: replyNull},
 	}
 
 	for _, tt := range tests {
@@ -144,14 +158,6 @@ func TestExporter_Export_MarkerOfAnotherTransaction(t *testing.T) {
 	assert.EqualValues(t, 10, held(fake, "s"), "the marker is not the id of the frozen transaction: sent again")
 }
 
-// cancelOnRead is a client whose first read ends the context of the flush (a read that used up the deadline) and fails.
-type cancelOnRead struct {
-	valkey.Client
-
-	cancel context.CancelFunc
-	armed  *atomic.Bool
-}
-
 func (c cancelOnRead) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
 	if cmd.Commands()[0] == "GET" && c.armed.CompareAndSwap(true, false) {
 		c.cancel()
@@ -179,6 +185,7 @@ func TestExporter_Export_MarkerReadUsesTheDeadline(t *testing.T) {
 		return cancelOnRead{Client: client, cancel: cancel, armed: armed}, nil
 	}})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)

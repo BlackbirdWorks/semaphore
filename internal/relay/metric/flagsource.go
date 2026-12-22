@@ -9,6 +9,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
+const nanosPerSecond = 1e9
+
+var _ prometheus.Collector = (*FlagSource)(nil)
+
 // FlagSourceStatus is what the collector of the flag sources reads at each scrape.
 type FlagSourceStatus struct {
 	// LastPass is the end of the last pass of the change source; zero when there was none.
@@ -55,8 +59,6 @@ type flagSourceDescs struct {
 	restore      *prometheus.Desc
 }
 
-var _ prometheus.Collector = (*FlagSource)(nil)
-
 // restoreResults is the closed set of the restore results.
 func restoreResults() []string {
 	return []string{
@@ -64,8 +66,6 @@ func restoreResults() []string {
 		cachestate.RestoreFailed, cachestate.RestoreDisabled,
 	}
 }
-
-const nanosPerSecond = 1e9
 
 // NewFlagSource registers the collector of the flag sources on reg. status is called at every scrape and must not
 // block.

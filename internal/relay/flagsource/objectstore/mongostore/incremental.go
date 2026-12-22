@@ -75,9 +75,6 @@ const (
 	markStamped = "isStamped"
 )
 
-// readMode is what the store knows of the opt-in of a collection.
-type readMode int
-
 const (
 	// modeLegacy: the collection did not opt in (no index of the name): one find at every pass, as before the feature.
 	// The zero value of readMode is "not asked yet".
@@ -85,9 +82,6 @@ const (
 	// modeReady: the collection opted in: a pass reads the documents changed since the sync mark.
 	modeReady
 )
-
-// reason is why an opted in collection is read in full at every pass.
-type reason int
 
 const (
 	reasonNone reason = iota
@@ -99,6 +93,12 @@ const (
 
 // errNoAnswer is what [Store.probe] returns when the statement gave no count: the caller reads without one.
 var errNoAnswer = errors.New("mongostore: the statement gave no answer")
+
+// readMode is what the store knows of the opt-in of a collection.
+type readMode int
+
+// reason is why an opted in collection is read in full at every pass.
+type reason int
 
 // attempt is what a try at the delta statement leaves for the pass: the committed result (done), or the answer the
 // statement gave before the full read that follows it.
@@ -256,6 +256,7 @@ func (s *Store) snapshot(ctx context.Context, collection string, limit int64, si
 		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 		defer closeCancel()
 
+		//nolint:errcheck // best-effort cursor/stream close on return
 		_ = cursor.Close(closeCtx)
 	}()
 

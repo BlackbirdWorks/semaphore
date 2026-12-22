@@ -9,6 +9,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/errtree"
 )
 
+// RedactedURL replaces a URL that must not be shown at all (one that can not be parsed, so its content is unknown).
+const RedactedURL = "[REDACTED]"
+
+// trailingPunctuation ends a URL that sits in a sentence: it is not part of the URL.
+const trailingPunctuation = ".,;:!)]}>"
+
 // ErrUnreadable replaces a whole error tree that holds a [net.OpError] without a cause: its Error method dereferences
 // the nil cause, and so does the Error method of any parent that does not cache its text, so no text of such a tree is
 // read.
@@ -19,14 +25,52 @@ var (
 	errInvalidLocationHeaderIn = errors.New("invalid Location header in the redirect response")
 )
 
-// RedactedURL replaces a URL that must not be shown at all (one that can not be parsed, so its content is unknown).
-const RedactedURL = "[REDACTED]"
-
-// trailingPunctuation ends a URL that sits in a sentence: it is not part of the URL.
-const trailingPunctuation = ".,;:!)]}>"
-
 // schemeStart finds where a URL of a text starts: a scheme and "://" (the end of a URL is found by [reduceText]).
 var schemeStart = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://`)
+
+// reducedError is the text of an error that replaces one whose text held a URL. It has no Timeout and no Temporary:
+// those methods would hide the ones of an error under it from [errors.As].
+type reducedError struct {
+	text string
+}
+
+// textError is an error with the reduced text of the error it replaces, that wraps the safe error under it: [errors.Is]
+// and [errors.As] still reach it.
+type textError struct {
+	*reducedError
+
+	err error
+}
+
+// joinTextError is [textError] for an error that wraps many.
+type joinTextError struct {
+	*reducedError
+
+	errs []error
+}
+
+// netTextError is [textError] for an error that is a [net.Error] itself: it answers Timeout and Temporary as the
+// replaced error did, taken when it was replaced.
+type netTextError struct {
+	textError
+
+	timeout   bool
+	temporary bool
+}
+
+// netJoinTextError is [netTextError] for an error that wraps many.
+type netJoinTextError struct {
+	joinTextError
+
+	timeout   bool
+	temporary bool
+}
+
+type netError interface {
+	error
+	Timeout() bool
+	Temporary() bool
+}
 
 // RedactURLError reduces every URL in the text of err by the rule of the package (scheme, host and path stay): the URL
 // of a [*url.Error] and the URLs that a plain text error quotes (a wrapped chain, a cause that quotes a redirect
@@ -90,6 +134,7 @@ func mayHoldURL(err error) bool {
 	}
 
 	return errtree.Any(err, func(node error) bool {
+		//idioms:allow errtext: detects raw URLs in error messages for redaction
 		return strings.Contains(node.Error(), "://")
 	})
 }
@@ -179,6 +224,7 @@ func cleanURLError(urlErr *url.Error, hostOnly bool) (bool, error) {
 	causeChanged, cause := clean(urlErr.Err, hostOnly)
 
 	// the redirect target is quoted, possibly without a scheme.
+	//idioms:allow errtext: detects raw redirect target text in url.Error for redaction
 	if urlErr.Err != nil && strings.Contains(urlErr.Err.Error(), "Location header") {
 		cause, causeChanged = errInvalidLocationHeaderIn, true
 	}
@@ -315,65 +361,21 @@ func isURLEnd(char byte) bool {
 	return false
 }
 
-// reducedError is the text of an error that replaces one whose text held a URL. It has no Timeout and no Temporary:
-// those methods would hide the ones of an error under it from [errors.As].
-type reducedError struct {
-	text string
-}
-
 func (e *reducedError) Error() string { return e.text }
 
 func (e *reducedError) GoString() string { return e.text }
 
-// textError is an error with the reduced text of the error it replaces, that wraps the safe error under it: [errors.Is]
-// and [errors.As] still reach it.
-type textError struct {
-	*reducedError
-
-	err error
-}
-
 func (e *textError) Unwrap() error { return e.err }
 
-// joinTextError is [textError] for an error that wraps many.
-type joinTextError struct {
-	*reducedError
-
-	errs []error
-}
-
 func (e *joinTextError) Unwrap() []error { return e.errs }
-
-// netTextError is [textError] for an error that is a [net.Error] itself: it answers Timeout and Temporary as the
-// replaced error did, taken when it was replaced.
-type netTextError struct {
-	textError
-
-	timeout   bool
-	temporary bool
-}
 
 func (e *netTextError) Timeout() bool { return e.timeout }
 
 func (e *netTextError) Temporary() bool { return e.temporary }
 
-// netJoinTextError is [netTextError] for an error that wraps many.
-type netJoinTextError struct {
-	joinTextError
-
-	timeout   bool
-	temporary bool
-}
-
 func (e *netJoinTextError) Timeout() bool { return e.timeout }
 
 func (e *netJoinTextError) Temporary() bool { return e.temporary }
-
-type netError interface {
-	error
-	Timeout() bool
-	Temporary() bool
-}
 
 // newTextError replaces orig by an error with text, over the safe errors kids that orig wrapped. The node has Timeout
 // and Temporary exactly when orig has them.

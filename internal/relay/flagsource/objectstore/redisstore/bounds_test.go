@@ -31,6 +31,43 @@ type roundTrips struct {
 	mu        sync.Mutex
 }
 
+// deadlineOnly is a context that never ends by itself and says it has a deadline: the client takes the deadline for
+// its socket, and the socket gives up before the context reports an end.
+type deadlineOnly struct{ at time.Time }
+
+// plantedError is an error with a text that no result of the store may carry.
+type plantedError string
+
+// failingClose is a client that cannot close, with a text that no result may carry.
+type failingClose struct {
+	*redis.Client
+
+	err error
+}
+
+// swapHook replaces the value of a key with a large one just before the client sends its second pipeline (after the
+// lengths were asked, before the values are read), and counts the bytes that the client receives. With no key it only
+// counts.
+type swapHook struct {
+	stub     *dialtest.Stub
+	key      string
+	large    string
+	manyVal  string
+	many     []string // keys that all get manyVal at the second pipeline
+	received atomic.Int64
+	pipes    atomic.Int64
+	cur      int64 // the length of the value that grows
+	room     int64 // the limit of the read less the other values
+	grow     bool
+}
+
+// countConn counts the bytes read from a connection.
+type countConn struct {
+	net.Conn
+
+	count *atomic.Int64
+}
+
 func (*roundTrips) DialHook(next redis.DialHook) redis.DialHook { return next }
 
 func (r *roundTrips) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
@@ -187,14 +224,13 @@ func TestRedisStore_List_OrderMixesFlagFilesAndKeys(t *testing.T) {
 	assert.Equal(t, []string{"d/a.json", "d/m.yaml", "d/q.json", "d/z.json"}, got)
 }
 
-// deadlineOnly is a context that never ends by itself and says it has a deadline: the client takes the deadline for
-// its socket, and the socket gives up before the context reports an end.
-type deadlineOnly struct{ at time.Time }
-
 func (d deadlineOnly) Deadline() (time.Time, bool) { return d.at, true }
-func (deadlineOnly) Done() <-chan struct{}         { return nil }
-func (deadlineOnly) Err() error                    { return nil }
-func (deadlineOnly) Value(any) any                 { return nil }
+
+func (deadlineOnly) Done() <-chan struct{} { return nil }
+
+func (deadlineOnly) Err() error { return nil }
+
+func (deadlineOnly) Value(any) any { return nil }
 
 // A deadline that has passed is the deadline error of the context, even when the socket was first to see it and the
 // context has not reported its end.
@@ -207,6 +243,7 @@ func TestRedisStore_Failures_PassedDeadline(t *testing.T) {
 
 	store := storeOn(t, stub.Address(), func(o *redis.UniversalOptions) { o.ReadTimeout = time.Minute }, nil)
 
+	//idioms:allow wallclock: matches Go runtime clock used by ctx.Deadline
 	ctx := deadlineOnly{at: time.Now().Add(100 * time.Millisecond)}
 
 	_, err := read(ctx, store, keyGrow, "")
@@ -217,17 +254,7 @@ func TestRedisStore_Failures_PassedDeadline(t *testing.T) {
 	assert.Equal(t, objectstore.ReasonTimeout, fetch.Reason, "the same reason as a socket that timed out")
 }
 
-// plantedError is an error with a text that no result of the store may carry.
-type plantedError string
-
 func (e plantedError) Error() string { return string(e) }
-
-// failingClose is a client that cannot close, with a text that no result may carry.
-type failingClose struct {
-	*redis.Client
-
-	err error
-}
 
 func (f failingClose) Close() error { return f.err }
 
@@ -268,29 +295,6 @@ func TestRedisStore_Close_Failure(t *testing.T) {
 			require.NoError(t, client.Client.Close())
 		})
 	}
-}
-
-// swapHook replaces the value of a key with a large one just before the client sends its second pipeline (after the
-// lengths were asked, before the values are read), and counts the bytes that the client receives. With no key it only
-// counts.
-type swapHook struct {
-	stub     *dialtest.Stub
-	key      string
-	large    string
-	manyVal  string
-	many     []string // keys that all get manyVal at the second pipeline
-	received atomic.Int64
-	pipes    atomic.Int64
-	cur      int64 // the length of the value that grows
-	room     int64 // the limit of the read less the other values
-	grow     bool
-}
-
-// countConn counts the bytes read from a connection.
-type countConn struct {
-	net.Conn
-
-	count *atomic.Int64
 }
 
 func (c countConn) Read(b []byte) (int, error) {

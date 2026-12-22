@@ -47,9 +47,9 @@ func (p *Provider) primaryOf(ctx context.Context, key string) (Client, error) {
 
 // recordError gives the outcome of a failed snapshot call to the health of the provider, with the class of a lookup.
 func (p *Provider) recordError(ctx, callCtx context.Context, err error) {
-	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
+	res := result{closed: p.closed.Load()}
 
-	p.record(res.classify(err))
+	p.record(res.classify(ctx, callCtx, err))
 }
 
 // run sends one command in its own pipeline on the client, under the timeout of the provider, and returns its
@@ -281,11 +281,12 @@ func scanPage(cmd *redis.Cmd) (string, []string, error) {
 // isWrongType reports whether the store answered that the key holds another kind of value, see
 // [redisproto.IsWrongTypeReply].
 func isWrongType(err error) bool {
-	if _, ok := errors.AsType[redis.Error](err); !ok {
+	reply, ok := errors.AsType[redis.Error](err)
+	if !ok {
 		return false
 	}
 
-	return redisproto.IsWrongTypeReply(err.Error())
+	return redisproto.IsWrongTypeReply(reply.Error()) // the reply text, whatever was wrapped around it
 }
 
 // Capabilities states what the provider serves, for the check of a definition before any connection is opened: the

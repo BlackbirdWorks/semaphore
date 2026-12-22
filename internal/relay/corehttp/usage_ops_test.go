@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"strings"
@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -33,6 +34,17 @@ const (
 	opsUsageUnused = "/admin/v1/usage/" + setName + "/unused"
 	opsUsagePrefix = "ops"
 )
+
+// opsBounded is the part of an answer that the bounded period test reads.
+type opsBounded struct {
+	Series *struct {
+		Flags map[string][]any `json:"flags"`
+	} `json:"series"`
+	Period struct {
+		From time.Time `json:"from"`
+	} `json:"period"`
+	Partial bool `json:"partial"`
+}
 
 // opsUsageWindow is the query of the window that holds the records of [opsUsageStore] in its first hour: from one
 // hour before the static instant of the package to one hour after it.
@@ -318,6 +330,8 @@ func TestUsageOps_ReloadDuringReads(t *testing.T) {
 
 	var group sync.WaitGroup
 
+	client := testclient.New(t)
+
 	for range readers {
 		group.Go(func() {
 			for {
@@ -327,7 +341,7 @@ func TestUsageOps_ReloadDuringReads(t *testing.T) {
 				default:
 				}
 
-				status, err := readStatus(t.Context(), rig.opsURL+opsUsageFlags+opsUsageWindow())
+				status, err := readStatus(t.Context(), client, rig.opsURL+opsUsageFlags+opsUsageWindow())
 				if !assert.NoError(t, err) {
 					return
 				}
@@ -368,7 +382,7 @@ func TestUsageOps_ReloadDuringReads(t *testing.T) {
 }
 
 // readStatus is the status of an admin read; it is safe to call off the test goroutine.
-func readStatus(ctx context.Context, url string) (int, error) {
+func readStatus(ctx context.Context, client *http.Client, url string) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return 0, fmt.Errorf("building the read: %w", err)
@@ -376,26 +390,15 @@ func readStatus(ctx context.Context, url string) (int, error) {
 
 	req.Header.Set(xAPIKey, adminKey)
 
-	// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
-	resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // reason in the comment above
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("reading: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	return resp.StatusCode, nil
-}
-
-// opsBounded is the part of an answer that the bounded period test reads.
-type opsBounded struct {
-	Series *struct {
-		Flags map[string][]any `json:"flags"`
-	} `json:"series"`
-	Period struct {
-		From time.Time `json:"from"`
-	} `json:"period"`
-	Partial bool `json:"partial"`
 }
 
 // TestUsageOps_BoundedPeriod: a period that starts in the year 1 is clamped to what the store keeps and answers 200
@@ -415,7 +418,7 @@ func TestUsageOps_BoundedPeriod(t *testing.T) {
 
 	var answer opsBounded
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &answer, jsonkit.Lenient()), body)
+	require.NoError(t, json.Unmarshal([]byte(body), &answer, jsonkit.Lenient()), body)
 	assert.True(t, answer.Partial, body)
 
 	wantFrom := usageEpoch().Add(-usagefold.DefaultDailyRetention).Truncate(24 * time.Hour)

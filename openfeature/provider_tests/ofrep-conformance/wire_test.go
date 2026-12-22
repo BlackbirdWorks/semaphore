@@ -1,7 +1,7 @@
 package ofrepconformance_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"net/http"
 	"slices"
@@ -41,18 +41,18 @@ type wireCase struct {
 	wantStatus    int
 }
 
-func (hns *harness) relayURL(name string) string {
+func (h *harness) relayURL(name string) string {
 	switch name {
 	case relayAuth:
-		return hns.auth
+		return h.auth
 	case relayPublic:
-		return hns.public
+		return h.public
 	case relayAdmin:
-		return hns.admin
+		return h.admin
 	case relayStream:
-		return hns.stream
+		return h.stream
 	default:
-		return hns.base
+		return h.base
 	}
 }
 
@@ -110,9 +110,9 @@ func wireCases() []wireCase {
 			path: single, relay: relayAuth, body: userOneCtxJSON, headers: map[string]string{headerAuth: validToken},
 			wantStatus: http.StatusUnauthorized},
 		{name: "single: admin key", method: http.MethodPost, path: single, relay: relayAdmin, body: userOneCtxJSON,
-			headers: map[string]string{headerXAPIKey: adminToken()}, wantStatus: http.StatusForbidden},
+			headers: map[string]string{headerXAPIKey: adminToken()}, wantStatus: http.StatusUnauthorized},
 		{name: "bulk: admin key", method: http.MethodPost, path: bulkFlagsPath, relay: relayAdmin, body: userOneCtxJSON,
-			headers: map[string]string{headerXAPIKey: adminToken()}, wantStatus: http.StatusForbidden},
+			headers: map[string]string{headerXAPIKey: adminToken()}, wantStatus: http.StatusUnauthorized},
 		{name: "bulk: charset parameter on the content type", method: http.MethodPost, path: bulkFlagsPath,
 			body: userOneCtxJSON, contentType: "application/json; charset=utf-8", headers: keyHeader(),
 			wantStatus: http.StatusOK},
@@ -207,7 +207,7 @@ func decodeObject(t *testing.T, body []byte) map[string]any {
 
 	var parsed map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal(body, &parsed, jsonkit.Lenient()), "body: %s", string(body))
+	require.NoError(t, json.Unmarshal(body, &parsed, jsonkit.Lenient()), "body: %s", string(body))
 
 	return parsed
 }
@@ -304,7 +304,7 @@ func conformanceEventStreams(t *testing.T, hns *harness) {
 		} `json:"eventStreams"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(res.body, &payload, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(res.body, &payload, jsonkit.Lenient()))
 	require.Len(t, payload.EventStreams, 1)
 
 	assert.Equal(t, "sse", payload.EventStreams[0].Type)

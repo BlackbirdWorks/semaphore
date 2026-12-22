@@ -51,6 +51,7 @@ func TestStore_Get_RecoversWhenTheSilentServerAnswersAgain(t *testing.T) {
 
 	close(gate)
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	begun := time.Now()
 
 	var last error

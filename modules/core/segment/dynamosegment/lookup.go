@@ -11,6 +11,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
+// minIndexedIDs is the size of a set from which several lookups of the same set may read it through a map: below it a
+// scan of the slice is as fast as a hash.
+const minIndexedIDs = 16
+
+// scansBeforeIndex is how many lookups of one set scan its ids before the call makes the map of the set. The map of a
+// set of N ids costs about N hashes and the memory of its keys, so it is made only when the call asks the set so often
+// that the scans cost more: a call that asks a set fewer times allocates no map of it.
+const scansBeforeIndex = 16
+
 // slot is one lookup that needs a read: the segment, the id, and the item that answers it.
 type slot struct {
 	cfg  *segmentConfig
@@ -20,6 +29,17 @@ type slot struct {
 	idx  int
 	// fast is true when the DAX client serves the lookup, set when the call is routed.
 	fast bool
+}
+
+// setIndex answers the membership of an id in a set item that many lookups of one call ask about. It lives for one
+// call and is not kept. The first [scansBeforeIndex] lookups of a set scan its ids; the next one makes the map of the
+// set, so a call of M lookups on a set of N ids costs at most 16 N + M, and the map exists only for a set that is asked
+// more than that. A small set, and a call of few lookups, never make one. The map of a set takes about 70 bytes per
+// id.
+type setIndex struct {
+	asked map[itemKey]int
+	sets  map[itemKey]map[string]struct{}
+	multi bool
 }
 
 // plan decides the lookups that need no read (an id that is no member, an id that is too long, a segment that is not
@@ -151,6 +171,8 @@ func (p *Provider) answer(
 		lookups[each.idx].State = state
 
 		if state == segment.Unknown {
+			lookups[each.idx].Absent = true
+
 			continue
 		}
 
@@ -224,26 +246,6 @@ func clientName(fast bool) string {
 	}
 
 	return "table"
-}
-
-// minIndexedIDs is the size of a set from which several lookups of the same set may read it through a map: below it a
-// scan of the slice is as fast as a hash.
-const minIndexedIDs = 16
-
-// scansBeforeIndex is how many lookups of one set scan its ids before the call makes the map of the set. The map of a
-// set of N ids costs about N hashes and the memory of its keys, so it is made only when the call asks the set so often
-// that the scans cost more: a call that asks a set fewer times allocates no map of it.
-const scansBeforeIndex = 16
-
-// setIndex answers the membership of an id in a set item that many lookups of one call ask about. It lives for one
-// call and is not kept. The first [scansBeforeIndex] lookups of a set scan its ids; the next one makes the map of the
-// set, so a call of M lookups on a set of N ids costs at most 16 N + M, and the map exists only for a set that is asked
-// more than that. A small set, and a call of few lookups, never make one. The map of a set takes about 70 bytes per
-// id.
-type setIndex struct {
-	asked map[itemKey]int
-	sets  map[itemKey]map[string]struct{}
-	multi bool
 }
 
 // newSetIndex is the index of a call of these slots. A call with fewer lookups than [scansBeforeIndex] has no index to

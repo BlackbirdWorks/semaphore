@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -165,16 +166,19 @@ func startRelayFromConfig(
 		defer stopCancel()
 
 		if streams != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = streams.Close(stopCtx)
 		}
 
 		if serverOwnsListener {
 			server.Stop(stopCtx)
 		} else if listener != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = listener.Close()
 		}
 
 		if core != nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = core.Shutdown(stopCtx)
 		}
 
@@ -218,6 +222,7 @@ func startRelayFromConfig(
 	// the probes are served by the ops listener, on a port of its own
 	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = opsListener.Close() })
 
 	opsAddr, ok := opsListener.Addr().(*net.TCPAddr)
@@ -245,6 +250,7 @@ func startRelayFromConfig(
 
 	serverOwnsListener = true
 
+	//nolint:errcheck // core runs until test context cancels
 	loops.Go(func() { _ = core.Run(ctx) })
 	loops.Go(func() { server.StartWithContext(ctx) })
 
@@ -294,6 +300,7 @@ func waitReadyz(t *testing.T, baseURL string) {
 
 		resp, err := client.Do(req)
 		if err == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = resp.Body.Close()
 
 			if resp.StatusCode == http.StatusOK && ctx.Err() == nil {
@@ -301,18 +308,15 @@ func waitReadyz(t *testing.T, baseURL string) {
 			}
 		}
 
-		timer := time.NewTimer(relayPollInterval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
+		err = ctxwait.Sleep(ctx, relayPollInterval)
+		if err != nil {
 			require.FailNowf(
 				t,
 				"relay /readyz not ready",
 				"did not become ready within %s: %v",
 				relayReadyTimeout,
-				ctx.Err(),
+				err,
 			)
-		case <-timer.C:
 		}
 	}
 }

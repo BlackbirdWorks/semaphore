@@ -1,6 +1,8 @@
 package semaphore_test
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"net/http"
 	"slices"
 	"strings"
@@ -24,21 +26,39 @@ const (
 	publicKey = "pub"
 	// invalidInput is the start of the message of a body that does not decode.
 	invalidInput = "collectEvalData: invalid input data"
-	// unmarshalText is the start of the message of a body of the wrong type, for the text that the decoder gives.
-	unmarshalText = invalidInput + " code=400, message=Bad Request, err=json: cannot unmarshal JSON "
-	// wrapText is the start of the message of an element that is not an object: v2 words the error of the method.
-	wrapText = invalidInput + " code=400, message=Bad Request, err=json: cannot unmarshal "
-	// inEvents is the start of the message about an event that is not an object, and intoMap its end: encoding/json/v2
-	// names the array of the events, then the value, and the position of the value in the array.
-	inEvents = "into Go semaphore.Events within \"/events\": event "
-	intoMap  = " into Go semaphore.eventObject within \"/events/"
-	// ofList is the end of the message of a value that is not an array.
-	ofList = " into Go []semaphore.eventObject within \"/events\""
+	// debugPrefix is the start of the whole text of a body that does not decode, before the text of the decoder.
+	debugPrefix = "binding the evaluation data: code=400, message=collectEvalData: invalid input data, " +
+		"err=code=400, message=Bad Request, err="
 	// tooManyPrefix is the start of the message of a request over the limit.
 	tooManyPrefix = "collectEvalData: too many events in the request: the limit is "
 	// tinyEvents is the number of events of a body made to be much larger than any limit of the rows.
 	tinyEvents = 1_000_000
 )
+
+// collectLimitRow is a row of [TestCollectEvalData_Handle]: a body, and what the collector does with it.
+type collectLimitRow struct {
+	name        string
+	body        string
+	wantMessage string
+	// wantDebug is the whole text of the error that the response carries at the debug level, with the text of the
+	// decoder (empty: not checked).
+	wantDebug string
+	// wantResult is what the collector answered and handed to the flag sets of a recorded row, whatever the flag set
+	// (see describeCollect).
+	wantResult   string
+	wantCode     int
+	maxEvents    int
+	wantIngested int
+	wantAccepted int
+	wantDropped  int
+	public       bool
+	// wantSyntactic and wantSemantic say that errors.As finds the error type of the JSON library in the error.
+	wantSyntactic, wantSemantic bool
+	// wantExact says that wantMessage is the whole message, not its start.
+	wantExact bool
+	// recorded says that the row is a recorded body: only wantResult is checked.
+	recorded bool
+}
 
 // requestOf is the body of a request with the events.
 func requestOf(events ...string) string {
@@ -53,26 +73,6 @@ func limitEvents(count int) []string {
 	}
 
 	return out
-}
-
-// collectLimitRow is a row of [TestCollectEvalData_Handle]: a body, and what the collector does with it.
-type collectLimitRow struct {
-	name        string
-	body        string
-	wantMessage string
-	// wantResult is what the collector answered and handed to the flag sets of a recorded row, whatever the flag set
-	// (see describeCollect).
-	wantResult   string
-	wantCode     int
-	maxEvents    int
-	wantIngested int
-	wantAccepted int
-	wantDropped  int
-	public       bool
-	// wantExact says that wantMessage is the whole message, not its start.
-	wantExact bool
-	// recorded says that the row is a recorded body: only wantResult is checked.
-	recorded bool
 }
 
 // TestCollectEvalData_Handle checks the limit of events of one request: a request up to the limit is ingested whole,
@@ -150,60 +150,100 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			wantCode: http.StatusBadRequest, wantMessage: invalidInput,
 		},
 		{
-			name: "the refusal names the position: a number as an event", maxEvents: 3, body: `{"events":[1]}`,
+			name: "the refusal holds no decoder text: a number as an event", maxEvents: 3, body: `{"events":[1]}`,
 			wantCode: http.StatusBadRequest, wantExact: true,
-			wantMessage: wrapText + inEvents + `0: json: cannot unmarshal JSON number` + intoMap + `0"`,
+			wantMessage: invalidInput,
 		},
 		{
-			name: "the refusal names the position: a string as an event", maxEvents: 3, body: `{"events":["a"]}`,
+			name: "the refusal holds no decoder text: a string as an event", maxEvents: 3, body: `{"events":["a"]}`,
 			wantCode: http.StatusBadRequest, wantExact: true,
-			wantMessage: wrapText + inEvents + `0: json: cannot unmarshal JSON string` + intoMap + `0"`,
+			wantMessage: invalidInput,
 		},
 		{
-			name: "the refusal names the position: an array as an event", maxEvents: 3, body: `{"events":[[1]]}`,
+			name: "the refusal holds no decoder text: an array as an event", maxEvents: 3, body: `{"events":[[1]]}`,
 			wantCode: http.StatusBadRequest, wantExact: true,
-			wantMessage: wrapText + `into Go semaphore.Events within "/events/0": event 0: ` +
-				`json: cannot unmarshal JSON array` + intoMap + `0"`,
+			wantMessage: invalidInput,
 		},
 		{
-			name:        "the refusal names the position: a bool as the second event",
+			name:        "the refusal holds no decoder text: a bool as the second event",
 			maxEvents:   3,
 			body:        `{"events":[{"a":1},true]}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: wrapText + inEvents + `1: json: cannot unmarshal JSON boolean` + intoMap + `1"`,
+			wantMessage: invalidInput,
 		},
 		{
-			name:        "the refusal names the position: a number as the events",
+			name:        "the refusal holds no decoder text: a number as the events",
 			maxEvents:   3,
 			body:        `{"events":5}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + eventsAs("number") + ofList,
+			wantMessage: invalidInput,
 		},
 		{
-			name:        "the refusal names the position: a string as the events",
+			name:        "the refusal holds no decoder text: a string as the events",
 			maxEvents:   3,
 			body:        `{"events":"x"}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + eventsAs("string") + ofList,
+			wantMessage: invalidInput,
 		},
 		{
-			name:        "the refusal names the position: an object as the events",
+			name:        "the refusal holds no decoder text: an object as the events",
 			maxEvents:   3,
 			body:        `{"events":{}}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + eventsAs("object") + ofList,
+			wantMessage: invalidInput,
 		},
 		{
-			name:        "the refusal names the position: a number as the meta",
+			name:        "the refusal holds no decoder text: a number as the meta",
 			maxEvents:   3,
 			body:        `{"meta":5,"events":[]}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + "number" + " into Go map[string]interface {}" + ` within "/meta"`,
+			wantMessage: invalidInput,
+		},
+		{
+			// the decoder words a fault of the text itself, with its place: a wrapper of the callback error would put
+			// "cannot unmarshal into Go ..." before that text
+			name:        "a syntax fault in the events array keeps the text of the decoder",
+			maxEvents:   3,
+			body:        `{"events":[}`,
+			wantCode:    http.StatusBadRequest,
+			wantExact:   true,
+			wantMessage: invalidInput,
+			wantDebug: debugPrefix +
+				`jsontext: invalid character '}' at start of value within "/events/0" after offset 11`,
+			wantSyntactic: true,
+		},
+		{
+			name:      "a syntax fault in an event keeps the text of the decoder",
+			maxEvents: 3, body: `{"events":[{"kind":}]}`, wantCode: http.StatusBadRequest, wantExact: true,
+			wantMessage: invalidInput, wantDebug: debugPrefix +
+				`jsontext: missing value after object name within "/events/0/kind" after offset 19`,
+		},
+		{
+			name:      "a syntax fault in the value of an event keeps the text of the decoder",
+			maxEvents: 3, body: `{"events":[{"kind":"feature","value":tru}]}`, wantCode: http.StatusBadRequest,
+			wantExact: true, wantMessage: invalidInput, wantDebug: debugPrefix +
+				`jsontext: invalid character '}' in literal true (expecting 'e') within "/events/0/value" after offset 40`,
+		},
+		{
+			// the refusal of an element names the element and keeps the wording of the library
+			name:      "a number as an event names the event and the type",
+			maxEvents: 3, wantSemantic: true, body: `{"events":[5]}`, wantCode: http.StatusBadRequest, wantExact: true,
+			wantMessage: invalidInput, wantDebug: debugPrefix +
+				`json: cannot unmarshal into Go semaphore.Events within "/events": event 0: ` +
+				`json: cannot unmarshal JSON number into Go semaphore.eventObject within "/events/0"`,
+		},
+		{
+			name:      "a number out of range in an event names the event and the type",
+			maxEvents: 3, wantSemantic: true, body: `{"events":[{"value":{"a":1e999}}]}`,
+			wantCode: http.StatusBadRequest, wantExact: true,
+			wantMessage: invalidInput, wantDebug: debugPrefix +
+				`json: cannot unmarshal into Go semaphore.Events within "/events/0/value": event 0: ` +
+				`json: cannot unmarshal JSON number 1e999 into Go float64 within "/events/0/value/a": value out of range`,
 		},
 		{
 			name: "the public flag set takes the limit", maxEvents: 3, public: true,
@@ -254,14 +294,7 @@ func TestCollectEvalData_Handle(t *testing.T) {
 				require.ErrorAs(t, err, &httpErr)
 				assert.Equal(t, tt.wantCode, httpErr.Code)
 
-				// encoding/json/v2 words an error with "cannot" or "unable to", chosen at random for each process
-				message := strings.ReplaceAll(httpErr.Message, "json: unable to ", "json: cannot ")
-
-				if tt.wantExact {
-					assert.Equal(t, tt.wantMessage, message)
-				} else {
-					assert.True(t, strings.HasPrefix(message, tt.wantMessage), message)
-				}
+				assertCollectRefusal(t, &tt, err, httpErr.Message)
 
 				return
 			}
@@ -269,6 +302,38 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantIngested, out.Body.IngestedContentCount)
 		})
+	}
+}
+
+// assertCollectRefusal checks the message of a refusal of the collector, the text it carries at the debug level, and
+// the error types of the JSON library that the lookup of an error by type finds in it.
+func assertCollectRefusal(t *testing.T, tt *collectLimitRow, err error, httpMessage string) {
+	t.Helper()
+
+	// encoding/json/v2 words an error with "cannot" or "unable to", chosen at random for each process
+	message := strings.ReplaceAll(httpMessage, "json: unable to ", "json: cannot ")
+
+	if tt.wantExact {
+		assert.Equal(t, tt.wantMessage, message)
+	} else {
+		assert.True(t, strings.HasPrefix(message, tt.wantMessage), message)
+	}
+
+	var syntactic *jsontext.SyntacticError
+
+	if tt.wantSyntactic {
+		require.ErrorAs(t, err, &syntactic)
+	}
+
+	var semantic *json.SemanticError
+
+	if tt.wantSemantic {
+		require.ErrorAs(t, err, &semantic)
+	}
+
+	if tt.wantDebug != "" {
+		debug := strings.ReplaceAll(helper.ErrorText(err, true), "json: unable to ", "json: cannot ")
+		assert.Equal(t, tt.wantDebug, debug)
 	}
 }
 
@@ -308,13 +373,9 @@ func BenchmarkCollectEvalData_Handle(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = ctrl.Handle(b.Context(), input)
 			}
 		})
 	}
-}
-
-// eventsAs is the start of the message about an events value that is not an array, of the given JSON kind.
-func eventsAs(kind string) string {
-	return kind
 }

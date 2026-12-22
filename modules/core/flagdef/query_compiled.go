@@ -55,6 +55,7 @@ func (s *Service) compiledQuery(raw string) *ResolvedQuery {
 // newCompiledQuery compiles raw without memoizing it: the validation of a flag compiles the queries it checks with
 // it, so that a query that is replaced by a reload does not stay in the Service.
 func newCompiledQuery(raw string) *ResolvedQuery {
+	//nolint:errcheck // compile failure falls back to nil compiled query
 	compiled, _ := compileQuery(raw)
 
 	return compiled
@@ -73,8 +74,7 @@ func compileQuery(raw string) (*ResolvedQuery, error) {
 		var rule any
 		if jsonkit.Unmarshal([]byte(compiled.trimmed), &rule) == nil {
 			compiled.jsonLogic = rule
-			compiled.jlSeg, segErr = compileJSONLogicSegments(rule)
-			compiled.segments = compiled.jlSeg != nil
+			compiled.jlSeg, compiled.segments, segErr = compileJSONLogicSegments(rule)
 		}
 	} else {
 		compiled.segments = strings.Contains(trimmed, "segment") && parser.HasSegmentCall(trimmed)

@@ -1,6 +1,8 @@
 package usage
 
-import "time"
+import (
+	"time"
+)
 
 // FlagTotal is the count of a flag over [From, To): the effective period, rounded outward to whole buckets.
 type FlagTotal struct {

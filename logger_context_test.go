@@ -62,6 +62,7 @@ func TestClient_PortLoggersCarryOnlyTheirOwnType(t *testing.T) {
 
 	for _, entry := range probed {
 		attrs := entry.ContextMap()
+		//nolint:errcheck // optional type assertion; zero value fails assertion
 		from, _ := attrs["from"].(string)
 		assert.Equal(t, want[from], attrs["component"], from)
 	}

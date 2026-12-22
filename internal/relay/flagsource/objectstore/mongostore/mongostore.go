@@ -69,6 +69,8 @@ var (
 	)
 )
 
+var _ objectstore.ObjectStore = (*Store)(nil)
+
 // Config is the setting of a [Store]. The fields are in the order the struct is laid out in memory.
 type Config struct {
 	// Tracing are the OpenTelemetry providers of the store. The driver v2 has no released stock instrumentation yet
@@ -137,6 +139,15 @@ type Store struct {
 	insecure   bool
 }
 
+// dialed is a client with the options it was made from and its request timeout.
+type dialed struct {
+	client  *mongo.Client
+	opts    *options.ClientOptions
+	timeout time.Duration
+}
+
+type dialerFunc func(context.Context, string, string) (net.Conn, error)
+
 // New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
 // command is sent before the first Get. The reads take their own context.
 func New(cfg *Config) (*Store, error) {
@@ -169,8 +180,6 @@ func New(cfg *Config) (*Store, error) {
 	}, nil
 }
 
-var _ objectstore.ObjectStore = (*Store)(nil)
-
 // InsecureTLS tells that the connection turns the verification of the server certificate off (tls.insecureSkipVerify).
 // The core says it once at the start and shows it in /info.
 func (s *Store) InsecureTLS() bool { return s.insecure }
@@ -179,19 +188,12 @@ func (s *Store) InsecureTLS() bool { return s.insecure }
 // store (the usage exporter): the same URI, TLS setting and options as [New], and no command until the client is first
 // used. The caller disconnects it. Config.Database is checked, and not used.
 func NewClient(cfg *Config) (*mongo.Client, error) {
-	dialed, err := connect(cfg)
+	conn, err := connect(cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	return dialed.client, nil
-}
-
-// dialed is a client with the options it was made from and its request timeout.
-type dialed struct {
-	client  *mongo.Client
-	opts    *options.ClientOptions
-	timeout time.Duration
+	return conn.client, nil
 }
 
 // connect checks the setting and makes the client, with its options and its request timeout.
@@ -268,6 +270,7 @@ func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, e
 
 // Format implements [fmt.Formatter]: every verb prints the database and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("MongoStore{" + s.name + "}"))
 }
 
@@ -295,8 +298,6 @@ func (s *Store) Close(ctx context.Context) error {
 
 // CloseIdleConnections does nothing: the driver owns its pool and closes the idle connections by itself.
 func (*Store) CloseIdleConnections() {}
-
-type dialerFunc func(context.Context, string, string) (net.Conn, error)
 
 func (d dialerFunc) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	return d(ctx, network, address)

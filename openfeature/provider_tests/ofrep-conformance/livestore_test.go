@@ -38,6 +38,15 @@ type liveStore struct {
 	generation    int
 }
 
+// relayOptions are the settings of a relay that follows a live store.
+type relayOptions struct {
+	Poll string `json:"poll"`
+	// AdminKeys authenticate and are refused by the flag set endpoints.
+	AdminKeys []string `json:"adminKeys"`
+	// Stream makes the relay advertise its own flag change stream in the bulk evaluation.
+	Stream bool `json:"stream"`
+}
+
 func newLiveStore(t *testing.T, documents map[string]string) *liveStore {
 	t.Helper()
 
@@ -99,15 +108,6 @@ func (s *liveStore) publish(t *testing.T, sets []flagSetSpec) {
 
 		s.put(t, "flagsets/"+set.Name+".yaml", doc.String())
 	}
-}
-
-// relayOptions are the settings of a relay that follows a live store.
-type relayOptions struct {
-	Poll string `json:"poll"`
-	// AdminKeys authenticate and are refused by the flag set endpoints.
-	AdminKeys []string `json:"adminKeys"`
-	// Stream makes the relay advertise its own flag change stream in the bulk evaluation.
-	Stream bool `json:"stream"`
 }
 
 // startLiveRelay starts a relay that follows the store, from the generation the store is at.

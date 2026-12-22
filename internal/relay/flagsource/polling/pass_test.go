@@ -21,6 +21,10 @@ import (
 
 const otherFile = "other.yaml"
 
+const emptySetFile = "flags: []\n"
+
+var _ objectstore.Lister = (*memStore)(nil)
+
 // changing is a store whose object has other bytes each time it is read, as a file that a writer still writes.
 type changing struct {
 	objectstore.NoLifecycle
@@ -370,8 +374,6 @@ func TestSource_Poll_DefaultFlagSet(t *testing.T) {
 	assert.Equal(t, flagsource.BootstrapRef(), events[0].Set)
 }
 
-const emptySetFile = "flags: []\n"
-
 // A pass that the request limit of the connection stops in the middle of a listing fails and keeps the pages it got:
 // the next pass asks for the page after the last good one and does not start again, so a listing longer than the limit
 // allows still ends.
@@ -624,8 +626,6 @@ func TestSource_Poll_ReadFailures(t *testing.T) {
 	require.Error(t, err)
 }
 
-var _ objectstore.Lister = (*memStore)(nil)
-
 // A bucket with thousands of flag set files is one paged listing, one read for each file, and nothing more on the next
 // pass: the cost follows the files that changed, not the number of files.
 func TestSource_Poll_ManyFlagSetFiles(t *testing.T) {
@@ -814,6 +814,7 @@ func TestSource_Poll_AProblemStaysInItsFlagSet(t *testing.T) {
 			tt.change(storeA, other)
 			storeA.put(fileB, flagFile(3))
 
+			//nolint:errcheck // test checks concurrency or faults; return error not under test
 			events, _ = pass(t, src)
 
 			end := passEvent(t, events)
@@ -886,6 +887,7 @@ func TestSource_Poll_StoreErrorClass(t *testing.T) {
 			tt.setup(store)
 
 			src := newSource(t, store, nil)
+			//nolint:errcheck // test checks concurrency or faults; return error not under test
 			events, _ := pass(t, src)
 			end := passEvent(t, events)
 

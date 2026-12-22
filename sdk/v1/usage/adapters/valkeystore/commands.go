@@ -7,24 +7,25 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/kvstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
+
+var _ kvstore.Commands = commands{}
 
 // commands are the reads of the shared store in the dialect of the valkey-go client.
 type commands struct {
 	client valkey.Client
 }
 
-var _ kvstore.Commands = commands{}
-
 // reduce turns the error of a command into a class, see [kvstore.Reduce].
 func reduce(ctx context.Context, err error) error {
-	if valkey.IsParseErr(err) || valkey.IsValkeyNil(err) {
+	if valkey.IsParseErr(err) || valkeyerr.IsNil(err) {
 		return fmt.Errorf("%w: unreadable reply", store.ErrUnexpectedReply)
 	}
 
-	reply, replied := valkey.IsValkeyErr(err)
+	reply, replied := valkeyerr.Reply(err)
 	if !replied {
 		return fmt.Errorf("valkey command: %w", kvstore.Reduce(ctx, err, false, ""))
 	}
@@ -281,7 +282,7 @@ func (c commands) ZProbe(ctx context.Context, key, member string, score int64) (
 	var out kvstore.Probe
 
 	held, err := res[0].ToMessage()
-	if err != nil && !valkey.IsValkeyNil(err) {
+	if err != nil && !valkeyerr.IsNil(err) {
 		return out, reduce(ctx, err)
 	}
 
@@ -317,7 +318,7 @@ func (c commands) ZProbe(ctx context.Context, key, member string, score int64) (
 // readRank reads the ZRANK of the probe. A nil is a member that a prune removed between ZSCORE and ZRANK: it is gone.
 func readRank(ctx context.Context, out *kvstore.Probe, reply valkey.ValkeyResult) error {
 	rank, err := reply.AsInt64()
-	if valkey.IsValkeyNil(err) {
+	if valkeyerr.IsNil(err) {
 		out.Held, out.Score = false, 0
 
 		return nil

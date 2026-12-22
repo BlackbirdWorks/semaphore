@@ -36,6 +36,35 @@ type lruClock struct {
 	mu  sync.Mutex
 }
 
+// layoutCase is one way of storing the members of a lookup segment. Every row of the LRU tables runs for each.
+type layoutCase struct {
+	name   string
+	layout valkeysegment.Layout
+}
+
+// lruRig is a resolver over a provider over the stub server, with two segments of one layout.
+type lruRig struct {
+	srv      *stubServer
+	res      *resolver.Resolver
+	clk      *lruClock
+	counters *valkeysegment.Counters
+	lc       layoutCase
+}
+
+// lruStep is one action and one lookup of a row.
+type lruStep struct {
+	op          string // opAdd, opRemove, opDrop, opFail, opHeal, opVersion or empty
+	seg         string // the suffix of the segment of the action and the lookup
+	id          string // the member of the action
+	token       string // the version of opVersion
+	lookup      string // the member to look up; empty means no lookup
+	advance     time.Duration
+	wantTrips   uint64 // the round trips of the lookup; skipped when skipTrips
+	want        segment.State
+	skipTrips   bool
+	wantFailure bool
+}
+
 func (c *lruClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -48,12 +77,6 @@ func (c *lruClock) Advance(by time.Duration) {
 	defer c.mu.Unlock()
 
 	c.now = c.now.Add(by)
-}
-
-// layoutCase is one way of storing the members of a lookup segment. Every row of the LRU tables runs for each.
-type layoutCase struct {
-	name   string
-	layout valkeysegment.Layout
 }
 
 // key is the key (set) or the prefix of the member keys (keys) of a segment of the rig.
@@ -70,15 +93,6 @@ func layoutCases() []layoutCase {
 		{name: "set", layout: valkeysegment.LayoutSet},
 		{name: "keys", layout: valkeysegment.LayoutKeys},
 	}
-}
-
-// lruRig is a resolver over a provider over the stub server, with two segments of one layout.
-type lruRig struct {
-	srv      *stubServer
-	res      *resolver.Resolver
-	clk      *lruClock
-	counters *valkeysegment.Counters
-	lc       layoutCase
 }
 
 func (r *lruRig) seg(suffix string) string { return r.lc.name + suffix }
@@ -168,24 +182,11 @@ func newLRURig(t *testing.T, lcase layoutCase, missing valkeysegment.MissingKey)
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = res.Shutdown(ctx) // the provider is shut down by newProvider
 	})
 
 	return rig
-}
-
-// lruStep is one action and one lookup of a row.
-type lruStep struct {
-	op          string // opAdd, opRemove, opDrop, opFail, opHeal, opVersion or empty
-	seg         string // the suffix of the segment of the action and the lookup
-	id          string // the member of the action
-	token       string // the version of opVersion
-	lookup      string // the member to look up; empty means no lookup
-	advance     time.Duration
-	wantTrips   uint64 // the round trips of the lookup; skipped when skipTrips
-	want        segment.State
-	skipTrips   bool
-	wantFailure bool
 }
 
 func (r *lruRig) act(step *lruStep) {
@@ -481,6 +482,7 @@ func TestLookupsOfOneEvaluationAreOneRoundTrip(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 				defer cancel()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = res.Shutdown(ctx)
 			})
 

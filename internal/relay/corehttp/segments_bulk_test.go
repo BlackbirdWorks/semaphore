@@ -136,6 +136,7 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			awaitConnected()
 			store.awaitProbe(t)
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			started := time.Now()
 
 			store.note("first request sent")
@@ -162,23 +163,46 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			tag := header.Get("ETag")
 			require.NotEmpty(t, tag)
 
-			// the timed-out lookups of the first request can leave the connection to the store reopening: a request in
-			// that window cannot send its lookups, which is the answer of a store that is not reachable, not a defect
-			awaitConnected()
-
-			store.note("second request sent")
-
+			// The timed-out lookups of the first request close their connections, and the relay dials a new one when
+			// the next request needs it. The dial takes as long as the machine takes (it took 600 ms under load,
+			// against a bound of 300 ms), so a request cannot be expected to send its lookups on the connection that
+			// it starts: that request answers like the one of a store that is not reachable (304 for the same
+			// degraded tag). The store says when the connection is ready, and the next request sends on it.
 			again := keyHeader(tenantKey)
 			again.Set("If-None-Match", tag)
 
-			code, header, body = do(t, http.MethodPost, rig.url+tt.path, tt.body, again)
+			shaken := store.handshakes()
 
-			store.note("second request answered")
+			repeatNotModified(t, rig.url+tt.path, tt.body, again, tag, store)
 
-			assert.Equal(t, http.StatusNotModified, code, string(body))
-			assert.Equal(t, tag, header.Get("ETag"))
-			assert.Eventually(t, func() bool { return len(store.held) == 4 }, waitBound, time.Millisecond,
-				"the lookups of the second request were sent again")
+			require.Eventually(t, func() bool { return store.handshakes() > shaken }, waitBound, time.Millisecond,
+				"the relay dialed the store again")
+
+			repeatNotModified(t, rig.url+tt.path, tt.body, again, tag, store)
+
+			// the server counts a command when its own goroutine has read it, which can be after the answer; the
+			// request that started the dial sent its lookups too when the dial was quick, and each request sends one
+			// command for each segment, together
+			assert.Eventually(t, func() bool { return len(store.held) >= 4 }, waitBound, time.Millisecond,
+				"the store read the lookups of the repeat request")
+			assert.Zero(t, len(store.held)%2, "one command for each segment, sent together")
 		})
 	}
+}
+
+// repeatNotModified sends the repeat request (a client that holds the degraded answer); the answer must be 304 with
+// the same tag, whether the lookups reached the store or not.
+func repeatNotModified(
+	t *testing.T, url, body string, header http.Header, tag string, store *hungStore,
+) {
+	t.Helper()
+
+	store.note("repeat request sent")
+
+	code, answer, text := do(t, http.MethodPost, url, body, header)
+
+	store.note("repeat request answered")
+
+	assert.Equal(t, http.StatusNotModified, code, string(text))
+	assert.Equal(t, tag, answer.Get("ETag"))
 }

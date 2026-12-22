@@ -23,15 +23,24 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
-
 const (
 	idsXY       = "x\ny\n"
 	opWriteMeta = "WRITEMETA"
 	opApply     = "APPLY"
 	opPut       = "PUT"
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+// segState is what a segment holds, as the store port shows it.
+type segState struct {
+	version    string
+	members    []string
+	meta       store.Meta
+	hasVersion bool
+	hasMeta    bool
+}
 
 // cutInput is the ids that a stream gives before it fails.
 func cutInput(ids string) io.Reader { return io.MultiReader(strings.NewReader(ids), cutReader{}) }
@@ -48,15 +57,6 @@ func runStream(t *testing.T, connect connectFunc, stdin io.Reader, args ...strin
 		}, stdin, files(), &helper.Streams{Stdout: &out, Stderr: &errOut}, args)
 
 	return &outcome{stdout: out.String(), stderr: errOut.String(), err: err}
-}
-
-// segState is what a segment holds, as the store port shows it.
-type segState struct {
-	version    string
-	members    []string
-	meta       store.Meta
-	hasVersion bool
-	hasMeta    bool
 }
 
 func stateOf(t *testing.T, connect connectFunc, name, versionKey string) segState {

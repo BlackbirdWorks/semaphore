@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
@@ -24,6 +24,9 @@ import (
 const (
 	githubTokenEnv = "GH_TOKEN"
 )
+
+// ghOrigin is the address of the GitHub Enterprise Server of the tests.
+const ghOrigin = "https://gh.test"
 
 // githubConn is the body of a github connection named by the tests, on a GitHub Enterprise Server address.
 func githubConn(address, more string) string {
@@ -106,9 +109,6 @@ func TestE2E_FlagSourcesGitHub(t *testing.T) {
 		assertGitHubURLs(t, sink, ghOrigin)
 	})
 }
-
-// ghOrigin is the address of the GitHub Enterprise Server of the tests.
-const ghOrigin = "https://gh.test"
 
 // assertGitHubURLs checks the url.full of every client span: the endpoint, the contents path of the repository, no user
 // info and no query (the ref is not recorded).

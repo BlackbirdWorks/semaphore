@@ -20,6 +20,32 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+const (
+	// argsPerLookup is the most arguments that one lookup adds to the commands: see queue.
+	argsPerLookup = 5
+	// argsSlack covers the fixed arguments of the last command.
+	argsSlack = 4
+)
+
+// Script is the Lua script of an atomic call (see Options.Atomic) for one set: it answers the existence of the key,
+// then 1 or 0 for each id, in one atomic step on the node that holds the key. It reads one key, so it runs on a
+// cluster, and it has no limit on the number of ids as SMISMEMBER through unpack would.
+const Script = `local out = {redis.call('EXISTS', KEYS[1])}
+for i = 1, #ARGV do out[i + 1] = redis.call('SISMEMBER', KEYS[1], ARGV[i]) end
+return out`
+
+// ScriptSHA is the SHA1 of Script, which EVALSHA names. A test pins it to the script.
+const ScriptSHA = "4dc3e21a3a7ca911ad25145699dd3279464e74cf"
+
+var (
+	_ segment.Provider         = (*Provider)(nil)
+	_ segment.Initializer      = (*Provider)(nil)
+	_ segment.Shutdowner       = (*Provider)(nil)
+	_ segment.Existencer       = (*Provider)(nil)
+	_ segment.HealthReporter   = (*Provider)(nil)
+	_ segment.AtomicExistencer = (*Provider)(nil)
+)
+
 // Client is the part of a go-redis client that the provider uses. A [redis.UniversalClient] (a single node, a
 // failover set or a cluster) satisfies it. TxPipelined is the pipeline that go-redis wraps in MULTI and EXEC and runs:
 // the atomic check of a set uses it.
@@ -37,9 +63,6 @@ type segmentConfig struct {
 	missing  MissingKey
 	snapshot bool
 }
-
-// checked reports whether the lookups of the segment check the key of the set: a set that says missingKey unknown.
-func (c *segmentConfig) checked() bool { return c.layout == LayoutSet && c.missing == MissingUnknown }
 
 // Provider is a [segment.Provider] over Redis or Valkey through go-redis. It is safe for concurrent use.
 type Provider struct {
@@ -68,14 +91,41 @@ type Provider struct {
 	cluster   bool // the client is a cluster: a transaction is one key, so one pipeline for each set
 }
 
-var (
-	_ segment.Provider         = (*Provider)(nil)
-	_ segment.Initializer      = (*Provider)(nil)
-	_ segment.Shutdowner       = (*Provider)(nil)
-	_ segment.Existencer       = (*Provider)(nil)
-	_ segment.HealthReporter   = (*Provider)(nil)
-	_ segment.AtomicExistencer = (*Provider)(nil)
-)
+// group is the lookups of one set segment in one call.
+type group struct {
+	cfg      *segmentConfig
+	members  *redis.Cmd
+	exists   *redis.Cmd
+	idx      []int
+	scripted bool
+}
+
+// keyStep is one lookup of a keys segment.
+type keyStep struct {
+	cmd *redis.Cmd
+	idx int
+}
+
+// plan is the scratch of one call. It holds the ids of the lookups, so it is made for each call and left to the
+// garbage collector.
+type plan struct {
+	groups []group
+	keys   []keyStep
+	args   []any
+}
+
+// Status is a snapshot of the health of the provider.
+type Status struct {
+	// LastFailure is the class of the failure of the last call, ClassNone when it succeeded.
+	LastFailure Class
+	// Ready is true once Init or a call succeeded.
+	Ready bool
+	// Closed is true after Shutdown.
+	Closed bool
+}
+
+// checked reports whether the lookups of the segment check the key of the set: a set that says missingKey unknown.
+func (c *segmentConfig) checked() bool { return c.layout == LayoutSet && c.missing == MissingUnknown }
 
 // checkContextTimeout rejects a go-redis client that ignores the deadline of the context: it would keep a call
 // waiting on the socket past the timeout of the provider. That is a client without ContextTimeoutEnabled, and one
@@ -237,6 +287,7 @@ func Dial(redisOpts *redis.UniversalOptions, opts *Options) (*Provider, error) {
 
 	prov, err := New(client, &own)
 	if err != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Close()
 
 		return nil, err
@@ -255,29 +306,6 @@ func (p *Provider) Close() error {
 	return p.closeErr
 }
 
-// group is the lookups of one set segment in one call.
-type group struct {
-	cfg      *segmentConfig
-	members  *redis.Cmd
-	exists   *redis.Cmd
-	idx      []int
-	scripted bool
-}
-
-// keyStep is one lookup of a keys segment.
-type keyStep struct {
-	cmd *redis.Cmd
-	idx int
-}
-
-// plan is the scratch of one call. It holds the ids of the lookups, so it is made for each call and left to the
-// garbage collector.
-type plan struct {
-	groups []group
-	keys   []keyStep
-	args   []any
-}
-
 // group returns the group of cfg that has room for one more id under the limit: a segment with more ids in a call
 // is several commands in the same pipeline.
 func (pl *plan) group(cfg *segmentConfig, limit int) *group {
@@ -292,13 +320,6 @@ func (pl *plan) group(cfg *segmentConfig, limit int) *group {
 	return &pl.groups[len(pl.groups)-1]
 }
 
-const (
-	// argsPerLookup is the most arguments that one lookup adds to the commands: see queue.
-	argsPerLookup = 5
-	// argsSlack covers the fixed arguments of the last command.
-	argsSlack = 4
-)
-
 // take returns the args from start to the end of the arena, with a capacity that stops there.
 func (pl *plan) take(start int) []any {
 	return pl.args[start:len(pl.args):len(pl.args)]
@@ -310,6 +331,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	// a state that the caller left in the slice never survives a failure
 	for i := range lookups {
 		lookups[i].State = segment.Unknown
+		lookups[i].Absent = false
 	}
 
 	if !p.admit() {
@@ -343,30 +365,10 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	return err
 }
 
-// Script is the Lua script of an atomic call (see Options.Atomic) for one set: it answers the existence of the key,
-// then 1 or 0 for each id, in one atomic step on the node that holds the key. It reads one key, so it runs on a
-// cluster, and it has no limit on the number of ids as SMISMEMBER through unpack would.
-const Script = `local out = {redis.call('EXISTS', KEYS[1])}
-for i = 1, #ARGV do out[i + 1] = redis.call('SISMEMBER', KEYS[1], ARGV[i]) end
-return out`
-
-// ScriptSHA is the SHA1 of Script, which EVALSHA names. A test pins it to the script.
-const ScriptSHA = "4dc3e21a3a7ca911ad25145699dd3279464e74cf"
-
-// Status is a snapshot of the health of the provider.
-type Status struct {
-	// LastFailure is the class of the failure of the last call, ClassNone when it succeeded.
-	LastFailure Class
-	// Ready is true once Init or a call succeeded.
-	Ready bool
-	// Closed is true after Shutdown.
-	Closed bool
-}
-
 // Status returns a snapshot of the health of the provider.
 func (p *Provider) Status() Status {
 	return Status{
-		LastFailure: Class(p.lastFail.Load()), //nolint:gosec // G115: only record stores a Class
+		LastFailure: Class(p.lastFail.Load()),
 		Ready:       p.ready.Load(),
 		Closed:      p.closed.Load(),
 	}
@@ -382,7 +384,7 @@ func (p *Provider) Capabilities() segment.Capabilities {
 func (p *Provider) Health() segment.Health {
 	health := segment.Health{Ready: p.ready.Load(), Closed: p.closed.Load()}
 
-	if class := Class(p.lastFail.Load()); class != ClassNone { //nolint:gosec // G115: only record stores a Class
+	if class := Class(p.lastFail.Load()); class != ClassNone {
 		health.Failure = class.String()
 	}
 
@@ -539,7 +541,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, asked int, out
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
+	res := newResult(p.closed.Load(), execErr)
 
 	for i, cmd := range cmds {
 		if cmd == nil {
@@ -548,7 +550,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, asked int, out
 
 		cmdErr := res.cmdErr(cmd, shapeInt)
 		if cmdErr != nil {
-			res.fail(1, res.classify(cmdErr))
+			res.fail(1, res.classify(ctx, callCtx, cmdErr))
 
 			continue
 		}
@@ -571,7 +573,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, asked int, out
 
 		return &LookupError{
 			Class:          res.class,
-			CallerDeadline: res.callerDeadline(),
+			CallerDeadline: res.callerDeadline(ctx),
 			Failed:         res.failed,
 			Total:          len(names),
 		}
@@ -640,6 +642,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 
 		for i := range lookups {
 			lookups[i].State = segment.Unknown
+			lookups[i].Absent = false
 		}
 
 		*obs = Observation{Lookups: len(lookups), Unknown: len(lookups), Failure: ClassUnavailable}
@@ -674,16 +677,16 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 		obs.RoundTrips = 2
 	}
 
-	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
+	res := newResult(p.closed.Load(), execErr)
 	res.note(retryErr)
 	res.scan(scr)
 
 	for i := range scr.groups {
-		res.readGroup(&scr.groups[i], lookups)
+		res.readGroup(ctx, callCtx, &scr.groups[i], lookups)
 	}
 
 	for i := range scr.keys {
-		res.readKey(&scr.keys[i], lookups)
+		res.readKey(ctx, callCtx, &scr.keys[i], lookups)
 	}
 
 	obs.Answered = res.answered
@@ -695,7 +698,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 
 	obs.Failure = res.class
 
-	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(), Failed: res.failed,
+	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(ctx), Failed: res.failed,
 		Total: len(lookups)}
 }
 

@@ -452,6 +452,7 @@ func assertConcurrentDrain(t *testing.T, limiter *stream.Limiter, window time.Du
 	assert.Equal(t, admitted.Load(), closed.Load(), "every admitted stream is in the schedule of the drain, and closed")
 
 	slots.Range(func(key, _ any) bool {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		slot, _ := key.(*stream.Slot)
 		slot.Release()
 

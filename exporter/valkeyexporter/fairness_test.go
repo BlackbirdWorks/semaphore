@@ -65,6 +65,7 @@ func TestExporter_Export_AStalledNodeDoesNotKeepHealthySetsOut(t *testing.T) {
 		return stalledSet{Client: client, set: "a", down: &down, cancel: &cancel}, nil
 	}})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)

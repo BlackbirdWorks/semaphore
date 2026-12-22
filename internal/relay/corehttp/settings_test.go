@@ -33,6 +33,20 @@ const (
 	tlsKey       = "/k.pem"
 )
 
+// The sources a listener can end up with, as the server sees them.
+const (
+	srcCleartext  = "cleartext"
+	srcSelfSigned = "selfSigned"
+	srcFiles      = "files"
+	srcEnv        = "env"
+)
+
+// outcome is what a file gives: a source, or an error that names the keys.
+type outcome struct {
+	source  string
+	wantErr string
+}
+
 func listeners(l ...bootstrap.Listener) bootstrap.Config {
 	return bootstrap.Config{Server: bootstrap.Server{Listeners: l}}
 }
@@ -56,23 +70,31 @@ func TestSettingsFrom(t *testing.T) {
 		{
 			name: "one api listener",
 			cfg:  listeners(bootstrap.Listener{Name: roleAPI, Address: ":1031", Role: bootstrap.RoleAPI}),
-			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Port: 1031,
+			want: api.Settings{Version: "v", AllowContextDateTime: true, Mode: api.ServerModeHTTP, Port: 1031,
 				Telemetry: opentelemetry.Settings{Version: "v"}},
 		},
 		{
 			name: "api with h2c, legacy metrics, tracing and metadata",
 			cfg:  withTelemetry,
-			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Host: "127.0.0.1", Port: 8080, EnableH2C: true,
-				ExposeLegacyMetrics: true, DisableSemaphoreMetadata: true,
+			want: api.Settings{
+				Version:                  "v",
+				AllowContextDateTime:     true,
+				Mode:                     api.ServerModeHTTP,
+				Host:                     "127.0.0.1",
+				Port:                     8080,
+				EnableH2C:                true,
+				ExposeLegacyMetrics:      true,
+				DisableSemaphoreMetadata: true,
 				Telemetry: opentelemetry.Settings{Version: "v", OTLPEndpoint: "collector:4317", ServiceName: "svc",
-					Sampler: "always_on", TrustedCaller: true}},
+					Sampler: "always_on", TrustedCaller: true},
+			},
 		},
 		{
 			name: "api with tls and h2, default minimum version",
 			cfg: listeners(bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI,
 				Protocols: []string{bootstrap.ProtocolHTTP1, bootstrap.ProtocolH2},
 				TLS:       &bootstrap.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: bootstrap.TLSVersion12}}),
-			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Port: 1,
+			want: api.Settings{Version: "v", AllowContextDateTime: true, Mode: api.ServerModeHTTP, Port: 1,
 				TLS:       &api.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: tls.VersionTLS12, HTTP2: true},
 				Telemetry: opentelemetry.Settings{Version: "v"}},
 		},
@@ -82,26 +104,48 @@ func TestSettingsFrom(t *testing.T) {
 				bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI},
 				bootstrap.Listener{Name: roleOps, Address: ":2", Role: bootstrap.RoleOps,
 					TLS: &bootstrap.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: bootstrap.TLSVersion13}}),
-			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Port: 1, MonitoringPort: 2,
-				MonitoringHost: new(""),
-				MonitoringTLS:  &api.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: tls.VersionTLS13},
-				Telemetry:      opentelemetry.Settings{Version: "v"}},
+			want: api.Settings{
+				Version:              "v",
+				AllowContextDateTime: true,
+				Mode:                 api.ServerModeHTTP,
+				Port:                 1,
+				MonitoringPort:       2,
+				MonitoringHost:       new(""),
+				MonitoringTLS:        &api.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: tls.VersionTLS13},
+				Telemetry:            opentelemetry.Settings{Version: "v"},
+			},
 		},
 		{
 			name: "api and ops on one host",
 			cfg: listeners(
 				bootstrap.Listener{Name: roleAPI, Address: "0.0.0.0:1", Role: bootstrap.RoleAPI},
 				bootstrap.Listener{Name: roleOps, Address: "0.0.0.0:2", Role: bootstrap.RoleOps}),
-			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Host: "0.0.0.0", Port: 1, MonitoringPort: 2,
-				MonitoringHost: new("0.0.0.0"), Telemetry: opentelemetry.Settings{Version: "v"}},
+			want: api.Settings{
+				Version:              "v",
+				AllowContextDateTime: true,
+				Mode:                 api.ServerModeHTTP,
+				Host:                 "0.0.0.0",
+				Port:                 1,
+				MonitoringPort:       2,
+				MonitoringHost:       new("0.0.0.0"),
+				Telemetry:            opentelemetry.Settings{Version: "v"},
+			},
 		},
 		{
 			name: "ops on another host",
 			cfg: listeners(
 				bootstrap.Listener{Name: roleAPI, Address: "0.0.0.0:1", Role: bootstrap.RoleAPI},
 				bootstrap.Listener{Name: roleOps, Address: opsAddress, Role: bootstrap.RoleOps}),
-			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Host: "0.0.0.0", Port: 1, MonitoringPort: 2,
-				MonitoringHost: new("127.0.0.1"), Telemetry: opentelemetry.Settings{Version: "v"}},
+			want: api.Settings{
+				Version:              "v",
+				AllowContextDateTime: true,
+				Mode:                 api.ServerModeHTTP,
+				Host:                 "0.0.0.0",
+				Port:                 1,
+				MonitoringPort:       2,
+				MonitoringHost:       new("127.0.0.1"),
+				Telemetry:            opentelemetry.Settings{Version: "v"},
+			},
 		},
 		{
 			name: "two api listeners",
@@ -123,28 +167,53 @@ func TestSettingsFrom(t *testing.T) {
 		{
 			name: "a unix socket with a mode",
 			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath, UnixSocketMode: "0600"}},
-			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
-				UnixSocketMode: new(fs.FileMode(0o600)), Telemetry: opentelemetry.Settings{Version: "v"}},
+			want: api.Settings{
+				Version:              "v",
+				AllowContextDateTime: true,
+				Mode:                 api.ServerModeUnixSocket,
+				UnixSocketPath:       sockPath,
+				UnixSocketMode:       new(fs.FileMode(0o600)),
+				Telemetry:            opentelemetry.Settings{Version: "v"},
+			},
 		},
 		{
 			name: "a unix socket with mode zero keeps zero",
 			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath, UnixSocketMode: "000"}},
-			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
-				UnixSocketMode: new(fs.FileMode(0)), Telemetry: opentelemetry.Settings{Version: "v"}},
+			want: api.Settings{
+				Version:              "v",
+				AllowContextDateTime: true,
+				Mode:                 api.ServerModeUnixSocket,
+				UnixSocketPath:       sockPath,
+				UnixSocketMode:       new(fs.FileMode(0)),
+				Telemetry:            opentelemetry.Settings{Version: "v"},
+			},
 		},
 		{
 			name: "a unix socket without a mode has the default mode",
 			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath}},
-			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
-				UnixSocketMode: new(api.DefaultUnixSocketMode), Telemetry: opentelemetry.Settings{Version: "v"}},
+			want: api.Settings{
+				Version:              "v",
+				AllowContextDateTime: true,
+				Mode:                 api.ServerModeUnixSocket,
+				UnixSocketPath:       sockPath,
+				UnixSocketMode:       new(api.DefaultUnixSocketMode),
+				Telemetry:            opentelemetry.Settings{Version: "v"},
+			},
 		},
 		{
 			name: "a unix socket and an ops listener",
 			cfg: bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath,
 				Listeners: []bootstrap.Listener{{Name: roleOps, Address: opsAddress, Role: bootstrap.RoleOps}}}},
-			want: api.Settings{Version: "v", Mode: api.ServerModeUnixSocket, UnixSocketPath: sockPath,
-				UnixSocketMode: new(api.DefaultUnixSocketMode), MonitoringPort: 2, MonitoringHost: new("127.0.0.1"),
-				Telemetry: opentelemetry.Settings{Version: "v"}},
+			want: api.Settings{
+				Version:              "v",
+				AllowContextDateTime: true,
+				Mode:                 api.ServerModeUnixSocket,
+				UnixSocketPath:       sockPath,
+				UnixSocketMode:       new(api.DefaultUnixSocketMode),
+				MonitoringPort:       2,
+				MonitoringHost:       new("127.0.0.1"),
+				Telemetry:            opentelemetry.Settings{Version: "v"},
+			},
 		},
 		{
 			name: "a unix socket and an api listener",
@@ -488,20 +557,6 @@ func TestListenerTLS_emptySecrets(t *testing.T) {
 	}
 }
 
-// The sources a listener can end up with, as the server sees them.
-const (
-	srcCleartext  = "cleartext"
-	srcSelfSigned = "selfSigned"
-	srcFiles      = "files"
-	srcEnv        = "env"
-)
-
-// outcome is what a file gives: a source, or an error that names the keys.
-type outcome struct {
-	source  string
-	wantErr string
-}
-
 func src(source string) outcome { return outcome{source: source} }
 
 func fails(keys string) outcome { return outcome{wantErr: keys} }
@@ -671,7 +726,7 @@ func TestSettingsFrom_InProcessEvaluation(t *testing.T) {
 			t.Parallel()
 
 			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: apiAddress, Role: bootstrap.RoleAPI})
-			cfg.Server.InProcessEvaluation = tt.on
+			cfg.Server.InProcessEvaluation.Enabled = tt.on
 
 			got, err := corehttp.SettingsFrom(&cfg, "v")
 			require.NoError(t, err)
@@ -730,6 +785,39 @@ func TestSettingsFrom_VersionHeader(t *testing.T) {
 			got, err := corehttp.SettingsFrom(&cfg, "v")
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantDisabled, got.DisableVersionHeader)
+		})
+	}
+}
+
+// A client date in the evaluation context is honoured unless server.allowContextDateTime is false (the behaviour of
+// GO Feature Flag).
+func TestSettingsFromAllowContextDateTime(t *testing.T) {
+	t.Parallel()
+
+	disabled, enabled := false, true
+
+	tests := []struct {
+		value *bool
+		name  string
+		want  bool
+	}{
+		{name: "unset", want: true},
+		{name: "set to yes", value: &enabled, want: true},
+		{name: "set to no", value: &disabled},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := bootstrap.Config{Server: bootstrap.Server{
+				Listeners:            []bootstrap.Listener{{Name: roleAPI, Address: ":1032", Role: bootstrap.RoleAPI}},
+				AllowContextDateTime: tt.value,
+			}}
+
+			got, err := corehttp.SettingsFrom(&cfg, "v")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.AllowContextDateTime)
 		})
 	}
 }

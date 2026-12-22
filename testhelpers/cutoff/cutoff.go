@@ -28,11 +28,13 @@ func Address(t *testing.T) string {
 				return
 			}
 
+			//nolint:errcheck // best-effort close in test fake/helper
 			_ = conn.Close()
 		}
 	})
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = lis.Close()
 
 		wg.Wait()

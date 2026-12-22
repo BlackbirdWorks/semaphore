@@ -37,8 +37,16 @@ type slowReadConn struct {
 	reads int
 }
 
+// lateOutcome counts how the calls of the stress ended.
+type lateOutcome struct {
+	completed atomic.Int64
+	cancelled atomic.Int64
+	wrong     atomic.Int64
+}
+
 func (c *slowReadConn) Read(buf []byte) (int, error) {
 	c.reads++
+	//idioms:allow nosleep: simulated socket read delay in late-reply stress test
 	time.Sleep(time.Duration(c.reads%lateDelayMod) * lateDelayStep)
 
 	got, err := c.Conn.Read(buf)
@@ -47,13 +55,6 @@ func (c *slowReadConn) Read(buf []byte) (int, error) {
 	}
 
 	return got, nil
-}
-
-// lateOutcome counts how the calls of the stress ended.
-type lateOutcome struct {
-	completed atomic.Int64
-	cancelled atomic.Int64
-	wrong     atomic.Int64
 }
 
 // lateMember is the id of the member that a call asks for: the even ones are in the set.

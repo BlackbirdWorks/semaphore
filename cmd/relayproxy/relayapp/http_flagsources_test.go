@@ -1,7 +1,7 @@
 package relayapp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +23,10 @@ const (
 	keptLine     = `"keptPrevious":true`
 	httpTokenEnv = "WEB_TOKEN"
 )
+
+// httpTenantSet is the flag set file of the tenant as the store of the test wrote it.
+const httpTenantSet = "name: " + tenantSet + "\napiKeys: [" + tenantKey + "]\n" +
+	"flags:\n  - {key: flags/" + flagsObject + ".yaml}\n"
 
 // httpRemote is the flag store of a relay on an http server: the flag set files are named by key, and the token is a
 // header the server requires.
@@ -75,10 +79,6 @@ func TestE2E_RelayHTTPSourceNeverShowsACredential(t *testing.T) {
 	runCredentialScan(t, remote, map[string]string{httpTokenEnv: httpToken()}, srv.Close,
 		[]string{httpToken(), "PLANTED-HTTP-TOKEN"})
 }
-
-// httpTenantSet is the flag set file of the tenant as the store of the test wrote it.
-const httpTenantSet = "name: " + tenantSet + "\napiKeys: [" + tenantKey + "]\n" +
-	"flags:\n  - {key: flags/" + flagsObject + ".yaml}\n"
 
 // A flag set file that a source names by its key and that the server stops serving for a while (a deploy, a proxy
 // that blinks: a 404, or a refusal) keeps its flags, as GO Feature Flag keeps its last flags when a retrieval fails.
@@ -219,7 +219,7 @@ func (r *relayRig) infoInvalid(t *testing.T) map[string]model.FlagSourceInvalidI
 		} `json:"config"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config.FlagSources, body)
 
 	out := map[string]model.FlagSourceInvalidInfo{}
@@ -264,7 +264,7 @@ func (r *relayRig) infoUnreadable(t *testing.T) int {
 		} `json:"config"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 
 	for _, conn := range info.Config.Incremental {
 		if conn.Connection != connName {

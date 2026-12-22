@@ -2,7 +2,7 @@ package evaluate
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -13,7 +13,7 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf"
-	retrieverinit "github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf/init"
+	initretriever "github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf/init"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -67,41 +67,6 @@ evaluate --kind postgres --table my-table --column my-column:my-column-type --fl
 --ctx '{"targetingKey": "user-123"}'`
 )
 
-// HelpVars returns the kong interpolation variables used by [Cmd] help tags.
-func HelpVars() kong.Vars {
-	return kong.Vars{
-		"helpEvalFormat":  "Format of your input file (YAML, JSON or TOML)",
-		"helpEvalKind":    "Kind of the configuration file (file, http, redis, gitlab, k8s, ...)",
-		"helpEvalPath":    "Path to your Semaphore configuration file (local or remote)",
-		"helpEvalAuth":    "Authentication token to access your configuration file",
-		"helpEvalRepo":    "Repository slug to access your configuration file on GitHub",
-		"helpEvalBranch":  "Branch to access your configuration file on GitHub",
-		"helpEvalBaseURL": "Base URL of your configuration file on Gitlab",
-		"helpEvalBucket":  "Bucket of your configuration file on S3",
-		"helpEvalItem":    "Item of your configuration file on S3",
-		"helpEvalURL":     "URL of your configuration file on HTTP",
-		"helpEvalMethod":  "HTTP method to access your configuration file on HTTP",
-		"helpEvalBody":    "Http body to access your configuration file on HTTP",
-		"helpEvalHeader":  "HTTP header to access your configuration file on HTTP (may be repeated)",
-		"helpEvalTimeout": "Timeout in seconds to access your configuration file on HTTP",
-		"helpEvalFlag":    "Name of the flag to evaluate, if empty we will return the evaluation of all the flags",
-		"helpEvalCtx":     "Evaluation context in JSON format",
-		"helpEvalCheck":   "Check only mode - returns the configuration of spanned retriever without evaluating",
-		"helpEvalObject":  "Object of your configuration file on GCS",
-		"helpEvalNS":      "Namespace of your configuration file on K8s",
-		"helpEvalCM":      "Config map of your configuration file on K8s",
-		"helpEvalKey":     "Key of your configuration file on K8s",
-		"helpEvalURI":     "URI of your configuration file",
-		"helpEvalDB":      "Database of your configuration file on MongoDB",
-		"helpEvalColl":    "Collection of your configuration file on MongoDB",
-		"helpEvalCont":    "Container of your configuration file on Azure Blob Storage",
-		"helpEvalAcct":    "Account name of your configuration file on Azure Blob Storage",
-		"helpEvalAcctKey": "Account key of your configuration file on Azure Blob Storage",
-		"helpEvalTable":   "Postgres table of your configuration file on Postgres",
-		"helpEvalColumn":  "Postgres column mapping of your configuration file on Postgres (may be repeated)",
-	}
-}
-
 // Cmd evaluates feature flags based on configuration and context.
 //
 //nolint:govet // fieldalignment: field order sets kong help flag order
@@ -135,6 +100,44 @@ type Cmd struct {
 	Table          string   `help:"${helpEvalTable}"   name:"table"`
 	Timeout        int64    `default:"0"               help:"${helpEvalTimeout}" name:"timeout"`
 	CheckMode      bool     `help:"${helpEvalCheck}"   name:"check-mode"`
+}
+
+// cliMessageError is an error whose text is the message to show on the command line.
+type cliMessageError string
+
+// HelpVars returns the kong interpolation variables used by [Cmd] help tags.
+func HelpVars() kong.Vars {
+	return kong.Vars{
+		"helpEvalFormat":  "Format of your input file (YAML, JSON or TOML)",
+		"helpEvalKind":    "Kind of the configuration file (file, http, redis, gitlab, k8s, ...)",
+		"helpEvalPath":    "Path to your Semaphore configuration file (local or remote)",
+		"helpEvalAuth":    "Authentication token to access your configuration file",
+		"helpEvalRepo":    "Repository slug to access your configuration file on GitHub",
+		"helpEvalBranch":  "Branch to access your configuration file on GitHub",
+		"helpEvalBaseURL": "Base URL of your configuration file on Gitlab",
+		"helpEvalBucket":  "Bucket of your configuration file on S3",
+		"helpEvalItem":    "Item of your configuration file on S3",
+		"helpEvalURL":     "URL of your configuration file on HTTP",
+		"helpEvalMethod":  "HTTP method to access your configuration file on HTTP",
+		"helpEvalBody":    "Http body to access your configuration file on HTTP",
+		"helpEvalHeader":  "HTTP header to access your configuration file on HTTP (may be repeated)",
+		"helpEvalTimeout": "Timeout in seconds to access your configuration file on HTTP",
+		"helpEvalFlag":    "Name of the flag to evaluate, if empty we will return the evaluation of all the flags",
+		"helpEvalCtx":     "Evaluation context in JSON format",
+		"helpEvalCheck":   "Check only mode - returns the configuration of spanned retriever without evaluating",
+		"helpEvalObject":  "Object of your configuration file on GCS",
+		"helpEvalNS":      "Namespace of your configuration file on K8s",
+		"helpEvalCM":      "Config map of your configuration file on K8s",
+		"helpEvalKey":     "Key of your configuration file on K8s",
+		"helpEvalURI":     "URI of your configuration file",
+		"helpEvalDB":      "Database of your configuration file on MongoDB",
+		"helpEvalColl":    "Collection of your configuration file on MongoDB",
+		"helpEvalCont":    "Container of your configuration file on Azure Blob Storage",
+		"helpEvalAcct":    "Account name of your configuration file on Azure Blob Storage",
+		"helpEvalAcctKey": "Account key of your configuration file on Azure Blob Storage",
+		"helpEvalTable":   "Postgres table of your configuration file on Postgres",
+		"helpEvalColumn":  "Postgres column mapping of your configuration file on Postgres (may be repeated)",
+	}
 }
 
 // Help returns the detailed examples and description of evaluate for kong's help output.
@@ -264,7 +267,7 @@ func runEvaluate(
 ) error {
 	output := helper.Output{}
 
-	built, err := retrieverinit.Retriever(ctx, retrieverConf)
+	built, err := initretriever.Retriever(ctx, retrieverConf)
 	if err != nil {
 		return fmt.Errorf("initializing the retriever of the command: %w", err)
 	}
@@ -276,7 +279,7 @@ func runEvaluate(
 		return err
 	}
 
-	detailed, err := jsonv2.Marshal(result, jsonkit.Indented("  "))
+	detailed, err := json.Marshal(result, jsonkit.Indented("  "))
 	if err != nil {
 		return fmt.Errorf("encoding the evaluation result: %w", err)
 	}
@@ -294,7 +297,7 @@ func runEvaluate(
 func runCheck(streams *helper.Streams, retrieverConf *retrieverconf.RetrieverConf) error {
 	output := helper.Output{}
 
-	detailed, err := jsonv2.Marshal(retrieverConf, jsonkit.Indented("  "))
+	detailed, err := json.Marshal(retrieverConf, jsonkit.Indented("  "))
 	if err != nil {
 		return fmt.Errorf("encoding the retriever configuration: %w", err)
 	}
@@ -342,8 +345,5 @@ func parsePostgresColumns(columns []string) map[string]string {
 
 	return result
 }
-
-// cliMessageError is an error whose text is the message to show on the command line.
-type cliMessageError string
 
 func (e cliMessageError) Error() string { return string(e) }

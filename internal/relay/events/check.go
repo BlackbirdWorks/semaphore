@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/replycode"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // Check is the startup check of the connection of an exporter: one round trip through the client and the settings
@@ -111,7 +112,7 @@ func valkeyReplyClass(ctx context.Context, err error) error {
 		return nil
 	}
 
-	if reply, ok := valkey.IsValkeyErr(err); ok {
+	if reply, ok := valkeyerr.Reply(err); ok {
 		return fmt.Errorf(
 			"connection check: %w",
 			connectcheck.FailBecause(connectcheck.OfReplyCode(replycode.Of(reply.Error())), err),

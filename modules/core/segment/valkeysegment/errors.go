@@ -5,30 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/valkey-io/valkey-go"
-
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
-)
-
-// The observability types are the ones of package segmentcall, which the go-redis provider shares too, so one
-// metrics wiring serves both.
-type (
-	// Class is the kind of failure of a call.
-	Class = segmentcall.Class
-	// Observation describes one call of Contains.
-	Observation = segmentcall.Observation
-	// Observer receives one Observation per call of Contains that reached the provider.
-	Observer = segmentcall.Observer
-	// Counters is an Observer that counts with atomics.
-	Counters = segmentcall.Counters
-	// Layout is how the members of a segment are stored.
-	Layout = segment.Layout
-	// MissingKey is what a lookup of a set segment becomes when the key of the set does not exist.
-	MissingKey = segment.MissingKey
-	// SegmentOptions says where the members of one segment are.
-	SegmentOptions = redisproto.SegmentOptions
 )
 
 // The classes, the layouts and the missing key modes, as in package segmentcall.
@@ -86,6 +65,25 @@ var (
 	errInvalidLayout     = errors.New("layout must be set or keys")
 )
 
+// The observability types are the ones of package segmentcall, which the go-redis provider shares too, so one
+// metrics wiring serves both.
+type (
+	// Class is the kind of failure of a call.
+	Class = segmentcall.Class
+	// Observation describes one call of Contains.
+	Observation = segmentcall.Observation
+	// Observer receives one Observation per call of Contains that reached the provider.
+	Observer = segmentcall.Observer
+	// Counters is an Observer that counts with atomics.
+	Counters = segmentcall.Counters
+	// Layout is how the members of a segment are stored.
+	Layout = segment.Layout
+	// MissingKey is what a lookup of a set segment becomes when the key of the set does not exist.
+	MissingKey = segment.MissingKey
+	// SegmentOptions says where the members of one segment are.
+	SegmentOptions = redisproto.SegmentOptions
+)
+
 // LookupError is the error of a call that could not answer all its lookups. It holds the class and the counts only.
 type LookupError struct {
 	// Class is the most severe class among the failures of the call.
@@ -97,6 +95,22 @@ type LookupError struct {
 	// Total is the number of lookups of the call.
 	Total int
 }
+
+// answeredError is the class of a failure in which the store answered with an error about one set: the store works
+// (see [segment.IsStoreAnswered]).
+type answeredError struct{ segmentcall.AnsweredError }
+
+// contextError is a sentinel with a text of its own that also matches the error of the context that it stands for, so
+// that [errors.Is] with [context.Canceled] tells a cancel and with [context.DeadlineExceeded] a deadline.
+type contextError struct {
+	cause error
+	text  string
+}
+
+// ReplyError is [ErrServer] with the code word of the error reply that made a command of Init fail ("NOPERM",
+// "LOADING"), so that a caller can tell a refused permission from another server error. It matches [ErrServer] and
+// reads like it: the code word is for [errors.As], never in the text, and the text of the reply is never kept.
+type ReplyError string
 
 // Error implements error.
 func (e *LookupError) Error() string {
@@ -126,10 +140,6 @@ func (e *LookupError) Unwrap() error {
 	return nil
 }
 
-// answeredError is the class of a failure in which the store answered with an error about one set: the store works
-// (see [segment.IsStoreAnswered]).
-type answeredError struct{ segmentcall.AnsweredError }
-
 // contextSentinel is the sentinel of a context that ended: the deadline of the caller or a cancel.
 func contextSentinel(ctxErr error) error {
 	if segmentcall.CallerDeadline(ctxErr) {
@@ -137,13 +147,6 @@ func contextSentinel(ctxErr error) error {
 	}
 
 	return ErrCanceled
-}
-
-// contextError is a sentinel with a text of its own that also matches the error of the context that it stands for, so
-// that [errors.Is] with [context.Canceled] tells a cancel and with [context.DeadlineExceeded] a deadline.
-type contextError struct {
-	cause error
-	text  string
 }
 
 func newContextError(text string, cause error) *contextError {
@@ -156,21 +159,8 @@ func (e *contextError) Error() string { return e.text }
 // Unwrap returns the error of the context.
 func (e *contextError) Unwrap() error { return e.cause }
 
-// ReplyError is [ErrServer] with the code word of the error reply that made a command of Init fail ("NOPERM",
-// "LOADING"), so that a caller can tell a refused permission from another server error. It matches [ErrServer] and
-// reads like it: the code word is for [errors.As], never in the text, and the text of the reply is never kept.
-type ReplyError string
-
 // Error implements error.
 func (ReplyError) Error() string { return ErrServer.Error() }
 
 // Is matches [ErrServer].
 func (ReplyError) Is(target error) bool { return target == ErrServer }
-
-// errorReplyOf is [valkey.IsValkeyErr] that also finds the error reply in an error that wraps it: the reads of the
-// replies add the step that failed.
-func errorReplyOf(err error) (*valkey.ValkeyError, bool) {
-	reply, ok := errors.AsType[*valkey.ValkeyError](err)
-
-	return reply, ok && reply != valkey.Nil
-}

@@ -3,7 +3,7 @@ package semaphore_test
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -39,6 +39,78 @@ const (
 )
 
 const mockConfigFlagsLocation = testdataDir + "/configuration/"
+
+const (
+	variationsBody = `{"variations":{"on":true}}`
+	flagDyn        = "dyn"
+	flagStatic     = "static"
+	flagPlain      = "plain"
+	flagEmpty      = "empty"
+)
+
+const statusKey = "semaphore_segmentStatus"
+
+const betaFlag = "beta"
+
+const segmentStatusFlags = `
+beta:
+  variations:
+    on: true
+    off: false
+  targeting:
+    - name: members
+      query: targetingKey in segment("beta")
+      variation: on
+  defaultRule:
+    variation: off
+own:
+  variations:
+    on: true
+    off: false
+  metadata:
+    semaphore_segmentStatus: its-own
+  defaultRule:
+    variation: on
+plain:
+  variations:
+    on: true
+    off: false
+  defaultRule:
+    variation: on
+`
+
+var errNoBody = errors.New("the stub flag has no body")
+
+var errStoreDown = errors.New("the store is down")
+
+// stubFlag is a flag that encodes as the JSON it is given.
+type stubFlag struct {
+	flagdef.Flag
+
+	body string
+}
+
+// stubSet is a flag set of stub flags. It lists segments for the flags of use, as a flag set that implements
+// [service.SegmentUser] does.
+type stubSet struct {
+	service.FlagSet
+
+	flags map[string]flagdef.Flag
+	use   map[string]segmentUse
+}
+
+type segmentUse struct {
+	names    []string
+	requires bool
+	kind     flagdef.SegmentKind
+}
+
+// segmentSet adds the SegmentUser interface to a stub set.
+type segmentSet struct {
+	*stubSet
+}
+
+type downProvider struct{ segment.NoCapabilities }
 
 func TestFlagConfigurationAPICtrl_Handler_DefaultMode(t *testing.T) {
 	t.Parallel()
@@ -91,8 +163,8 @@ func TestFlagConfigurationAPICtrl_Handler_DefaultMode(t *testing.T) {
 			t.Parallel()
 
 			// Create config for default mode (no flagsets)
-			cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.LogFileConfig(testdataDir + configurationFlagsYaml)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			ctrl := semaphore.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
 
@@ -177,7 +249,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 			requestBody: mockConfigFlagsLocation + requestsEmptyJSON,
 			apiKey:      invalidAPIKey,
 			want: want{
-				statusCode: http.StatusBadRequest,
+				statusCode: http.StatusUnauthorized,
 			},
 		},
 	}
@@ -187,17 +259,17 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 			t.Parallel()
 
 			// Create config for flagset mode
-			flagsetManager := mock.NewNamed(
+			flagsetManager := relaymock.NewNamed(
 				t,
-				mock.Named{
+				relaymock.Named{
 					Name:    "flagset1",
 					APIKeys: []string{flagset1ApiKey()},
-					Config:  mock.LogExporter(mock.FileConfig(configFlagsLocation)),
+					Config:  relaymock.LogFileConfig(configFlagsLocation),
 				},
-				mock.Named{
+				relaymock.Named{
 					Name:    "flagset2",
 					APIKeys: []string{"flagset2-api-key"},
-					Config:  mock.LogExporter(mock.FileConfig(configFlagsLocation2)),
+					Config:  relaymock.LogFileConfig(configFlagsLocation2),
 				},
 			)
 
@@ -213,7 +285,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 				RawBody: requestBody,
 			})
 
-			if tt.want.statusCode == http.StatusBadRequest && tt.apiKey == invalidAPIKey {
+			if tt.want.statusCode == http.StatusUnauthorized && tt.apiKey == invalidAPIKey {
 				require.Error(t, err, "handler should return an error for invalid API key")
 
 				he := &helper.HTTPError{}
@@ -248,12 +320,12 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 			metricName + " 1\n"
 	)
 
-	flagsetManager := mock.NewNamed(
+	flagsetManager := relaymock.NewNamed(
 		t,
-		mock.Named{
+		relaymock.Named{
 			Name:    "flagset1",
 			APIKeys: []string{flagset1ApiKey()},
-			Config:  mock.FileConfig(testdataDir + configurationFlagsYaml),
+			Config:  relaymock.FileConfig(testdataDir + configurationFlagsYaml),
 		},
 	)
 
@@ -283,7 +355,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 			flagsetManager: flagsetManager,
 			requestBody:    mockConfigFlagsLocation + requestsEmptyJSON,
 			apiKey:         invalidAPIKey,
-			wantStatusCode: http.StatusBadRequest,
+			wantStatusCode: http.StatusUnauthorized,
 		},
 		{
 			name:           "flagset manager not initialized",
@@ -329,8 +401,8 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 func TestFlagConfigurationAPICtrl_Handler_TrackEvents(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.LogExporter(mock.FileConfig(testdataDir + "/configuration_trackevents.yaml"))
-	ctrl := semaphore.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+	cfg := relaymock.LogFileConfig(testdataDir + "/configuration_trackevents.yaml")
+	ctrl := semaphore.NewAPIFlagConfiguration(relaymock.NewDefault(t, &cfg), &metric.Metrics{})
 
 	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
@@ -344,7 +416,7 @@ func TestFlagConfigurationAPICtrl_Handler_TrackEvents(t *testing.T) {
 		} `json:"flags"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
 
 	want := map[string]bool{"default-tracked": true, "explicitly-tracked": true, "not-tracked": false}
 	have := map[string]bool{}
@@ -364,8 +436,8 @@ func TestFlagConfigurationAPICtrl_Handler_TrackEvents(t *testing.T) {
 func TestFlagConfigurationAPICtrl_Handler_NoFlagIsAnEmptyMap(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
-	ctrl := semaphore.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+	cfg := relaymock.LogFileConfig(testdataDir + configurationFlagsYaml)
+	ctrl := semaphore.NewAPIFlagConfiguration(relaymock.NewDefault(t, &cfg), &metric.Metrics{})
 
 	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
@@ -381,8 +453,8 @@ func TestFlagConfigurationAPICtrl_Handler_NoFlagIsAnEmptyMap(t *testing.T) {
 func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
-	ctrl := semaphore.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+	cfg := relaymock.LogFileConfig(testdataDir + configurationFlagsYaml)
+	ctrl := semaphore.NewAPIFlagConfiguration(relaymock.NewDefault(t, &cfg), &metric.Metrics{})
 
 	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
@@ -393,19 +465,10 @@ func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
 
 	var got map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
 	assert.Equal(t, semaphore.FlagConfigErrorInvalidRequest, got["errorCode"])
 	assert.NotContains(t, got, "flags")
 	assert.Contains(t, got["errorDetails"], "impossible to read request body")
-}
-
-var errNoBody = errors.New("the stub flag has no body")
-
-// stubFlag is a flag that encodes as the JSON it is given.
-type stubFlag struct {
-	flagdef.Flag
-
-	body string
 }
 
 func (f stubFlag) MarshalJSON() ([]byte, error) {
@@ -416,43 +479,22 @@ func (f stubFlag) MarshalJSON() ([]byte, error) {
 	return []byte(f.body), nil
 }
 
-const (
-	variationsBody = `{"variations":{"on":true}}`
-	flagDyn        = "dyn"
-	flagStatic     = "static"
-	flagPlain      = "plain"
-	flagEmpty      = "empty"
-)
-
-// stubSet is a flag set of stub flags. It lists segments for the flags of use, as a flag set that implements
-// [service.SegmentUser] does.
-type stubSet struct {
-	service.FlagSet
-
-	flags map[string]flagdef.Flag
-	use   map[string]segmentUse
-}
-
-type segmentUse struct {
-	names    []string
-	requires bool
-}
-
 func (s *stubSet) GetFlagsFromCache() (map[string]flagdef.Flag, error) { return s.flags, nil }
 
 func (*stubSet) GetCacheRefreshDate() time.Time { return time.Time{} }
 
 func (*stubSet) GetEvaluationContextEnrichment() map[string]any { return nil }
 
-// segmentSet adds the SegmentUser interface to a stub set.
-type segmentSet struct {
-	*stubSet
-}
-
 func (s segmentSet) FlagSegments(flagKey string) ([]string, bool) {
 	use := s.use[flagKey]
 
 	return use.names, use.requires
+}
+
+func (s segmentSet) FlagSegmentKind(flagKey string) flagdef.SegmentKind { return s.use[flagKey].kind }
+
+func (s segmentSet) FlagInProcess(flagKey string) (*flagdef.InternalFlag, string) {
+	return nil, s.use[flagKey].kind.Refusal()
 }
 
 // The flag configuration lists, for a flag whose rules use segments, the names of the segments and whether the flag
@@ -517,7 +559,7 @@ func TestFlagConfigurationAPICtrl_Handle_Segments(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctrl := semaphore.NewAPIFlagConfiguration(&mock.Resolver{Set: tt.set}, &metric.Metrics{})
+			ctrl := semaphore.NewAPIFlagConfiguration(&relaymock.Resolver{Set: tt.set}, &metric.Metrics{})
 
 			out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
@@ -526,12 +568,12 @@ func TestFlagConfigurationAPICtrl_Handle_Segments(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 200, out.Status)
 
-			encoded, err := jsonv2.Marshal(out.Body.Flags, jsonkit.Wire())
+			encoded, err := json.Marshal(out.Body.Flags, jsonkit.Wire())
 			require.NoError(t, err)
 
 			var got map[string]jsontext.Value
 
-			require.NoError(t, jsonv2.Unmarshal(encoded, &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(encoded, &got, jsonkit.Lenient()))
 			require.Len(t, got, len(tt.wantFlags))
 
 			for key, want := range tt.wantFlags {
@@ -551,7 +593,7 @@ func TestFlagConfigurationAPICtrl_Handle_SegmentsOfAFlagThatIsNotAnObject(t *tes
 		use:   map[string]segmentUse{"odd": {names: []string{betaFlag}}},
 	}}
 
-	ctrl := semaphore.NewAPIFlagConfiguration(&mock.Resolver{Set: set}, &metric.Metrics{})
+	ctrl := semaphore.NewAPIFlagConfiguration(&relaymock.Resolver{Set: set}, &metric.Metrics{})
 
 	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
@@ -575,41 +617,6 @@ func (*stubSet) Capabilities() service.FlagSetCapabilities {
 func (s segmentSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{Segments: s}
 }
-
-const statusKey = "semaphore_segmentStatus"
-
-const betaFlag = "beta"
-
-const segmentStatusFlags = `
-beta:
-  variations:
-    on: true
-    off: false
-  targeting:
-    - name: members
-      query: targetingKey in segment("beta")
-      variation: on
-  defaultRule:
-    variation: off
-own:
-  variations:
-    on: true
-    off: false
-  metadata:
-    semaphore_segmentStatus: its-own
-  defaultRule:
-    variation: on
-plain:
-  variations:
-    on: true
-    off: false
-  defaultRule:
-    variation: on
-`
-
-var errStoreDown = errors.New("the store is down")
-
-type downProvider struct{ segment.NoCapabilities }
 
 func (downProvider) Contains(context.Context, []segment.Lookup) error { return errStoreDown }
 
@@ -641,9 +648,9 @@ func TestSegmentStatusInTheV1Responses(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "flags.yaml")
 			require.NoError(t, os.WriteFile(path, []byte(segmentStatusFlags), 0o600))
 
-			cfg := mock.FileConfig(path)
+			cfg := relaymock.FileConfig(path)
 			cfg.SegmentProvider = tt.provider
-			manager := mock.NewDefault(t, &cfg)
+			manager := relaymock.NewDefault(t, &cfg)
 			body := `{"evaluationContext": {"key": "user"}, "defaultValue": false}`
 
 			rec := httptest.NewRecorder()
@@ -666,7 +673,7 @@ func TestSegmentStatusInTheV1Responses(t *testing.T) {
 				} `json:"flags"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(all.Body.Bytes(), &states, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(all.Body.Bytes(), &states, jsonkit.Lenient()))
 			require.Contains(t, states.Flags, betaFlag)
 			require.Contains(t, states.Flags, "plain")
 			require.Contains(t, states.Flags, "own")
@@ -696,6 +703,7 @@ func assertV1Status(t *testing.T, want, body string) {
 }
 
 func statusOf(metadata map[string]any) string {
+	//nolint:errcheck // optional type assertion in test fake or helper
 	status, _ := metadata[statusKey].(string)
 
 	return status

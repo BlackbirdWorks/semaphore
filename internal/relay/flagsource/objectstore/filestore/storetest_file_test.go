@@ -30,6 +30,8 @@ const (
 
 var errNoSuchFault = errors.New("a real directory cannot arrange this")
 
+var _ storetest.Backend = (*fileBackend)(nil)
+
 // fileBackend arranges files in a real directory. A denied key is a symbolic link that leaves the root, which is
 // refused whoever the process runs as.
 type fileBackend struct {
@@ -37,8 +39,6 @@ type fileBackend struct {
 	outside string
 	seq     atomic.Int64
 }
-
-var _ storetest.Backend = (*fileBackend)(nil)
 
 // Put writes a temporary file and renames it over the key: a reader sees the old or the new content.
 func (b *fileBackend) Put(key string, content []byte) error {
@@ -142,7 +142,8 @@ func (b *fileBackend) Fail(key string, fault storetest.Fault) error {
 	return errNoSuchFault
 }
 
-func (*fileBackend) Hang(string) (*storetest.Hang, error)     { return nil, storetest.ErrUnsupported }
+func (*fileBackend) Hang(string) (*storetest.Hang, error) { return nil, storetest.ErrUnsupported }
+
 func (*fileBackend) HangBody(string) (*storetest.Hang, error) { return nil, storetest.ErrUnsupported }
 
 func (*fileBackend) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }

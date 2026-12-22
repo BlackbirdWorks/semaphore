@@ -49,6 +49,7 @@ func connect(t *testing.T, uri string, mod func(*options.ClientOptions)) *mongo.
 	client, err := mongo.Connect(opts)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = client.Disconnect(context.WithoutCancel(t.Context())) })
 
 	return client
@@ -311,6 +312,7 @@ func raw(t *testing.T, srv *mongofake.Server, payload []byte) bool {
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Host())
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }()
 
 	_, err = conn.Write(payload)
@@ -403,6 +405,7 @@ func TestMongoFakeServer_ConcurrentCloseWaitsForTheFirst(t *testing.T) {
 
 	coll := connect(t, srv.URI(), nil).Database(database).Collection("c")
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	go func() { _, _ = coll.Find(t.Context(), bson.D{}) }()
 
 	<-entered
@@ -434,6 +437,7 @@ func TestMongoFakeServer_ConcurrentCloseWaitsForTheFirst(t *testing.T) {
 			return true
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		return false
@@ -480,6 +484,7 @@ func TestMongoFakeServer_CloseWhileClientsConnect(t *testing.T) {
 		}, closeBound, time.Millisecond, "Close did not return: a connection accepted during Close was left open")
 
 		for _, conn := range held() {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	}
@@ -539,6 +544,7 @@ func dialUntilClosed(t *testing.T, addr string) func() []net.Conn {
 
 	t.Cleanup(func() {
 		for _, conn := range stopAll() {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})

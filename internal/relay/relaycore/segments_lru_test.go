@@ -26,6 +26,8 @@ type (
 	snapshotCaps struct{}
 )
 
+type memoryHandle struct{ source *segmenttest.MemorySource }
+
 func (lookupCaps) Contains(context.Context, []segment.Lookup) error { return nil }
 
 func (snapshotCaps) Version(context.Context, string) (string, error) { return "", nil }
@@ -43,8 +45,6 @@ func (memoryKind) Capabilities() segment.StoreCapabilities {
 func (k memoryKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore.Plan {
 	return segmentstore.Plan{Dial: func(context.Context) (segmentstore.Handle, error) { return memoryHandle(k), nil }}
 }
-
-type memoryHandle struct{ source *segmenttest.MemorySource }
 
 func (h memoryHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: h.source, Versioner: h.source, Source: h.source}, nil

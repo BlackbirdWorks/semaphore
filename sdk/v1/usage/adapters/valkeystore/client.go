@@ -22,6 +22,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/kvstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -29,6 +30,9 @@ import (
 
 // DefaultKeyPrefix is the key prefix of [New] for an empty one: the keys of the exporter's default.
 const DefaultKeyPrefix = layout.DefaultPrefix
+
+// maxNoteSeconds is the largest number of seconds that fits a [time.Duration].
+const maxNoteSeconds = math.MaxInt64 / int64(time.Second)
 
 // Errors of the adapter; test them with [errors.Is].
 var (
@@ -42,6 +46,11 @@ var (
 	ErrScanMoved = store.ErrScanMoved
 )
 
+var (
+	_ store.Store       = (*Store)(nil)
+	_ retentions.Source = (*Store)(nil)
+)
+
 // Store implements [store.Store] on a Valkey client. It is safe for concurrent use.
 //
 // The cursor of Scan names the last entry of the previous page by (score, member), so a write between two pages moves
@@ -51,6 +60,14 @@ type Store struct {
 	inner   *kvstore.Store
 	client  valkey.Client
 	keys    layout.Layout
+	timeout time.Duration
+}
+
+// Option changes how [New] builds the store.
+type Option func(*config)
+
+type config struct {
+	prefix  string
 	timeout time.Duration
 }
 
@@ -125,7 +142,7 @@ func (s *Store) Retentions(ctx context.Context) (retentions.Note, bool, error) {
 	}
 
 	value, err := s.client.Do(ctx, s.client.B().Get().Key(s.keys.RetentionKey()).Build()).ToString()
-	if valkey.IsValkeyNil(err) {
+	if valkeyerr.IsNil(err) {
 		return retentions.Note{}, false, nil
 	}
 
@@ -135,9 +152,6 @@ func (s *Store) Retentions(ctx context.Context) (retentions.Note, bool, error) {
 
 	return readNote(value)
 }
-
-// maxNoteSeconds is the largest number of seconds that fits a [time.Duration].
-const maxNoteSeconds = math.MaxInt64 / int64(time.Second)
 
 // readNote turns the value of the note into retentions; a value that is not readable is the same as no note. So is a
 // note with a negative number of seconds or one too large for a [time.Duration]: the whole note is dropped. Zero is
@@ -164,19 +178,6 @@ func noteFits(note layout.Retentions) bool {
 	}
 
 	return true
-}
-
-var (
-	_ store.Store       = (*Store)(nil)
-	_ retentions.Source = (*Store)(nil)
-)
-
-// Option changes how [New] builds the store.
-type Option func(*config)
-
-type config struct {
-	prefix  string
-	timeout time.Duration
 }
 
 // WithKeyPrefix sets the key prefix of the keys to read; it must be the prefix of the exporter (the default is

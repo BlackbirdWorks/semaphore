@@ -14,12 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// The errors of the Go side of the fake (seeding data).
-var (
-	errNoTable = errors.New("dynamofake: no such keyed table")
-	errBadItem = errors.New("dynamofake: item does not fit the key schema")
-)
-
 // The types of a key attribute.
 const (
 	// TypeS is a string key. It is the type of a key whose type is not set.
@@ -31,8 +25,71 @@ const (
 	maxDigits = 38
 )
 
+// The errors of the Go side of the fake (seeding data).
+var (
+	errNoTable = errors.New("dynamofake: no such keyed table")
+	errBadItem = errors.New("dynamofake: item does not fit the key schema")
+)
+
 // numberRE is a decimal number as DynamoDB reads it: a sign, digits, a fraction, an exponent.
 var numberRE = regexp.MustCompile(`^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$`)
+
+// Index is a global secondary index of a keyed table. Both keys are required. An item without both attributes is not
+// in the index (a sparse index). The types of the keys are [TypeS] or [TypeN]; an empty one is [TypeS].
+type Index struct {
+	Name      string
+	HashKey   string
+	HashType  string
+	RangeKey  string
+	RangeType string
+	// KeysOnly makes the index project the keys of the table and of the index and nothing else (KEYS_ONLY).
+	KeysOnly bool
+}
+
+// Schema is the key schema of a keyed table: a hash key and a range key, with their types ([TypeS] or [TypeN]; an
+// empty one is [TypeS]), and its indexes. A write whose key attribute has another type is refused, as the service
+// refuses it, and so is a condition whose operand has another type.
+type Schema struct {
+	HashKey   string
+	HashType  string
+	RangeKey  string
+	RangeType string
+	Indexes   []Index
+}
+
+// scalar is a key value of type S or N.
+type scalar struct {
+	num  *big.Rat
+	text string
+	raw  jsontext.Value
+	kind byte
+}
+
+// row is one item. A row is never changed once made.
+type row struct {
+	attrs map[string]jsontext.Value
+	raw   jsontext.Value
+	hash  scalar
+	rng   scalar
+}
+
+// rowID is the identity of a row: its two canonical key values, kept apart so that no pair of keys can run together.
+type rowID struct{ hash, rng string }
+
+// pending is a write that the indexes have not seen yet.
+type pending struct {
+	row  *row
+	id   rowID
+	left int
+}
+
+// keyedTable is a table with a key schema.
+type keyedTable struct {
+	rows    map[rowID]*row
+	indexed map[rowID]*row
+	schema  Schema
+	queue   []pending
+}
 
 // kindOf is the kind byte of a key type.
 func kindOf(keyType string) byte {
@@ -67,37 +124,6 @@ func inRange(num *big.Rat) bool {
 	mag := new(big.Rat).Abs(num)
 
 	return mag.Cmp(low) >= 0 && mag.Cmp(high) <= 0
-}
-
-// Index is a global secondary index of a keyed table. Both keys are required. An item without both attributes is not
-// in the index (a sparse index). The types of the keys are [TypeS] or [TypeN]; an empty one is [TypeS].
-type Index struct {
-	Name      string
-	HashKey   string
-	HashType  string
-	RangeKey  string
-	RangeType string
-	// KeysOnly makes the index project the keys of the table and of the index and nothing else (KEYS_ONLY).
-	KeysOnly bool
-}
-
-// Schema is the key schema of a keyed table: a hash key and a range key, with their types ([TypeS] or [TypeN]; an
-// empty one is [TypeS]), and its indexes. A write whose key attribute has another type is refused, as the service
-// refuses it, and so is a condition whose operand has another type.
-type Schema struct {
-	HashKey   string
-	HashType  string
-	RangeKey  string
-	RangeType string
-	Indexes   []Index
-}
-
-// scalar is a key value of type S or N.
-type scalar struct {
-	num  *big.Rat
-	text string
-	raw  jsontext.Value
-	kind byte
 }
 
 // parseScalar reads an attribute value of type S or N.
@@ -162,33 +188,7 @@ func (v scalar) compare(other scalar) int {
 	return strings.Compare(v.text, other.text)
 }
 
-// row is one item. A row is never changed once made.
-type row struct {
-	attrs map[string]jsontext.Value
-	raw   jsontext.Value
-	hash  scalar
-	rng   scalar
-}
-
-// rowID is the identity of a row: its two canonical key values, kept apart so that no pair of keys can run together.
-type rowID struct{ hash, rng string }
-
 func (r *row) id() rowID { return rowID{hash: r.hash.canon(), rng: r.rng.canon()} }
-
-// pending is a write that the indexes have not seen yet.
-type pending struct {
-	row  *row
-	id   rowID
-	left int
-}
-
-// keyedTable is a table with a key schema.
-type keyedTable struct {
-	rows    map[rowID]*row
-	indexed map[rowID]*row
-	schema  Schema
-	queue   []pending
-}
 
 // sortRows orders rows by their table key.
 func sortRows(rows []*row) []*row {

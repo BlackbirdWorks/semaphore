@@ -17,8 +17,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
+
+// lateReleaseBound bounds the cleanup that follows the loops of a shutdown that passed its deadline.
+const lateReleaseBound = 5 * time.Second
+
+// segmentVersionTick is the resolution of the watcher of the version keys of the segments: a key is read when its
+// own interval is due (100ms is the shortest interval of a definition).
+const segmentVersionTick = 100 * time.Millisecond
 
 // Run starts the loops (the reader, the source, the engine, the notification worker and the cache directory
 // writer) and blocks until ctx is done or [Core.Shutdown] is called. It returns nil after the loops ended and the
@@ -73,14 +81,24 @@ func (c *Core) Run(ctx context.Context) error {
 
 	loops.Go(func() { c.engine.Run(runCtx) })
 	loops.Go(func() { c.runSchedule(runCtx) })
-	loops.Go(func() { _ = c.data.Run(runCtx, c.feed) })
+	loops.Go(func() {
+		dataErr := c.data.Run(runCtx, c.feed)
+		if dataErr != nil {
+			c.log.LogAttrs(runCtx, slog.LevelError, "the flag data source stopped", slog.Any("error", dataErr))
+		}
+	})
 	loops.Go(func() { c.segs.Run(runCtx) })
 	loops.Go(func() {
 		views := func() []*segmentruntime.View { return c.holder.Load().SegmentViews() }
 
+		var onSnapshot func()
+		if c.inProcess {
+			onSnapshot = c.engine.SnapshotChanged
+		}
+
 		segmentruntime.RunVersions(runCtx, views, &segmentruntime.Poll{
 			Wait: c.segWait, Tick: segmentVersionTick, Jitter: c.segJitter, Logger: c.log,
-			Settling: c.segs.Settling,
+			Settling: c.segs.Settling, OnSnapshot: onSnapshot,
 		})
 	})
 	loops.Go(func() {
@@ -94,7 +112,12 @@ func (c *Core) Run(ctx context.Context) error {
 
 	if c.accel != nil {
 		// it only asks the reader to poll: it ends with the run and is joined by it
-		loops.Go(func() { _ = c.accel.Run(runCtx) })
+		loops.Go(func() {
+			accelErr := c.accel.Run(runCtx)
+			if accelErr != nil {
+				c.log.LogAttrs(runCtx, slog.LevelError, "the event accelerator stopped", slog.Any("error", accelErr))
+			}
+		})
 	}
 
 	// the writer of the cache directory outlives the change source: it writes the last generation before it returns
@@ -127,7 +150,7 @@ func (c *Core) runConnectionChecks(ctx context.Context) {
 		}
 	}
 
-	_ = panicguard.Call(ctx, "connection checks", func() { connectcheck.Run(ctx, c.connChecks, record) })
+	panicguard.Run(ctx, "connection checks", func() { connectcheck.Run(ctx, c.connChecks, record) })
 }
 
 // runStateWriter starts the writer of the cache directory, if there is one, and returns the function that stops it
@@ -305,7 +328,10 @@ func (c *Core) releaseAll(ctx context.Context) {
 	c.unregisterMetrics()
 
 	if c.events != nil {
-		_, _ = c.events.Shutdown(ctx)
+		_, err := c.events.Shutdown(ctx)
+		if err != nil {
+			c.log.LogAttrs(ctx, slog.LevelWarn, "the event dispatcher did not shut down cleanly", slogkit.Err(err))
+		}
 	}
 
 	if c.state != nil {
@@ -317,6 +343,7 @@ func (c *Core) releaseAll(ctx context.Context) {
 
 	c.closeStores(ctx)
 
+	//nolint:errcheck // empty spec map cannot fail validation; only closes existing clients
 	_ = c.factory.Replace(map[string]connection.Spec{})
 
 	if c.svc != nil {
@@ -345,13 +372,6 @@ func (c *Core) closeStores(ctx context.Context) {
 		c.log.LogAttrs(ctx, slog.LevelError, "close an object store", slog.Any("error", err))
 	})
 }
-
-// lateReleaseBound bounds the cleanup that follows the loops of a shutdown that passed its deadline.
-const lateReleaseBound = 5 * time.Second
-
-// segmentVersionTick is the resolution of the watcher of the version keys of the segments: a key is read when its
-// own interval is due (100ms is the shortest interval of a definition).
-const segmentVersionTick = 100 * time.Millisecond
 
 // runWatches starts the watch of every ConfigMap and mongodb connection that has one: a change of the ConfigMap or
 // of a collection asks the places that read from that connection for a pass at once, and no other place (the pass

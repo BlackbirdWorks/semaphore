@@ -19,8 +19,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/lrucache"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/shutdownbound"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
+
+// maxShrink is the most that lower-casing can shrink the bytes of a valid UTF-8 text (U+212A, 3 bytes, lowers to "k").
+const maxShrink = 3
 
 var (
 	// ErrCircuitOpen is returned when the breaker of a segment is open: the lookups are Unknown and the store was
@@ -43,6 +47,16 @@ var (
 	ErrUnsupported = errors.New("resolver: the store does not support this operation")
 )
 
+var (
+	_ segment.Provider       = (*Resolver)(nil)
+	_ segment.Initializer    = (*Resolver)(nil)
+	_ segment.Shutdowner     = (*Resolver)(nil)
+	_ segment.Existencer     = (*Resolver)(nil)
+	_ segment.HealthReporter = (*Resolver)(nil)
+
+	_ segment.AtomicExistencer = (*Resolver)(nil)
+)
+
 // StoreError is the error of a call to the store as the callers of the resolver see it. Its message is fixed: the
 // message of the store may hold an address, a key or an id, and a caller logs what it gets. The error of the store
 // is still there for [errors.Is] and [errors.As].
@@ -50,15 +64,6 @@ type StoreError struct {
 	// Err is the error of the store.
 	Err error
 }
-
-// Error implements error.
-func (*StoreError) Error() string { return "resolver: the call to the store failed" }
-
-// Unwrap returns the error of the store.
-func (e *StoreError) Unwrap() error { return e.Err }
-
-// maxRawFactor: a raw id longer than this many times MaxIDBytes is not even normalised.
-const maxRawFactor = 4
 
 // call is the context of one shared call to the store. It does not depend on the context of the caller that
 // started it, so a caller that leaves does not cancel the others; it keeps the values of that context.
@@ -74,6 +79,9 @@ type flight struct {
 	done  chan struct{}
 	epoch uint64
 	state segment.State
+	// absent is true when the answer is Unknown because the store says the segment does not exist (see
+	// [segment.Lookup.Absent]).
+	absent bool
 }
 
 // segState is what the resolver keeps for one segment.
@@ -92,8 +100,84 @@ type segState struct {
 	joined         atomic.Uint64 // the lookups that joined the flight of another caller
 	notLoadedSkips atomic.Uint64 // the lookups not asked because the segment was found not loaded
 	existsBusy     bool          // an existence check of the segment is in flight (under mu)
+	absent         bool          // the last answer of the store was "the segment does not exist" (under mu)
 	followed       bool          // a version was installed for the segment and has not been forgotten (under mu)
+	oversize       OversizeLog   // the line about an id over the limit
 }
+
+// Resolver is a [segment.Provider] with a cache, coalescing and a breaker in front of another provider. It is safe
+// for concurrent use.
+type Resolver struct {
+	observer       Observer
+	stopErr        error
+	inner          atomic.Pointer[providerRef]
+	states         atomic.Pointer[map[string]*segState]
+	versionCursor  atomic.Pointer[string]
+	stopDone       chan struct{}
+	wg             ctxwait.Group
+	firstStop      *shutdownbound.Bound
+	now            func() time.Time
+	opts           Options
+	maxID          int
+	maxOver        int
+	timeout        time.Duration
+	shutdownGrace  time.Duration
+	overdue        atomic.Int64
+	admit          sync.RWMutex
+	stopOnce       sync.Once
+	mu             sync.Mutex
+	panicking      atomic.Bool
+	absentSegments atomic.Int32 // the segments whose last answer was "does not exist" (state change lines)
+	closed         bool
+}
+
+// pending is a lookup that the cache did not answer.
+type pending struct {
+	sst    *segState
+	flt    *flight
+	key    string
+	gen    uint64
+	idx    int
+	state  segment.State // the answer of the cache, when hit is true
+	leader bool
+	hit    bool
+	absent bool // not asked: the store said recently that the segment does not exist
+}
+
+// leader is a lookup that this call sends to the store.
+type leader struct {
+	sst *segState
+	flt *flight
+	key string
+	gen uint64
+}
+
+// segAcc counts what happened to the lookups of one segment in one call, for the observer.
+type segAcc struct {
+	name                                      string
+	lookups, hits, misses, coalesced, unknown int
+	reason                                    Reason
+}
+
+// segAccs holds the counts of the first segments of a call in an array, so counting does not allocate.
+type segAccs struct {
+	items [MaxObservedSegments]segAcc
+	spill segAcc
+	n     int
+	// gone is true when the context of the caller ended before the call had its answers; storeFault is true when the
+	// store, or the timeout of a shared call, also failed a lookup of the call. A call that only lost its caller is not
+	// a failure of the store.
+	gone, storeFault bool
+}
+
+// providerRef holds the provider of a resolver, so that it can be swapped atomically.
+type providerRef struct{ segment.Provider }
+
+// Error implements error.
+func (*StoreError) Error() string { return "resolver: the call to the store failed" }
+
+// Unwrap returns the error of the store.
+func (e *StoreError) Unwrap() error { return e.Err }
 
 // NormalizeID returns the key of an id under a normalization: the bytes that the relay looks up and that a writer must
 // store. An id that is not valid UTF-8 has no key when the segment normalises (ok is false): the lowering would
@@ -113,6 +197,41 @@ func NormalizeID(norm Normalization, id string) (string, bool) {
 	}
 
 	return strings.ToLower(strings.TrimSpace(id)), true
+}
+
+// KeyWithin is [NormalizeID] with the one length rule of the relay and the writers: the length that counts is the
+// length of the NORMALISED key, never of the raw id, and a key longer than maxID bytes can never be stored. It returns
+// the key, ok (false for an id with no key, see [NormalizeID]) and tooLong (true for a key over maxID bytes: the key
+// is then empty). A maxID of zero or less sets no limit.
+//
+// The work is bounded for hostile input: the white space around the id is trimmed first (one linear pass, a
+// substring, no allocation); a trimmed id longer than maxShrink times maxID cannot lower to a key within the limit
+// and is refused without being lowered; only an id that passes this is lowered, and its key is counted exactly.
+func KeyWithin(norm Normalization, id string, maxID int) (string, bool, bool) {
+	if norm != NormalizeTrimLower || isNormalizedASCII(id) {
+		if maxID > 0 && len(id) > maxID {
+			return "", true, true
+		}
+
+		return id, true, false
+	}
+
+	if !utf8.ValidString(id) {
+		return "", false, false
+	}
+
+	trimmed := strings.TrimSpace(id)
+	if maxID > 0 && len(trimmed) > maxShrink*maxID && maxID <= math.MaxInt/maxShrink {
+		return "", true, true
+	}
+
+	key := strings.ToLower(trimmed)
+
+	if maxID > 0 && len(key) > maxID {
+		return "", true, true
+	}
+
+	return key, true, false
 }
 
 // isNormalizedASCII reports an id that the trimming and lowering leaves as it is and that is valid UTF-8: ASCII only,
@@ -140,40 +259,18 @@ func isASCIISpace(c byte) bool {
 	return c == ' ' || '\t' <= c && c <= '\r'
 }
 
-// normalize returns the key of an id, see [NormalizeID].
-func (s *segState) normalize(id string) (string, Reason) {
-	key, ok := NormalizeID(s.opts.Normalize, id)
-	if !ok || key == "" && id != "" { // an id that trims to nothing names no member: the store is not asked for ""
-		return "", ReasonInvalid
+// normalize returns the key of an id, see [KeyWithin]; tooLong is true for a key over maxID bytes.
+func (s *segState) normalize(id string, maxID int) (string, Reason, bool) {
+	key, ok, tooLong := KeyWithin(s.opts.Normalize, id, maxID)
+
+	switch {
+	case tooLong:
+		return "", ReasonNone, true
+	case !ok || key == "" && id != "": // an id that trims to nothing names no member: the store is not asked for ""
+		return "", ReasonInvalid, false
 	}
 
-	return key, ReasonNone
-}
-
-// Resolver is a [segment.Provider] with a cache, coalescing and a breaker in front of another provider. It is safe
-// for concurrent use.
-type Resolver struct {
-	observer      Observer
-	stopErr       error
-	inner         atomic.Pointer[providerRef]
-	states        atomic.Pointer[map[string]*segState]
-	versionCursor atomic.Pointer[string]
-	stopDone      chan struct{}
-	wg            ctxwait.Group
-	firstStop     *shutdownbound.Bound
-	now           func() time.Time
-	opts          Options
-	maxID         int
-	maxOver       int
-	timeout       time.Duration
-	shutdownGrace time.Duration
-	overdue       atomic.Int64
-	rawLimit      int
-	admit         sync.RWMutex
-	stopOnce      sync.Once
-	mu            sync.Mutex
-	panicking     atomic.Bool
-	closed        bool
+	return key, ReasonNone, false
 }
 
 // New returns a Resolver in front of inner.
@@ -210,11 +307,6 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 		res.maxID = DefaultMaxIDBytes
 	}
 
-	res.rawLimit = math.MaxInt
-	if res.maxID <= math.MaxInt/maxRawFactor {
-		res.rawLimit = maxRawFactor * res.maxID // not overflowing: MaxIDBytes can be as large as an int
-	}
-
 	if res.maxOver == 0 {
 		res.maxOver = DefaultMaxOverdue
 	}
@@ -228,16 +320,6 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 
 	return res, nil
 }
-
-var (
-	_ segment.Provider       = (*Resolver)(nil)
-	_ segment.Initializer    = (*Resolver)(nil)
-	_ segment.Shutdowner     = (*Resolver)(nil)
-	_ segment.Existencer     = (*Resolver)(nil)
-	_ segment.HealthReporter = (*Resolver)(nil)
-
-	_ segment.AtomicExistencer = (*Resolver)(nil)
-)
 
 // Capabilities implements [segment.Provider]: the resolver starts, stops and reports on the store behind it, and
 // answers the existence check of its segments.
@@ -317,48 +399,10 @@ func newSegState(name string, given *SegmentOptions) *segState {
 	return sst
 }
 
-// pending is a lookup that the cache did not answer.
-type pending struct {
-	sst    *segState
-	flt    *flight
-	key    string
-	gen    uint64
-	idx    int
-	state  segment.State // the answer of the cache, when hit is true
-	leader bool
-	hit    bool
-}
-
-// leader is a lookup that this call sends to the store.
-type leader struct {
-	sst *segState
-	flt *flight
-	key string
-	gen uint64
-}
-
-// segAcc counts what happened to the lookups of one segment in one call, for the observer.
-type segAcc struct {
-	name                                      string
-	lookups, hits, misses, coalesced, unknown int
-	reason                                    Reason
-}
-
 func (a *segAcc) mark(reason Reason) {
 	if a.reason == ReasonNone {
 		a.reason = reason
 	}
-}
-
-// segAccs holds the counts of the first segments of a call in an array, so counting does not allocate.
-type segAccs struct {
-	items [MaxObservedSegments]segAcc
-	spill segAcc
-	n     int
-	// gone is true when the context of the caller ended before the call had its answers; storeFault is true when the
-	// store, or the timeout of a shared call, also failed a lookup of the call. A call that only lost its caller is not
-	// a failure of the store.
-	gone, storeFault bool
 }
 
 func (a *segAccs) of(name string) *segAcc {
@@ -535,9 +579,6 @@ func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
 // store is the provider that the resolver asks now: the one it was made with, or the one of the last reconfiguration.
 func (r *Resolver) store() *providerRef { return r.inner.Load() }
 
-// providerRef holds the provider of a resolver, so that it can be swapped atomically.
-type providerRef struct{ segment.Provider }
-
 // state returns the state of a segment, and creates it with the default settings the first time a segment that
 // the options do not name is looked up.
 func (r *Resolver) state(name string) *segState {
@@ -668,6 +709,7 @@ func (r *Resolver) skip(pnd *pending, now time.Time, obs *CallObservation, acc *
 		sst.notLoadedSkips.Add(1)
 
 		obs.NotLoaded++
+		pnd.absent = sst.opts.Missing.Effective() == segment.MissingUnknown
 
 		acc.mark(ReasonNotLoaded)
 
@@ -798,23 +840,29 @@ func (r *Resolver) call(ctx context.Context, sub []segment.Lookup) error {
 	)
 }
 
-// refuse counts a lookup that is not sent to the store and gives its state. An id that names no member (invalid) is an
-// answer, not a store failure: the writer refuses such an id, so it can never be stored. An id over the limit stays
-// Unknown.
+// refuse counts a lookup that is not sent to the store and gives its state. An id that names no member (invalid) and an
+// id over the limit are answers, not store failures: the writer refuses both, so neither can ever be stored.
 func refuse(obs *CallObservation, acc *segAcc, reason Reason) segment.State {
 	if reason == ReasonInvalid {
 		obs.Invalid++
-
-		acc.mark(reason)
-
-		return segment.NotMember
+	} else {
+		obs.Oversized++
 	}
-
-	obs.Oversized++
 
 	acc.mark(reason)
 
-	return segment.Unknown
+	return segment.NotMember
+}
+
+// refuseOversized answers a lookup whose id is over the limit: not a member, counted, and noted in the log.
+func (r *Resolver) refuseOversized(
+	ctx context.Context, sst *segState, obs *CallObservation, acc *segAcc, length int,
+) segment.State {
+	if sst.oversize.Due() {
+		sst.oversize.Write(ctx, logctx.From(ctx), sst.name, length, r.maxID)
+	}
+
+	return refuse(obs, acc, ReasonOversized)
 }
 
 // prepare answers what the cache has, and sends the rest to the store: it joins the flights that exist, opens the
@@ -823,6 +871,7 @@ func refuse(obs *CallObservation, acc *segAcc, reason Reason) segment.State {
 func (r *Resolver) prepare(
 	ctx context.Context, lookups []segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
 ) ([]pending, error, error) {
+	// the misses are at most the lookups: the slice is made once, at the first miss, and never grows
 	var pend []pending
 
 	for i := range lookups {
@@ -830,23 +879,19 @@ func (r *Resolver) prepare(
 		acc := accs.of(lookups[i].Segment)
 		acc.lookups++
 
-		// a guard before the work of normalising: what the store and the cache see is the normalised id, which is
-		// checked below
-		if len(lookups[i].ID) > r.rawLimit {
-			refuse(obs, acc, ReasonOversized)
+		// the answer of this call only: a Lookup that is reused starts with nothing from the call before
+		lookups[i].State = segment.Unknown
+		lookups[i].Absent = false
+
+		key, reason, tooLong := sst.normalize(lookups[i].ID, r.maxID)
+		if tooLong {
+			lookups[i].State = r.refuseOversized(ctx, sst, obs, acc, len(lookups[i].ID))
 
 			continue
 		}
 
-		key, reason := sst.normalize(lookups[i].ID)
 		if reason != ReasonNone {
 			lookups[i].State = refuse(obs, acc, reason)
-
-			continue
-		}
-
-		if len(key) > r.maxID {
-			refuse(obs, acc, ReasonOversized)
 
 			continue
 		}
@@ -858,6 +903,10 @@ func (r *Resolver) prepare(
 			acc.hits++
 
 			continue
+		}
+
+		if pend == nil {
+			pend = make([]pending, 0, len(lookups)-i)
 		}
 
 		pend = append(pend, pending{sst: sst, key: key, idx: i})
@@ -888,6 +937,10 @@ func (r *Resolver) prepare(
 	for i := range pend {
 		if pend[i].hit {
 			lookups[pend[i].idx].State = pend[i].state
+		}
+
+		if pend[i].absent {
+			lookups[pend[i].idx].Absent = true
 		}
 	}
 

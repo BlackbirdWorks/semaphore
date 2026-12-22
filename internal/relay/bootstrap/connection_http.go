@@ -35,7 +35,7 @@ type HTTPClientSection struct {
 	// Client sets the plain options of the HTTP transport of the connection (maxIdleConns, maxIdleConnsPerHost,
 	// maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize,
 	// writeBufferSize). The decoding is strict and typed; a key that has a setting of its own (timeouts), the proxy,
-	// the dialer, TLS and the size limits are refused. See docs/relay-proxy/connection-client-settings.md.
+	// the dialer, TLS and the size limits are refused. See docs/userguide/reference/connection-client-settings.md.
 	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 }
 

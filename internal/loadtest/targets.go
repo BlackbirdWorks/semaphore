@@ -114,5 +114,6 @@ func (l *LibraryTarget) Extra() map[string]int64 {
 // Close implements Target.
 func (l *LibraryTarget) Close() {
 	l.client.Close()
+	//nolint:errcheck // best-effort temp file/directory cleanup
 	_ = os.RemoveAll(l.dir)
 }

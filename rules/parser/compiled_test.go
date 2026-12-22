@@ -41,6 +41,20 @@ const (
 	yInOneToThree          = `y in [1, 2, 3]`
 )
 
+// randomRuleCount is the number of seeded random rules in the differential
+// run (a tenth of it with -short).
+const randomRuleCount = 2000
+
+const (
+	// maxErrorLen is the longest error text of a rule: the text quotes at most a few dozen bytes of it.
+	maxErrorLen = 1000
+)
+
+const (
+	compiledName = "compiled"
+	visitorName  = "visitor"
+)
+
 type (
 	diffKV    = map[string]any
 	diffGroup struct {
@@ -448,10 +462,6 @@ func deepMap(depth int) map[string]any {
 	return m
 }
 
-// randomRuleCount is the number of seeded random rules in the differential
-// run (a tenth of it with -short).
-const randomRuleCount = 2000
-
 func fuzzAttrs() []string {
 	return []string{"a", "b", "c", "x", "n", "s"}
 }
@@ -706,6 +716,7 @@ func testProcessDoesNotLeakRuleConstants(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, ne)
 			tt.mutate(t, ne.Vals["rule_operand"])
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			got, _ := eval.Process(tt.probe)
 			assert.Equal(t, tt.want, got, "rule constant was mutated through the debug error")
 		})
@@ -939,6 +950,7 @@ func testProcessVersionFastPath(t *testing.T) {
 			require.NoError(t, err)
 
 			items := map[string]any{"v": fixtures.VersionOneTwoThree}
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			wantRet, wantErr, _ := visitorProcess(parseTree(t, tt.rule), items)
 			assert.Equal(t, tt.want, wantRet, "visitor")
 
@@ -981,6 +993,7 @@ func testProcessDebugErrIsOfTheCall(t *testing.T) {
 			require.NoError(t, err)
 
 			for round := range 3 {
+				//nolint:errcheck // test inspects evaluation result or debug trace directly
 				_, first, _ := eval.ProcessDebug(bad)
 				require.NotNil(t, first, "round %d: want a debug error", round)
 
@@ -1048,16 +1061,12 @@ func testProcessConcurrentStaleList(t *testing.T) {
 
 			wg.Wait()
 
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			_, debug, _ := eval.ProcessDebug(tt.items)
 			assert.Equal(t, errString(wantDebug), debugString(debug), "debug err")
 		})
 	}
 }
-
-const (
-	// maxErrorLen is the longest error text of a rule: the text quotes at most a few dozen bytes of it.
-	maxErrorLen = 1000
-)
 
 // FuzzNewEvaluator: every rule that the grammar accepts compiles. The compiler is the only evaluation path, so a
 // rule that parses and is refused with ErrNotCompiled is a bug of the compiler; a rule that is refused for another
@@ -1123,6 +1132,7 @@ func FuzzNewEvaluator(f *testing.F) {
 		}
 
 		for _, ctx := range contexts {
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			_, debug, _ := evaluator.ProcessDebug(ctx)
 			if debug != nil {
 				_ = debug.Error()
@@ -1216,11 +1226,6 @@ func TestFloatOperationOperandErrors(t *testing.T) {
 	}
 }
 
-const (
-	compiledName = "compiled"
-	visitorName  = "visitor"
-)
-
 func decimalPlusOne(n int) string {
 	return new(big.Int).Add(big.NewInt(int64(n)), big.NewInt(1)).String()
 }
@@ -1276,6 +1281,7 @@ func TestIntegerLiteralBoundsBothImplementations(t *testing.T) {
 			require.NoError(t, err)
 
 			compiled, compiledErr := ev.Process(items)
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			visited, visitedErr, _ := visitorProcess(parseTree(t, tt.rule), items)
 
 			if tt.wantErr {

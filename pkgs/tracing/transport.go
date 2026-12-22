@@ -14,11 +14,45 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
+// TransportOption changes the instrumented transport of [Providers.Transport].
+type TransportOption func(*transportConfig)
+
+type transportConfig struct {
+	secretPath bool
+}
+
+// callKey is the context key of the realCall of one round trip.
+type callKey struct{}
+
+// realCall is what the outer transport keeps for the inner one during one round trip: the real URL of the request and
+// the error of the base transport, as the caller must get it.
+type realCall struct {
+	url   *url.URL
+	err   error
+	shown error
+}
+
+// redactedTransport is the outer transport: it hands the instrumentation a request with a URL free of secrets.
+type redactedTransport struct {
+	traced http.RoundTripper
+	// closeIdle is the idle closer of the transport the caller gave, to forward CloseIdleConnections to it.
+	closeIdle func()
+	// secretPath records scheme and host only, see [WithSecretPath].
+	secretPath bool
+}
+
+// realTransport is the inner transport, below the instrumentation: it sends the real request and gives the
+// instrumentation the error without the URL.
+type realTransport struct {
+	base       http.RoundTripper
+	secretPath bool
+}
+
 // Transport returns base wrapped with the stock OpenTelemetry HTTP client instrumentation ([otelhttp.NewTransport]),
 // with the providers and the propagator of the relay: every request has a client span (name, kind and attributes are
 // what otelhttp emits, following the HTTP semantic conventions) and carries the trace context and the baggage of its
 // context as headers. The client metrics of otelhttp go to the meter provider when there is one, with the defaults of
-// the library. When tracing is off it returns base itself. A nil base means [http.DefaultTransport].
+// the library. When tracing is off it returns base itself. A nil base means [httpclient.NewTransport].
 //
 // The instrumentation never sees a secret of the URL: it records the URL of the request as the span attribute
 // url.full, query included, and the text of a transport error in the status of the span, and a signed URL (S3
@@ -39,9 +73,8 @@ func (p Providers) Transport(base http.RoundTripper, opts ...TransportOption) ht
 	}
 
 	if base == nil {
-		// A caller that passes no base gets the stock transport, which this wrapper only wraps and never mutates;
-		// pkgs/httpclient builds clients, not a bare transport.
-		base = http.DefaultTransport //nolint:forbidigo // reason in the comment above
+		// A caller that passes no base gets a transport of its own with the settings of the stock one.
+		base = httpclient.NewTransport()
 	}
 
 	var cfg transportConfig
@@ -72,38 +105,11 @@ func (p Providers) Transport(base http.RoundTripper, opts ...TransportOption) ht
 	}
 }
 
-// TransportOption changes the instrumented transport of [Providers.Transport].
-type TransportOption func(*transportConfig)
-
-type transportConfig struct {
-	secretPath bool
-}
-
 // WithSecretPath is for a client whose URL path is a secret (a webhook, a third party): the span records the scheme and
 // the host of the URL, not its path, and the status of a failed call is reduced the same way. The request carries no
 // trace context and no baggage header ('traceparent', 'tracestate', 'baggage'): the span stays on this side.
 func WithSecretPath() TransportOption {
 	return func(c *transportConfig) { c.secretPath = true }
-}
-
-// callKey is the context key of the realCall of one round trip.
-type callKey struct{}
-
-// realCall is what the outer transport keeps for the inner one during one round trip: the real URL of the request and
-// the error of the base transport, as the caller must get it.
-type realCall struct {
-	url   *url.URL
-	err   error
-	shown error
-}
-
-// redactedTransport is the outer transport: it hands the instrumentation a request with a URL free of secrets.
-type redactedTransport struct {
-	traced http.RoundTripper
-	// closeIdle is the idle closer of the transport the caller gave, to forward CloseIdleConnections to it.
-	closeIdle func()
-	// secretPath records scheme and host only, see [WithSecretPath].
-	secretPath bool
 }
 
 func (t *redactedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -135,14 +141,8 @@ func (t *redactedTransport) CloseIdleConnections() {
 	t.closeIdle()
 }
 
-// realTransport is the inner transport, below the instrumentation: it sends the real request and gives the
-// instrumentation the error without the URL.
-type realTransport struct {
-	base       http.RoundTripper
-	secretPath bool
-}
-
 func (t *realTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	//nolint:errcheck // nil check handles missing context value
 	call, _ := req.Context().Value(callKey{}).(*realCall)
 
 	// a shallow copy: the headers (the injected trace context) and the body are those of the request of the

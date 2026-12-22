@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +33,8 @@ const (
 	resolverSection = "segments:\n  resolver:\n    callTimeout: 1s\n    default: {noBreaker: true}\n"
 )
 
+var errNotOK = errors.New("the status is not 200")
+
 func valkeyRigSets() []flagspec.FlagSet {
 	return []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
@@ -41,7 +43,7 @@ func valkeyRigSets() []flagspec.FlagSet {
 }
 
 // tryEval is an evaluation that reports failures as errors, for the loops that wait.
-func tryEval(rig *v2, flag, key string) (evalBody, error) {
+func tryEval(rig *v2, flag, key string) (_ evalBody, err error) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, rig.url+pathOFREPOne+flag,
 		strings.NewReader(`{"context":{"targetingKey":"`+key+`"}}`))
 	if err != nil {
@@ -56,7 +58,12 @@ func tryEval(rig *v2, flag, key string) (evalBody, error) {
 		return evalBody{}, fmt.Errorf("evaluate: %w", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() {
+		closeErr := resp.Body.Close()
+		if closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close: %w", closeErr))
+		}
+	}()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -69,15 +76,13 @@ func tryEval(rig *v2, flag, key string) (evalBody, error) {
 
 	var got evalBody
 
-	err = jsonv2.Unmarshal(body, &got, jsonkit.Lenient())
+	err = json.Unmarshal(body, &got, jsonkit.Lenient())
 	if err != nil {
 		return got, fmt.Errorf("unmarshal: %w", err)
 	}
 
 	return got, nil
 }
-
-var errNotOK = errors.New("the status is not 200")
 
 func awaitEval(t *testing.T, rig *v2, key string, want func(evalBody) bool, msg string) evalBody {
 	t.Helper()

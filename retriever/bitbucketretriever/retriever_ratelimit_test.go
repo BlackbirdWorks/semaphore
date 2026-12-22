@@ -96,6 +96,7 @@ func TestRetriever_Retrieve_Server(t *testing.T) {
 					w.WriteHeader(tt.status)
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte("flag: {}\n"))
 			}))
 			t.Cleanup(srv.Close)

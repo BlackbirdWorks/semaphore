@@ -15,11 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
-// genDiff is the diff of the generation with the number: it adds one flag named after it.
-func genDiff(generation uint64) notifier.DiffCache {
-	return swapDiff("g" + strconv.FormatUint(generation, 10))
-}
-
 // the events of the join of a socket.
 const (
 	opRegister      = "register"
@@ -29,12 +24,41 @@ const (
 	opBroadcast     = "broadcast"
 )
 
+// The sockets of the hammer join in waves, each wave while the next generations are broadcast; a wave is joined before
+// the queue of a socket that waits for its baseline can hold the whole queue depth.
+const (
+	hammerWaves   = 8
+	hammerPerWave = 3
+	hammerStride  = 28
+	hammerSockets = hammerWaves * hammerPerWave
+	hammerLast    = uint64(10 + hammerWaves*hammerStride)
+)
+
 // joinStep is one event of the join of a socket: what the handler and the change worker do, in the order of a row.
 type joinStep struct {
 	// op is one of the op constants.
 	op string
 	// generation is the snapshot of a broadcast and of a baseline.
 	generation uint64
+}
+
+// hammer is the state of one run of the hammer: what each socket read and the generations it joined at.
+type hammer struct {
+	start     [hammerWaves]chan struct{}
+	svc       *stream.WebsocketBroker
+	conns     []*liveConn
+	frames    [][]string
+	readErrs  []error
+	baselines []uint64
+	began     []uint64
+	joined    [hammerWaves]sync.WaitGroup
+	readers   sync.WaitGroup
+	published atomic.Uint64
+}
+
+// genDiff is the diff of the generation with the number: it adds one flag named after it.
+func genDiff(generation uint64) notifier.DiffCache {
+	return swapDiff("g" + strconv.FormatUint(generation, 10))
 }
 
 // The interleavings of {a generation is published and broadcast, the socket is registered, activated, given its
@@ -122,6 +146,7 @@ func TestWebsocketJoinInterleavings(t *testing.T) {
 			limiter := stream.NewLimiter()
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true), stream.WithLimiter(limiter))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			client := dial(t)
@@ -183,6 +208,7 @@ func TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conn := newMockConn()
@@ -205,33 +231,11 @@ func TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline(t *testing.T) {
 	}
 }
 
-// The sockets of the hammer join in waves, each wave while the next generations are broadcast; a wave is joined before
-// the queue of a socket that waits for its baseline can hold the whole queue depth.
-const (
-	hammerWaves   = 8
-	hammerPerWave = 3
-	hammerStride  = 28
-	hammerSockets = hammerWaves * hammerPerWave
-	hammerLast    = uint64(10 + hammerWaves*hammerStride)
-)
-
-// hammer is the state of one run of the hammer: what each socket read and the generations it joined at.
-type hammer struct {
-	start     [hammerWaves]chan struct{}
-	svc       *stream.WebsocketBroker
-	conns     []*liveConn
-	frames    [][]string
-	readErrs  []error
-	baselines []uint64
-	began     []uint64
-	joined    [hammerWaves]sync.WaitGroup
-	readers   sync.WaitGroup
-	published atomic.Uint64
-}
-
 // read collects the frames of the socket, from the start: a socket that is not read fills its queue and is closed.
 func (h *hammer) read(i int, lastFrame string) {
 	for {
+		//idioms:allow wallclock: socket deadline uses Go runtime poller clock
+		//nolint:errcheck // best-effort socket deadline update
 		_ = h.conns[i].client.SetReadDeadline(time.Now().Add(anonBound))
 
 		_, data, err := h.conns[i].client.ReadMessage()
@@ -302,6 +306,7 @@ func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	rig := &hammer{
@@ -357,6 +362,7 @@ func TestWebsocketHeldConnectionWithAFullQueueIsClosed(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conn := newMockConn()
@@ -379,6 +385,7 @@ func TestWebsocketWaitForCleanup(t *testing.T) {
 
 	require.Error(t, svc.WaitForCleanup(endedContext()), "the service is open")
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = svc.Close(context.Background())
 
 	require.NoError(t, svc.WaitForCleanup(boundedContext(t, anonBound)))
@@ -391,6 +398,7 @@ func TestWebsocketBaselineDropsTheOlderMessagesAtOnce(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conn := newMockConn()

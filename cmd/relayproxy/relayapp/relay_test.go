@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -54,8 +54,17 @@ const (
 	rigLabel      = "relayrig"
 )
 
+// The link flags of the version tests.
+const (
+	linkedVersion = "v9.8.7"
+	linkedCommit  = "0123abc"
+	linkedDate    = "2026-01-02T03:04:05Z"
+)
+
 // errPortInUse is the failure of the address that is already bound.
 var errPortInUse = errors.New("address already in use")
+
+var errLoad = errors.New("load failed")
 
 // tickScheduler is the scheduler of the reader that the test drives: a round per tick, no timer.
 //
@@ -75,6 +84,140 @@ type tickScheduler struct {
 	lanes int
 	mu    sync.Mutex
 }
+
+// syncBuffer is a log sink that the test can read while the relay writes to it.
+type syncBuffer struct {
+	wrote chan struct{}
+	buf   bytes.Buffer
+	mu    sync.Mutex
+}
+
+// store is a directory that a publisher fills: the objects by content, and the manifest last.
+type store struct {
+	t *testing.T
+	// remote, when set, is a bucket or a container that holds the objects instead of the directory.
+	remote *remoteStore
+	dir    string
+	gen    uint64
+}
+
+// remoteStore is the object store of a test that runs the relay on a cloud source: the connection as the bootstrap file
+// has it, and how the test writes and removes an object.
+type remoteStore struct {
+	put    func(key string, data []byte)
+	remove func(key string)
+	// connection is the body of the connection named connName, each line indented by four spaces.
+	connection string
+	// sources are the entries of flagSets.sources, each line indented by four spaces; empty is the prefix flagsets/ of
+	// the connection (a connection that cannot list names its flag set files).
+	sources string
+	// keepsMissing tells that the sources name their flag set files by key: a file that disappears keeps its flags.
+	keepsMissing bool
+	// lanes is the number of sources, each of which the change source loops over on its own; zero is one.
+	lanes int
+}
+
+type relayRig struct {
+	signalErr  func() error // the Err of the context the relay runs with, read by the drain hook
+	drainErr   error
+	hardStop   chan context.CancelFunc
+	store      *store
+	client     *http.Client
+	rounds     chan flagruntime.RoundResult
+	reload     chan struct{}
+	done       chan int
+	finished   chan struct{}
+	sched      *tickScheduler
+	draining   chan struct{}
+	timeoutEnd chan context.CancelFunc
+	cancel     context.CancelFunc
+	stdout     *bytes.Buffer
+	stderr     *syncBuffer
+	timeoutFor chan time.Duration
+	// windowFor and windowEnd are the window of the exporter drain when the rig takes it over (exporterWindow).
+	windowFor chan time.Duration
+	windowEnd chan context.CancelFunc
+	label     string
+	url       string
+	// opsURL is the base URL of the ops listener: probes, info, metrics and the admin API.
+	opsURL    string
+	cfgPath   string
+	drainBody string
+	plain     string
+	// baseGen is the number of generations of the store that this relay did not see: it started after them.
+	baseGen uint64
+	// extraGen is the number of generations that the first pull took beyond the one that the tests count.
+	extraGen    uint64
+	drainStatus int
+	snapshot    uint64
+	storeDown   bool
+	// pulled tells that awaitFirstPull ran.
+	pulled bool
+}
+
+type rigOptions struct {
+	stateFS      statedir.FS
+	boundAddress chan string
+	reads        chan string
+	drainWait    func(ctx context.Context, delay time.Duration) error
+	onDraining   func(ctx context.Context)
+	// onTimeout runs when the shutdown starts the timeout of the stop: the drain is over, the servers still serve.
+	onTimeout func()
+	// remote runs the relay on a cloud store instead of the directory.
+	remote *remoteStore
+	// shareStore makes the relay read the store of another relay of the test (a replica, or the restart of one): the
+	// store is not filled again.
+	shareStore *store
+	// direct fills the store with flag set files and flag files before the relay starts.
+	direct func(s *store)
+	// serverOptions are added to the options of the API server, listenFails makes it fail to bind its address.
+	// broadcast sees every change the core hands to the streams.
+	broadcast func(flagruntime.Change)
+	// readFile replaces the reading of the bootstrap file (a gate of the test).
+	readFile func(string) ([]byte, error)
+	// onCoreStop runs in the polling loop when the core is stopping.
+	onCoreStop func()
+	// lookupEnv is the environment of the relay, empty when nil.
+	lookupEnv func(string) (string, bool)
+	// plain is the `flags` section of the bootstrap file: the relay then has no flagSets sources, and the store holds
+	// the flag files only.
+	plain         string
+	extra         string
+	flags         []string
+	serverOptions []api.Option
+	// storeDown points the file connection at a directory that is not there: every listing fails, as for a store
+	// that is down.
+	storeDown   bool
+	listenFails bool
+	// inProcess turns server.inProcessEvaluation on (POST /v1/flag/configuration).
+	inProcess bool
+	// noOps starts the relay without an ops listener (the rig opens one otherwise).
+	noOps      bool
+	watchDrain bool
+	// exporterWindow makes the window of the exporter drain a context that the test ends (rig.windowEnd).
+	exporterWindow bool
+}
+
+// heldFS is a cache directory file system whose first rename waits for the test: a write that the disk does not finish.
+type heldFS struct {
+	statedir.FS
+
+	entered chan struct{}
+	release chan struct{}
+	// closed is closed when the root is closed: the core does it last, after the writer ended.
+	closed    chan struct{}
+	once      sync.Once
+	closeOnce sync.Once
+}
+
+type heldRoot struct {
+	statedir.Root
+
+	held *heldFS
+}
+
+// streamCounts are the series of the streams that a scrape read.
+type streamCounts struct{ open, registered corehttp.ClientCounts }
 
 func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
 	s.mu.Lock()
@@ -139,13 +282,6 @@ func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan s
 	}
 }
 
-// syncBuffer is a log sink that the test can read while the relay writes to it.
-type syncBuffer struct {
-	wrote chan struct{}
-	buf   bytes.Buffer
-	mu    sync.Mutex
-}
-
 func (b *syncBuffer) Write(data []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -196,31 +332,6 @@ func (b *syncBuffer) awaitContains(text string) bool {
 			return false
 		}
 	}
-}
-
-// store is a directory that a publisher fills: the objects by content, and the manifest last.
-type store struct {
-	t *testing.T
-	// remote, when set, is a bucket or a container that holds the objects instead of the directory.
-	remote *remoteStore
-	dir    string
-	gen    uint64
-}
-
-// remoteStore is the object store of a test that runs the relay on a cloud source: the connection as the bootstrap file
-// has it, and how the test writes and removes an object.
-type remoteStore struct {
-	put    func(key string, data []byte)
-	remove func(key string)
-	// connection is the body of the connection named connName, each line indented by four spaces.
-	connection string
-	// sources are the entries of flagSets.sources, each line indented by four spaces; empty is the prefix flagsets/ of
-	// the connection (a connection that cannot list names its flag set files).
-	sources string
-	// keepsMissing tells that the sources name their flag set files by key: a file that disappears keeps its flags.
-	keepsMissing bool
-	// lanes is the number of sources, each of which the change source loops over on its own; zero is one.
-	lanes int
 }
 
 // laneCount is the number of loops of the change source of the store.
@@ -318,87 +429,6 @@ func bootstrapDoc(dir, extra string) string {
 		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + extra
 }
 
-type relayRig struct {
-	ctx        context.Context //nolint:containedctx // the context the relay runs with, read by the drain hook
-	drainErr   error
-	hardStop   chan context.CancelFunc
-	store      *store
-	client     *http.Client
-	rounds     chan flagruntime.RoundResult
-	reload     chan struct{}
-	done       chan int
-	finished   chan struct{}
-	sched      *tickScheduler
-	draining   chan struct{}
-	timeoutEnd chan context.CancelFunc
-	cancel     context.CancelFunc
-	stdout     *bytes.Buffer
-	stderr     *syncBuffer
-	timeoutFor chan time.Duration
-	// windowFor and windowEnd are the window of the exporter drain when the rig takes it over (exporterWindow).
-	windowFor chan time.Duration
-	windowEnd chan context.CancelFunc
-	label     string
-	url       string
-	// opsURL is the base URL of the ops listener: probes, info, metrics and the admin API.
-	opsURL    string
-	cfgPath   string
-	drainBody string
-	plain     string
-	// baseGen is the number of generations of the store that this relay did not see: it started after them.
-	baseGen uint64
-	// extraGen is the number of generations that the first pull took beyond the one that the tests count.
-	extraGen    uint64
-	drainStatus int
-	snapshot    uint64
-	storeDown   bool
-	// pulled tells that awaitFirstPull ran.
-	pulled bool
-}
-
-type rigOptions struct {
-	stateFS      statedir.FS
-	boundAddress chan string
-	reads        chan string
-	drainWait    func(ctx context.Context, delay time.Duration) error
-	onDraining   func(ctx context.Context)
-	// onTimeout runs when the shutdown starts the timeout of the stop: the drain is over, the servers still serve.
-	onTimeout func()
-	// remote runs the relay on a cloud store instead of the directory.
-	remote *remoteStore
-	// shareStore makes the relay read the store of another relay of the test (a replica, or the restart of one): the
-	// store is not filled again.
-	shareStore *store
-	// direct fills the store with flag set files and flag files before the relay starts.
-	direct func(s *store)
-	// serverOptions are added to the options of the API server, listenFails makes it fail to bind its address.
-	// broadcast sees every change the core hands to the streams.
-	broadcast func(flagruntime.Change)
-	// readFile replaces the reading of the bootstrap file (a gate of the test).
-	readFile func(string) ([]byte, error)
-	// onCoreStop runs in the polling loop when the core is stopping.
-	onCoreStop func()
-	// lookupEnv is the environment of the relay, empty when nil.
-	lookupEnv func(string) (string, bool)
-	// plain is the `flags` section of the bootstrap file: the relay then has no flagSets sources, and the store holds
-	// the flag files only.
-	plain         string
-	extra         string
-	flags         []string
-	serverOptions []api.Option
-	// storeDown points the file connection at a directory that is not there: every listing fails, as for a store
-	// that is down.
-	storeDown   bool
-	listenFails bool
-	// inProcess turns server.inProcessEvaluation on (POST /v1/flag/configuration).
-	inProcess bool
-	// noOps starts the relay without an ops listener (the rig opens one otherwise).
-	noOps      bool
-	watchDrain bool
-	// exporterWindow makes the window of the exporter drain a context that the test ends (rig.windowEnd).
-	exporterWindow bool
-}
-
 func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	t.Helper()
 
@@ -450,6 +480,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() }) // the relay closes it when it serves; a failed bind never does
 
 	rig.url = "http://" + listener.Addr().String()
@@ -472,7 +503,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	rig.cancel = cancel
-	rig.ctx = ctx
+	rig.signalErr = ctx.Err
 
 	if ropts.listenFails {
 		serverOpts = []api.Option{api.WithListenFunc(func(context.Context, string, string) (net.Listener, error) {
@@ -573,6 +604,7 @@ func (r *relayRig) addOpsListener(t *testing.T, ropts *rigOptions, serverOpts *[
 
 	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = opsListener.Close() }) // the relay closes it when it serves; a failed bind never does
 
 	r.opsURL = "http://" + opsListener.Addr().String()
@@ -599,6 +631,7 @@ func (r *relayRig) onDraining(ctx context.Context) {
 		return
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
@@ -698,7 +731,7 @@ func (r *relayRig) awaitFirstPull() {
 
 	var info model.InfoResponse
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
 	r.pulled, r.extraGen = true, info.Config.Generation-1
@@ -765,9 +798,21 @@ func (r *relayRig) evaluate(key string) (int, any) {
 		Value any `json:"value"`
 	}
 
-	_ = jsonv2.Unmarshal([]byte(body), &out, jsonkit.Lenient())
+	//nolint:errcheck // best-effort parse; mismatch fails next assertion
+	_ = json.Unmarshal([]byte(body), &out, jsonkit.Lenient())
 
 	return status, out.Value
+}
+
+// adminKnown reports whether the ops listener knows the admin key of the tests: a client route answers an admin key
+// as an unknown key (401), so the admin API is the place to ask.
+func (r *relayRig) adminKnown() bool {
+	r.store.t.Helper()
+
+	status, _ := doRequest(r.store.t, http.MethodPost, r.opsURL+"/admin/v1/flags/validate", `{}`,
+		http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}})
+
+	return status != http.StatusUnauthorized
 }
 
 func TestRunServesAFileStore(t *testing.T) {
@@ -807,7 +852,8 @@ func TestRunReloadsTheBootstrapFile(t *testing.T) {
 	rig := startRelay(t, &rigOptions{})
 	rig.awaitGeneration(1)
 
-	// the admin key is unknown: 401. After the reload it is known: the evaluation API answers 403 to an admin key.
+	// the admin key is unknown: 401. After the reload the admin API of the ops listener accepts it (a client route
+	// answers 401 either way).
 	status, _ := rig.evaluate(adminKey)
 	assert.Equal(t, http.StatusUnauthorized, status)
 
@@ -815,21 +861,18 @@ func TestRunReloadsTheBootstrapFile(t *testing.T) {
 
 	rig.reload <- struct{}{}
 
-	// every applied round is a chance to see the reload: the answer to the admin key turns from 401 to 403
+	// every applied round is a chance to see the reload: the admin API turns from refusing the key to accepting it
 	timeout := time.After(waitBound)
 
-	for status != http.StatusForbidden {
+	for !rig.adminKnown() {
 		select {
-		case res := <-rig.rounds:
-			if res.Outcome == flagruntime.OutcomeApplied {
-				status, _ = rig.evaluate(adminKey)
-			}
+		case <-rig.rounds:
 		case <-timeout:
 			require.FailNow(t, "the reload of the bootstrap file was not applied")
 		}
 	}
 
-	assert.Equal(t, http.StatusForbidden, status)
+	assert.True(t, rig.adminKnown())
 }
 
 func TestRunShutsDownInOrder(t *testing.T) {
@@ -863,6 +906,7 @@ func TestRunShutsDownInOrder(t *testing.T) {
 
 	resp, err := testclient.New(t).Do(req)
 	if err == nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 	}
 
@@ -875,6 +919,7 @@ func TestRunRefusesWhatItCanNotServe(t *testing.T) {
 	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = taken.Close() })
 
 	dir := t.TempDir()
@@ -1016,13 +1061,6 @@ func TestRunHelpVersionPrecedence(t *testing.T) {
 	}
 }
 
-// The link flags of the version tests.
-const (
-	linkedVersion = "v9.8.7"
-	linkedCommit  = "0123abc"
-	linkedDate    = "2026-01-02T03:04:05Z"
-)
-
 func TestRunPrintsTheVersion(t *testing.T) {
 	t.Parallel()
 
@@ -1083,8 +1121,6 @@ func TestRun_LogFormat(t *testing.T) {
 		})
 	}
 }
-
-var errLoad = errors.New("load failed")
 
 // A file that can not be read when SIGHUP asks for a reload is refused and logged, and the relay keeps serving.
 func TestRun_ReloadRefusesAFileThatDoesNotLoad(t *testing.T) {
@@ -1163,8 +1199,7 @@ func TestReloadWithAnUnresolvedAdminKeyKeepsTheKeys(t *testing.T) {
 	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	rig.awaitGeneration(1)
 
-	status, _ := rig.evaluate(adminKey)
-	require.Equal(t, http.StatusForbidden, status, "the admin key of the file is known")
+	require.True(t, rig.adminKnown(), "the admin key of the file is known")
 
 	rig.writeConfig("auth:\n  adminKeys: [" + otherAdminKey + ", {fromEnv: ADMIN_MISSING}]\n")
 
@@ -1182,10 +1217,9 @@ func TestReloadWithAnUnresolvedAdminKeyKeepsTheKeys(t *testing.T) {
 			assert.Equal(t, flagruntime.CodeInvalidBootstrap, res.Code)
 			assert.NotContains(t, res.Detail, otherAdminKey)
 
-			status, _ = rig.evaluate(adminKey)
-			assert.Equal(t, http.StatusForbidden, status, "the previous admin key still works")
+			assert.True(t, rig.adminKnown(), "the previous admin key still works")
 
-			status, _ = rig.evaluate(otherAdminKey)
+			status, _ := rig.evaluate(otherAdminKey)
 			assert.Equal(t, http.StatusUnauthorized, status, "the key of the rejected file is not known")
 
 			return
@@ -1193,18 +1227,6 @@ func TestReloadWithAnUnresolvedAdminKeyKeepsTheKeys(t *testing.T) {
 			require.FailNow(t, "the reload was not rejected")
 		}
 	}
-}
-
-// heldFS is a cache directory file system whose first rename waits for the test: a write that the disk does not finish.
-type heldFS struct {
-	statedir.FS
-
-	entered chan struct{}
-	release chan struct{}
-	// closed is closed when the root is closed: the core does it last, after the writer ended.
-	closed    chan struct{}
-	once      sync.Once
-	closeOnce sync.Once
 }
 
 //nolint:ireturn // implements the FS seam, which returns an interface
@@ -1215,12 +1237,6 @@ func (h *heldFS) Open(dir string) (statedir.Root, error) {
 	}
 
 	return &heldRoot{Root: root, held: h}, nil
-}
-
-type heldRoot struct {
-	statedir.Root
-
-	held *heldFS
 }
 
 func (r *heldRoot) Close() error {
@@ -1381,7 +1397,7 @@ func TestRunHelpAndUsage(t *testing.T) {
 func TestDocumentedFlagsAreTheFlagsOfTheCode(t *testing.T) {
 	t.Parallel()
 
-	page, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "relay-proxy", "bootstrap-config.md"))
+	page, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "userguide", "reference", "bootstrap-keys.md"))
 	require.NoError(t, err)
 
 	_, after, found := strings.Cut(string(page), "The flags are")
@@ -1444,38 +1460,49 @@ func readFileOf(ropts *rigOptions) func(string) ([]byte, error) {
 	return os.ReadFile
 }
 
-// scrapeOpenStreams reads the open change streams of the relay from its metrics: the series
-// semaphore_streams_open, by transport. It asserts nothing, so that a condition can call it.
-func scrapeOpenStreams(ctx context.Context, client *http.Client, url string) (corehttp.ClientCounts, error) {
+// scrapeStreams reads the change streams of the relay from its metrics: the series semaphore_streams_open (the
+// streams that hold a slot) and semaphore_streams_registered (the clients that a change published now reaches), by
+// transport. It asserts nothing, so that a condition can call it.
+func scrapeStreams(
+	ctx context.Context, client *http.Client, url string,
+) (streamCounts, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/metrics", http.NoBody)
 	if err != nil {
-		return corehttp.ClientCounts{}, fmt.Errorf("request: %w", err)
+		return streamCounts{}, fmt.Errorf("request: %w", err)
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return corehttp.ClientCounts{}, fmt.Errorf("scrape: %w", err)
+		return streamCounts{}, fmt.Errorf("scrape: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return corehttp.ClientCounts{}, fmt.Errorf("read: %w", err)
+		return streamCounts{}, fmt.Errorf("read: %w", err)
 	}
 
-	var counts corehttp.ClientCounts
+	var counts streamCounts
 
 	for line := range strings.SplitSeq(string(body), "\n") {
-		var value int
+		for _, row := range []struct {
+			into   *corehttp.ClientCounts
+			series string
+		}{{&counts.open, "semaphore_streams_open"}, {&counts.registered, "semaphore_streams_registered"}} {
+			var value int
 
-		switch {
-		case strings.HasPrefix(line, `semaphore_streams_open{transport="sse"} `):
-			_, _ = fmt.Sscanf(strings.TrimPrefix(line, `semaphore_streams_open{transport="sse"} `), "%d", &value)
-			counts.SSE = value
-		case strings.HasPrefix(line, `semaphore_streams_open{transport="websocket"} `):
-			_, _ = fmt.Sscanf(strings.TrimPrefix(line, `semaphore_streams_open{transport="websocket"} `), "%d", &value)
-			counts.Websocket = value
+			switch {
+			case strings.HasPrefix(line, row.series+`{transport="sse"} `):
+				//nolint:errcheck // best-effort parse; mismatch fails next assertion
+				_, _ = fmt.Sscanf(strings.TrimPrefix(line, row.series+`{transport="sse"} `), "%d", &value)
+				row.into.SSE = value
+			case strings.HasPrefix(line, row.series+`{transport="websocket"} `):
+				//nolint:errcheck // best-effort parse; mismatch fails next assertion
+				_, _ = fmt.Sscanf(strings.TrimPrefix(line, row.series+`{transport="websocket"} `), "%d", &value)
+				row.into.Websocket = value
+			}
 		}
 	}
 
@@ -1496,8 +1523,9 @@ func awaitOpenStreams(
 	t.Helper()
 
 	require.Eventually(t, func() bool {
-		counts, err := scrapeOpenStreams(t.Context(), client, url)
+		counts, err := scrapeStreams(t.Context(), client, url)
 
-		return err == nil && counts == want
+		// a stream holds its slot before it is registered: both series reach the count, the registered one last
+		return err == nil && counts.open == want && counts.registered == want
 	}, waitBound, time.Millisecond, msg)
 }

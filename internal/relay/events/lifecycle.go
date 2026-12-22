@@ -5,11 +5,14 @@ import (
 	"context"
 	"log/slog"
 	"maps"
+	"math"
 	"runtime"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
@@ -49,6 +52,14 @@ type ShutdownReport struct {
 	Dropped Drops
 	// Undelivered is the sum of the undelivered events of the exporters.
 	Undelivered int64
+}
+
+// exporterSwap is what a swap leaves for the end of a reload: the set, the instances to wait for and the cancel
+// function of the context that bounds their drain.
+type exporterSwap struct {
+	cancel  context.CancelFunc
+	leaving []*managed
+	set     ReloadSet
 }
 
 // Reload builds the exporters of the specs and applies them in place, see [Dispatcher.Apply]. A build error
@@ -147,14 +158,6 @@ func (d *Dispatcher) swapSet(ctx context.Context, defs []ExporterDef) (*exporter
 	return &exporterSwap{set: set, leaving: leaving, cancel: cancel}, drainCtx, nil
 }
 
-// exporterSwap is what a swap leaves for the end of a reload: the set, the instances to wait for and the cancel
-// function of the context that bounds their drain.
-type exporterSwap struct {
-	cancel  context.CancelFunc
-	leaving []*managed
-	set     ReloadSet
-}
-
 // swapSetLocked publishes the new set and starts the closing of the instances that left. The caller holds the
 // lifecycle lock and has checked that the dispatcher is open.
 func (d *Dispatcher) swapSetLocked(ctx context.Context, defs []ExporterDef) (ReloadSet, []*managed) {
@@ -239,7 +242,7 @@ func (d *Dispatcher) launch(ctx context.Context, def *ExporterDef) *managed {
 	halt, stopRetries := newHalt()
 
 	wrap := def.wrapper()
-	wrap.pipe, wrap.after, wrap.now, wrap.rnd = def.Pipeline, d.cfg.After, d.cfg.Now, d.cfg.Rand
+	wrap.pipe, wrap.wait, wrap.now, wrap.rnd = def.Pipeline, d.cfg.Wait, d.cfg.Now, d.cfg.Rand
 	wrap.halt = halt
 
 	// the pause between the flushes of a failing exporter grows up to the longest retry wait, on the dispatcher clock
@@ -247,13 +250,28 @@ func (d *Dispatcher) launch(ctx context.Context, def *ExporterDef) *managed {
 	mgrCfg.Now = d.cfg.Now
 	mgrCfg.MaxFlushBackoff = cmp.Or(def.Pipeline.Retry.MaxBackoff, defaultMaxFlushBackoff)
 
+	// the block policy lets the manager wait for room in its store within the block deadline; the instance does not
+	// exist yet, so the wait reaches it through the link
+	var link waitLink
+
 	mgr := d.cfg.NewManager(def.Name, mgrCfg, d.cfg.Logger.With(slog.String("exporter", def.Name)))
+	if def.Pipeline.policy() == bootstrap.OverflowBlock {
+		if waiter, ok := mgr.(interface{ SetHandoffWait(*exporter.HandoffWait) }); ok {
+			waiter.SetHandoffWait(&exporter.HandoffWait{Begin: link.begin, Dropped: link.dropped})
+		} else {
+			// a manager of another kind (a test double) cannot wait: the full store drops, whatever the policy says
+			d.cfg.Logger.LogAttrs(ctx, slog.LevelWarn, "the manager of the exporter cannot wait for room, "+
+				"overflowPolicy block drops when its store is full", slog.String("exporter", def.Name))
+		}
+	}
+
 	mgr.Start()
 
 	inst := newManaged(logctx.With(ctx, d.cfg.Logger), def, mgr, entry, limits{
 		after: d.cfg.After, now: d.cfg.Now, stopRetries: stopRetries, handoff: d.cfg.HandoffSize,
 		batch: d.cfg.BatchSize, drain: d.cfg.DrainTimeout,
 	})
+	link.inst.Store(inst)
 	entry.stats.mu.Lock()
 
 	if entry.stats.unfinished == nil {
@@ -362,7 +380,7 @@ func (d *Dispatcher) cut(ctx context.Context, inst *managed, res *DrainResult) {
 }
 
 // asInt converts an event count: counts do not reach 2^63.
-func asInt(count uint64) int64 { return int64(count) } //nolint:gosec // event counts do not reach 2^63
+func asInt(count uint64) int64 { return int64(min(count, math.MaxInt64)) }
 
 // Done is closed when [Dispatcher.Shutdown] finished.
 func (d *Dispatcher) Done() <-chan struct{} { return d.done }

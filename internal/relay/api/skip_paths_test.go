@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -25,6 +25,11 @@ import (
 const v1Prefix = "/v1/*"
 
 const callerTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+
+const (
+	skipEvalBody     = `{"evaluationContext":{"key":"u"}}`
+	skipValidateBody = `{"test-flag":{"variations":{"a":1},"defaultRule":{"variation":"a"}}}`
+)
 
 // skipRow is one request against a server with a skip list.
 type skipRow struct {
@@ -44,6 +49,7 @@ func (r *skipRow) serve(t *testing.T) (*tracetest.SpanRecorder, *slogutil.Observ
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(recorder)))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 	metrics, err := metric.NewMetrics()
@@ -53,7 +59,7 @@ func (r *skipRow) serve(t *testing.T) (*tracetest.SpanRecorder, *slogutil.Observ
 	conf.settings.MonitoringPort = 1
 	conf.settings.Telemetry.SkipPaths = r.skip
 	conf.settings.Telemetry.TrustedCaller = r.trusted
-	conf.keys = mock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
 	conf.flags = newDefaultFlags(t, nil)
 
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
@@ -79,11 +85,6 @@ func (r *skipRow) serve(t *testing.T) (*tracetest.SpanRecorder, *slogutil.Observ
 
 	return recorder, logs, metrics
 }
-
-const (
-	skipEvalBody     = `{"evaluationContext":{"key":"u"}}`
-	skipValidateBody = `{"test-flag":{"variations":{"a":1},"defaultRule":{"variation":"a"}}}`
-)
 
 // assertSpans checks that the request is traced, with the span of its handler and the trace of a trusted caller, or
 // that no span of it was exported.

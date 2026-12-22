@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -22,15 +22,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
-var (
-	errErrorDiscordNotifierInvalid = errors.New(
-		"error: (Discord Notifier) invalid notifier configuration, no DiscordWebhookURL provided",
-	)
-	errErrorDiscordNotifierWebhook = errors.New("error: (Discord Notifier) webhook call failed with statusCode")
-)
-
-var _ notifier.Notifier = &Notifier{}
-
 const (
 	colorDeleted = 15158332
 	colorUpdated = 16753920
@@ -42,6 +33,15 @@ const (
 	maxDiscordTotal       = 6000
 )
 
+var (
+	errErrorDiscordNotifierInvalid = errors.New(
+		"error: (Discord Notifier) invalid notifier configuration, no DiscordWebhookURL provided",
+	)
+	errErrorDiscordNotifierWebhook = errors.New("error: (Discord Notifier) webhook call failed with statusCode")
+)
+
+var _ notifier.Notifier = &Notifier{}
+
 // Notifier is the component in charge of sending flag changes to Discord.
 type Notifier struct {
 	// HTTPClient sends the requests; nil is the default client. The relay gives one with client spans that record the
@@ -52,6 +52,19 @@ type Notifier struct {
 	// at its start. Empty is the name that the operating system gives to the machine.
 	Hostname string
 	init     sync.Once
+}
+
+type discordMessage struct {
+	Content string  `json:"content"`
+	Embeds  []embed `json:"embeds"`
+}
+
+type embed struct {
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	// changes are the changes listed in Description, kept to shorten the list if the message is too long.
+	changes []string
+	Color   int `json:"color"`
 }
 
 // Notify is the notifying all the changes to the notifier.
@@ -78,7 +91,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	reqBody := convertToDiscordMessage(diff, c.hostname())
 
-	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
+	payload, err := json.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("error: (Discord Notifier) failed to create message payload; %w", err)
 	}
@@ -96,6 +109,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	}
 	defer func() {
 		httpclient.Drain(response.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = response.Body.Close()
 	}()
 
@@ -183,19 +197,6 @@ func convertAddedFlagsToDiscordEmbed(diff notifier.DiffCache) []embed {
 	return embeds
 }
 
-type discordMessage struct {
-	Content string  `json:"content"`
-	Embeds  []embed `json:"embeds"`
-}
-
-type embed struct {
-	Title       string `json:"title"`
-	Description string `json:"description,omitempty"`
-	// changes are the changes listed in Description, kept to shorten the list if the message is too long.
-	changes []string
-	Color   int `json:"color"`
-}
-
 // fitTotalLength shortens change lists so all embeds fit in the characters Discord accepts
 // in one message. The budget is shared evenly: short lists stay whole and the longest are cut first.
 func fitTotalLength(embeds []embed) {
@@ -233,6 +234,7 @@ func (c *Notifier) hostname() string {
 		return c.Hostname
 	}
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	name, _ := os.Hostname()
 
 	return name

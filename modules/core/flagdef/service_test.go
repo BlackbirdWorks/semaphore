@@ -2,7 +2,7 @@ package flagdef_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"strings"
 	"testing"
@@ -20,6 +20,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
+
+const legacyName = "legacy name"
 
 func serviceTestFlag() *flagdef.InternalFlag {
 	return &flagdef.InternalFlag{
@@ -184,8 +186,6 @@ func withDate(ctx ffcontext.Context, date time.Time) ffcontext.EvaluationContext
 
 	return out
 }
-
-const legacyName = "legacy name"
 
 // newFlagWithQueries returns a flag whose rules have the queries, all with the variation "on".
 func newFlagWithQueries(queries ...string) *flagdef.InternalFlag {
@@ -432,7 +432,7 @@ func TestOnErrorRoundTripsInEveryFileFormat(t *testing.T) {
 			require.NoError(t, flag.IsValid(flagdef.NewService()))
 
 			// the flag survives its own JSON form (the form of the copies and the hashes)
-			raw, err := jsonv2.Marshal(flag, jsonkit.Wire())
+			raw, err := json.Marshal(flag, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.Contains(t, string(raw), `"onError":"match"`)
 		})
@@ -445,7 +445,7 @@ func TestOnErrorOfAFlagChangesItsHash(t *testing.T) {
 	hash := func(onError *string) uint32 {
 		rule := queryRule("r", `key in segment("x")`)
 		rule.OnError = onError
-		raw, err := jsonv2.Marshal(onOffFlag(rule), jsonkit.Wire())
+		raw, err := json.Marshal(onOffFlag(rule), jsonkit.Wire())
 		require.NoError(t, err)
 
 		return evalcore.Hash(string(raw))

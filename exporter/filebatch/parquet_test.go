@@ -27,12 +27,19 @@ type trackingRow struct {
 	Details map[string]string `parquet:"name=trackingEventDetails, type=MAP,keytype=BYTE_ARRAY,valuetype=BYTE_ARRAY"`
 }
 
+// valueRow reads back the key and the value column of a feature event.
+type valueRow struct {
+	Key   string `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
+	Value string `parquet:"name=value, type=BYTE_ARRAY, convertedtype=UTF8"`
+}
+
 func readRows[T any](t *testing.T, path string) []T {
 	t.Helper()
 
 	file, err := local.NewLocalFileReader(path)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = file.Close() }()
 
 	rows, err := reader.NewParquetReader(file, new(T), 1)
@@ -149,12 +156,6 @@ func TestWriter_Write_ParquetMixedKinds(t *testing.T) {
 			assert.NoFileExists(t, filepath.Join(dir, outFile))
 		})
 	}
-}
-
-// valueRow reads back the key and the value column of a feature event.
-type valueRow struct {
-	Key   string `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
-	Value string `parquet:"name=value, type=BYTE_ARRAY, convertedtype=UTF8"`
 }
 
 // An event with a nil value (a client can send null) is written as the text null, and the events around it are

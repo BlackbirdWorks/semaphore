@@ -12,15 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
-// Errors of the fold. They are the only sentinels of the usage exporters: an exporter wraps them with its own prefix
-// ("valkeyexporter: %w") and a caller matches them with [errors.Is]. The texts carry no prefix of their own.
-var (
-	// ErrUnsupportedEvent is returned for an event that is not a usage record.
-	ErrUnsupportedEvent = errors.New("only usage records are exported")
-	// ErrBadRecord is returned for a usage record whose lastUsed is not an RFC 3339 instant.
-	ErrBadRecord = errors.New("unreadable usage record")
-)
-
 // Defaults of the usage exporters, used by the relay when the entry does not set them. They are the constants of the
 // reader ([usage.DefaultHourlyRetention] and its siblings), so the two sides cannot drift.
 const (
@@ -33,6 +24,15 @@ const (
 const (
 	hour = time.Hour
 	day  = 24 * time.Hour
+)
+
+// Errors of the fold. They are the only sentinels of the usage exporters: an exporter wraps them with its own prefix
+// ("valkeyexporter: %w") and a caller matches them with [errors.Is]. The texts carry no prefix of their own.
+var (
+	// ErrUnsupportedEvent is returned for an event that is not a usage record.
+	ErrUnsupportedEvent = errors.New("only usage records are exported")
+	// ErrBadRecord is returned for a usage record whose lastUsed is not an RFC 3339 instant.
+	ErrBadRecord = errors.New("unreadable usage record")
 )
 
 // Options say which buckets the fold makes. The zero value makes no hourly and no daily bucket (a retention of zero
@@ -50,14 +50,6 @@ type Options struct {
 	LastUsedRetention time.Duration
 }
 
-func (o Options) now() time.Time {
-	if o.Now != nil {
-		return o.Now()
-	}
-
-	return clock.Now()
-}
-
 // Bucket is the counts of one hourly or daily bucket of one flag set.
 type Bucket struct {
 	// Start is the first instant of the bucket, an hour or day boundary in UTC.
@@ -67,9 +59,6 @@ type Bucket struct {
 	// Counts is the sum of the counts of each flag key in the bucket.
 	Counts map[string]int64
 }
-
-// FlagKeys are the flag keys of the bucket in bytewise order.
-func (b Bucket) FlagKeys() []string { return slices.Sorted(maps.Keys(b.Counts)) }
 
 // Set is what one flush writes for one flag set.
 type Set struct {
@@ -84,21 +73,125 @@ type Set struct {
 	Days []Bucket
 }
 
-// FlagKeys are the flag keys of Last in bytewise order. A nil set has none.
-func (s *Set) FlagKeys() []string {
-	if s == nil {
-		return nil
-	}
-
-	return slices.Sorted(maps.Keys(s.Last))
-}
-
 // Batch is what one flush writes, by flag set name. The caller owns it: the fold keeps no reference to the maps and
 // slices it returns. [Fold] never stores a nil set; a nil entry of a batch built by hand is a set with no keys and no
 // buckets for the methods of [Set]. Sets holds pointers, so that a method of a set is called on a map element
 // (batch.Sets[name].FlagKeys()) and a set is not copied.
 type Batch struct {
 	Sets map[string]*Set
+}
+
+type accum struct {
+	hours, days map[int64]*Bucket
+	last        map[string]int64
+}
+
+func (o Options) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+
+	return clock.Now()
+}
+
+// FlagKeys are the flag keys of the bucket in bytewise order.
+func (b Bucket) FlagKeys() []string { return sortedKeys(b.Counts) }
+
+// FlagKeys are the flag keys of Last in bytewise order. A nil set has none.
+func (s *Set) FlagKeys() []string {
+	if s == nil {
+		return nil
+	}
+
+	return sortedKeys(s.Last)
+}
+
+// Partition splits the set into count sets by the part that group gives for each flag key (a number from 0 to count-1;
+// another number drops the key). The part holds the flags of its keys with the counts and last uses that the set holds
+// for them, and the buckets that have a count of one of them: it is the set that [Fold] makes of the records of those
+// flags alone, without reading the records again. A part that holds no flag is nil. A nil set has no parts.
+func (s *Set) Partition(count int, group func(flagKey string) int) []*Set {
+	if s == nil || count <= 0 {
+		return nil
+	}
+
+	parts := make([]*Set, count)
+
+	for key, last := range s.Last {
+		idx := group(key)
+		if idx < 0 || idx >= count {
+			continue
+		}
+
+		partOf(parts, idx, s).Last[key] = last
+	}
+
+	for _, held := range s.Hours {
+		for idx, counts := range partCounts(held, count, group) {
+			if counts != nil {
+				part := partOf(parts, idx, s)
+				part.Hours = append(part.Hours, Bucket{Start: held.Start, ExpireAt: held.ExpireAt, Counts: counts})
+			}
+		}
+	}
+
+	for _, held := range s.Days {
+		for idx, counts := range partCounts(held, count, group) {
+			if counts != nil {
+				part := partOf(parts, idx, s)
+				part.Days = append(part.Days, Bucket{Start: held.Start, ExpireAt: held.ExpireAt, Counts: counts})
+			}
+		}
+	}
+
+	return parts
+}
+
+// partOf is the part at idx; the first use makes it, with the maps sized for an even share of the set.
+func partOf(parts []*Set, idx int, from *Set) *Set {
+	if parts[idx] == nil {
+		parts[idx] = &Set{Last: make(map[string]int64, len(from.Last)/len(parts)+1), LastExpireAt: from.LastExpireAt}
+	}
+
+	return parts[idx]
+}
+
+// partCounts are the counts of the bucket by the part of their key, in one pass over the bucket; a part that the bucket
+// has no count for is nil.
+func partCounts(held Bucket, count int, group func(flagKey string) int) []map[string]int64 {
+	out := make([]map[string]int64, count)
+
+	for key, total := range held.Counts {
+		idx := group(key)
+		if idx < 0 || idx >= count {
+			continue
+		}
+
+		if out[idx] == nil {
+			out[idx] = make(map[string]int64, len(held.Counts)/count+1)
+		}
+
+		out[idx][key] = total
+	}
+
+	return out
+}
+
+// sortedKeys are the keys of the map in bytewise order, collected into a slice of the right size from the start. A map
+// without keys has no slice (nil), as [slices.Sorted] gives.
+func sortedKeys[V any](from map[string]V) []string {
+	if len(from) == 0 {
+		return nil
+	}
+
+	keys := make([]string, 0, len(from))
+	for key := range from {
+		keys = append(keys, key)
+	}
+
+	slices.Sort(keys)
+
+	return keys
 }
 
 // SetNames are the names of the flag sets in bytewise order.
@@ -156,11 +249,6 @@ func Fold(events []exporter.ExportableEvent, opts Options) (Batch, error) {
 	}
 
 	return batch, nil
-}
-
-type accum struct {
-	hours, days map[int64]*Bucket
-	last        map[string]int64
 }
 
 // add counts the record in the bucket that starts at start; the bucket expires span after its start.

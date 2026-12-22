@@ -10,6 +10,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
+// statLimit is the most member keys that [Writer.Stat] counts of a keys layout segment.
+const statLimit = 100_000
+
 // errStopped ends a scan whose reader stopped.
 var errStopped = errors.New("stopped")
 
@@ -29,9 +32,6 @@ type Stats struct {
 	// HasMeta tells that the metadata exists.
 	HasMeta bool
 }
-
-// statLimit is the most member keys that [Writer.Stat] counts of a keys layout segment.
-const statLimit = 100_000
 
 // Contains tells for each id whether it is a member of the segment, in one round trip to the store, for both layouts.
 // The ids are normalised as the relay does before a lookup, with the same function, and an id that the relay would not
@@ -84,10 +84,10 @@ func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bo
 // refuse an id on a write (a control character, say), so a member that exists is found. The keys that the writer keeps
 // next to the members of a keys layout segment are never members.
 func (w *Writer) lookupKey(seg *segment, id string) (string, bool) {
-	key, ok := resolver.NormalizeID(w.cfg.normalize.resolver(), id)
+	key, ok, tooLong := resolver.KeyWithin(w.cfg.normalize.resolver(), id, w.cfg.maxID)
 
 	switch {
-	case !ok, w.cfg.maxID > 0 && len(key) > w.cfg.maxID:
+	case !ok, tooLong:
 		return "", false
 	case key == "" && seg.ref.Layout == LayoutKeys, seg.reservedMember(key):
 		return "", false

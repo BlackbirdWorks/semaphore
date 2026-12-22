@@ -2,8 +2,10 @@ package stream
 
 import (
 	"log/slog"
+	"maps"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -45,6 +47,15 @@ type options struct {
 	reconnectMin       time.Duration
 	reconnectMax       time.Duration
 	includeFlagDetails bool
+}
+
+// Option configures flag change streams.
+type Option func(*options)
+
+type flagChangeNames struct {
+	Deleted map[string]struct{} `json:"deleted"`
+	Added   map[string]struct{} `json:"added"`
+	Updated map[string]struct{} `json:"updated"`
 }
 
 // WithLimiter makes the SSE service count in the limiter the resumed streams whose state could not be read, and both
@@ -138,9 +149,6 @@ func WithLogger(logger *slog.Logger) Option {
 	}
 }
 
-// Option configures flag change streams.
-type Option func(*options)
-
 // WithFlagDetails controls whether stream payloads include flag definitions (targeting rules, variations). Off by
 // default: a payload then names the flags that changed, nothing more. The relay turns it on only with
 // server.inProcessEvaluation, which already serves the definitions.
@@ -196,9 +204,10 @@ func newOptions(opts ...Option) options {
 		sseHeartbeatInterval: defaultSSEHeartbeatInterval,
 		writeTimeout:         defaultWriteTimeout,
 		websocketWriters:     DefaultWebsocketWriters,
-		now:                  time.Now,
-		jitter:               jitter.Fraction,
-		log:                  nilguard.LoggerOrDiscard(nil),
+		//nolint:forbidigo // default real clock for network write deadlines; tests inject a clock
+		now:    time.Now,
+		jitter: jitter.Fraction,
+		log:    nilguard.LoggerOrDiscard(nil),
 	}
 	for _, opt := range opts {
 		opt(&cfg)
@@ -207,15 +216,9 @@ func newOptions(opts ...Option) options {
 	return cfg
 }
 
-type flagChangeNames struct {
-	Deleted map[string]struct{} `json:"deleted"`
-	Added   map[string]struct{} `json:"added"`
-	Updated map[string]struct{} `json:"updated"`
-}
-
 func flagChangePayload(diff notifier.DiffCache, includeFlagDetails bool) any {
 	if includeFlagDetails {
-		return diff
+		return inProcessForms(diff)
 	}
 
 	return flagChangeNames{
@@ -232,4 +235,74 @@ func mapKeys[T any](values map[string]T) map[string]struct{} {
 	}
 
 	return keys
+}
+
+// inProcessForms returns the diff with each side that has another form for an in-process provider (a flag that uses
+// segments, see [flagdef.Flag.InProcessForm]) in that form, the configuration route's refused form. The diff it is
+// given is not changed; a diff with no such side is returned as it is.
+func inProcessForms(diff notifier.DiffCache) notifier.DiffCache {
+	return notifier.DiffCache{
+		Added:   formsOf(diff.Added),
+		Deleted: formsOf(diff.Deleted),
+		Updated: updatedFormsOf(diff.Updated),
+	}
+}
+
+// formsOf is the flags with the forms for an in-process provider; the map it is given when none has one.
+func formsOf(flags map[string]flagdef.Flag) map[string]flagdef.Flag {
+	out, copied := flags, false
+
+	for key, flag := range flags {
+		shown, ok := inProcessForm(flag)
+		if !ok {
+			continue
+		}
+
+		if !copied {
+			out, copied = maps.Clone(flags), true
+		}
+
+		out[key] = shown
+	}
+
+	return out
+}
+
+// updatedFormsOf is formsOf for the two sides of each update.
+func updatedFormsOf(updates map[string]notifier.DiffUpdated) map[string]notifier.DiffUpdated {
+	out, copied := updates, false
+
+	for key, update := range updates {
+		before, okBefore := inProcessForm(update.Before)
+		after, okAfter := inProcessForm(update.After)
+
+		if !okBefore && !okAfter {
+			continue
+		}
+
+		if !copied {
+			out, copied = maps.Clone(updates), true
+		}
+
+		if okBefore {
+			update.Before = before
+		}
+
+		if okAfter {
+			update.After = after
+		}
+
+		out[key] = update
+	}
+
+	return out
+}
+
+// inProcessForm is the form of a side for an in-process provider, false when the side is shown as it is.
+func inProcessForm(flag flagdef.Flag) (*flagdef.InternalFlag, bool) {
+	if flag == nil {
+		return nil, false
+	}
+
+	return flag.InProcessForm()
 }

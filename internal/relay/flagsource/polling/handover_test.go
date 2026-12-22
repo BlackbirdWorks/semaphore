@@ -14,6 +14,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
+const deepKey = setsPrefix + "sub/x.yaml"
+
+const setAB = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"
+
 // The hand-overs of one flag set file between the lanes of overlapping sources: the outlet keeps what it sent of each
 // file, so the states come in the order they were read whichever lane sends them (see the model test for the random
 // form of these rows).
@@ -88,8 +92,6 @@ func TestSource_Run_AnOrderChangeThatKeepsTheOwnerLosesNoState(t *testing.T) {
 	store.open()
 	rig.stop(t)
 }
-
-const deepKey = setsPrefix + "sub/x.yaml"
 
 func deepRef() flagsource.Ref { return flagsource.Ref{Connection: "c", Key: deepKey} }
 
@@ -196,7 +198,9 @@ func TestSource_Run_ANewOwnerThatHasNotListedYetKeepsTheFile(t *testing.T) {
 	// the key source keeps the last state of a file that is gone; the listing of the prefix says it is not there
 	store.remove(ownedKey)
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	_ = rig.src.Refresh(t.Context())
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	_ = rig.src.Refresh(t.Context())
 
 	drainEvents(rig.out)
@@ -519,8 +523,6 @@ func TestSource_Run_AnUnchangedFileThatChangesOwnerBetweenAKeyAndAPrefixSourceIs
 	assertContinuous(t, got)
 	rig.stop(t)
 }
-
-const setAB = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"
 
 // firstFileValues are the values of the first flag file in the Set events of the owned flag set file, with or without a
 // second file that failed.

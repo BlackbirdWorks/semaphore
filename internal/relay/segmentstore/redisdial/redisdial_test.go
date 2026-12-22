@@ -332,6 +332,7 @@ func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 
 			lookups := []segment.Lookup{{Segment: segAudience, ID: "alice"}}
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			started := time.Now()
 			err = binding.Provider.Contains(t.Context(), lookups)
 			elapsed := time.Since(started)

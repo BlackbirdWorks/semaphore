@@ -25,9 +25,6 @@ import (
 // drops (the marker of a listing has a whole second).
 const fakeModified = "2026-12-01T10:00:00.500Z"
 
-// wantModified is fakeModified as the store reports it.
-func wantModified() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) }
-
 // fakeCounts is the number of requests of each kind that a fake answered.
 type fakeCounts struct{ lists, gets, heads int }
 
@@ -49,6 +46,18 @@ type fakeS3 struct {
 	heads    int
 	mu       sync.Mutex
 }
+
+// tally is a [connection.RequestObserver] that counts the attempts by operation and result.
+type tally struct {
+	counts map[string]int
+	mu     sync.Mutex
+}
+
+// known is what a poller remembers of an object between passes.
+type known struct{ marker, etag string }
+
+// wantModified is fakeModified as the store reports it.
+func wantModified() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) }
 
 func newFakeS3() *fakeS3 { return &fakeS3{objects: map[string]fakeObject{}} }
 
@@ -160,6 +169,7 @@ func (f *fakeS3) head(req *http.Request, key string) *http.Response {
 // at most max-keys of them. The page is truncated when keys are left, and its token is its last key.
 func (f *fakeS3) list(req *http.Request) *http.Response {
 	query := req.URL.Query()
+	//nolint:errcheck // test helper parses controlled fixture input
 	maxKeys, _ := strconv.Atoi(query.Get("max-keys"))
 
 	if maxKeys <= 0 {
@@ -687,12 +697,6 @@ func TestS3Store_Get_SizeCap(t *testing.T) {
 	assert.Len(t, got.Bytes, 64)
 }
 
-// tally is a [connection.RequestObserver] that counts the attempts by operation and result.
-type tally struct {
-	counts map[string]int
-	mu     sync.Mutex
-}
-
 func newTally() *tally { return &tally{counts: map[string]int{}} }
 
 func (t *tally) Observe(_, operation, result string) {
@@ -708,9 +712,6 @@ func (t *tally) count(operation, result string) int {
 
 	return t.counts[operation+"/"+result]
 }
-
-// known is what a poller remembers of an object between passes.
-type known struct{ marker, etag string }
 
 // poll is one pass of the list-based design on a store: every page of the listing, then one conditional GetObject
 // for each object whose marker moved. It returns the keys it read.

@@ -20,7 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -45,6 +45,15 @@ const (
 	spanTenantName = "x-tenant-id"
 )
 
+// evaluatedSet is a flag set that resolves span attributes like the double and evaluates with the real evaluator of
+// the relay, over a flag set that holds no flag.
+type evaluatedSet struct {
+	*relaymock.Spanned
+
+	eval *flagruntime.Evaluator
+	set  *flagruntime.FlagSet
+}
+
 func legacyEvaluationAttributes() []attribute.KeyValue {
 	return []attribute.KeyValue{
 		attribute.String("flagEvaluation.flagName", "f"),
@@ -61,14 +70,14 @@ func legacyEvaluationAttributes() []attribute.KeyValue {
 
 // serve makes the request on the handler of the route and returns the spans that were recorded.
 func serveSpanned(
-	t *testing.T, set *mock.Spanned, sampler sdktrace.Sampler, all bool, headers http.Header,
+	t *testing.T, set *relaymock.Spanned, sampler sdktrace.Sampler, all bool, headers http.Header,
 ) []tracetest.SpanStub {
 	t.Helper()
 
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
 	providers := tracing.New(provider, nil, nil)
-	resolver := &mock.Resolver{Set: set, Name: defaultField, Default: true}
+	resolver := &relaymock.Resolver{Set: set, Name: defaultField, Default: true}
 
 	var req *http.Request
 
@@ -151,7 +160,7 @@ func TestFlagEval_ConfiguredSpanAttributes(t *testing.T) {
 
 			spans := serveSpanned(
 				t,
-				mock.NewSpanned(metadata, tt.base, tt.perFlag),
+				relaymock.NewSpanned(metadata, tt.base, tt.perFlag),
 				sdktrace.AlwaysSample(),
 				false,
 				headers,
@@ -165,7 +174,7 @@ func TestFlagEval_ConfiguredSpanAttributes(t *testing.T) {
 func TestFlagEval_ConfiguredSpanAttributesNotRecording(t *testing.T) {
 	t.Parallel()
 
-	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
+	set := relaymock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}}, nil)
 	assert.Empty(t, serveSpanned(t, set, sdktrace.NeverSample(), false, http.Header{spanTenantHeader: {spanAcme}}))
 }
@@ -175,7 +184,7 @@ func TestAllFlags_SpanAttributes(t *testing.T) {
 	t.Parallel()
 
 	headers := http.Header{spanTenantHeader: {spanAcme}, spanClientHeader: {"a"}}
-	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
+	set := relaymock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}},
 		map[string]*spanattr.AttributeLists{"f": {RequestHeaders: []string{spanClientName}}})
 
@@ -187,7 +196,7 @@ func TestAllFlags_SpanAttributes(t *testing.T) {
 		attribute.Int("AllFlagsState.numberEvaluation", 1),
 	}, spans[0].Attributes)
 
-	spans = serveSpanned(t, mock.NewSpanned(nil, nil, nil), sdktrace.AlwaysSample(), true, headers)
+	spans = serveSpanned(t, relaymock.NewSpanned(nil, nil, nil), sdktrace.AlwaysSample(), true, headers)
 	require.Len(t, spans, 1)
 	assert.Equal(t, []attribute.KeyValue{
 		attribute.Bool("AllFlagsState.valid", true),
@@ -206,7 +215,7 @@ func serveMissing(
 
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
-	resolver := &mock.Resolver{Set: set, Name: defaultField, Default: true}
+	resolver := &relaymock.Resolver{Set: set, Name: defaultField, Default: true}
 	ctrl := semaphore.NewFlagEval(resolver, &metric.Metrics{}, semaphore.WithTracing(tracing.New(provider, nil, nil)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/gone/eval",
@@ -269,7 +278,7 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				spanned := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore}, tt.base, nil)
+				spanned := relaymock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore}, tt.base, nil)
 				spanned.Missing = spanGone
 
 				var set service.FlagSet = spanned
@@ -284,7 +293,7 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 		}
 	}
 
-	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
+	set := relaymock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}}, nil)
 	set.Missing = spanGone
 
@@ -295,7 +304,7 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 func TestSpanned_MissingFlagMatchesEvaluator(t *testing.T) {
 	t.Parallel()
 
-	spanned := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore}, nil, nil)
+	spanned := relaymock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore}, nil, nil)
 	spanned.Missing = spanGone
 	evaluated := realEvaluatorSet(t, spanned)
 	evalCtx := ffcontext.NewEvaluationContext("user-1")
@@ -307,15 +316,6 @@ func TestSpanned_MissingFlagMatchesEvaluator(t *testing.T) {
 	require.ErrorIs(t, gotErr, flagruntime.ErrFlagNotPresent)
 	assert.Equal(t, want, got)
 	assert.Equal(t, strings.TrimPrefix(wantErr.Error(), "the real evaluator: "), gotErr.Error())
-}
-
-// evaluatedSet is a flag set that resolves span attributes like the double and evaluates with the real evaluator of
-// the relay, over a flag set that holds no flag.
-type evaluatedSet struct {
-	*mock.Spanned
-
-	eval *flagruntime.Evaluator
-	set  *flagruntime.FlagSet
 }
 
 func (s *evaluatedSet) RawVariation(
@@ -330,7 +330,7 @@ func (s *evaluatedSet) RawVariation(
 }
 
 // realEvaluatorSet is the span attributes of spanned with the answers of the real evaluator for an empty flag set.
-func realEvaluatorSet(t *testing.T, spanned *mock.Spanned) *evaluatedSet {
+func realEvaluatorSet(t *testing.T, spanned *relaymock.Spanned) *evaluatedSet {
 	t.Helper()
 
 	svc := flagdef.NewService()

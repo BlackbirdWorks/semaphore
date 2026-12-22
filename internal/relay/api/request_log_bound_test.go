@@ -19,7 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -150,7 +150,7 @@ func TestServer_RefusedRequestLogLineIsBounded(t *testing.T) {
 				logger, logs := slogutil.NewObserver(level)
 				conf := testConfig(t)
 				conf.flags = newDefaultFlags(t, nil)
-				conf.keys = mock.Keys{Evaluation: []string{evalKey}}
+				conf.keys = relaymock.Keys{Evaluation: []string{evalKey}}
 				srv := newTestServer(t, conf, &service.Services{Metrics: metrics, SSEService: emptySSE{}}, logger)
 
 				req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.target, strings.NewReader("{}"))
@@ -200,6 +200,7 @@ func TestServer_RefusedRequestSpanIsBounded(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			conf := testConfig(t)
@@ -291,7 +292,7 @@ func TestServer_VersionHeaderOfTheMainListener(t *testing.T) {
 			conf.settings.Version = versionValue
 			conf.settings.DisableVersionHeader = tt.disable
 			conf.flags = newDefaultFlags(t, nil)
-			conf.keys = mock.Keys{Evaluation: []string{evalKey}}
+			conf.keys = relaymock.Keys{Evaluation: []string{evalKey}}
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
@@ -349,7 +350,7 @@ func TestServer_NotFoundLogLevel(t *testing.T) {
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			conf := testConfig(t)
 			conf.flags = newDefaultFlags(t, nil)
-			conf.keys = mock.Keys{Evaluation: []string{evalKey}}
+			conf.keys = relaymock.Keys{Evaluation: []string{evalKey}}
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 

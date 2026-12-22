@@ -26,6 +26,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
+var errNotAvailable = errors.New("the directory is not available")
+
+type failingFS struct{ err error }
+
+// logBuffer collects the log lines of a test.
+type logBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
 func TestStore_CostIsProportionalToTheChange(t *testing.T) {
 	t.Parallel()
 
@@ -408,10 +418,6 @@ func TestNew_Refuses(t *testing.T) {
 	}
 }
 
-var errNotAvailable = errors.New("the directory is not available")
-
-type failingFS struct{ err error }
-
 func (f failingFS) Open(string) (statedir.Root, error) { //nolint:ireturn // implements the FS seam
 	return nil, f.err
 }
@@ -574,12 +580,6 @@ func TestStore_GarbageCollectionRemovesOnlyNamesItWrote(t *testing.T) {
 		notesObject,
 		versionName,
 	}, disk.names())
-}
-
-// logBuffer collects the log lines of a test.
-type logBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (l *logBuffer) Write(data []byte) (int, error) {
@@ -880,7 +880,7 @@ func TestStore_OwnershipIsCheckedBeforeAnythingIsTouched(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 			tt.damage(t, dir)

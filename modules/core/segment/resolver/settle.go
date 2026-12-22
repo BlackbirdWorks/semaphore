@@ -14,6 +14,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// segmentResult is how a call went for the lookups of one segment.
+type segmentResult struct {
+	sst     *segState
+	flt     *flight
+	gen     uint64
+	total   int
+	unknown int
+}
+
 // run is the shared call to the store.
 func (r *Resolver) run(shared *call, leaders []leader) {
 	defer r.wg.Done()
@@ -105,6 +114,7 @@ func deliver(leaders []leader, sub []segment.Lookup, callErr error, now time.Tim
 		}
 
 		lead.flt.state = state
+		lead.flt.absent = state == segment.Unknown && callErr == nil && sub[i].Absent
 
 		if state == segment.Unknown {
 			lead.flt.err = callErr
@@ -128,15 +138,6 @@ func deliver(leaders []leader, sub []segment.Lookup, callErr error, now time.Tim
 
 		close(lead.flt.done)
 	}
-}
-
-// segmentResult is how a call went for the lookups of one segment.
-type segmentResult struct {
-	sst     *segState
-	flt     *flight
-	gen     uint64
-	total   int
-	unknown int
 }
 
 // settle tells the breaker of each segment of the call how it went. A segment failed when the call failed and left
@@ -342,12 +343,26 @@ func rememberNotLoaded(res *segmentResult, now time.Time) {
 }
 
 func (r *Resolver) report(
-	lookups []segment.Lookup, obs *CallObservation, accs *segAccs, err error, start time.Time, tally *Tally,
+	ctx context.Context,
+	lookups []segment.Lookup,
+	obs *CallObservation,
+	accs *segAccs,
+	err error,
+	start time.Time,
+	tally *Tally,
 ) {
 	for i := range lookups {
-		if lookups[i].State == segment.Unknown {
+		switch {
+		case lookups[i].State == segment.Unknown && lookups[i].Absent:
+			// a segment that does not exist, with missingKey unknown: the store is healthy, so it is not a failure
+			obs.Absent++
+
+			r.noteAbsent(ctx, lookups[i].Segment, true)
+		case lookups[i].State == segment.Unknown:
 			obs.Unknown++
 			accs.of(lookups[i].Segment).unknown++
+		default:
+			r.noteAbsent(ctx, lookups[i].Segment, false)
 		}
 	}
 

@@ -20,6 +20,14 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
+const (
+	// singleFileMode downloads the file set in Item. It is the zero value so a Retriever
+	// used without calling Init keeps its original behavior.
+	singleFileMode retrieverMode = ""
+	// folderMode merges the files selected by Prefix, Pattern and Recursive (Item is not set).
+	folderMode retrieverMode = "folder"
+)
+
 var (
 	errDownloaderIsNotInitialized = errors.New("downloader is not initialized")
 	errListerIsNotInitialized     = errors.New("lister is not initialized")
@@ -28,16 +36,10 @@ var (
 	)
 )
 
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
+
 // retrieverMode is how the retriever reads the bucket, it is derived from the configuration by Init.
 type retrieverMode string
-
-const (
-	// singleFileMode downloads the file set in Item. It is the zero value so a Retriever
-	// used without calling Init keeps its original behavior.
-	singleFileMode retrieverMode = ""
-	// folderMode merges the files selected by Prefix, Pattern and Recursive (Item is not set).
-	folderMode retrieverMode = "folder"
-)
 
 // Retriever is a configuration struct for a S3 retriever.
 type Retriever struct {
@@ -80,6 +82,16 @@ type Retriever struct {
 	// If false only the direct children of Prefix are used. Can't be used with Item.
 	Recursive bool
 }
+
+// limitedBuffer is the buffer that the downloader writes the object into, which refuses a byte at or past limit: an
+// object longer than limit is a [boundedio.LimitError], the error that the other retrievers give for a long body.
+type limitedBuffer struct {
+	buf   *types.WriteAtBuffer
+	limit int64
+}
+
+// statusValue boxes a status so that it can be stored atomically.
+type statusValue struct{ value retriever.Status }
 
 // Init is initializing the retriever to start fetching the flags configuration.
 // Calling it again keeps the cache of the folder mode only if the folder settings (Bucket, Prefix,
@@ -198,13 +210,6 @@ func downloadObject(ctx context.Context, d DownloaderAPI, bucket, key string) ([
 	return writerAt.buf.Bytes(), aws.ToString(out.ETag), nil
 }
 
-// limitedBuffer is the buffer that the downloader writes the object into, which refuses a byte at or past limit: an
-// object longer than limit is a [boundedio.LimitError], the error that the other retrievers give for a long body.
-type limitedBuffer struct {
-	buf   *types.WriteAtBuffer
-	limit int64
-}
-
 // WriteAt writes p at off, unless the write ends past the limit.
 func (b *limitedBuffer) WriteAt(p []byte, off int64) (int, error) {
 	if off >= 0 && off > b.limit-int64(len(p)) {
@@ -289,11 +294,6 @@ func (s *Retriever) initClients(ctx context.Context, needLister bool) error {
 func (s *Retriever) downloadWithETag(ctx context.Context, key string) ([]byte, string, error) {
 	return downloadObject(ctx, s.downloader, s.Bucket, key)
 }
-
-var _ retriever.InitializableRetriever = (*Retriever)(nil)
-
-// statusValue boxes a status so that it can be stored atomically.
-type statusValue struct{ value retriever.Status }
 
 // loadStatus is the status, not ready before the first Init.
 func (s *Retriever) loadStatus() retriever.Status {

@@ -42,6 +42,7 @@ func FuzzContextFromRequest(f *testing.F) {
 			t.Skip()
 		}
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		key, _ := request["targetingKey"].(string)
 		original := maps.Clone(request)
 
@@ -108,7 +109,9 @@ func checkReaders(t *testing.T, key string, request map[string]any, built *ffcon
 	_, legacy := request[ffcontext.LegacyReservedKey]
 	assert.Equal(t, legacy, protected.UsedLegacyKey, "the legacy reserved key is reported wrong")
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	reserved, _ := request[ffcontext.ReservedKey].(map[string]any)
+	//nolint:errcheck // optional type assertion in test fake or helper
 	text, _ := reserved["currentDateTime"].(string)
 
 	want, parseErr := time.Parse(time.RFC3339, text)

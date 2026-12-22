@@ -28,6 +28,17 @@ type mixSegment struct {
 	missing redissegment.MissingKey
 }
 
+// mixCounts are the commands that the segments owe: the sets, the sets that check their key, the keys segments.
+type mixCounts struct{ sets, checked, keys int }
+
+// mixRig is the store, the options, the lookups and the answers of seedMix.
+type mixRig struct {
+	store   *fakeStore
+	segs    map[string]redissegment.SegmentOptions
+	lookups []segment.Lookup
+	want    []segment.State
+}
+
 // want is the answer that the segment owes for what the store holds.
 func (m *mixSegment) want() segment.State {
 	switch {
@@ -70,9 +81,6 @@ func everyMix() []mixSegment {
 	return every
 }
 
-// mixCounts are the commands that the segments owe: the sets, the sets that check their key, the keys segments.
-type mixCounts struct{ sets, checked, keys int }
-
 func countMix(every []mixSegment) mixCounts {
 	var counts mixCounts
 
@@ -89,14 +97,6 @@ func countMix(every []mixSegment) mixCounts {
 	}
 
 	return counts
-}
-
-// mixRig is the store, the options, the lookups and the answers of seedMix.
-type mixRig struct {
-	store   *fakeStore
-	segs    map[string]redissegment.SegmentOptions
-	lookups []segment.Lookup
-	want    []segment.State
 }
 
 // seedMix is the store that holds the segments, their options, one lookup of each and the answers they owe.

@@ -22,9 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Fault is what the server does with the next statements.
-type Fault int
-
 // The faults.
 const (
 	// FaultNone answers.
@@ -37,37 +34,6 @@ const (
 	// FaultDrop closes the connection without an answer.
 	FaultDrop
 )
-
-// Columns are the names of the columns of a table.
-type Columns struct{ FlagName, Flagset, Config string }
-
-// DefaultColumns are the column names of GO Feature Flag.
-func DefaultColumns() Columns {
-	return Columns{FlagName: "flag_name", Flagset: "flagset", Config: "config"}
-}
-
-// Row is one row of a table. A nil Config is NULL, and so is the name of a row with NullName.
-type Row struct {
-	Config *string
-	Name   string
-	// Flagset is the flag set of the row.
-	Flagset string
-	// UpdatedMs is the update time of the row in UTC milliseconds, for a table with the column updated_at; HasUpdated
-	// says that it is not NULL.
-	UpdatedMs  int64
-	NullName   bool
-	HasUpdated bool
-}
-
-// At is the row with the update time in UTC milliseconds.
-func (r Row) At(ms int64) Row {
-	r.UpdatedMs, r.HasUpdated = ms, true
-
-	return r
-}
-
-// Stamping is what the table has of the update column: nothing, the column only, or the column and its trigger.
-type Stamping int
 
 // The stampings.
 const (
@@ -87,15 +53,27 @@ const (
 	StampWhenTrigger
 )
 
-// JSON is a row with the JSON text as its config.
-func JSON(name, config string) Row { return Row{Name: name, Config: &config} }
+// Fault is what the server does with the next statements.
+type Fault int
 
-// InFlagset is the row with the flag set.
-func (r Row) InFlagset(flagset string) Row {
-	r.Flagset = flagset
+// Columns are the names of the columns of a table.
+type Columns struct{ FlagName, Flagset, Config string }
 
-	return r
+// Row is one row of a table. A nil Config is NULL, and so is the name of a row with NullName.
+type Row struct {
+	Config *string
+	Name   string
+	// Flagset is the flag set of the row.
+	Flagset string
+	// UpdatedMs is the update time of the row in UTC milliseconds, for a table with the column updated_at; HasUpdated
+	// says that it is not NULL.
+	UpdatedMs  int64
+	NullName   bool
+	HasUpdated bool
 }
+
+// Stamping is what the table has of the update column: nothing, the column only, or the column and its trigger.
+type Stamping int
 
 type table struct {
 	columns  Columns
@@ -130,6 +108,28 @@ type Server struct {
 	hasClock    bool
 	standby     bool
 	mu          sync.Mutex
+}
+
+// DefaultColumns are the column names of GO Feature Flag.
+func DefaultColumns() Columns {
+	return Columns{FlagName: "flag_name", Flagset: "flagset", Config: "config"}
+}
+
+// At is the row with the update time in UTC milliseconds.
+func (r Row) At(ms int64) Row {
+	r.UpdatedMs, r.HasUpdated = ms, true
+
+	return r
+}
+
+// JSON is a row with the JSON text as its config.
+func JSON(name, config string) Row { return Row{Name: name, Config: &config} }
+
+// InFlagset is the row with the flag set.
+func (r Row) InFlagset(flagset string) Row {
+	r.Flagset = flagset
+
+	return r
 }
 
 // New starts the server, and closes it when the test ends.
@@ -312,9 +312,11 @@ func (s *Server) Close() {
 	conns := slices.Clone(s.conns)
 	s.mu.Unlock()
 
+	//nolint:errcheck // best-effort close in test fake/helper
 	_ = s.listener.Close()
 
 	for _, conn := range conns {
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = conn.Close()
 	}
 

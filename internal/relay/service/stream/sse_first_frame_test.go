@@ -43,6 +43,7 @@ func TestSSEFirstFrameFailureEndsTheStream(t *testing.T) {
 			limiter := stream.NewLimiter()
 			svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/?stream="+setOne, http.NoBody)

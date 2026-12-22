@@ -16,7 +16,9 @@
 // It is a leaf package so that every package can import it without a cycle.
 package clock
 
-import "time"
+import (
+	"time"
+)
 
 // The hooks of the tests: a test package replaces them once, from its TestMain, with [Pin] (see the clocktest
 // package). They are the only package-level variables that semaphore allows, on purpose: the alternative is to thread
@@ -25,10 +27,16 @@ import "time"
 //nolint:gochecknoglobals // single allowed globals so tests can swap the clock via clocktest
 var (
 	wall = utcNow
+	//nolint:forbidigo // implements clock.Mono
 	mono = time.Now
 )
 
+// Mark is the start of a measured duration. It has no date: it cannot be printed or compared with one.
+type Mark struct{ at time.Time }
+
 // utcNow is [time.Now] in UTC, with no monotonic reading.
+//
+//nolint:forbidigo // implements clock.Now
 func utcNow() time.Time { return time.Now().UTC() }
 
 // Now returns the current date, in UTC. It is the clock of every stamp. Never compute an elapsed time from it: use
@@ -40,9 +48,6 @@ func Now() time.Time { return wall() }
 // [time.Time.Add], [time.Time.Before] and [time.Time.After] between them, are not changed by a step of the system
 // clock. Its zone is the one of the machine: never format it, store it for output or compare it with a date.
 func Mono() time.Time { return mono() }
-
-// Mark is the start of a measured duration. It has no date: it cannot be printed or compared with one.
-type Mark struct{ at time.Time }
 
 // Start begins the measure of an elapsed time.
 func Start() Mark { return Mark{at: mono()} }

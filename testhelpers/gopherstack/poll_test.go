@@ -15,11 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
-var (
-	errBoom  = errors.New(textBoom)
-	errOther = errors.New("other")
-)
-
 const (
 	overall  = time.Second
 	perCall  = 300 * time.Millisecond
@@ -28,6 +23,17 @@ const (
 	opRecv   = "Receive"
 	opDelete = "Delete"
 )
+
+var (
+	errBoom  = errors.New(textBoom)
+	errOther = errors.New("other")
+)
+
+type wantError struct {
+	op       string
+	text     string
+	minCount int
+}
 
 // work makes a call that takes d, unless its context ends first.
 func work(d time.Duration) func(ctx context.Context) error {
@@ -42,12 +48,6 @@ func work(d time.Duration) func(ctx context.Context) error {
 }
 
 func fail(err error) func(context.Context) error { return func(context.Context) error { return err } }
-
-type wantError struct {
-	op       string
-	text     string
-	minCount int
-}
 
 func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 	t.Parallel()
@@ -68,6 +68,7 @@ func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 		{
 			name: "every call fails with the same error",
 			step: func(_ *testing.T, _ int, c *gopherstack.Calls) bool {
+				//nolint:errcheck // error ignored; test checks state or metrics
 				_ = c.Do(opRecv, fail(errBoom))
 
 				return false
@@ -86,6 +87,7 @@ func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 		{
 			name: "every call hangs until its context ends",
 			step: func(_ *testing.T, _ int, c *gopherstack.Calls) bool {
+				//nolint:errcheck // error ignored; test checks state or metrics
 				_ = c.Do(opRecv, func(ctx context.Context) error {
 					<-ctx.Done()
 
@@ -126,6 +128,7 @@ func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 			// the call would take an hour: it is cut at its bound (300 ms) and the polling ends at the overall deadline.
 			name: "a call is cut at the overall deadline, not at its own bound",
 			step: func(_ *testing.T, _ int, c *gopherstack.Calls) bool {
+				//nolint:errcheck // error ignored; test checks state or metrics
 				_ = c.Do(opRecv, work(time.Hour))
 
 				return false
@@ -135,10 +138,13 @@ func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 		},
 		{
 			name: "different errors are kept with their operation and count",
-			step: func(_ *testing.T, _ int, c *gopherstack.Calls) bool {
-				_ = c.Do(opRecv, fail(errBoom))
-				_ = c.Do(opDelete, fail(errOther))
-				_ = c.Do(opRecv, fail(errOther))
+			step: func(_ *testing.T, _ int, calls *gopherstack.Calls) bool {
+				//nolint:errcheck // error ignored; test checks state or metrics
+				_ = calls.Do(opRecv, fail(errBoom))
+				//nolint:errcheck // error ignored; test checks state or metrics
+				_ = calls.Do(opDelete, fail(errOther))
+				//nolint:errcheck // error ignored; test checks state or metrics
+				_ = calls.Do(opRecv, fail(errOther))
 
 				return false
 			},
@@ -154,6 +160,7 @@ func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 			// 15th poll ends the job, so the counts are exact. 15 distinct errors: 10 listed, 5 only counted.
 			name: "the list of distinct errors is bounded",
 			step: func(_ *testing.T, call int, c *gopherstack.Calls) bool {
+				//nolint:errcheck // error ignored; test checks state or metrics
 				_ = c.Do(opRecv, fail(fmt.Errorf("%w %d", errOther, call)))
 
 				return call == 15
@@ -250,6 +257,7 @@ func TestNoCallOutlivesTheOverallDeadline(t *testing.T) {
 		outerDeadline, _ := outer.Deadline()
 
 		rep := gopherstack.Poll(outer, time.Hour, interval, func(c *gopherstack.Calls) bool {
+			//nolint:errcheck // error ignored; test checks state or metrics
 			_ = c.Do(opRecv, func(ctx context.Context) error {
 				deadline, ok := ctx.Deadline()
 				require.True(t, ok)

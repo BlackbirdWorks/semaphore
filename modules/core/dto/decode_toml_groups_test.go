@@ -138,6 +138,7 @@ func TestConvertToFlagStructTOMLScales(t *testing.T) {
 		best := time.Duration(1<<63 - 1)
 
 		for range 3 {
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			start := time.Now()
 			_, err := dto.ConvertToFlagStruct(doc, "toml")
 			require.NoError(t, err)

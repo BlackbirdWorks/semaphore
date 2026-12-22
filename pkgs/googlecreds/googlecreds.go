@@ -1,7 +1,7 @@
 package googlecreds
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 
 	"google.golang.org/api/option"
 
@@ -16,7 +16,7 @@ func Type(creds []byte) option.CredentialsType {
 		Type string `json:"type"`
 	}
 
-	err := jsonv2.Unmarshal(creds, &parsed, jsonkit.Lenient())
+	err := json.Unmarshal(creds, &parsed, jsonkit.Lenient())
 	if err != nil {
 		return option.ServiceAccount
 	}

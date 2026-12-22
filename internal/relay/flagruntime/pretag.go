@@ -1,7 +1,7 @@
 package flagruntime
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -38,7 +38,8 @@ func (f *FlagSet) preTagTable() *preTagTable {
 		table := &preTagTable{}
 
 		for key, flag := range f.Flags {
-			if neverPreTaggable(flag, f.uses[key]) {
+			use := f.uses[key]
+			if neverPreTaggable(flag, &use) {
 				if table.never == nil {
 					table.never = make(map[string]struct{})
 				}
@@ -60,7 +61,7 @@ func (f *FlagSet) preTagTable() *preTagTable {
 //   - a rule or the default rule with a progressive rollout: the answer depends on the date of the evaluation;
 //   - a segment that is not a static file segment, or that no source defines: the members live in a store, or the
 //     evaluation reports a segment status, and the answer depends on the health of the store.
-func neverPreTaggable(flag *flagdef.InternalFlag, use segUse) bool {
+func neverPreTaggable(flag *flagdef.InternalFlag, use *segUse) bool {
 	if flag == nil || flag.Scheduled != nil || flag.Experimentation != nil {
 		return true
 	}
@@ -158,7 +159,7 @@ func listContent(sums map[string]uint64, keys []string) uint64 {
 // hashEnrichment hashes the enrichment the evaluations merge into their context, in its canonical JSON form (the keys
 // of an object are sorted). A value that has no JSON form makes the enrichment not hashable.
 func hashEnrichment(values map[string]any) (uint64, bool) {
-	data, err := jsonv2.Marshal(values, jsonkit.Wire())
+	data, err := json.Marshal(values, jsonkit.Wire())
 	if err != nil {
 		return 0, false
 	}

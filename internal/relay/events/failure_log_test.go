@@ -17,18 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// answering is an engine exporter that answers its calls with the errors of its script, in turn (nil is a success).
-type answering struct {
-	script []error
-	calls  atomic.Int64
-}
-
-func (*answering) IsBulk() bool { return true }
-
-func (s *answering) Export(context.Context, []exporter.ExportableEvent) error {
-	return s.script[s.calls.Add(1)-1]
-}
-
 var (
 	errDNS         = errors.New("lookup store.example: no such host")
 	errAuth        = errors.New("WRONGPASS invalid username-password pair")
@@ -36,6 +24,24 @@ var (
 )
 
 var errReadOnlyStore = fmt.Errorf("fake: write failed: %w", exporter.ErrReadOnly)
+
+// answering is an engine exporter that answers its calls with the errors of its script, in turn (nil is a success).
+type answering struct {
+	script []error
+	calls  atomic.Int64
+}
+
+// failStep is one flush of a script: the time that passes before it and its answer (nil is a success).
+type failStep struct {
+	err     error
+	elapsed time.Duration
+}
+
+func (*answering) IsBulk() bool { return true }
+
+func (s *answering) Export(context.Context, []exporter.ExportableEvent) error {
+	return s.script[s.calls.Add(1)-1]
+}
 
 // TestExporter_FailureLog: a failure that goes on logs one line for its failure class, not one line for each flush;
 // a new class and the end of the failure log one line each. The counters (flush failures, drops) carry the rest.
@@ -110,6 +116,7 @@ func TestExporter_FailureLog(t *testing.T) {
 			batch := []exporter.ExportableEvent{ev(0)}
 
 			for range tt.script {
+				//nolint:errcheck // error ignored; test checks state, report, or logs
 				_ = expDef.Config.Exporter.Export(ctx, batch)
 			}
 
@@ -197,12 +204,6 @@ func TestDispatcher_UsageLostStatus(t *testing.T) {
 			assert.InDelta(t, float64(tt.wantLost), lost.value, 0)
 		})
 	}
-}
-
-// failStep is one flush of a script: the time that passes before it and its answer (nil is a success).
-type failStep struct {
-	err     error
-	elapsed time.Duration
 }
 
 // TestExporter_FailureLogText: the log of a failure that goes on follows the message, not only the class: a new
@@ -312,6 +313,7 @@ func TestExporter_FailureLogText(t *testing.T) {
 			for _, step := range tt.script {
 				offset.Add(int64(step.elapsed))
 
+				//nolint:errcheck // error ignored; test checks state, report, or logs
 				_ = expDef.Config.Exporter.Export(ctx, batch)
 			}
 

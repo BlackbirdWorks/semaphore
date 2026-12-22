@@ -18,9 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 )
 
-var errDelete = errors.New("the queue refused the delete")
-
 const panicText = "the queue failed with a secret value"
+
+var errDelete = errors.New("the queue refused the delete")
 
 // action is one answer of a [scriptQueue]: a panic, or messages.
 type action struct {
@@ -41,7 +41,26 @@ type scriptQueue struct {
 	failDeletes bool
 }
 
+// sourceModel is a change source as the accelerator sees it: Nudge reads the current version of the store, the way
+// the polling source reads the object, and serves it. It carries no version of the event.
+type sourceModel struct {
+	current atomic.Value
+	served  []string
+	panics  atomic.Int64
+	mu      sync.Mutex
+}
+
+// panicQueue panics at each of its first limit receives, then waits for the end of the
+// context; it counts the receives that are in flight, so that a receiver that outlived a restart shows.
+type panicQueue struct {
+	limit  int64
+	calls  atomic.Int64
+	active atomic.Int64
+	most   atomic.Int64
+}
+
 func newScriptQueue(script []action) *scriptQueue {
+	//idioms:allow wallclock: scriptQueue tracks real elapsed time between events
 	return &scriptQueue{script: script, live: make(chan []string), start: time.Now()}
 }
 
@@ -103,15 +122,6 @@ func (q *scriptQueue) receiveTimes() []time.Duration {
 	return append([]time.Duration(nil), q.receives...)
 }
 
-// sourceModel is a change source as the accelerator sees it: Nudge reads the current version of the store, the way
-// the polling source reads the object, and serves it. It carries no version of the event.
-type sourceModel struct {
-	current atomic.Value
-	served  []string
-	panics  atomic.Int64
-	mu      sync.Mutex
-}
-
 func (s *sourceModel) Nudge() bool {
 	if s.panics.Add(-1) >= 0 {
 		panic(panicText)
@@ -124,6 +134,7 @@ func (s *sourceModel) Nudge() bool {
 
 // poll is a poll of the source: it serves what the store holds now.
 func (s *sourceModel) poll() {
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	version, _ := s.current.Load().(string)
 
 	s.mu.Lock()
@@ -416,13 +427,16 @@ func TestAccelerator_PollerPanicOnEveryEvent(t *testing.T) {
 
 		go func() { done <- acc.Run(ctx) }()
 
+		timer := time.NewTimer(time.Minute)
+		defer timer.Stop()
+
 		// one event every 10 seconds, each asked of the source after the window of a second
 		for range events {
 			synctest.Wait()
 
 			select {
 			case queue.live <- []string{event()}:
-			case <-time.After(time.Minute):
+			case <-timer.C:
 				require.FailNow(t, "the accelerator did not read the queue again")
 			}
 
@@ -450,15 +464,6 @@ func TestAccelerator_PollerPanicOnEveryEvent(t *testing.T) {
 		cancel()
 		require.NoError(t, <-done)
 	})
-}
-
-// panicQueue panics at each of its first limit receives, then waits for the end of the
-// context; it counts the receives that are in flight, so that a receiver that outlived a restart shows.
-type panicQueue struct {
-	limit  int64
-	calls  atomic.Int64
-	active atomic.Int64
-	most   atomic.Int64
 }
 
 func (q *panicQueue) Receive(ctx context.Context) ([]eventaccel.Message, error) {

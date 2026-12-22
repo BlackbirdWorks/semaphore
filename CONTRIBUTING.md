@@ -11,7 +11,7 @@ security problems privately, see [SECURITY.md](SECURITY.md).
 ## Pull requests
 
 1. Fork the repository (or create a branch if you have write access) from `main`.
-2. Make your change, with tests and, for user-facing changes, an update of [`docs/`](docs/README.md).
+2. Make your change, with tests and, for user-facing changes, an update of [`docs/`](docs/userguide/overview.md).
 3. Make sure `task lint` and the tests below pass.
 4. Open a pull request against `main` of this repository and fill in the pull request template.
 

@@ -20,6 +20,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// nameImporter stands in for every imported package with an empty one that has the right name, which is all the
+// type check needs to resolve the name a file gives to an import.
+type nameImporter struct {
+	cache map[string]*types.Package
+	dir   string
+}
+
+// hiddenTypes are the unexported types of a package, and which of them an exported function hands out.
+type hiddenTypes struct {
+	handedOut map[string]bool
+}
+
 // Declarations returns the printed exported declarations of the production files of dir, sorted: signatures, types,
 // exported fields and constants, with no bodies and no comments.
 //
@@ -54,6 +66,7 @@ func Declarations(tb testing.TB, dir string) []string {
 		IgnoreFuncBodies: true,
 	}
 
+	//nolint:errcheck // returns partial package info even when typecheck reports errors
 	pkg, _ := conf.Check("p", fset, checked, info)
 
 	imports := map[string]string{}
@@ -193,13 +206,6 @@ func position(fset *token.FileSet, pos token.Pos) string {
 	return where.Filename + ":" + strconv.Itoa(where.Offset)
 }
 
-// nameImporter stands in for every imported package with an empty one that has the right name, which is all the
-// type check needs to resolve the name a file gives to an import.
-type nameImporter struct {
-	cache map[string]*types.Package
-	dir   string
-}
-
 func (imp *nameImporter) Import(path string) (*types.Package, error) {
 	if pkg, ok := imp.cache[path]; ok {
 		return pkg, nil
@@ -215,11 +221,6 @@ func (imp *nameImporter) Import(path string) (*types.Package, error) {
 	imp.cache[path] = pkg
 
 	return pkg, nil
-}
-
-// hiddenTypes are the unexported types of a package, and which of them an exported function hands out.
-type hiddenTypes struct {
-	handedOut map[string]bool
 }
 
 // keep tells whether fn is part of the API: a function, a method of an exported type, or a method of an unexported

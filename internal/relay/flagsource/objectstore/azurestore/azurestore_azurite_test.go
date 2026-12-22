@@ -22,6 +22,8 @@ import (
 
 const azuriteImage = "mcr.microsoft.com/azure-storage/azurite:3.38.0"
 
+var _ storetest.Backend = (*azuriteBackend)(nil)
+
 // azuriteBackend writes through the Blob service of the emulator. It cannot arrange a fault or a stalled answer: the
 // emulator is not in the way of the requests, and the fake covers those cases.
 type azuriteBackend struct {
@@ -30,7 +32,18 @@ type azuriteBackend struct {
 	container string
 }
 
-var _ storetest.Backend = (*azuriteBackend)(nil)
+// azurite is the running emulator: every fixture is a container of its own.
+type azuriteEmulator struct {
+	client  *azblob.Client
+	service string
+}
+
+// prefixedAzuriteBackend writes below the prefix of the connection, as a publisher of the container does.
+type prefixedAzuriteBackend struct {
+	*azuriteBackend
+
+	prefix string
+}
 
 func (b *azuriteBackend) Put(key string, content []byte) error {
 	_, err := b.client.UploadBuffer(b.tb.Context(), b.container, key, content, nil)
@@ -83,12 +96,6 @@ func azuriteWaivers() storetest.Waivers {
 		With(storetest.CapHang, reason).With(storetest.CapHangBody, reason)
 }
 
-// azurite is the running emulator: every fixture is a container of its own.
-type azuriteEmulator struct {
-	client  *azblob.Client
-	service string
-}
-
 // container makes a container of its own and returns its name.
 func (e *azuriteEmulator) container(t *testing.T) string {
 	t.Helper()
@@ -126,13 +133,6 @@ func (e *azuriteEmulator) lister(prefix string) storetest.ListerFactory {
 
 		return fix
 	}
-}
-
-// prefixedAzuriteBackend writes below the prefix of the connection, as a publisher of the container does.
-type prefixedAzuriteBackend struct {
-	*azuriteBackend
-
-	prefix string
 }
 
 func (b prefixedAzuriteBackend) Put(key string, content []byte) error {

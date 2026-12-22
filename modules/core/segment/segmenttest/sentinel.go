@@ -49,6 +49,13 @@ const (
 	diagnoseWithin         = 10 * time.Second
 )
 
+// startAttempts is how many times the setup of a deployment is tried: a port that another process took between the
+// pick and the start fails the setup, never an assertion, and the setup is then made again with other ports.
+const startAttempts = 4
+
+// errNoPorts is the failure of a span of ports that has fewer free ports than a deployment needs.
+var errNoPorts = errors.New("not enough free ports")
+
 // SentinelOptions sets what a [Sentinel] deployment runs. A zero value is a Valkey deployment with no password.
 type SentinelOptions struct {
 	// Image is the server image; Server is the name of its server program (valkey-server or redis-server).
@@ -74,10 +81,6 @@ type Sentinel struct {
 	// Addrs are the sentinels, host:port.
 	Addrs []string
 }
-
-// startAttempts is how many times the setup of a deployment is tried: a port that another process took between the
-// pick and the start fails the setup, never an assertion, and the setup is then made again with other ports.
-const startAttempts = 4
 
 // StartSentinel starts a deployment and waits until the sentinels agree on one master, one replica and each other. The
 // setup is tried again with new ports when a process of it cannot bind (the container stops, or the sentinels never
@@ -125,6 +128,7 @@ func tryStart(tb testing.TB, opts *SentinelOptions) *Sentinel {
 	if err != nil {
 		tb.Logf("the deployment did not start (%v): trying again", err)
 
+		//nolint:errcheck // best-effort test container cleanup
 		_ = testcontainers.TerminateContainer(node)
 
 		return nil
@@ -136,6 +140,7 @@ func tryStart(tb testing.TB, opts *SentinelOptions) *Sentinel {
 		tb.Logf("the deployment is not ready (a port taken, or the sentinels do not agree): trying again")
 		tb.Logf("the logs of the attempt:\n%s", dep.logs())
 
+		//nolint:errcheck // best-effort test container cleanup
 		_ = testcontainers.TerminateContainer(node)
 
 		return nil
@@ -177,6 +182,7 @@ func freePorts(count int) ([]string, error) {
 			continue
 		}
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = listener.Close()
 
 		ports = append(ports, port)
@@ -189,9 +195,6 @@ func freePorts(count int) ([]string, error) {
 	return ports, nil
 }
 
-// errNoPorts is the failure of a span of ports that has fewer free ports than a deployment needs.
-var errNoPorts = errors.New("not enough free ports")
-
 // portCeiling is the last port of the span of the ports of a deployment: the port before the ephemeral range of the
 // kernel, or 29999 when the range cannot be read or leaves no room.
 func portCeiling() int {
@@ -200,6 +203,7 @@ func portCeiling() int {
 		return fallbackCeiling
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = file.Close() }()
 
 	text, err := boundedio.Read(file, rangeFileLimit)
@@ -236,6 +240,7 @@ func (s *Sentinel) MasterAddr(ctx context.Context) (string, error) {
 		client := s.SentinelClient(addr)
 		got, err := client.GetMasterAddrByName(ctx, s.MasterName).Result()
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Close()
 
 		if err == nil && len(got) == 2 {
@@ -259,6 +264,7 @@ func (s *Sentinel) Admin(tb testing.TB) *redis.Client {
 		DialTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second, MaxRetries: -1,
 	})
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	tb.Cleanup(func() { _ = client.Close() })
 
 	return client
@@ -276,6 +282,7 @@ func (s *Sentinel) AwaitReplicated(tb testing.TB, admin *redis.Client) {
 		DialTimeout: time.Second, ReadTimeout: time.Second, DisableIdentity: true,
 	})
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	tb.Cleanup(func() { _ = replica.Close() })
 
 	require.Eventually(tb, func() bool {
@@ -316,6 +323,7 @@ func (s *Sentinel) StopMaster(tb testing.TB) {
 	code, out, err := s.container.Exec(context.Background(), append(cmd, "shutdown", "nosave", "now"))
 	require.NoError(tb, err)
 
+	//nolint:errcheck // best-effort diagnostic output read
 	body, _ := boundedio.Read(out, maxOutput)
 	tb.Logf("shutdown of the master: exit %d %s", code, strings.TrimSpace(string(body)))
 }
@@ -331,6 +339,7 @@ func (s *Sentinel) FreezeReplica(tb testing.TB) {
 	for _, addr := range s.Addrs {
 		client := s.SentinelClient(addr)
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		tb.Cleanup(func() { _ = client.Close() })
 
 		require.Eventually(tb, func() bool {
@@ -377,6 +386,7 @@ func (s *Sentinel) ThawReplica(tb testing.TB) {
 	for _, addr := range s.Addrs {
 		client := s.SentinelClient(addr)
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		tb.Cleanup(func() { _ = client.Close() })
 
 		s.awaitHealthy(tb, func() bool {
@@ -440,16 +450,19 @@ func (s *Sentinel) awaitHealthy(tb testing.TB, cond func() bool, msg string) {
 
 	var spent time.Duration
 
+	//nolint:forbidigo // polls real Redis Sentinel failover duration
 	begin := time.Now()
 
 	for spent < sentinelFailoverWithin && time.Since(begin) < sentinelHostLimit {
 		tiltBefore := s.inTilt()
+		//nolint:forbidigo // measures real wall-clock poll slice excluding TILT mode
 		tick := time.Now()
 
 		if cond() {
 			return
 		}
 
+		//nolint:errcheck // best-effort wait pause; caller checks context or retries
 		_ = ctxwait.Sleep(context.Background(), sentinelPoll)
 
 		if !tiltBefore && !s.inTilt() {
@@ -468,6 +481,7 @@ func (s *Sentinel) inTilt() bool {
 		cmd := redis.NewStringCmd(context.Background(), "info", "sentinel")
 		err := client.Process(context.Background(), cmd)
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Close()
 
 		if err == nil && strings.Contains(cmd.Val(), "sentinel_tilt:1") {
@@ -553,6 +567,7 @@ func (s *Sentinel) ready(ctx context.Context) bool {
 		client := s.SentinelClient(addr)
 		got, err := client.Master(ctx, s.MasterName).Result()
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Close()
 
 		if err != nil || got["num-slaves"] != "1" || got["num-other-sentinels"] != strconv.Itoa(sentinelCount-1) ||
@@ -571,6 +586,7 @@ func (s *Sentinel) logs() string {
 		return ""
 	}
 
+	//nolint:errcheck // best-effort diagnostic output read
 	body, _ := boundedio.Read(logs, maxOutput)
 
 	return string(body)
@@ -584,6 +600,7 @@ func (s *Sentinel) signalReplica(tb testing.TB, signal string) {
 		[]string{"sh", "-c", "kill -" + signal + " $(cat " + replicaPIDFile + ")"})
 	require.NoError(tb, err)
 
+	//nolint:errcheck // best-effort diagnostic output read
 	body, _ := boundedio.Read(out, maxOutput)
 	require.Zero(tb, code, "kill -%s of the replica: %s", signal, strings.TrimSpace(string(body)))
 }
@@ -611,6 +628,7 @@ func (s *Sentinel) diagnose() string {
 			return
 		}
 
+		//nolint:errcheck // best-effort diagnostic output read
 		text, _ := boundedio.Read(body, diagnoseLimit)
 		_, _ = out.Write(text)
 	}
@@ -626,6 +644,7 @@ func (s *Sentinel) diagnose() string {
 	}
 
 	for _, addr := range s.Addrs {
+		//nolint:errcheck // fallback ignores malformed address string
 		_, port, _ := net.SplitHostPort(addr)
 		run(port, sentinelLogin, "sentinel", "master", s.MasterName)
 		run(port, sentinelLogin, "sentinel", "replicas", s.MasterName)

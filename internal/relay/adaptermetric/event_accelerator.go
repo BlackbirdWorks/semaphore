@@ -15,6 +15,8 @@ const (
 	labelResult     = "result"
 )
 
+var _ prometheus.Collector = (*EventAccelerator)(nil)
+
 // EventAccelerator exposes the status of the event accelerator of the polling flag source as Prometheus series, read at
 // scrape time. The labels are the name of the connection (fixed by the bootstrap file) and two closed sets: the
 // result of a message and the result of a request of a poll. It is registered only when the accelerator is
@@ -28,8 +30,6 @@ type EventAccelerator struct {
 	restarts *prometheus.Desc
 	up       *prometheus.Desc
 }
-
-var _ prometheus.Collector = (*EventAccelerator)(nil)
 
 // NewEventAccelerator registers the collector of the accelerator of connectionName on reg. status is called at every
 // scrape and must not block ([eventaccel.Accelerator.Status] does not).

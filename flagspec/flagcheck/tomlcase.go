@@ -21,6 +21,32 @@ type CaseVariantKeyError struct {
 	Flag, First, Second string
 }
 
+// knownField is a field of a type that the decoder reads: its name by its toml tag (or the name of the field) and its
+// type.
+type knownField struct {
+	typ  reflect.Type
+	name string
+}
+
+// tablePath is where the keys that follow a table header are: the type that the header reached, and the identity of the
+// table (the fields as the type names them, the keys of a map as the file spells them, the position of an element of
+// an array of tables).
+type tablePath struct {
+	typ  reflect.Type
+	id   string
+	flag string
+}
+
+// keyWalk is the state of one reading of a file.
+type keyWalk struct {
+	err *CaseVariantKeyError
+	// seen is the first spelling of each field of each table, by the identity of the table and the field.
+	seen map[string]string
+	// arrays counts the elements of each array of tables that the headers opened, by the identity of the array.
+	arrays map[string]int
+	fields map[reflect.Type][]knownField
+}
+
 // Error implements error: the flag and both spellings, each cut and quoted, so that a key with spaces or control
 // characters is unambiguous and the text is one line.
 func (e *CaseVariantKeyError) Error() string {
@@ -60,32 +86,6 @@ func CheckTOMLKeys(body []byte) error {
 	}
 
 	return nil
-}
-
-// knownField is a field of a type that the decoder reads: its name by its toml tag (or the name of the field) and its
-// type.
-type knownField struct {
-	typ  reflect.Type
-	name string
-}
-
-// tablePath is where the keys that follow a table header are: the type that the header reached, and the identity of the
-// table (the fields as the type names them, the keys of a map as the file spells them, the position of an element of
-// an array of tables).
-type tablePath struct {
-	typ  reflect.Type
-	id   string
-	flag string
-}
-
-// keyWalk is the state of one reading of a file.
-type keyWalk struct {
-	err *CaseVariantKeyError
-	// seen is the first spelling of each field of each table, by the identity of the table and the field.
-	seen map[string]string
-	// arrays counts the elements of each array of tables that the headers opened, by the identity of the array.
-	arrays map[string]int
-	fields map[reflect.Type][]knownField
 }
 
 // expression reads one expression of the file and gives the table that the next one is in.

@@ -13,9 +13,6 @@ import (
 	"time"
 )
 
-// Validators is what the server sends to let a client ask again conditionally.
-type Validators int
-
 // The validators a [Server] can send.
 const (
 	// ETag sends an ETag and answers If-None-Match with 304.
@@ -25,6 +22,9 @@ const (
 	// None sends no validator: every request is answered with the whole file.
 	None
 )
+
+// Validators is what the server sends to let a client ask again conditionally.
+type Validators int
 
 // Counts are the requests a server answered.
 type Counts struct {
@@ -186,5 +186,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, found file) {
 
 	s.bodies.Add(1)
 	w.Header().Set("Content-Length", strconv.Itoa(len(found.data)))
+	//nolint:errcheck // best-effort write in test fake server
 	_, _ = w.Write(found.data)
 }

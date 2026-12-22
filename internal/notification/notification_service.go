@@ -2,6 +2,7 @@ package notification
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -10,28 +11,30 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
+
+// DefaultCloseTimeout is how long [Dispatcher.Close] lets the sends in flight finish before it cancels them. It is the
+// drain timeout of the notifiers of the relay (10 seconds).
+const DefaultCloseTimeout = 10 * time.Second
 
 var _ Service = (*Dispatcher)(nil)
 
 // Service dispatches flag change notifications to the notifiers.
 type Service interface {
-	Close()
+	// Close waits for the sends in flight within ctx; see [Dispatcher.Close].
+	Close(ctx context.Context) error
 	Notify(ctx context.Context, oldCache, newCache map[string]flagdef.Flag)
 }
-
-// DefaultCloseTimeout is how long [Dispatcher.Close] lets the sends in flight finish before it cancels them. It is the
-// drain timeout of the notifiers of the relay (10 seconds).
-const DefaultCloseTimeout = 10 * time.Second
 
 // Dispatcher is the default Service implementation.
 type Dispatcher struct {
 	// cancels are the cancel functions of the sends in flight, by number; Close calls them when its bound passes.
 	cancels      map[uint64]context.CancelFunc
 	Notifiers    []notifier.Notifier
-	waitGroup    sync.WaitGroup
+	sends        ctxwait.Group
 	closeTimeout time.Duration
 	next         uint64
 	mu           sync.Mutex
@@ -90,7 +93,7 @@ func (c *Dispatcher) Notify(ctx context.Context, oldCache, newCache map[string]f
 		sendCtx, cancel := context.WithCancel(base)
 		id := c.register(cancel)
 
-		c.waitGroup.Go(func() {
+		c.sends.Go(func() {
 			defer c.forget(id)
 
 			// a panic of a notifier is the failed send of that notifier: the others and the next change are not affected
@@ -110,29 +113,29 @@ func (c *Dispatcher) Notify(ctx context.Context, oldCache, newCache map[string]f
 
 // Close stops the notification service: it waits for the sends in flight, and when they have not ended within the
 // close timeout it cancels their context and waits for them to return. A send that was started before Close is
-// delivered, unless the notifier is still busy when the bound passes. Close has no bound of its own after that: a
-// notifier that ignores its context holds Close until the notifier returns.
-func (c *Dispatcher) Close() {
+// delivered, unless the notifier is still busy when the bound passes. The wait after the cancel ends with ctx: when
+// ctx ends first, the error wraps its cause and says how many sends were still running (a notifier that ignores its
+// context keeps running).
+func (c *Dispatcher) Close(ctx context.Context) error {
 	c.mu.Lock()
 	c.closed = true
 	c.mu.Unlock()
 
-	done := make(chan struct{})
+	grace, cancel := context.WithTimeout(ctx, max(c.closeTimeout, 0))
+	defer cancel()
 
-	go func() {
-		c.waitGroup.Wait()
-		close(done)
-	}()
-
-	timer := time.NewTimer(max(c.closeTimeout, 0))
-	defer timer.Stop()
-
-	select {
-	case <-done:
-	case <-timer.C:
-		c.cancelAll()
-		<-done
+	if c.sends.Wait(grace) == nil {
+		return nil
 	}
+
+	c.cancelAll()
+
+	err := c.sends.Wait(ctx)
+	if err != nil {
+		return fmt.Errorf("waiting for the notifier sends: %w", err)
+	}
+
+	return nil
 }
 
 // register keeps the cancel function of a send until it ends. The caller holds the lock.

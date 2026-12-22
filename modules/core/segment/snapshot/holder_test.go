@@ -17,6 +17,43 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 )
 
+// how a holder learns that a segment is missing.
+const (
+	byVersion = "version"
+	byMembers = "members"
+)
+
+// deaf is a source that ignores its context, even after it ended.
+type deaf struct {
+	cancel context.CancelFunc
+}
+
+// repeats is a source that emits every member several times, as SSCAN may.
+type repeats struct{ members []string }
+
+// reportsMissing is a source whose Version says that the segment does not exist while gone is set.
+type reportsMissing struct {
+	inner *segmenttest.MemorySource
+	gone  *atomic.Bool
+}
+
+// unversioned is a source with no version: Version says so.
+type unversioned struct{ inner *segmenttest.MemorySource }
+
+// emptyToken reports a segment missing while gone is set, and a version that is the valid empty token otherwise.
+type emptyToken struct {
+	inner *segmenttest.MemorySource
+	gone  *atomic.Bool
+}
+
+// switchable serves a set, and from the moment trip is set its stream ends the context and then reports the segment
+// missing, as a source that ignores its context would.
+type switchable struct {
+	cancel  context.CancelFunc
+	trip    *atomic.Bool
+	version *atomic.Int64
+}
+
 func loaded(t *testing.T, members ...string) (*snapshot.Holder, *segmenttest.MemorySource) {
 	t.Helper()
 
@@ -135,11 +172,6 @@ func TestReadersSeeEitherSetNeverAGap(t *testing.T) {
 	assert.Equal(t, uint64(swaps+1), holder.Status().Pulls)
 }
 
-// deaf is a source that ignores its context, even after it ended.
-type deaf struct {
-	cancel context.CancelFunc
-}
-
 func (deaf) Version(context.Context, string) (string, error) { return "v1", nil }
 
 func (d deaf) Members(context.Context, string) iter.Seq2[string, error] {
@@ -217,9 +249,6 @@ func TestRefreshFailuresBeforeTheFirstPull(t *testing.T) {
 		})
 	}
 }
-
-// repeats is a source that emits every member several times, as SSCAN may.
-type repeats struct{ members []string }
 
 func (repeats) Version(context.Context, string) (string, error) { return "v1", nil }
 
@@ -299,12 +328,6 @@ func TestASourceThatIgnoresItsContextIsNotTrusted(t *testing.T) {
 
 	require.ErrorIs(t, holder.Refresh(ctx), context.Canceled)
 	assert.Equal(t, snapshot.Status{LastError: snapshot.ClassCanceled}, holder.Status())
-}
-
-// reportsMissing is a source whose Version says that the segment does not exist while gone is set.
-type reportsMissing struct {
-	inner *segmenttest.MemorySource
-	gone  *atomic.Bool
 }
 
 func (r reportsMissing) Version(ctx context.Context, name string) (string, error) {
@@ -431,12 +454,6 @@ func TestAPollThatWorksRestoresTheTrueStatus(t *testing.T) {
 	assert.Equal(t, segment.NotMember, holder.Lookup("a"))
 }
 
-// how a holder learns that a segment is missing.
-const (
-	byVersion = "version"
-	byMembers = "members"
-)
-
 func TestASegmentThatComesBackUnderTheSameTokenIsPulled(t *testing.T) {
 	t.Parallel()
 
@@ -508,9 +525,6 @@ func TestASegmentThatComesBackUnderTheSameTokenIsPulled(t *testing.T) {
 	}
 }
 
-// unversioned is a source with no version: Version says so.
-type unversioned struct{ inner *segmenttest.MemorySource }
-
 func (unversioned) Version(context.Context, string) (string, error) { return "", segment.ErrNoVersion }
 
 func (u unversioned) Members(ctx context.Context, name string) iter.Seq2[string, error] {
@@ -553,12 +567,6 @@ func TestWithoutAVersionEveryRefreshPulls(t *testing.T) {
 			assert.Equal(t, snapshot.ClassNone, holder.Status().LastError)
 		})
 	}
-}
-
-// emptyToken reports a segment missing while gone is set, and a version that is the valid empty token otherwise.
-type emptyToken struct {
-	inner *segmenttest.MemorySource
-	gone  *atomic.Bool
 }
 
 func (e emptyToken) Version(context.Context, string) (string, error) {
@@ -616,14 +624,6 @@ func TestAMissingVersionThenTheEmptyTokenIsPulled(t *testing.T) {
 			assert.Equal(t, 1, inner.Calls(segmenttest.OpMembers))
 		})
 	}
-}
-
-// switchable serves a set, and from the moment trip is set its stream ends the context and then reports the segment
-// missing, as a source that ignores its context would.
-type switchable struct {
-	cancel  context.CancelFunc
-	trip    *atomic.Bool
-	version *atomic.Int64
 }
 
 func (s switchable) Version(context.Context, string) (string, error) {
@@ -734,4 +734,130 @@ func TestCapabilities_HolderStatesStale(t *testing.T) {
 	assert.Nil(t, caps.Health)
 	assert.Nil(t, caps.Atomic)
 	assert.False(t, caps.AnswersFromMemory)
+}
+
+// A refresh that brings the same members leaves the held set as it is, whatever the store says of its version, and a
+// segment that stays missing keeps the one empty set: whoever compares the held set by identity sees no change. Other
+// members are another set.
+func TestHolder_Held_IdenticalRefreshKeepsTheSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		unversioned bool
+		missing     bool
+	}{
+		{name: "same members, new version token"},
+		{name: "store without versions", unversioned: true},
+		{name: "segment missing, polled repeatedly", missing: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.Background()
+			inner := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a", "b"}})
+
+			var src segment.SnapshotSource = inner
+			if tt.unversioned {
+				src = unversioned{inner: inner}
+			}
+
+			holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
+			require.NoError(t, err)
+
+			if tt.missing {
+				inner.Delete(segAlpha)
+			}
+
+			//nolint:errcheck // test checks state or concurrency; return error not under test
+			_ = holder.Refresh(ctx) // the first answer that the segment is missing is an error
+
+			first, _ := holder.Held()
+			require.NotNil(t, first)
+
+			for range 3 {
+				if !tt.missing {
+					inner.Set(segAlpha, []string{"b", "a"})
+				}
+
+				//nolint:errcheck // test checks state or concurrency; return error not under test
+				_ = holder.Refresh(ctx)
+
+				again, _ := holder.Held()
+				assert.Same(t, first, again)
+			}
+
+			if tt.missing {
+				return
+			}
+
+			inner.Set(segAlpha, []string{"a", "b", "c"})
+			require.NoError(t, holder.Refresh(ctx))
+
+			changed, _ := holder.Held()
+			assert.NotSame(t, first, changed)
+			assert.Equal(t, 3, changed.Len())
+		})
+	}
+}
+
+// Before the first pull the holder holds no set; a missing segment is held as the empty set. The answers say which: a
+// missing segment is an answer, a store that failed is not.
+func TestHolder_Held_BeforeAnySet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr    error
+		prepare    func(src *segmenttest.MemorySource)
+		name       string
+		wantPulls  uint64
+		wantState  segment.State
+		wantStatus segment.Status
+		wantHeld   bool
+	}{
+		{
+			name: "never pulled", prepare: func(*segmenttest.MemorySource) {},
+			wantState: segment.Unknown, wantStatus: segment.StatusStoreError,
+		},
+		{
+			name: "the segment is missing", prepare: func(src *segmenttest.MemorySource) { src.Delete(segAlpha) },
+			wantErr: segment.ErrSegmentMissing, wantHeld: true,
+			wantState: segment.NotMember, wantStatus: segment.StatusHealthy,
+		},
+		{
+			name: "the store fails",
+			prepare: func(src *segmenttest.MemorySource) {
+				src.Fail(segmenttest.OpVersion, assert.AnError)
+			},
+			wantErr:   assert.AnError,
+			wantState: segment.Unknown, wantStatus: segment.StatusStoreError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}})
+			holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
+			require.NoError(t, err)
+
+			tt.prepare(src)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, holder.Refresh(context.Background()), tt.wantErr)
+			}
+
+			set, pulls := holder.Held()
+			assert.Equal(t, tt.wantHeld, set != nil)
+			assert.Equal(t, tt.wantPulls, pulls)
+			assert.Equal(t, 0, set.Len())
+
+			state, status := holder.AnswerEither("a", "b")
+			assert.Equal(t, tt.wantState, state)
+			assert.Equal(t, tt.wantStatus, status)
+		})
+	}
 }

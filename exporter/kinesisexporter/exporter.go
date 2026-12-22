@@ -3,7 +3,7 @@ package kinesisexporter
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -27,21 +27,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
-var (
-	errSendNoStreamNameOr = errors.New("send: no StreamName or StreamArn provided")
-	errSend               = errors.New("send")
-)
-
-var _ exporter.Exporter = &Exporter{}
-
 const (
-	// Mb is the number of bytes in a megabyte.
-	//nolint:varnamelen // exported constant kept for compatibility
-	Mb = 1024 * 1024
+	// Megabyte is the number of bytes in a megabyte.
+	Megabyte = 1024 * 1024
 
 	// Kinesis PutRecords limits: 500 records and 5 MiB per call.
 	maxRecordsPerCall = 500
-	maxBytesPerCall   = 5 * Mb
+	maxBytesPerCall   = 5 * Megabyte
 
 	maxAttempts        = 3
 	defaultBaseBackoff = 100 * time.Millisecond
@@ -56,34 +48,12 @@ const defaultKey = "default"
 // bytes is short in characters.
 const maxPartitionKey = 256
 
-// DefaultPartitionKey is the partition key function used when none is configured. A feature event has the key
-// "default", as in GO Feature Flag. A usage record has the key of its flag, or the name of its flag set when the key is
-// empty, so that the records spread over the shards even with one flag set (a usage record is an aggregate: the order
-// of the records of different flags does not matter); "default" is the key of a record that has neither (Kinesis
-// refuses an empty key). A key longer than Kinesis takes is cut at a character boundary.
-func DefaultPartitionKey(_ context.Context, event exporter.ExportableEvent) string {
-	usage, isUsage := event.(*exporter.UsageEvent)
-	if !isUsage {
-		return defaultKey
-	}
+var (
+	errSendNoStreamNameOr = errors.New("send: no StreamName or StreamArn provided")
+	errSend               = errors.New("send")
+)
 
-	key := cmp.Or(usage.Key, usage.FlagSet, defaultKey)
-	if len(key) <= maxPartitionKey {
-		return key
-	}
-
-	end := maxPartitionKey
-	for end > 0 && !utf8.RuneStart(key[end]) {
-		end--
-	}
-
-	if end == 0 {
-		// a key of continuation bytes only (invalid UTF-8) has no boundary: Kinesis refuses an empty key
-		return defaultKey
-	}
-
-	return key[:end]
-}
+var _ exporter.Exporter = &Exporter{}
 
 // Exporter sends evaluation events to Amazon Kinesis.
 type Exporter struct {
@@ -125,6 +95,35 @@ type Settings struct {
 
 // Option changes the settings of the Kinesis exporter.
 type Option = func(Settings) Settings
+
+// DefaultPartitionKey is the partition key function used when none is configured. A feature event has the key
+// "default", as in GO Feature Flag. A usage record has the key of its flag, or the name of its flag set when the key is
+// empty, so that the records spread over the shards even with one flag set (a usage record is an aggregate: the order
+// of the records of different flags does not matter); "default" is the key of a record that has neither (Kinesis
+// refuses an empty key). A key longer than Kinesis takes is cut at a character boundary.
+func DefaultPartitionKey(_ context.Context, event exporter.ExportableEvent) string {
+	usage, isUsage := event.(*exporter.UsageEvent)
+	if !isUsage {
+		return defaultKey
+	}
+
+	key := cmp.Or(usage.Key, usage.FlagSet, defaultKey)
+	if len(key) <= maxPartitionKey {
+		return key
+	}
+
+	end := maxPartitionKey
+	for end > 0 && !utf8.RuneStart(key[end]) {
+		end--
+	}
+
+	if end == 0 {
+		// a key of continuation bytes only (invalid UTF-8) has no boundary: Kinesis refuses an empty key
+		return defaultKey
+	}
+
+	return key[:end]
+}
 
 // WithPartitionKey sets the function that computes the partition key of an event. The function must return 1 to 256
 // characters: the cut of DefaultPartitionKey is not applied to its result.
@@ -211,7 +210,7 @@ func (e *Exporter) Export(
 		partitionKey := e.Settings.PartitionKey(ctx, event)
 
 		// a record is its data and its partition key: 1 MiB at most together
-		if recordSize := len(formattedEvent) + len(partitionKey); recordSize > Mb {
+		if recordSize := len(formattedEvent) + len(partitionKey); recordSize > Megabyte {
 			logger.ErrorContext(ctx, "format: Event is too large, skipping", slog.Int("size", recordSize))
 			exporter.ReportSkipped(ctx, 1)
 
@@ -466,7 +465,7 @@ func (*Exporter) wait(ctx context.Context, d time.Duration) error {
 
 // formatMessage returns the event encoded in the selected format. Will always use JSON for now.
 func (*Exporter) formatMessage(event exporter.ExportableEvent) ([]byte, error) {
-	b, err := jsonv2.Marshal(event, jsonkit.Wire())
+	b, err := json.Marshal(event, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal kinesis event: %w", err)
 	}

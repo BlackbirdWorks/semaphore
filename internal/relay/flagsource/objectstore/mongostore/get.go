@@ -387,6 +387,7 @@ func (s *Store) find(ctx context.Context, collection string, limit int64, strip 
 		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 		defer closeCancel()
 
+		//nolint:errcheck // best-effort cursor/stream close on return
 		_ = cursor.Close(closeCtx)
 	}()
 

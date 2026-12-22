@@ -14,6 +14,18 @@ import (
 // checkEvery is the number of flag sets between two checks of the context.
 const checkEvery = 128
 
+const (
+	// modeBuild: a valid entry, built from its sources.
+	modeBuild candidateMode = iota
+	// modeFrozen: an invalid entry whose flag set keeps the flags it had.
+	modeFrozen
+	// modePlaceholder: an invalid entry with no previous flags; it only routes its keys.
+	modePlaceholder
+)
+
+// minKeysToCheck is the number of keys from which a list can have a repeat.
+const minKeysToCheck = 2
+
 // candidate is a flag-set definition found in the documents, before the key conflicts are resolved.
 type candidate struct {
 	spec   *setSpec
@@ -26,14 +38,13 @@ type candidate struct {
 // candidateMode says how a definition is turned into a flag set.
 type candidateMode uint8
 
-const (
-	// modeBuild: a valid entry, built from its sources.
-	modeBuild candidateMode = iota
-	// modeFrozen: an invalid entry whose flag set keeps the flags it had.
-	modeFrozen
-	// modePlaceholder: an invalid entry with no previous flags; it only routes its keys.
-	modePlaceholder
-)
+// collector gathers the definitions in force and the problems found on the way.
+type collector struct {
+	claimed     map[string]struct{}
+	pendingOnly map[string][]Problem
+	cands       []*candidate
+	entries     []EntryProblem
+}
 
 // objectIndex returns a Document that lists the flags objects of the stage, to resolve the sources of the entries.
 func (st *stage) objectIndex() *flagspec.Document {
@@ -104,17 +115,6 @@ func hardProblems(list []EntryProblem) []EntryProblem {
 
 	return out
 }
-
-// collector gathers the definitions in force and the problems found on the way.
-type collector struct {
-	claimed     map[string]struct{}
-	pendingOnly map[string][]Problem
-	cands       []*candidate
-	entries     []EntryProblem
-}
-
-// minKeysToCheck is the number of keys from which a list can have a repeat.
-const minKeysToCheck = 2
 
 // uniqueKeys returns the keys without their repeats (the input itself when there is none), and the number of
 // repeats.
@@ -229,6 +229,10 @@ func (st *stage) fullPass(ctx context.Context, namesVer uint64) (*state, error) 
 
 		if set.frozen || set.placeholder {
 			continue // its sources are not read: a changed source does not rebuild it
+		}
+
+		if set.fs != nil && set.fs.Segments != nil && len(set.fs.Segments.snaps) > 0 {
+			next.snapSets = append(next.snapSets, name)
 		}
 
 		for _, source := range set.spec.sources {

@@ -21,9 +21,6 @@ import (
 	"unicode"
 )
 
-// ErrSetting is the class of every error of the package.
-var ErrSetting = errors.New("invalid client setting")
-
 // maxDepth bounds the nesting of structs: the option structs of the libraries are shallow.
 const maxDepth = 8
 
@@ -32,6 +29,15 @@ const spellings = 2
 
 // maxSuggestions is the number of names an unknown key is offered.
 const maxSuggestions = 3
+
+// ErrSetting is the class of every error of the package.
+var ErrSetting = errors.New("invalid client setting")
+
+// credentialName matches the names of the fields that may carry a credential.
+var credentialName = regexp.MustCompile(
+	`(?i)pass|secret|token|credential|username|auth|key|cert|bearer|iam|sasl|jwt|oauth|principal|cookie|` +
+		`signature|hmac|session|login`,
+)
 
 // Policy classifies the fields of one options struct.
 type Policy struct {
@@ -55,11 +61,16 @@ type Range struct {
 	Min, Max int64
 }
 
-// credentialName matches the names of the fields that may carry a credential.
-var credentialName = regexp.MustCompile(
-	`(?i)pass|secret|token|credential|username|auth|key|cert|bearer|iam|sasl|jwt|oauth|principal|cookie|` +
-		`signature|hmac|session|login`,
-)
+type decoder struct {
+	policy Policy
+	errs   []error
+}
+
+// leaf is a field that a YAML mapping can set.
+type leaf struct {
+	typ  reflect.Type
+	path string
+}
 
 // root is the first element of the path of the messages.
 func (p Policy) root() string {
@@ -93,11 +104,6 @@ func Decode(dst any, raw map[string]any, policy Policy) error {
 	value.Elem().Set(scratch.Elem())
 
 	return nil
-}
-
-type decoder struct {
-	policy Policy
-	errs   []error
 }
 
 func (d *decoder) failf(path, format string, args ...any) {
@@ -637,12 +643,6 @@ func join(path, name string) string {
 	}
 
 	return path + "." + name
-}
-
-// leaf is a field that a YAML mapping can set.
-type leaf struct {
-	typ  reflect.Type
-	path string
 }
 
 // Settable lists the dotted Go paths of the fields of t that a YAML mapping can set: every exported field that

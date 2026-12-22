@@ -3,7 +3,7 @@ package redisretriever
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -19,6 +19,8 @@ import (
 var (
 	errRedisClientIsNot = errors.New("redis client is not initialized")
 )
+
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
 
 // Retriever is the interface to fetch the flags from Redis.
 type Retriever struct {
@@ -48,6 +50,7 @@ func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	_, err := client.Ping(ctx).Result()
 	if err != nil {
 		// the client holds its connection pool: a client that is not kept is closed
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Close()
 
 		r.mu.Lock()
@@ -74,6 +77,7 @@ func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	r.mu.Unlock()
 
 	if previous != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = previous.Close()
 	}
 
@@ -154,7 +158,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 
-	content, err := jsonv2.Marshal(flagsData, jsonkit.Wire())
+	content, err := json.Marshal(flagsData, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("error marshalling flags data: %w", err)
 	}
@@ -187,6 +191,7 @@ func (r *Retriever) readFlags(
 	}
 
 	// the error of Exec is the first error of a command: each one is read below, with the name of its key
+	//nolint:errcheck // each pipelined command error is inspected individually below
 	_, _ = pipe.Exec(ctx)
 
 	for i, key := range keys {
@@ -205,5 +210,3 @@ func (r *Retriever) readFlags(
 
 	return flagsData, nil
 }
-
-var _ retriever.InitializableRetriever = (*Retriever)(nil)

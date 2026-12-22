@@ -1,7 +1,7 @@
 package parser_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"sync"
@@ -19,6 +19,18 @@ const (
 	xEqOneAndY = "x eq 1  and y eq 2"
 	xEqAB      = `x eq "a  b"`
 )
+
+const (
+	x2AndY     = `x < 2 and ( y > 4 or z == true )`
+	xAEqOneAnd = `x.a eq 1 and x.b.c eq 2`
+	xAEqOneOr  = `x.a eq 1 or x.b.c eq 2`
+)
+
+const dottedName = "x.y"
+
+var errSomeRandomError = errors.New("some random error")
+
+type panickingStringer struct{}
 
 func TestIssue41RuleValidator(t *testing.T) {
 	t.Parallel()
@@ -201,12 +213,6 @@ func TestEvaluate(t *testing.T) {
 		})
 	}
 }
-
-const (
-	x2AndY     = `x < 2 and ( y > 4 or z == true )`
-	xAEqOneAnd = `x.a eq 1 and x.b.c eq 2`
-	xAEqOneOr  = `x.a eq 1 or x.b.c eq 2`
-)
 
 func TestNestedObject(t *testing.T) {
 	t.Parallel()
@@ -537,10 +543,6 @@ func TestLogicalExpWithAndWithExtraSpaces(t *testing.T) {
 	}
 }
 
-const dottedName = "x.y"
-
-var errSomeRandomError = errors.New("some random error")
-
 func TestNestedError(t *testing.T) {
 	t.Parallel()
 
@@ -590,7 +592,7 @@ func TestNestedError(t *testing.T) {
 			assert.Equal(t, tt.original, tt.err.Original())
 
 			m := make(map[string]any)
-			require.NoError(t, jsonv2.Unmarshal([]byte(tt.err.Error()), &m, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(tt.err.Error()), &m, jsonkit.Lenient()))
 			// concurrent Error calls must not race (run with -race) and
 			// must not write to Vals
 			var wg sync.WaitGroup
@@ -607,8 +609,6 @@ func TestNestedError(t *testing.T) {
 		})
 	}
 }
-
-type panickingStringer struct{}
 
 func (panickingStringer) String() string { panic("wait what") }
 

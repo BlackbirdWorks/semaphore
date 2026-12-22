@@ -49,11 +49,26 @@ const (
 	tagDynamoTable       = "dynamo_table"
 )
 
+const (
+	keyCABundleFile = "caBundleFile"
+	keyServerName   = "serverName"
+)
+
+const keyEndpoint = "endpoint"
+
+var kafkaVersionRE = regexp.MustCompile(`^\d+\.\d+\.\d+(\.\d+)?$`)
+
 // customRule is the sentinel and the text of a tag of this package.
 type customRule struct {
 	sentinel error
 	tag      string
 	message  string
+}
+
+// secretProblem is the rule a secret breaks and the key below the secret to report it at. An empty tag is no problem.
+type secretProblem struct {
+	key string
+	tag string
 }
 
 // customRules are the rules that tags of the library cannot say. A tag that is in neither this list nor the
@@ -235,12 +250,6 @@ func secretFault(secret *Secret, allowInline bool) secretProblem {
 	return secretProblem{}
 }
 
-// secretProblem is the rule a secret breaks and the key below the secret to report it at. An empty tag is no problem.
-type secretProblem struct {
-	key string
-	tag string
-}
-
 // secretRule checks a secret. A plain value is always reported (the rules hold no state of a run):
 // [validator.tagged] drops that report when the options allow inline secrets, and drops the empty report when they do
 // not.
@@ -269,11 +278,6 @@ func tlsRule(tlsCfg *StoreTLS, report validate.Report) {
 		report(keyServerName, tagTLSDisabled, "")
 	}
 }
-
-const (
-	keyCABundleFile = "caBundleFile"
-	keyServerName   = "serverName"
-)
 
 // sentinelRule: no address twice.
 func sentinelRule(sentinel *StoreSentinel, report validate.Report) {
@@ -413,8 +417,6 @@ func reportEndpoint(endpoint string, report validate.Report) {
 	}
 }
 
-const keyEndpoint = "endpoint"
-
 func googleRule(conn *GoogleStorageConnection, report validate.Report) {
 	reportEndpoint(conn.Endpoint, report)
 }
@@ -465,8 +467,6 @@ func configMapRule(conn *KubernetesConfigMapConnection, report validate.Report) 
 		}
 	}
 }
-
-var kafkaVersionRE = regexp.MustCompile(`^\d+\.\d+\.\d+(\.\d+)?$`)
 
 // kafkaNetRule: a client certificate needs its key, and the key its certificate.
 func kafkaNetRule(network *KafkaNet, report validate.Report) {

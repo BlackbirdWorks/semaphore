@@ -7,9 +7,6 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
-// ObjectState is the state of an [Object] in a [Content].
-type ObjectState string
-
 // The states of an input object. An empty state means [ObjectOK].
 const (
 	// ObjectOK: Bytes hold the verified content of the object.
@@ -37,6 +34,9 @@ const (
 	// builds the segment catalog of each flag set from it, see segcatalog.go).
 	KindSegments = flagspec.KindSegments
 )
+
+// ObjectState is the state of an [Object] in a [Content].
+type ObjectState string
 
 // Content is one verified snapshot of the content. The document reader builds it; this package never
 // reads a document. Objects of another kind than [KindFlags], [KindFlagSets] and [KindSegments] are ignored.
@@ -77,7 +77,8 @@ type Object struct {
 	// it and releases it; another build parses the bytes.
 	Tree *flagspec.FlagsTree
 	// Decoded holds the flags of Tree that the validation decoded already (see [DecodedFlags]); the build that claims
-	// Tree uses them and lets go of them, any other build ignores them. It is nil when the caller has none.
+	// Tree uses them and lets go of them, any other build ignores them. A TOML flags object has no tree: its first
+	// build takes them. It is nil when the caller has none.
 	Decoded *DecodedFlags
 	// Bytes are the verified bytes; only read when the state is ok, or stale for a name never loaded.
 	Bytes []byte

@@ -3,7 +3,7 @@ package stream_test
 import (
 	"bufio"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -76,6 +76,7 @@ func TestSSEService_BroadcastAndReceive(t *testing.T) {
 			defer cancel()
 
 			sseService := stream.NewSSEBroker()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			srv := httptest.NewServer(http.HandlerFunc(sseService.ServeHTTP))
@@ -97,7 +98,7 @@ func TestSSEService_BroadcastAndReceive(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -128,7 +129,7 @@ func TestSSEService_BroadcastAndReceive(t *testing.T) {
 			assert.Equal(t, "message", fields["event"])
 
 			var got model.OFREPSSEEvent
-			require.NoError(t, jsonv2.Unmarshal([]byte(fields["data"]), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(fields["data"]), &got, jsonkit.Lenient()))
 			assert.Equal(t, model.OFREPSSEEvent{
 				Type:         model.OFREPSSEEventTypeRefetchEvaluation,
 				LastModified: got.LastModified,
@@ -219,9 +220,11 @@ func TestSSEService_Close(t *testing.T) {
 				}
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = sseService.Close(context.Background())
 
 			if tt.closeTwice {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = sseService.Close(context.Background())
 			}
 
@@ -311,6 +314,7 @@ func TestSSEService_Comments(t *testing.T) {
 				stream.WithReconnectWindow(tt.reconnectMin, tt.reconnectMax),
 				stream.WithJitter(func() float64 { return tt.jitter }),
 			)
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			srv := httptest.NewServer(http.HandlerFunc(sseService.ServeHTTP))
@@ -321,7 +325,7 @@ func TestSSEService_Comments(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			require.Equal(t, tt.wantStatus, resp.StatusCode)
 
@@ -457,6 +461,7 @@ func TestSSEService_BroadcastConfigChange(t *testing.T) {
 			t.Parallel()
 
 			sseService := stream.NewSSEBroker()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			srv := httptest.NewServer(http.HandlerFunc(sseService.ServeHTTP))
@@ -472,7 +477,7 @@ func TestSSEService_BroadcastConfigChange(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			<-subscribed
 
@@ -491,7 +496,7 @@ func TestSSEService_BroadcastConfigChange(t *testing.T) {
 
 			var got model.OFREPSSEEvent
 
-			require.NoError(t, jsonv2.Unmarshal([]byte(data), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(data), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.want, got)
 		})
 	}

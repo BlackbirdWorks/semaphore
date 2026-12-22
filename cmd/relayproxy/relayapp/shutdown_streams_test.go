@@ -41,6 +41,7 @@ func TestShutdownRefusesNewStreamsWithoutADrainDelay(t *testing.T) {
 
 			statuses <- resp.StatusCode
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = resp.Body.Close()
 		},
 	})
@@ -93,6 +94,10 @@ func TestShutdownClosesAnOpenStreamTheSameWithAndWithoutADrainDelay(t *testing.T
 			client := dialResume(t, rig.client, rig.url, tenantKey, "")
 			client.awaitConnected(t)
 
+			// the delivery of a generation is queued after the generation is served, and a client with no id to resume
+			// with may be told of the swap it connected at: the same state, never another one
+			state := stateID(t, rig.url, tenantKey)
+
 			rig.cancel()
 			assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
 
@@ -102,7 +107,11 @@ func TestShutdownClosesAnOpenStreamTheSameWithAndWithoutADrainDelay(t *testing.T
 				seen = append(seen, got)
 			}
 
-			assert.Empty(t, seen, "the stream ends with the server: no event, no frame, after the connection comment")
+			for _, got := range seen {
+				assert.Equal(t, state, got.id, "after the connection comment the stream only repeats the state held")
+				assert.Empty(t, got.comment, "no comment, no other frame, before the stream ends with the server")
+			}
+
 			assert.Equal(t, 0, rig.awaitCode())
 		})
 	}

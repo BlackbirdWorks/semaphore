@@ -2,7 +2,7 @@ package filebatch
 
 import (
 	"bufio"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +22,28 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+const (
+	// kindCount is the number of kinds that have their own default templates: usage records, tracking events and
+	// every other event.
+	kindCount    = 3
+	kindOthers   = 0
+	kindUsage    = 1
+	kindTracking = 2
+)
+
+// dirMode and fileMode are the modes of what the writer creates: the files hold user keys, so only the owner writes
+// them and the group at most reads the directory. A file or directory that exists keeps its mode.
+const (
+	dirMode  = 0o750
+	fileMode = 0o600
+)
+
+const writeBufferSize = 32 * 1024
+
+// ErrMixedKinds is the error of a Parquet batch, or a CSV batch with the default template, that holds events of two
+// kinds: write each kind to its own exporter (or, for CSV, set csvTemplate).
+var ErrMixedKinds = errors.New("a batch of this format mixes kinds of events")
 
 // Writer writes a batch of evaluation events to one file of a directory in the format of its fields: the part of the
 // file exporter that the exporters of the object stores share (they write the batch to a temporary directory and
@@ -82,15 +104,6 @@ type Settings struct {
 	CsvTemplate             string
 	ParquetCompressionCodec string
 }
-
-const (
-	// kindCount is the number of kinds that have their own default templates: usage records, tracking events and
-	// every other event.
-	kindCount    = 3
-	kindOthers   = 0
-	kindUsage    = 1
-	kindTracking = 2
-)
 
 // Write saves a collection of events in a new file: the file name comes from the filename template and the file is
 // in OutputDir (the current directory when empty). The Format is set to its default and lower cased.
@@ -210,10 +223,6 @@ func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (strin
 	return filePath, f.writeFile(filePath, templates.csv, events)
 }
 
-// ErrMixedKinds is the error of a Parquet batch, or a CSV batch with the default template, that holds events of two
-// kinds: write each kind to its own exporter (or, for CSV, set csvTemplate).
-var ErrMixedKinds = errors.New("a batch of this format mixes kinds of events")
-
 // mixedKinds is an error when the batch holds events of two kinds: their default CSV templates have other columns, so
 // one file of both would have lines of different shapes. A template of the user is applied to every kind and is not
 // checked.
@@ -247,7 +256,11 @@ func kindName(event exporter.ExportableEvent) string {
 }
 
 func (f *Writer) writeFile(filePath string, csvTemplate *template.Template, events []exporter.ExportableEvent) error {
-	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, fileMode)
+	file, err := os.OpenFile( //nolint:gosec // operator-configured path
+		filePath,
+		os.O_APPEND|os.O_CREATE|os.O_WRONLY,
+		fileMode,
+	)
 	if err != nil {
 		return fmt.Errorf("open export file %s: %w", filePath, err)
 	}
@@ -317,22 +330,17 @@ func (f *Writer) writeLines(
 // createParquetFile creates (or truncates) the parquet file with the mode of the other export files: the library
 // helper creates it with the mode 0o666 less the umask, which is readable by every user.
 func createParquetFile(filePath string) (*local.LocalFile, error) {
-	file, err := os.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fileMode)
+	file, err := os.OpenFile( //nolint:gosec // operator-configured path
+		filePath,
+		os.O_WRONLY|os.O_CREATE|os.O_TRUNC,
+		fileMode,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("create parquet file %s: %w", filePath, err)
 	}
 
 	return &local.LocalFile{FilePath: filePath, File: file}, nil
 }
-
-// dirMode and fileMode are the modes of what the writer creates: the files hold user keys, so only the owner writes
-// them and the group at most reads the directory. A file or directory that exists keeps its mode.
-const (
-	dirMode  = 0o750
-	fileMode = 0o600
-)
-
-const writeBufferSize = 32 * 1024
 
 func flushErr(out *bufio.Writer) error {
 	err := out.Flush()
@@ -492,7 +500,7 @@ func stringValues(values map[string]any) (map[string]any, error) {
 			continue
 		}
 
-		encoded, err := jsonv2.Marshal(value, jsonkit.Wire())
+		encoded, err := json.Marshal(value, jsonkit.Wire())
 		if err != nil {
 			return nil, fmt.Errorf("encode the value of %q: %w", key, err)
 		}

@@ -45,6 +45,10 @@ type Validator struct {
 	setup []error
 }
 
+// Report records that the rule tag failed at the key field of the struct under check. A field may be a path below
+// the struct, such as "flagFiles[1].key".
+type Report func(field, tag, param string)
+
 // New returns a Validator with the tags of the library and the rules of the package that [Tags] lists: filled,
 // hostport, endpoint, nospace, noblank and printable.
 func New() *Validator {
@@ -112,10 +116,6 @@ func (v *Validator) Type(convert func(reflect.Value) any, samples ...any) {
 		v.converts[reflect.TypeOf(sample)] = convert
 	}
 }
-
-// Report records that the rule tag failed at the key field of the struct under check. A field may be a path below
-// the struct, such as "flagFiles[1].key".
-type Report func(field, tag, param string)
 
 // Struct registers a rule that runs on every value of type T, for a rule that tags cannot say (two fields that
 // exclude each other, a duplicate in a list). check calls report for each problem it finds. Register the message of

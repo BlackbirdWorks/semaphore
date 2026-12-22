@@ -17,12 +17,6 @@ const (
 	wordBits            = 64
 )
 
-func tableSize(n int) int {
-	size := 1 << bits.Len(uint(n*loadNumerator/loadDenominator))
-
-	return max(size, minTableSize)
-}
-
 // StrSet is a long string list stored in one allocation, plus an open addressing hash index over it. Compared with
 // a []string and a map[string]struct{} it has no per-string allocation or header, and no map buckets: about 18 bytes
 // per element for 8 byte strings instead of 75.
@@ -35,6 +29,26 @@ type StrSet struct {
 	tab  []uint32 // open addressing slots: element index + 1, 0 = empty
 	seed maphash.Seed
 	mask uint64
+}
+
+// StrBuilder collects the elements of a StrSet. The zero value is not usable: start it with [StrBuilder.Init].
+type StrBuilder struct {
+	b    strings.Builder
+	ends []uint32
+}
+
+// IntSet is a hash index over a long []int, which the caller keeps anyway. Slots come from Fibonacci hashing
+// (multiply by 2^64/phi, keep the top bits).
+type IntSet struct {
+	ints  []int
+	tab   []uint32 // element index + 1, 0 = empty
+	shift uint
+}
+
+func tableSize(n int) int {
+	size := 1 << bits.Len(uint(n*loadNumerator/loadDenominator))
+
+	return max(size, minTableSize)
 }
 
 // Has reports whether target is an element of the set.
@@ -63,12 +77,6 @@ func (s *StrSet) Slice() []string {
 
 func (s *StrSet) at(i uint32) string { return s.data[s.ends[i]:s.ends[i+1]] }
 
-// StrBuilder collects the elements of a StrSet. The zero value is not usable: start it with [StrBuilder.Init].
-type StrBuilder struct {
-	b    strings.Builder
-	ends []uint32
-}
-
 // Init starts the build of a set of count strings with total bytes in all. It returns false when the set would not
 // fit 32 bit offsets: the caller keeps the plain list then. The builder must not be copied after Init.
 func (builder *StrBuilder) Init(count, total int) bool {
@@ -86,8 +94,7 @@ func (builder *StrBuilder) Init(count, total int) bool {
 // the builder was started with.
 func (builder *StrBuilder) Add(s string) {
 	_, _ = builder.b.WriteString(s)
-	// Len() <= total < MaxUint32, checked in Init
-	end := uint32(builder.b.Len()) //nolint:gosec // G115
+	end := uint32(builder.b.Len()) //nolint:gosec // G115: Len() <= total < MaxUint32, checked in Init
 	builder.ends = append(builder.ends, end)
 }
 
@@ -113,14 +120,6 @@ func (builder *StrBuilder) Build() *StrSet {
 	}
 
 	return set
-}
-
-// IntSet is a hash index over a long []int, which the caller keeps anyway. Slots come from Fibonacci hashing
-// (multiply by 2^64/phi, keep the top bits).
-type IntSet struct {
-	ints  []int
-	tab   []uint32 // element index + 1, 0 = empty
-	shift uint
 }
 
 // NewIntSet indexes ints, which the set keeps and the caller must not change. It returns nil when the list has too

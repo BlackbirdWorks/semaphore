@@ -9,6 +9,9 @@ import (
 	"strings"
 )
 
+// tmpRandomBytes is the number of random bytes in a temporary name: twice as many hex digits.
+const tmpRandomBytes = 8
+
 // envelope is the content of snapshot.json: the accepted snapshot with its ETag, the objects saved with it
 // (checksum and size), the names that were served stale (and the content each of them is served from), and a digest
 // of all of that. A flipped or missing byte anywhere makes the digest fail and the file is ignored.
@@ -80,9 +83,6 @@ func isSum(name string) bool {
 
 	return true
 }
-
-// tmpRandomBytes is the number of random bytes in a temporary name: twice as many hex digits.
-const tmpRandomBytes = 8
 
 // newTmpName returns a new temporary name: ".tmp-" and exactly 2 x tmpRandomBytes lower case hex digits. It is the one
 // definition of the names this package creates, and [isOurTmp] is the one definition of the names it recognises, so

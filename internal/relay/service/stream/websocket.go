@@ -39,6 +39,13 @@ const DefaultWebsocketWriters = 64
 // the pool to itself.
 const flagsetCapShare = 4
 
+const (
+	// shrinkFactor is how many times longer than its clients the slice of a flag set may be before it is copied.
+	shrinkFactor = 4
+	// shrinkFloor is the length under which a slice is never copied: it is of the size of a few clients.
+	shrinkFloor = 16
+)
+
 // WebsocketConnector is an interface to be able to mock websocket.Conn.
 type WebsocketConnector interface {
 	// WritePrepared sends msg to the client and fails when the client does not take it within timeout. The service
@@ -77,6 +84,10 @@ type WebsocketStats struct {
 	// Visited are the clients that broadcasts looked at: a broadcast looks at the clients of its own flag set only, so a
 	// broadcast to a flag set of n clients adds n, whatever the other flag sets hold.
 	Visited uint64
+	// Held are the clients that are registered but were not given their baseline yet (see
+	// [WebsocketService.Baseline]): a change published now is queued for them, and it is written only if it is not
+	// older than their baseline. A client that waits for a change it must get waits for this to be zero first.
+	Held int64
 }
 
 // KeyedWebsocketService is what a websocket service does for the connections that authenticated with an API key.
@@ -249,6 +260,7 @@ type WebsocketBroker struct {
 	maxWriters         int
 	timeouts           atomic.Uint64
 	visited            atomic.Uint64
+	held               atomic.Int64
 	hasher             keyHasher
 	closeOnce          sync.Once
 	closedOnce         sync.Once
@@ -409,6 +421,7 @@ func (w *WebsocketBroker) Stats() WebsocketStats {
 		FlagSets:      flagSets,
 		IndexSlots:    slots,
 		Visited:       w.visited.Load(),
+		Held:          w.held.Load(),
 	}
 }
 
@@ -429,6 +442,10 @@ func (w *WebsocketBroker) Baseline(conn WebsocketConnector, snapshot uint64) {
 	dropped := client.dropOlderLocked()
 
 	release := client.held && !client.dead
+	if client.held {
+		w.held.Add(-1)
+	}
+
 	client.held = false
 
 	// what was queued while the client was held, and is not older than the floor, is written now
@@ -577,6 +594,7 @@ func (w *WebsocketBroker) DisconnectRevoked(routes KeyRoutes) []func() {
 }
 
 func closeConn(conn WebsocketConnector) {
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	_ = conn.Close()
 }
 
@@ -726,10 +744,15 @@ func (w *WebsocketBroker) hasClients(flagsetName string) bool {
 // broadcast that starts after the registration returned finds it. A client that the connection had before is
 // replaced: the new client joins its bucket and the old one leaves its own in one critical section of indexMu, new
 // first, so a broadcast never finds the connection missing, not even when the old client was the last of its flag set.
-// The caller holds mutex.
+// A held client is counted in the stats here, and the one it replaces is let go of the count. The caller holds mutex.
 func (w *WebsocketBroker) addLocked(client *wsClient) {
 	previous := w.clients[client.conn]
 	w.clients[client.conn] = client
+
+	// the count of held clients has one owner: it rises here for a held client and falls for the one it replaces
+	if client.held {
+		w.held.Add(1)
+	}
 
 	w.indexMu.Lock()
 	defer w.indexMu.Unlock()
@@ -741,6 +764,18 @@ func (w *WebsocketBroker) addLocked(client *wsClient) {
 
 	if previous != nil {
 		w.dropIndexedLocked(previous)
+		w.releaseHeld(previous)
+	}
+}
+
+// releaseHeld gives back the held count of a client that the registry replaced, so the count never outlives it.
+func (w *WebsocketBroker) releaseHeld(client *wsClient) {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+
+	if client.held {
+		client.held = false
+		w.held.Add(-1)
 	}
 }
 
@@ -758,13 +793,6 @@ func (w *WebsocketBroker) unindexLocked(client *wsClient) {
 
 	w.dropIndexedLocked(client)
 }
-
-const (
-	// shrinkFactor is how many times longer than its clients the slice of a flag set may be before it is copied.
-	shrinkFactor = 4
-	// shrinkFloor is the length under which a slice is never copied: it is of the size of a few clients.
-	shrinkFloor = 16
-)
 
 // dropIndexedLocked is unindexLocked for a caller that holds indexMu.
 func (w *WebsocketBroker) dropIndexedLocked(client *wsClient) {
@@ -846,6 +874,7 @@ func (w *WebsocketBroker) enqueue(client *wsClient, entry *wsEntry) bool {
 // check and the schedule nobody serves the client, so it is closed here.
 func (w *WebsocketBroker) scheduleOrClose(client *wsClient, schedule bool) {
 	if schedule && !w.schedule(client) {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.conn.Close()
 	}
 }
@@ -990,6 +1019,7 @@ func (w *WebsocketBroker) writer() {
 
 		if requeue && !w.schedule(client) {
 			// the service stopped after the write: nobody serves the client again, so it is closed here
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = client.conn.Close()
 		}
 	}
@@ -1011,6 +1041,7 @@ func (w *WebsocketBroker) serve(client *wsClient) bool {
 		client.dead = true
 		client.mu.Unlock()
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.conn.Close()
 
 		return false
@@ -1125,6 +1156,7 @@ func (w *WebsocketBroker) dropClient(client *wsClient, reason *atomic.Uint64) {
 
 	reason.Add(1)
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	_ = client.conn.Close()
 }
 
@@ -1152,6 +1184,7 @@ func (w *WebsocketBroker) dropClientAsync(client *wsClient, reason *atomic.Uint6
 		client.closeRequested = true
 		client.mu.Unlock()
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		w.closers.Go(func() { _ = client.conn.Close() })
 
 		return
@@ -1166,6 +1199,7 @@ func (w *WebsocketBroker) dropClientAsync(client *wsClient, reason *atomic.Uint6
 	// a client that is scheduled is in the run queue or in the hands of a writer that is about to read closeRequested:
 	// the one that is not has a close job pushed for it
 	if queue && !w.pushClose(client) {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		w.closers.Go(func() { _ = client.conn.Close() })
 	}
 }
@@ -1194,6 +1228,11 @@ func (w *WebsocketBroker) retire(client *wsClient) bool {
 		client.mu.Unlock()
 
 		return false
+	}
+
+	if client.held {
+		client.held = false
+		w.held.Add(-1)
 	}
 
 	dropped := client.size
@@ -1254,6 +1293,7 @@ func (w *WebsocketBroker) shutdown() {
 	}
 
 	for _, client := range inline {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		w.closers.Go(func() { _ = client.conn.Close() })
 	}
 
@@ -1286,6 +1326,7 @@ func (w *WebsocketBroker) refuseLocked(conn WebsocketConnector) bool {
 		return false
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	w.closers.Go(func() { _ = conn.Close() })
 
 	return true

@@ -21,7 +21,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -42,11 +41,11 @@ const (
 	RollUpBackoffCap = 2 * time.Hour
 )
 
-// Roller is what the exporter needs of the roll-up of closed buckets: [dynamodbrollup.Roller] is one. A nil Roller
+// Roller is what the exporter needs of the roll-up of closed buckets: `dynamodbrollup.Roller` is one. A nil Roller
 // turns the roll-up of the exporter off.
 type Roller interface {
-	PeekMarkers(ctx context.Context, refs []dynamodbrollup.BucketRef) ([]dynamodbrollup.Marker, error)
-	RollUp(ctx context.Context, opts *dynamodbrollup.RollUpOptions) (dynamodbrollup.RollUpReport, error)
+	PeekMarkers(ctx context.Context, refs []store.BucketRef) ([]store.Marker, error)
+	RollUp(ctx context.Context, opts *store.RollUpOptions) (store.RollUpReport, error)
 }
 
 // know notes that this exporter counted in the flag set: the roll-up looks at its closed buckets.
@@ -104,8 +103,8 @@ func (e *Exporter) jitter() time.Duration {
 
 // dueBuckets are the hourly and daily buckets of the flag set that a round looks at: those that ended after
 // now - [dynamoschema.RollUpHorizon] and at least until the first pass is due.
-func dueBuckets(set string, now time.Time) []dynamodbrollup.BucketRef {
-	var refs []dynamodbrollup.BucketRef
+func dueBuckets(set string, now time.Time) []store.BucketRef {
+	var refs []store.BucketRef
 
 	oldestEnd := now.Add(-dynamoschema.RollUpHorizon)
 	newestEnd := now.Add(-dynamoschema.FirstPassAge)
@@ -118,7 +117,7 @@ func dueBuckets(set string, now time.Time) []dynamodbrollup.BucketRef {
 				continue
 			}
 
-			refs = append(refs, dynamodbrollup.BucketRef{FlagSet: set, Kind: res, Start: start})
+			refs = append(refs, store.BucketRef{FlagSet: set, Kind: res, Start: start})
 		}
 	}
 
@@ -199,17 +198,17 @@ func backoff(streak int) time.Duration {
 	return delay
 }
 
-func refKey(ref dynamodbrollup.BucketRef) bucketRef {
+func refKey(ref store.BucketRef) bucketRef {
 	return bucketRef{set: ref.FlagSet, start: ref.Start.Unix(), day: ref.Kind == store.Day}
 }
 
 // notCovered are the buckets whose due pass this exporter has not seen covered.
-func (e *Exporter) notCovered(refs []dynamodbrollup.BucketRef, now time.Time) ([]dynamodbrollup.BucketRef, []int) {
+func (e *Exporter) notCovered(refs []store.BucketRef, now time.Time) ([]store.BucketRef, []int) {
 	e.ledgerMu.Lock()
 	defer e.ledgerMu.Unlock()
 
 	var (
-		asked []dynamodbrollup.BucketRef
+		asked []store.BucketRef
 		due   []int
 	)
 
@@ -234,12 +233,12 @@ func (e *Exporter) notCovered(refs []dynamodbrollup.BucketRef, now time.Time) ([
 	return asked, due
 }
 
-func dueFor(ref dynamodbrollup.BucketRef, now time.Time) int {
+func dueFor(ref store.BucketRef, now time.Time) int {
 	return dynamoschema.PassDue(bucketEnd(itemKey{start: ref.Start.Unix(), day: ref.Kind == store.Day}), now)
 }
 
 // see notes that a marker covers the pass of the bucket.
-func (e *Exporter) see(ref dynamodbrollup.BucketRef, pass int64) {
+func (e *Exporter) see(ref store.BucketRef, pass int64) {
 	e.ledgerMu.Lock()
 	defer e.ledgerMu.Unlock()
 
@@ -308,7 +307,7 @@ func (e *Exporter) rollSet(ctx context.Context, set string, now time.Time) []err
 }
 
 // rollOne takes the claim of one bucket and folds it.
-func (e *Exporter) rollOne(ctx context.Context, ref dynamodbrollup.BucketRef, _ time.Time, pass int) error {
+func (e *Exporter) rollOne(ctx context.Context, ref store.BucketRef, _ time.Time, pass int) error {
 	taken, err := e.claim(ctx, ref)
 	if err != nil {
 		e.failed(ref)
@@ -323,7 +322,7 @@ func (e *Exporter) rollOne(ctx context.Context, ref dynamodbrollup.BucketRef, _ 
 		return nil
 	}
 
-	report, err := e.Roller.RollUp(ctx, &dynamodbrollup.RollUpOptions{
+	report, err := e.Roller.RollUp(ctx, &store.RollUpOptions{
 		From: ref.Start, Until: ref.Start.Add(ref.Kind.Step()), FlagSets: []string{ref.FlagSet},
 		Kinds: []store.Granularity{ref.Kind},
 	})
@@ -352,7 +351,7 @@ func (e *Exporter) rollOne(ctx context.Context, ref dynamodbrollup.BucketRef, _ 
 
 // failed notes that the pass of the bucket failed: the failure stays pending (no recovery is logged) until a fold
 // succeeds or a marker shows the due pass covered.
-func (e *Exporter) failed(ref dynamodbrollup.BucketRef) {
+func (e *Exporter) failed(ref store.BucketRef) {
 	e.ledgerMu.Lock()
 	defer e.ledgerMu.Unlock()
 
@@ -373,7 +372,7 @@ func (e *Exporter) failed(ref dynamodbrollup.BucketRef) {
 }
 
 // settled ends the pending failure of the bucket.
-func (e *Exporter) settled(ref dynamodbrollup.BucketRef) {
+func (e *Exporter) settled(ref store.BucketRef) {
 	e.ledgerMu.Lock()
 	defer e.ledgerMu.Unlock()
 
@@ -399,7 +398,7 @@ func (e *Exporter) rollCount(count func(*Stats)) {
 // claim puts the claim item of the bucket for [dynamoschema.ClaimLife], unless a live claim is there. It reports
 // whether this exporter holds the claim. The claim is only an economy: two regions may both take it (the replicas
 // have not met yet) and then both fold, which the fold allows.
-func (e *Exporter) claim(ctx context.Context, ref dynamodbrollup.BucketRef) (bool, error) {
+func (e *Exporter) claim(ctx context.Context, ref store.BucketRef) (bool, error) {
 	// the clock is read here, not at the start of the round: an earlier fold of the round may have taken a while, and
 	// the lease runs from the moment of the claim
 	now := e.clockNow()

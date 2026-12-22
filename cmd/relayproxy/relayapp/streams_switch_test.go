@@ -16,6 +16,14 @@ import (
 
 const legacyWSPath = "/ws/v1/flag/change"
 
+// streamSwitchRow is one setting of the switches and what the relay then serves.
+type streamSwitchRow struct {
+	name    string
+	streams string
+	wantSSE bool
+	wantWS  bool
+}
+
 // scrape returns the metrics of the ops listener.
 func scrape(t *testing.T, opsURL string) string {
 	t.Helper()
@@ -32,14 +40,6 @@ func scrape(t *testing.T, opsURL string) string {
 	require.NoError(t, err)
 
 	return string(body)
-}
-
-// streamSwitchRow is one setting of the switches and what the relay then serves.
-type streamSwitchRow struct {
-	name    string
-	streams string
-	wantSSE bool
-	wantWS  bool
 }
 
 // off lists the paths of the transports that are off.

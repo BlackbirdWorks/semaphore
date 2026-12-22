@@ -3,7 +3,7 @@ package slacknotifier
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -20,13 +20,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
-var errNoWebhookURL = errors.New("error: (Slack Notifier) invalid notifier configuration, no " +
-	"SlackWebhookURL provided for the slack notifier")
-
-var errErrorSlackNotifierWhile = errors.New("error: (Slack Notifier) while calling slack webhook, statusCode")
-
-var _ notifier.Notifier = &Notifier{}
-
 const (
 	slackFooter  = "semaphore"
 	colorDeleted = "#FF0000"
@@ -34,15 +27,12 @@ const (
 	colorAdded   = "#008000"
 )
 
-// escapeSlack escapes the characters Slack reserves for links and mentions, so flag values
-// such as "<!channel>" are shown as typed. See https://api.slack.com/reference/surfaces/formatting#escaping
-func escapeSlack(s string) string {
-	// "&" goes first: the other two add one.
-	s = strings.ReplaceAll(s, "&", "&amp;")
-	s = strings.ReplaceAll(s, "<", "&lt;")
+var errNoWebhookURL = errors.New("error: (Slack Notifier) invalid notifier configuration, no " +
+	"SlackWebhookURL provided for the slack notifier")
 
-	return strings.ReplaceAll(s, ">", "&gt;")
-}
+var errErrorSlackNotifierWhile = errors.New("error: (Slack Notifier) while calling slack webhook, statusCode")
+
+var _ notifier.Notifier = &Notifier{}
 
 // Notifier is the component in charge of sending flag changes to Slack.
 type Notifier struct {
@@ -54,6 +44,39 @@ type Notifier struct {
 	// at its start. Empty is the name that the operating system gives to the machine.
 	Hostname string
 	init     sync.Once
+}
+
+type slackMessage struct {
+	IconURL     string       `json:"icon_url,omitempty"` //nolint:tagliatelle // Slack incoming webhook API
+	Text        string       `json:"text"`
+	Attachments []attachment `json:"attachments"`
+}
+
+type attachment struct {
+	Color      string   `json:"color"`
+	Title      string   `json:"title"`
+	Text       string   `json:"text,omitempty"`
+	FooterIcon string   `json:"footer_icon,omitempty"` //nolint:tagliatelle // Slack incoming webhook API
+	Footer     string   `json:"footer,omitempty"`
+	MrkdwnIn   []string `json:"mrkdwn_in,omitempty"` //nolint:tagliatelle // Slack incoming webhook API
+	Fields     []Field  `json:"fields"`
+}
+
+// Field is the representation of a field in a slack message.
+type Field struct {
+	Title string `json:"title"`
+	Value string `json:"value"`
+	Short bool   `json:"short"`
+}
+
+// escapeSlack escapes the characters Slack reserves for links and mentions, so flag values
+// such as "<!channel>" are shown as typed. See https://api.slack.com/reference/surfaces/formatting#escaping
+func escapeSlack(s string) string {
+	// "&" goes first: the other two add one.
+	s = strings.ReplaceAll(s, "&", "&amp;")
+	s = strings.ReplaceAll(s, "<", "&lt;")
+
+	return strings.ReplaceAll(s, ">", "&gt;")
 }
 
 // Notify is the notifying all the changes to the notifier.
@@ -77,7 +100,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	reqBody := convertToSlackMessage(diff, c.hostname())
 
-	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
+	payload, err := json.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("error: (Slack Notifier) impossible to read differences; %w", err)
 	}
@@ -99,6 +122,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	defer func() {
 		httpclient.Drain(response.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = response.Body.Close()
 	}()
 
@@ -125,12 +149,12 @@ func convertToSlackMessage(diffCache notifier.DiffCache, hostname string) slackM
 func convertDeletedFlagsToSlackMessage(diffCache notifier.DiffCache) []attachment {
 	attachments := make([]attachment, 0, len(diffCache.Deleted))
 	for _, key := range slices.Sorted(maps.Keys(diffCache.Deleted)) {
-		attachment := attachment{
+		att := attachment{
 			Title:  escapeSlack(fmt.Sprintf("❌ Flag %q deleted", key)),
 			Color:  colorDeleted,
 			Footer: slackFooter,
 		}
-		attachments = append(attachments, attachment)
+		attachments = append(attachments, att)
 	}
 
 	return attachments
@@ -140,7 +164,7 @@ func convertUpdatedFlagsToSlackMessage(diffCache notifier.DiffCache) []attachmen
 	attachments := make([]attachment, 0, len(diffCache.Updated))
 	for _, key := range slices.Sorted(maps.Keys(diffCache.Updated)) {
 		value := diffCache.Updated[key]
-		attachment := attachment{
+		att := attachment{
 			Title:    escapeSlack(fmt.Sprintf("✏️ Flag %q updated%s", key, notifier.UpdatedBySuffix(value.After))),
 			Color:    colorUpdated,
 			Footer:   slackFooter,
@@ -149,12 +173,12 @@ func convertUpdatedFlagsToSlackMessage(diffCache notifier.DiffCache) []attachmen
 
 		changes, err := notifier.DescribeChanges(value.Before, value.After)
 		if err != nil {
-			attachment.Text = escapeSlack(fmt.Sprintf("%s: %s", notifier.ChangesUnavailable, err.Error()))
+			att.Text = escapeSlack(fmt.Sprintf("%s: %s", notifier.ChangesUnavailable, err.Error()))
 		} else {
-			attachment.Text = escapeSlack(notifier.ChangeList(changes, "• ", 0))
+			att.Text = escapeSlack(notifier.ChangeList(changes, "• ", 0))
 		}
 
-		attachments = append(attachments, attachment)
+		attachments = append(attachments, att)
 	}
 
 	return attachments
@@ -164,38 +188,15 @@ func convertAddedFlagsToSlackMessage(diff notifier.DiffCache) []attachment {
 	attachments := make([]attachment, 0, len(diff.Added))
 	for _, key := range slices.Sorted(maps.Keys(diff.Added)) {
 		value := diff.Added[key]
-		attachment := attachment{
+		att := attachment{
 			Title:  escapeSlack(fmt.Sprintf("🆕 Flag %q created%s", key, notifier.UpdatedBySuffix(value))),
 			Color:  colorAdded,
 			Footer: slackFooter,
 		}
-		attachments = append(attachments, attachment)
+		attachments = append(attachments, att)
 	}
 
 	return attachments
-}
-
-type slackMessage struct {
-	IconURL     string       `json:"icon_url,omitempty"` //nolint:tagliatelle // Slack incoming webhook API
-	Text        string       `json:"text"`
-	Attachments []attachment `json:"attachments"`
-}
-
-type attachment struct {
-	Color      string   `json:"color"`
-	Title      string   `json:"title"`
-	Text       string   `json:"text,omitempty"`
-	FooterIcon string   `json:"footer_icon,omitempty"` //nolint:tagliatelle // Slack incoming webhook API
-	Footer     string   `json:"footer,omitempty"`
-	MrkdwnIn   []string `json:"mrkdwn_in,omitempty"` //nolint:tagliatelle // Slack incoming webhook API
-	Fields     []Field  `json:"fields"`
-}
-
-// Field is the representation of a field in a slack message.
-type Field struct {
-	Title string `json:"title"`
-	Value string `json:"value"`
-	Short bool   `json:"short"`
 }
 
 // hostname returns the machine name to send: the Hostname field, or the one of the operating system when it is empty.
@@ -204,6 +205,7 @@ func (c *Notifier) hostname() string {
 		return c.Hostname
 	}
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	name, _ := os.Hostname()
 
 	return name

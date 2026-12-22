@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // The snapshot limits are the ones of package redisproto.
@@ -21,14 +22,14 @@ const (
 	MaxScanPages = redisproto.MaxScanPages
 )
 
+// commandSCard is the command of [Provider.Size]; it is not in package redisproto.
+const commandSCard = "SCARD"
+
 var (
 	_ segment.SnapshotSource = (*Provider)(nil)
 	_ segment.Versioner      = (*Provider)(nil)
 	_ segment.Sizer          = (*Provider)(nil)
 )
-
-// commandSCard is the command of [Provider.Size]; it is not in package redisproto.
-const commandSCard = "SCARD"
 
 // isSnapshotCommand tells whether a command is one that only a snapshot read sends: SSCAN, SCARD and GET. [Dial] never
 // lets the client send them to a replica, because a scan cursor belongs to one node and a version must come from the
@@ -73,7 +74,7 @@ func (p *Provider) run(ctx context.Context, build func(valkey.Builder) valkey.Co
 	err = results[0].Error()
 	if err != nil && !errors.Is(err, valkey.Nil) {
 		res := newResult(ctx, callCtx, p.closed.Load())
-		p.record(res.classify(err))
+		p.record(res.classify(ctx, callCtx, err))
 
 		if isWrongType(err) {
 			// the store answered about this set: the key does not hold a set. A consumer tells that from a store that fails.
@@ -302,7 +303,7 @@ func scanPage(res valkey.ValkeyResult) (uint64, []string, error) {
 // isWrongType reports whether the store answered that the key holds another kind of value, see
 // [redisproto.IsWrongTypeReply].
 func isWrongType(err error) bool {
-	verr, ok := errorReplyOf(err)
+	verr, ok := valkeyerr.Reply(err)
 
 	return ok && redisproto.IsWrongTypeReply(verr.Error())
 }

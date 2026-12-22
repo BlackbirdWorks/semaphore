@@ -28,6 +28,12 @@ const (
 	loginWrong = "YmFk"
 )
 
+// poolClearedError is the retryable error of a pool that was cleared: the driver keeps its cause in the text only.
+type poolClearedError struct{ cause string }
+
+// loginTextError is an error that is not of the pool and names a login.
+type loginTextError string
+
 func TestOptions(t *testing.T) {
 	t.Parallel()
 
@@ -107,17 +113,11 @@ func TestOptions_ReadConcern(t *testing.T) {
 	assert.Equal(t, "majority", opts.ReadConcern.Level)
 }
 
-// poolClearedError is the retryable error of a pool that was cleared: the driver keeps its cause in the text only.
-type poolClearedError struct{ cause string }
-
 func (p poolClearedError) Error() string {
 	return "connection pool was cleared because another operation failed with: " + p.cause
 }
 
 func (poolClearedError) Retryable() bool { return true }
-
-// loginTextError is an error that is not of the pool and names a login.
-type loginTextError string
 
 func (e loginTextError) Error() string { return string(e) }
 
@@ -225,11 +225,19 @@ func TestRequirePrimary(t *testing.T) {
 			opts, err := mongoclient.Options(srv.URI()+"/?directConnection=true", mongoclient.TLS{}, wantTimeout)
 			require.NoError(t, err)
 
-			opts.SetServerSelectionTimeout(200 * time.Millisecond)
+			// Only a server that is gone waits out the selection timeout, so only that row keeps it short; a server
+			// that answers is selected as soon as its monitor connects, however loaded the machine is.
+			selection := 30 * time.Second
+			if tt.stopped {
+				selection = 200 * time.Millisecond
+			}
+
+			opts.SetServerSelectionTimeout(selection)
 
 			client, err := mongo.Connect(opts)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = client.Disconnect(context.Background()) })
 
 			if tt.stopped {
@@ -283,6 +291,7 @@ func TestRefused_RealDriverLogin(t *testing.T) {
 			client, err := mongo.Connect(opts)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = client.Disconnect(context.Background()) })
 
 			err = client.Database("flags").Collection("c").FindOne(t.Context(), map[string]any{}).Err()

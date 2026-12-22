@@ -20,7 +20,7 @@ type EvalFlagRequest struct {
 // EvaluationContextRequest The representation of a EvaluationContext for your feature flag system.
 type EvaluationContextRequest struct {
 	// Custom is a map containing all extra information for this user.
-	Custom map[string]any `example:"{\"email\":\"contact@gofeatureflag.org\",\"firstname\":\"John\",\"lastname\":\"Doe\",\"company\":\"Semaphore\"}" form:"custom" json:"custom" query:"custom" required:"false" xml:"custom"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	Custom map[string]any `example:"{\"email\":\"contact@example.com\",\"firstname\":\"John\",\"lastname\":\"Doe\",\"company\":\"Semaphore\"}" form:"custom" json:"custom" query:"custom" required:"false" xml:"custom"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 	// Key is the identifier of the evaluation context.
 	Key string `example:"08b5ffb7-7109-42f4-a6f2-b85560fbd20f" form:"key" json:"key" query:"key" required:"false" xml:"key"` //nolint:lll // struct tags can not be wrapped
 }

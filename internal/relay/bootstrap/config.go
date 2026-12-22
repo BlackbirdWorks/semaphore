@@ -3,6 +3,20 @@ package bootstrap
 // Version is the only schema version of the bootstrap file.
 const Version = 2
 
+// Listener roles and protocols.
+const (
+	RoleAPI = "api"
+	RoleOps = "ops"
+
+	ProtocolHTTP1 = "http1"
+	ProtocolH2C   = "h2c"
+	ProtocolH2    = "h2"
+
+	// TLSVersion12 and TLSVersion13 are the values of server.listeners[].tls.minVersion.
+	TLSVersion12 = "1.2"
+	TLSVersion13 = "1.3"
+)
+
 // Config is the bootstrap file, version 2.
 //
 //nolint:govet // the field order is the order of the effective print
@@ -31,20 +45,6 @@ type Config struct {
 	badEnv map[string]string
 }
 
-// Listener roles and protocols.
-const (
-	RoleAPI = "api"
-	RoleOps = "ops"
-
-	ProtocolHTTP1 = "http1"
-	ProtocolH2C   = "h2c"
-	ProtocolH2    = "h2"
-
-	// TLSVersion12 and TLSVersion13 are the values of server.listeners[].tls.minVersion.
-	TLSVersion12 = "1.2"
-	TLSVersion13 = "1.3"
-)
-
 // Server is the network side of the relay.
 //
 //nolint:govet // the field order is the order of the effective print
@@ -70,9 +70,17 @@ type Server struct {
 	Evaluation EvaluationEndpoints `json:"evaluation,omitzero" yaml:"evaluation,omitempty"`
 	// Collector limits the body of the data collector endpoint.
 	Collector Collector `json:"collector,omitzero" yaml:"collector,omitempty"`
+	// ConfigSync limits what a client may ask of the flag sources with the parameters of a change notification.
+	ConfigSync ConfigSync `json:"configSync,omitzero" yaml:"configSync,omitempty"`
 	// InProcessEvaluation serves POST /v1/flag/configuration, which hands the flag configuration, with its targeting
-	// rules, to the in-process providers of GO Feature Flag. It is not part of OFREP. Default false: no route.
-	InProcessEvaluation bool `json:"inProcessEvaluation,omitzero" validate:"-" yaml:"inProcessEvaluation,omitempty"`
+	// rules, to the in-process providers of GO Feature Flag. It is not part of OFREP. A boolean (default false: no
+	// route) or an object {enabled, maxInlinedSegmentSize: {ids, bytes}, maxInlinedFlagBytes, maxInlinedFlagSetBytes}.
+	InProcessEvaluation InProcess `json:"inProcessEvaluation,omitzero" validate:"-" yaml:"inProcessEvaluation,omitempty"`
+	// AllowContextDateTime lets a client move the clock of its own evaluation with the currentDateTime of its
+	// context (semaphore.currentDateTime or gofeatureflag.currentDateTime). Default true, as GO Feature Flag does;
+	// false removes the field from every request context, so that a caller of a relay exposed to untrusted callers
+	// cannot open a scheduled rollout early; the evaluation context enrichment of the server may still set it.
+	AllowContextDateTime *bool `json:"allowContextDateTime,omitempty" validate:"-" yaml:"allowContextDateTime,omitempty"`
 	// VersionHeader sends the version of the relay in the response headers X-Semaphore-Version and
 	// X-Gofeatureflag-Version of every answer of every listener. Default true, as GO Feature Flag does; false sends
 	// none.
@@ -80,9 +88,6 @@ type Server struct {
 	// HideBanner keeps the banner out of the standard output at start.
 	HideBanner bool `json:"hideBanner,omitzero" validate:"-" yaml:"hideBanner,omitempty"`
 }
-
-// VersionHeaderOn says if the listeners send the version headers: it does unless versionHeader is false.
-func (s *Server) VersionHeaderOn() bool { return s.VersionHeader == nil || *s.VersionHeader }
 
 // Listener is one address the relay listens on.
 type Listener struct {
@@ -114,3 +119,12 @@ type Evaluation struct {
 	// legacy gofeatureflag_cacheable key is always sent.
 	DisableSemaphoreMetadata bool `json:"disableSemaphoreMetadata,omitzero" yaml:"disableSemaphoreMetadata,omitempty"`
 }
+
+// AllowContextDateTimeOn says if a client may move the clock of its evaluation: it may unless allowContextDateTime is
+// false.
+func (s *Server) AllowContextDateTimeOn() bool {
+	return s.AllowContextDateTime == nil || *s.AllowContextDateTime
+}
+
+// VersionHeaderOn says if the listeners send the version headers: it does unless versionHeader is false.
+func (s *Server) VersionHeaderOn() bool { return s.VersionHeader == nil || *s.VersionHeader }

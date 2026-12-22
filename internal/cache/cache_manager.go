@@ -27,6 +27,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
+// persistedFileMode is the mode of a new persistent file.
+const persistedFileMode os.FileMode = 0o600
+
 var (
 	errImpossibleToReadThe = errors.New("impossible to read the flag before the initialisation")
 )
@@ -65,14 +68,20 @@ type Manager struct {
 // Option customizes the Manager that New creates.
 type Option func(*Manager)
 
+// FileWriter replaces the content of the file at path with data; perm is the mode of a file that does not exist yet.
+type FileWriter func(path string, data []byte, perm os.FileMode) error
+
+// FlagView is the cached flags as they were when it was taken, for a caller that only reads them. It is a small value
+// type, so that walking it with [FlagView.All] makes no closure on the heap.
+type FlagView struct {
+	flags map[string]*flagdef.InternalFlag
+}
+
 // WithService makes the manager validate its flags with svc, which the caller owns (and closes).
 // By default the manager creates a Service of its own.
 func WithService(svc *flagdef.Service) Option {
 	return func(m *Manager) { m.service = svc }
 }
-
-// FileWriter replaces the content of the file at path with data; perm is the mode of a file that does not exist yet.
-type FileWriter func(path string, data []byte, perm os.FileMode) error
 
 // WithFileWriter makes the manager write its persistent file with write instead of an atomic replace on disk.
 func WithFileWriter(write FileWriter) Option {
@@ -220,8 +229,9 @@ func changedFlags(old, current *InMemoryCache) (map[string]flagdef.Flag, map[str
 	return oldFlags, newFlags
 }
 
-// Close releases the resources of the cache manager.
-func (c *Manager) Close() {
+// Close releases the resources of the cache manager. ctx bounds the wait for the notifications in flight: when it ends
+// first the error wraps its cause.
+func (c *Manager) Close(ctx context.Context) error {
 	// Wait for the in-flight persistence goroutines: nothing must write the persistent flag
 	// configuration file after Close() returned. This cannot deadlock nor race with a new
 	// PersistCache because the retriever manager stops the polling before calling Close(),
@@ -231,9 +241,16 @@ func (c *Manager) Close() {
 	// Clear the cache
 	c.inMemoryCache.Store(nil)
 
-	if c.notificationService != nil {
-		c.notificationService.Close()
+	if c.notificationService == nil {
+		return nil
 	}
+
+	err := c.notificationService.Close(ctx)
+	if err != nil {
+		return fmt.Errorf("closing the notification service: %w", err)
+	}
+
+	return nil
 }
 
 // GetFlag returns the cached flag with the given key, or an error if the flag does not exist.
@@ -264,12 +281,6 @@ func (c *Manager) AllFlagsReadOnly() (map[string]flagdef.Flag, error) {
 	}
 
 	return current.shared(), nil
-}
-
-// FlagView is the cached flags as they were when it was taken, for a caller that only reads them. It is a small value
-// type, so that walking it with [FlagView.All] makes no closure on the heap.
-type FlagView struct {
-	flags map[string]*flagdef.InternalFlag
 }
 
 // Len is the number of flags of the view.
@@ -329,7 +340,7 @@ func (c *Manager) persistAsync(ctx context.Context, seq uint64, newCache map[str
 		// record of it carries the trace of the poll that caused it
 		detached := trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
 		guarded := c.withLogger(detached)
-		_ = panicguard.Call(guarded, "persist the flag cache", func() { c.persist(guarded, seq, newCache) })
+		panicguard.Run(guarded, "persist the flag cache", func() { c.persist(guarded, seq, newCache) })
 	})
 }
 
@@ -389,9 +400,6 @@ func (c *Manager) persist(ctx context.Context, seq uint64, newCache map[string]f
 	)
 }
 
-// persistedFileMode is the mode of a new persistent file.
-const persistedFileMode os.FileMode = 0o600
-
 // writeFileAtomic writes the data to a temporary file in the directory of the target and renames it over the target:
 // a reader sees the old file or the new one, never a part of it, and a failed write leaves the old file. The target
 // keeps the permissions it has; a new one gets perm.
@@ -408,7 +416,9 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
 
 	defer func() {
 		if err != nil {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = tmp.Close()
+			//nolint:errcheck // best-effort temp file/directory cleanup
 			_ = os.Remove(tmp.Name())
 		}
 	}()

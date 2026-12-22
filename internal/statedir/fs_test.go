@@ -19,6 +19,13 @@ import (
 
 var errSpy = errors.New("sync failed")
 
+var errBusy = errors.New("flush busy")
+
+var errNoFlush = errors.New("cannot flush a directory on this system")
+
+// victimCheck says what must be under a name after a save: the tree under it as it was before the save, or a file.
+type victimCheck func(t *testing.T, victim string, before map[string]string)
+
 // TestOSFS_OpenFlushesTheParentOfEachDirectoryItCreates: a cache directory that Open creates is reachable after a
 // power loss only when the entry of every created directory is durable, so the parent of each is flushed, top down;
 // an existing directory costs no flush.
@@ -76,8 +83,6 @@ func TestOSFS_OpenFlushesTheParentOfEachDirectoryItCreates(t *testing.T) {
 		})
 	}
 }
-
-var errBusy = errors.New("flush busy")
 
 // TestOSFS_AFailedFlushIsRememberedAndRetriedByTheNextOpen: the path exists after a failed flush, and that does not
 // mean its entry is durable. The next Open flushes what is left (not what was done) until it works, and then no more.
@@ -204,8 +209,6 @@ func TestNew_RetriesAFailedParentFlushWithItsOwnOpener(t *testing.T) {
 		})
 	}
 }
-
-var errNoFlush = errors.New("cannot flush a directory on this system")
 
 // TestOSRoot_TheLayoutStepFollowsTheDirectoryFlushOfThePlatform: the layout step flushes the directory through the
 // one function of the platform (flushDir). When the platform cannot flush a directory and says so with an error, the
@@ -341,7 +344,7 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, "alpha-content"))
 			run.close()
 
@@ -352,6 +355,7 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 
 			defer func() { require.NoError(t, store.Close()) }()
 
+			//nolint:errcheck // test exercises state transition or checks returned value directly
 			_, _ = store.Hooks().Restore(t.Context())
 			assert.Equal(t, tt.wantRestore, store.Hooks().StateStatus().Restore)
 		})
@@ -425,7 +429,7 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "state")
 			persist := persistOf(etagOne, snapshotOne, contentAlpha, contentBeta)
 
-			first := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			first := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			first.saveAndFlush(persist)
 			first.close()
 
@@ -437,8 +441,9 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 
 			before := treeImage(t, victim)
 
-			second := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			second := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 
+			//nolint:errcheck // test exercises state transition or checks returned value directly
 			_, _ = second.store.Hooks().Restore(t.Context())
 			second.saveAndFlush(persist)
 
@@ -459,9 +464,6 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 		})
 	}
 }
-
-// victimCheck says what must be under a name after a save: the tree under it as it was before the save, or a file.
-type victimCheck func(t *testing.T, victim string, before map[string]string)
 
 // untouchedVictim: what was there is byte-identical: the same names, types, modes, contents and link targets.
 func untouchedVictim(t *testing.T, victim string, before map[string]string) {

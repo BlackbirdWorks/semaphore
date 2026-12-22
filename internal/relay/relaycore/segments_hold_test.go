@@ -20,6 +20,10 @@ import (
 // sizedKind is a kind of segment store whose store can count a set, so its small sets are held whole.
 type sizedKind struct{ source *segmenttest.MemorySource }
 
+type sizerCaps struct{}
+
+type sizedHandle struct{ source *segmenttest.MemorySource }
+
 func (sizedKind) Type() string { return bootstrap.TypeRedis }
 
 func (sizedKind) Capabilities() segment.StoreCapabilities {
@@ -32,11 +36,7 @@ func (k sizedKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore.P
 	return segmentstore.Plan{Dial: func(context.Context) (segmentstore.Handle, error) { return sizedHandle(k), nil }}
 }
 
-type sizerCaps struct{}
-
 func (sizerCaps) Size(context.Context, string) (int, error) { return 0, nil }
-
-type sizedHandle struct{ source *segmenttest.MemorySource }
 
 func (h sizedHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: h.source, Versioner: h.source, Source: h.source, Sizer: h.source}, nil
@@ -97,6 +97,9 @@ func TestSegments_AHeldSetAnswersTheEvaluations(t *testing.T) {
 		}
 
 		// tick the loop until it holds the set: a tick that nobody takes within waitBound (fake time) fails the test by
+		deadline := time.NewTimer(waitBound)
+		defer deadline.Stop()
+
 		// name instead of by a count of ticks
 		for {
 			synctest.Wait()
@@ -107,7 +110,7 @@ func TestSegments_AHeldSetAnswersTheEvaluations(t *testing.T) {
 
 			select {
 			case gate.ticks <- struct{}{}:
-			case <-time.After(waitBound):
+			case <-deadline.C:
 				require.FailNow(t, "the loop did not take a tick: the set is not held")
 			}
 		}

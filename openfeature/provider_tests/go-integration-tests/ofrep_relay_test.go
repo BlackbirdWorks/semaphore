@@ -27,6 +27,14 @@ const (
 	ofrepFileMode     = 0o600
 )
 
+type ofrepRelayExitError struct{ output string }
+
+// ofrepLog is the output of the relay process: written by the process copy goroutines, read by the test.
+type ofrepLog struct {
+	text strings.Builder
+	mu   sync.Mutex
+}
+
 // ofrepRelayBinary is the relay the suite starts: RELAY_BIN, else the binary `task build-relayproxy` writes.
 func ofrepRelayBinary(t *testing.T) string {
 	t.Helper()
@@ -59,18 +67,32 @@ func writeOFREPStore(t *testing.T, flagsYAML string) string {
 	return dir
 }
 
-// freeLoopbackPort is a loopback port that nothing listens on.
-func freeLoopbackPort(t *testing.T) int {
+// freeLoopbackPortPair returns two distinct loopback ports that nothing listened on when probed.
+// Both listeners stay open together before either closes so the two calls cannot return the same port.
+func freeLoopbackPortPair(t *testing.T) (int, int) {
 	t.Helper()
 
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	ln1, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	addr, ok := listener.Addr().(*net.TCPAddr)
-	require.True(t, ok)
-	require.NoError(t, listener.Close())
+	ln2, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
+		_ = ln1.Close()
 
-	return addr.Port
+		require.NoError(t, err)
+	}
+
+	addr1, ok := ln1.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+
+	addr2, ok := ln2.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+
+	require.NoError(t, ln1.Close())
+	require.NoError(t, ln2.Close())
+
+	return addr1.Port, addr2.Port
 }
 
 // startOFREPRelay starts the relay binary on a free loopback port, serving flagsYAML, and returns its base URL.
@@ -85,7 +107,7 @@ func startOFREPRelay(t *testing.T, flagsYAML string) string {
 	var lastErr error
 
 	for range ofrepStartTries {
-		port, opsPort := freeLoopbackPort(t), freeLoopbackPort(t)
+		port, opsPort := freeLoopbackPortPair(t)
 
 		cfg := strings.NewReplacer(
 			`address: ":1031"`, fmt.Sprintf(`address: "127.0.0.1:%d"`, port),
@@ -124,17 +146,20 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL, opsURL string) error {
 	exited := make(chan struct{})
 
 	go func() {
+		//nolint:errcheck // best-effort subprocess cleanup in test
 		_ = cmd.Wait()
 
 		close(exited)
 	}()
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort subprocess cleanup in test
 		_ = cmd.Process.Signal(os.Interrupt)
 
 		select {
 		case <-exited:
 		case <-time.After(ofrepStopTimeout):
+			//nolint:errcheck // best-effort subprocess cleanup in test
 			_ = cmd.Process.Kill()
 
 			<-exited
@@ -154,6 +179,7 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL, opsURL string) error {
 			return fmt.Errorf("relay exited before it was ready: %w", ofrepRelayExitError{output: output.String()})
 		case <-deadline.C:
 			require.FailNow(t, "relay not ready", "%s", output.String())
+		//idioms:allow loopwait: standalone module cannot import pkgs/poller or pkgs/ctxwait
 		case <-time.After(ofrepReadyTick):
 			// /readyz answers for this process only once it logged the addresses it listens on (another process may
 			// hold a port this one failed to bind), and it is still running
@@ -190,20 +216,13 @@ func ofrepReady(t *testing.T, client *http.Client, opsURL string) bool {
 		return false
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	return resp.StatusCode == http.StatusOK
 }
 
-type ofrepRelayExitError struct{ output string }
-
 func (e ofrepRelayExitError) Error() string { return e.output }
-
-// ofrepLog is the output of the relay process: written by the process copy goroutines, read by the test.
-type ofrepLog struct {
-	text strings.Builder
-	mu   sync.Mutex
-}
 
 func (l *ofrepLog) Write(p []byte) (int, error) {
 	l.mu.Lock()

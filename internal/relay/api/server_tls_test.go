@@ -7,7 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -36,7 +36,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/relay/tlscert"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -48,6 +48,24 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 	"github.com/blackbirdworks/semaphore/testhelpers/tlstest"
 )
+
+// unusedPort is a port that the start failure tests configure but never bind.
+const unusedPort = 18443
+
+const (
+	localhostURLFormat = "http://127.0.0.1:%d"
+)
+
+// flagSetKey is the key of the flag set of the tests.
+const flagSetKey = "flagset-key"
+
+var errBind = errors.New("the test does not bind")
+
+// syncBuffer is a log destination that the server goroutine and the test can use together.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
 
 func TestServerTLS(t *testing.T) {
 	t.Parallel()
@@ -119,6 +137,7 @@ func TestServerTLS(t *testing.T) {
 			require.NoError(t, err)
 
 			wsSvc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = wsSvc.Close(context.Background()) }()
 
 			conf := &testConf{
@@ -162,6 +181,7 @@ func TestServerTLS(t *testing.T) {
 
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -180,11 +200,6 @@ func clientProtocols(h2 bool) *http.Protocols {
 
 	return &protocols
 }
-
-// unusedPort is a port that the start failure tests configure but never bind.
-const unusedPort = 18443
-
-var errBind = errors.New("the test does not bind")
 
 func TestServerTLS_startFails(t *testing.T) {
 	t.Parallel()
@@ -268,12 +283,6 @@ func TestServerTLS_startFails(t *testing.T) {
 	}
 }
 
-// syncBuffer is a log destination that the server goroutine and the test can use together.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
-
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -303,10 +312,11 @@ func reportedFingerprint(t *testing.T, opsURL string) string {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	var body model.InfoResponse
-	require.NoError(t, jsonv2.UnmarshalRead(resp.Body, &body, jsonkit.Lenient()))
+	require.NoError(t, json.UnmarshalRead(resp.Body, &body, jsonkit.Lenient()))
 	require.Len(t, body.Listeners, 1)
 
 	return body.Listeners[0].Fingerprint
@@ -383,6 +393,7 @@ func TestServerTLS_reloadReport(t *testing.T) {
 				conn, dialErr := dialer.DialContext(t.Context(), "tcp", address)
 				require.NoError(t, dialErr)
 
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = conn.Close() }()
 
 				tlsConn, ok := conn.(*tls.Conn)
@@ -450,6 +461,7 @@ func peerCertificate(t *testing.T, port int) *x509.Certificate {
 
 	resp, err := client.Do(req)
 	if err == nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 	}
 
@@ -559,6 +571,7 @@ func TestServerTLS_sources(t *testing.T) {
 			// a client that does not pin the certificate refuses it
 			refused, err := get(&tls.Config{Time: clocktest.Instant, MinVersion: tls.VersionTLS12}, true)
 			if err == nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = refused.Body.Close()
 			}
 
@@ -568,6 +581,7 @@ func TestServerTLS_sources(t *testing.T) {
 			resp, err := get(pinned, true)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, 2, resp.ProtoMajor)
@@ -575,6 +589,7 @@ func TestServerTLS_sources(t *testing.T) {
 			resp1, err := get(pinned, false)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp1.Body.Close() }()
 
 			assert.Equal(t, 1, resp1.ProtoMajor)
@@ -588,10 +603,11 @@ func TestServerTLS_sources(t *testing.T) {
 			infoResp, err := testclient.New(t).Do(infoReq)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = infoResp.Body.Close() }()
 
 			var body model.InfoResponse
-			require.NoError(t, jsonv2.UnmarshalRead(infoResp.Body, &body, jsonkit.Lenient()))
+			require.NoError(t, json.UnmarshalRead(infoResp.Body, &body, jsonkit.Lenient()))
 			require.Len(t, body.Listeners, 1)
 
 			got := body.Listeners[0]
@@ -638,10 +654,6 @@ func TestServerTLS_sources(t *testing.T) {
 	}
 }
 
-const (
-	localhostURLFormat = "http://127.0.0.1:%d"
-)
-
 func TestServerEnableH2C(t *testing.T) {
 	t.Parallel()
 
@@ -674,6 +686,7 @@ func TestServerEnableH2C(t *testing.T) {
 			require.NoError(t, err)
 
 			wsSvc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = wsSvc.Close(context.Background()) }()
 
 			flagsetMgr := newDefaultFlags(t, []notifier.Notifier{metric.NewPrometheusNotifier(metrics)})
@@ -711,6 +724,7 @@ func TestServerEnableH2C(t *testing.T) {
 			resp, err := client.Do(req)
 			if tt.wantErr {
 				if err == nil {
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = resp.Body.Close()
 				}
 
@@ -721,6 +735,7 @@ func TestServerEnableH2C(t *testing.T) {
 
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -747,7 +762,9 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 		validateBody = `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}}}`
 	)
 
-	conf := &testConf{live: mock.NewLiveKeys(mock.Keys{Evaluation: []string{oldUser}, Admin: []string{oldAdmin}})}
+	conf := &testConf{
+		live: relaymock.NewLiveKeys(relaymock.Keys{Evaluation: []string{oldUser}, Admin: []string{oldAdmin}}),
+	}
 
 	log := newTestLogger(t)
 
@@ -808,7 +825,7 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 	})
 
 	// the reload replaces the keys of the configuration in place.
-	conf.live.Replace(mock.Keys{Evaluation: []string{newUser}, Admin: []string{newAdmin}})
+	conf.live.Replace(relaymock.Keys{Evaluation: []string{newUser}, Admin: []string{newAdmin}})
 
 	check(t, "after the rotation", []request{
 		{"old evaluation key", evaluatePath, oldUser, http.StatusUnauthorized},
@@ -819,7 +836,7 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 
 	// a reload that leaves no evaluation key switches the authentication of the evaluation endpoints off, the admin
 	// endpoints always need their key.
-	conf.live.Replace(mock.Keys{Admin: []string{newAdmin}})
+	conf.live.Replace(relaymock.Keys{Admin: []string{newAdmin}})
 
 	check(t, "after the evaluation keys were removed", []request{
 		{"no key on an evaluation endpoint", evaluatePath, "", http.StatusOK},
@@ -827,9 +844,6 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 		{"admin key", validatePath, newAdmin, http.StatusOK},
 	})
 }
-
-// flagSetKey is the key of the flag set of the tests.
-const flagSetKey = "flagset-key"
 
 // sendWithKey sends the request with the key in the header, or in the target when the endpoint reads it from the
 // query, and returns the status and the body.
@@ -851,6 +865,7 @@ func sendWithKey(t *testing.T, method, target, body, key string, keyInQuery bool
 	resp, requestWithContextErr := testclient.New(t).Do(req)
 	require.NoError(t, requestWithContextErr)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, requestWithContextErr := io.ReadAll(resp.Body)
@@ -869,7 +884,7 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 	// in flag set mode only the keys of the flag sets evaluate: authorized-evaluation-key sits in the legacy list only
 	proxyConf := &testConf{
 		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
-		keys:     mock.Keys{Evaluation: []string{"authorized-evaluation-key"}, Admin: []string{adminKey}},
+		keys:     relaymock.Keys{Evaluation: []string{"authorized-evaluation-key"}, Admin: []string{adminKey}},
 	}
 
 	opsOption, opsURL := withOps(t, proxyConf)
@@ -877,13 +892,15 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
 	sseService := stream.NewSSEBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = sseService.Close(context.Background()) })
-	proxyConf.flags = mock.NewNamed(t, mock.Named{
-		Name: "tenant", APIKeys: []string{flagSetKey}, Config: mock.FileConfig(fixtures.FlagConfigYAMLParentPath),
+	proxyConf.flags = relaymock.NewNamed(t, relaymock.Named{
+		Name: "tenant", APIKeys: []string{flagSetKey}, Config: relaymock.FileConfig(fixtures.FlagConfigYAMLParentPath),
 	}).WithAdminKeys(adminKey)
 
 	srv := newTestServer(t, proxyConf, &service.Services{
@@ -910,16 +927,12 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 		ops bool
 		// keyInQuery is true for the streaming endpoints, which read the key from the apiKey query param.
 		keyInQuery bool
-		// wantAdmin is the status for an admin key when it is not 400: OFREP documents 403 for it.
-		wantAdmin int
 	}{
 		{
 			name: "ofrep single", method: http.MethodPost, path: ofrepEvaluateTestFlag, body: evalBody,
-			wantAdmin: http.StatusForbidden,
 		},
 		{
 			name: "ofrep bulk", method: http.MethodPost, path: fixtures.OFREPEvaluateFlagsPath, body: evalBody,
-			wantAdmin: http.StatusForbidden,
 		},
 		{
 			name: "eval", method: http.MethodPost, path: v1FeatureTest,
@@ -944,13 +957,30 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 		skipStreams bool
 	}{
 		{name: "flag set", key: flagSetKey, want: http.StatusOK, skipStreams: true},
-		// An admin key authenticates but it is not linked to a flag set: documented 400 (403 for OFREP, see wantAdmin).
-		{name: fixtures.UserAdmin, key: adminKey, want: http.StatusBadRequest},
+		// An admin key is no key of a client route: it gets the answer of an unknown key (checked byte for byte below).
+		{name: fixtures.UserAdmin, key: adminKey, want: http.StatusUnauthorized},
 		{name: "authorizedKeys.evaluation", key: "authorized-evaluation-key", want: http.StatusUnauthorized},
 		{name: "unknown", key: "unknown-key", want: http.StatusUnauthorized},
 		// every flag set has keys, so there is no public flag set a caller without a key could use
 		{name: "no", key: "", want: http.StatusUnauthorized},
 	}
+
+	var answers sync.Map
+
+	// the main port does not tell a right admin key from a wrong one: the answers are the same bytes (compared once
+	// every parallel subtest is done)
+	t.Cleanup(func() {
+		for _, endpoint := range endpoints {
+			if endpoint.ops {
+				continue
+			}
+
+			admin, _ := answers.Load(endpoint.name + "/" + fixtures.UserAdmin)
+			unknown, _ := answers.Load(endpoint.name + "/unknown")
+
+			assert.Equal(t, unknown, admin, "%s: an admin key is answered as an unknown key", endpoint.name)
+		}
+	})
 
 	for _, endpoint := range endpoints {
 		for _, keyCase := range keys {
@@ -970,12 +1000,8 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 					t, endpoint.method, origin+endpoint.path, endpoint.body, keyCase.key, endpoint.keyInQuery,
 				)
 
-				want := keyCase.want
-				if keyCase.key == adminKey && endpoint.wantAdmin != 0 {
-					want = endpoint.wantAdmin
-				}
-
-				assert.Equal(t, want, status, body)
+				assert.Equal(t, keyCase.want, status, body)
+				answers.Store(endpoint.name+"/"+keyCase.name, body)
 			})
 		}
 	}

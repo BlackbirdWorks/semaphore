@@ -14,6 +14,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 )
 
+// DefaultKeyPrefix is the key prefix of an entry that sets none.
+const DefaultKeyPrefix = layout.DefaultPrefix
+
+// DefaultMaxRemembered is the drop threshold for written records retained across failed flushes. While failing flag
+// sets accumulate 3 failures spanning at least one minute before being dropped (counted in [Exporter.Dropped]),
+// [Exporter.Remembered] may exceed this threshold; the memory clears when a flush leaves no set to resend.
+const DefaultMaxRemembered = kvusage.DefaultMaxRemembered
+
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
 // [usagefold.ErrBadRecord], wrapped with the prefix "redisexporter: ".
 var (
@@ -38,14 +46,6 @@ var (
 	// error names the type.
 	ErrUnsupportedClient = errors.New("redisexporter: unsupported client type")
 )
-
-// DefaultKeyPrefix is the key prefix of an entry that sets none.
-const DefaultKeyPrefix = layout.DefaultPrefix
-
-// DefaultMaxRemembered is the drop threshold for written records retained across failed flushes. While failing flag
-// sets accumulate 3 failures spanning at least one minute before being dropped (counted in [Exporter.Dropped]),
-// [Exporter.Remembered] may exceed this threshold; the memory clears when a flush leaves no set to resend.
-const DefaultMaxRemembered = kvusage.DefaultMaxRemembered
 
 // Exporter writes usage records to Redis. See the package documentation. Build it as a literal; it must not be copied
 // after its first use.
@@ -74,6 +74,8 @@ type Exporter struct {
 	// (see [Exporter.Dropped]); until then [Exporter.Remembered] may exceed the threshold.
 	MaxRemembered int
 }
+
+type redisClient struct{ client redis.UniversalClient }
 
 // Dropped is the sum of the counts that this exporter lost for good since it was built: the increments that the
 // server refused with an error that a repeat cannot cure (WRONGTYPE, NOPERM, ERR). They are never sent again, so that
@@ -140,6 +142,7 @@ func (e *Exporter) config() *kvusage.Config {
 
 			err = checkClient(client)
 			if err != nil {
+				//nolint:errcheck // best-effort close during teardown or error rollback
 				_ = client.Close()
 
 				return nil, err
@@ -184,8 +187,6 @@ func checkClient(client redis.UniversalClient) error {
 
 	return nil
 }
-
-type redisClient struct{ client redis.UniversalClient }
 
 func (c redisClient) Close() error {
 	err := c.client.Close()
@@ -247,6 +248,7 @@ func (c redisClient) Replica(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
+	//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 	role, _ := reply[0].(string)
 
 	return role == "slave" || role == "replica", nil
@@ -304,6 +306,7 @@ func (c redisClient) execOne(ctx context.Context, ops []kvusage.Op) kvusage.TxRe
 	exec := pipe.Do(ctx, "EXEC")
 
 	// the reply of each command is on its own command: the error of the call is the first of them
+	//nolint:errcheck // each pipelined command error is inspected individually below
 	_, _ = pipe.Exec(ctx)
 
 	out := kvusage.TxResult{MultiErr: classifyErr(multi.Err()), ExecErr: classifyErr(exec.Err())}

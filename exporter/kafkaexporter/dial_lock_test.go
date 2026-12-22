@@ -37,6 +37,7 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 			select {
 			case accepted <- conn:
 			case <-quit:
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = conn.Close()
 
 				return
@@ -50,6 +51,7 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 		// the loop ends before the channel closes: nothing sends on a closed channel
 		close(quit)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		<-exited
@@ -57,6 +59,7 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 		close(accepted)
 
 		for conn := range accepted {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 
@@ -84,6 +87,7 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 
 	select {
 	case conn = <-accepted:
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = conn.Close() })
 	case <-ctx.Done():
 		require.FailNow(t, "the producer did not dial")
@@ -97,6 +101,7 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 	case closeErr := <-closed:
 		require.NoError(t, closeErr)
 	case <-ctx.Done():
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = conn.Close()
 
 		require.FailNow(t, "Close waited for the dial")

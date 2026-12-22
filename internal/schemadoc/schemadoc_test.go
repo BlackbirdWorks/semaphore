@@ -21,11 +21,49 @@ const (
 	keyVersion     = "version"
 	repoRoot       = "../.."
 	bootstrapPath  = repoRoot + "/.schema/bootstrap-schema.json"
-	referencePath  = repoRoot + "/docs/reference/schema.md"
-	guideReference = repoRoot + "/docs/userguide/reference/schema.md"
-	bootstrapPage  = repoRoot + "/docs/relay-proxy/bootstrap-config.md"
+	referencePath  = repoRoot + "/docs/userguide/reference/schema.md"
+	bootstrapPage  = repoRoot + "/docs/userguide/reference/bootstrap-keys.md"
 	keysSectionEnd = "## Full example"
 )
+
+const sampleSchema = `{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$ref": "#/$defs/Root",
+  "$defs": {
+    "Duration": {"type": "string", "pattern": "^[0-9]+s$"},
+    "Item": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {"name": {"type": "string"}, "size": {"type": "integer", "minimum": 1, "default": 4}}
+    },
+    "Root": {
+      "type": "object",
+      "required": ["version"],
+      "properties": {
+        "version": {"type": "integer", "enum": [2]},
+        "wait": {"$ref": "#/$defs/Duration", "default": "5s"},
+        "items": {"type": "array", "items": {"$ref": "#/$defs/Item"}},
+        "named": {"type": "object", "additionalProperties": {"$ref": "#/$defs/Item"}},
+        "labels": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    }
+  }
+}`
+
+var (
+	backtickSpan = regexp.MustCompile("`([^`]+)`")
+	headingKey   = regexp.MustCompile("^#{2,4} `([^`]+)`")
+)
+
+// pageRow is a row of a key table of the page: the keys of its Key cell and its Type and Default cells.
+type pageRow struct {
+	prefix string
+	typ    string
+	def    string
+	keys   []string
+	// perKind says that the table has a column for the connection type: the schema merges the defaults of the types.
+	perKind bool
+}
 
 func schemaPath(file string) string { return repoRoot + "/.schema/" + file }
 
@@ -65,7 +103,6 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 			want: flagspecSchemas[schemadoc.SegmentsSchemaFile],
 		},
 		{name: "reference", path: referencePath, want: reference},
-		{name: "user guide reference", path: guideReference, want: reference},
 	}
 
 	for _, tt := range tests {
@@ -76,30 +113,6 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		})
 	}
 }
-
-const sampleSchema = `{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$ref": "#/$defs/Root",
-  "$defs": {
-    "Duration": {"type": "string", "pattern": "^[0-9]+s$"},
-    "Item": {
-      "type": "object",
-      "required": ["name"],
-      "properties": {"name": {"type": "string"}, "size": {"type": "integer", "minimum": 1, "default": 4}}
-    },
-    "Root": {
-      "type": "object",
-      "required": ["version"],
-      "properties": {
-        "version": {"type": "integer", "enum": [2]},
-        "wait": {"$ref": "#/$defs/Duration", "default": "5s"},
-        "items": {"type": "array", "items": {"$ref": "#/$defs/Item"}},
-        "named": {"type": "object", "additionalProperties": {"$ref": "#/$defs/Item"}},
-        "labels": {"type": "object", "additionalProperties": {"type": "string"}}
-      }
-    }
-  }
-}`
 
 func TestKeys(t *testing.T) {
 	t.Parallel()
@@ -184,21 +197,6 @@ func TestRender(t *testing.T) {
 	assert.Contains(t, text, "| `items[].size` | integer |  | `4` | at least 1 |  |\n")
 	assert.Contains(t, text, "| `version` | integer | yes |  | one of `2` |  |\n")
 	assert.Contains(t, text, "| `wait` | duration |  | `5s` |  |  |\n")
-}
-
-var (
-	backtickSpan = regexp.MustCompile("`([^`]+)`")
-	headingKey   = regexp.MustCompile("^#{2,4} `([^`]+)`")
-)
-
-// pageRow is a row of a key table of the page: the keys of its Key cell and its Type and Default cells.
-type pageRow struct {
-	prefix string
-	typ    string
-	def    string
-	keys   []string
-	// perKind says that the table has a column for the connection type: the schema merges the defaults of the types.
-	perKind bool
 }
 
 // pageRows returns the rows of the key tables of the page, with the prefix of the section heading that applies to the

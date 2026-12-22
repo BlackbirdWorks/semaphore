@@ -49,6 +49,41 @@ type readSignalListener struct {
 	reads chan string
 }
 
+type readSignalConn struct {
+	net.Conn
+
+	reads chan string
+	calls atomic.Int32
+}
+
+// slowRequest is an evaluation whose body is sent in two parts.
+type slowRequest struct {
+	conn net.Conn
+	rig  *relayRig
+}
+
+// realSignalCase is one row of TestRealSignals.
+type realSignalCase struct {
+	name      string
+	extra     string
+	wantNoLog string
+	wantLog   []string
+	signals   []syscall.Signal
+	wantCode  int
+	failStart bool
+	reload    bool
+}
+
+// signalRun is a relay started by startSignalRelay.
+type signalRun struct {
+	ctxDone    <-chan struct{} // closed when the run context of the relay ended
+	stderr     *syncBuffer
+	draining   chan struct{}
+	release    chan struct{}
+	done       chan int
+	opsAddress string
+}
+
 func (l *readSignalListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
@@ -56,13 +91,6 @@ func (l *readSignalListener) Accept() (net.Conn, error) {
 	}
 
 	return &readSignalConn{Conn: conn, reads: l.reads}, nil
-}
-
-type readSignalConn struct {
-	net.Conn
-
-	reads chan string
-	calls atomic.Int32
 }
 
 func (c *readSignalConn) Read(buf []byte) (int, error) {
@@ -85,18 +113,13 @@ func (c *readSignalConn) Read(buf []byte) (int, error) {
 	return read, nil
 }
 
-// slowRequest is an evaluation whose body is sent in two parts.
-type slowRequest struct {
-	conn net.Conn
-	rig  *relayRig
-}
-
 // startSlowRequest sends the headers and returns once the handler of the server waits for the body.
 func startSlowRequest(t *testing.T, rig *relayRig, reads <-chan string) *slowRequest {
 	t.Helper()
 
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", strings.TrimPrefix(rig.url, "http://"))
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	head := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: relay\r\nX-Api-Key: %s\r\nContent-Type: application/json\r\n"+
@@ -106,13 +129,16 @@ func startSlowRequest(t *testing.T, rig *relayRig, reads <-chan string) *slowReq
 
 	want := conn.LocalAddr().String()
 
+	deadline := time.NewTimer(waitBound)
+	defer deadline.Stop()
+
 	for {
 		select {
 		case got := <-reads:
 			if got == want {
 				return &slowRequest{conn: conn, rig: rig}
 			}
-		case <-time.After(waitBound):
+		case <-deadline.C:
 			require.FailNow(t, "the server did not read the request")
 		}
 	}
@@ -152,6 +178,7 @@ func goroutinesOf(label string) int { return goroutinesRunning(label, "") }
 func goroutinesRunning(label, function string) int {
 	var dump bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
 
 	count := 0
@@ -223,6 +250,7 @@ func TestShutdownCutsARequestThatOutlivesTheTimeout(t *testing.T) {
 
 		resp, err = http.ReadResponse(bufio.NewReader(slow.conn), nil)
 		if err == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = resp.Body.Close()
 		}
 	}
@@ -449,6 +477,7 @@ func TestShutdownContextEndedDuringTheHTTPDrain(t *testing.T) {
 	if err == nil {
 		resp, readErr := http.ReadResponse(bufio.NewReader(slow.conn), nil)
 		if readErr == nil {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = resp.Body.Close()
 		}
 
@@ -587,7 +616,7 @@ func TestShutdownContextIsNotTheSignalContext(t *testing.T) {
 	var rig *relayRig
 
 	rig = startRelay(t, &rigOptions{onDraining: func(ctx context.Context) {
-		got <- seen{shutdownErr: ctx.Err(), signalErr: rig.ctx.Err()}
+		got <- seen{shutdownErr: ctx.Err(), signalErr: rig.signalErr()}
 	}})
 	rig.awaitGeneration(1)
 	rig.cancel()
@@ -644,6 +673,7 @@ func TestShutdownJoinsEveryGoroutine(t *testing.T) {
 func labelled(label string) string {
 	var dump bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
 
 	var out strings.Builder
@@ -733,18 +763,6 @@ func TestRealSignals(t *testing.T) {
 	}
 }
 
-// realSignalCase is one row of TestRealSignals.
-type realSignalCase struct {
-	name      string
-	extra     string
-	wantNoLog string
-	wantLog   []string
-	signals   []syscall.Signal
-	wantCode  int
-	failStart bool
-	reload    bool
-}
-
 func realSignalCases() []realSignalCase {
 	return []realSignalCase{
 		{
@@ -777,16 +795,6 @@ func realSignalCases() []realSignalCase {
 	}
 }
 
-// signalRun is a relay started by startSignalRelay.
-type signalRun struct {
-	ctxDone    <-chan struct{} // closed when the run context of the relay ended
-	stderr     *syncBuffer
-	draining   chan struct{}
-	release    chan struct{}
-	done       chan int
-	opsAddress string
-}
-
 // startSignalRelay runs the relay of the row in a goroutine, on listeners that are open from the start.
 func startSignalRelay(t *testing.T, tt *realSignalCase) *signalRun {
 	t.Helper()
@@ -800,12 +808,14 @@ func startSignalRelay(t *testing.T, tt *realSignalCase) *signalRun {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() }) // already closed by the relay when the test passes
 
 	// the probes are served by the ops listener, which a failed start does not reach
 	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = opsListener.Close() })
 
 	opsAddress := opsListener.Addr().String()
@@ -912,6 +922,7 @@ func ready(tb testing.TB, address string) bool {
 		return false
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	return resp.StatusCode == http.StatusOK

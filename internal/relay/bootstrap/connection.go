@@ -1,7 +1,7 @@
 package bootstrap
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"reflect"
 
@@ -50,6 +50,16 @@ const (
 	ChecksumWhenRequired  = "whenRequired"
 )
 
+// The values of [Startup].
+const (
+	// StartupWait holds the readiness and the liveness until the start-up check of the connection passed. When the
+	// check does not pass inside the startTimeout, the start fails.
+	StartupWait Startup = "wait"
+	// StartupSkip is the default, and the same as no setting: the relay does not wait, and the start-up check of the
+	// connection only reports. It is accepted on every type of connection.
+	StartupSkip Startup = "skip"
+)
+
 // Connection is a discriminated union on the "type" key: exactly one member is set.
 // New connection types are added as one member, one case in [connectionVariant] and one in the validation.
 type Connection struct {
@@ -63,6 +73,55 @@ type Connection struct {
 	Redis    *RedisConnection    `json:"-" yaml:"-"`
 	Valkey   *ValkeyConnection   `json:"-" yaml:"-"`
 }
+
+// AWS holds the settings every AWS-family connection shares.
+type AWS struct {
+	Credentials *Credentials `json:"credentials,omitzero" yaml:"credentials,omitempty"`
+	Timeouts    *Timeouts    `json:"timeouts,omitzero"    yaml:"timeouts,omitempty"`
+	Retry       *Retry       `json:"retry,omitzero"       yaml:"retry,omitempty"`
+	// Client sets more options of the AWS client of this connection: retryMode, useDualStackEndpoint,
+	// useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate,
+	// useARNRegion and disableMultiRegionAccessPoints; the http key holds the options of the HTTP transport. The
+	// decoding is strict and typed. See docs/userguide/reference/connection-client-settings.md.
+	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
+	// Endpoint overrides the service endpoint, for emulators.
+	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
+	Region   string `json:"region,omitempty"   validate:"-" yaml:"region,omitempty"`
+	// CABundleFile is a PEM file of certificate authorities trusted in addition to the system roots.
+	CABundleFile string `json:"caBundleFile,omitempty" validate:"-" yaml:"caBundleFile,omitempty"`
+}
+
+// Credentials selects how the AWS client authenticates.
+type Credentials struct {
+	Type            string `json:"type,omitempty"           jsonschema:"default=chain"       validate:"oneof=chain static assumeRole webIdentity" yaml:"type,omitempty"` //nolint:lll // struct tags can not be wrapped
+	RoleARN         string `json:"roleArn,omitempty"        validate:"-"                     yaml:"roleArn,omitempty"`
+	SessionName     string `json:"sessionName,omitempty"    validate:"-"                     yaml:"sessionName,omitempty"`
+	ExternalID      Secret `json:"externalId,omitzero"      yaml:"externalId,omitempty"`
+	TokenFile       string `json:"tokenFile,omitempty"      validate:"-"                     yaml:"tokenFile,omitempty"`
+	AccessKeyID     Secret `json:"accessKeyId,omitzero"     yaml:"accessKeyId,omitempty"`
+	SecretAccessKey Secret `json:"secretAccessKey,omitzero" yaml:"secretAccessKey,omitempty"`
+	SessionToken    Secret `json:"sessionToken,omitzero"    yaml:"sessionToken,omitempty"`
+}
+
+// Timeouts of the AWS client.
+type Timeouts struct {
+	// Connect defaults to 10s.
+	Connect *Duration `json:"connect,omitempty" validate:"-" yaml:"connect,omitempty"`
+	// Request defaults to 30s.
+	Request *Duration `json:"request,omitempty" validate:"-" yaml:"request,omitempty"`
+}
+
+// Retry settings of the AWS client.
+type Retry struct {
+	// MaxAttempts defaults to 3.
+	MaxAttempts *int `json:"maxAttempts,omitempty" jsonschema:"default=3" validate:"min=1,max=20" yaml:"maxAttempts,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// MaxBackoff defaults to 20s.
+	MaxBackoff *Duration `json:"maxBackoff,omitempty" validate:"-" yaml:"maxBackoff,omitempty"`
+}
+
+// Startup is what the start of the relay does with a connection that has a start-up check: wait for it, and fail
+// when it does not pass inside the startTimeout. Absent, the start does not wait: the check only reports.
+type Startup string
 
 // KeyOnly reports a connection that cannot be listed (an http, github, gitlab, bitbucket, kubernetesConfigMap or
 // mongodb, postgresql or dynamodb one): a flag set file or a flag file is named by its key.
@@ -126,6 +185,7 @@ func (c Connection) Type() string {
 // Format implements [fmt.Formatter]: a connection prints its type only, so that no verb reaches a secret of a member
 // (fmt does not call the Format method of a field while it prints a value for a verb that does not fit).
 func (c Connection) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("Connection{" + c.Type() + "}"))
 }
 
@@ -245,9 +305,12 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 
 // MarshalJSON implements [json.Marshaler] through the YAML form.
 func (c Connection) MarshalJSON() ([]byte, error) {
-	v, _ := c.MarshalYAML()
+	v, err := c.MarshalYAML()
+	if err != nil {
+		return nil, fmt.Errorf("marshal connection yaml: %w", err)
+	}
 
-	out, err := jsonv2.Marshal(v, jsonkit.Wire())
+	out, err := json.Marshal(v, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal connection: %w", err)
 	}
@@ -318,51 +381,6 @@ func (c Connection) aws() *AWS {
 	return nil
 }
 
-// AWS holds the settings every AWS-family connection shares.
-type AWS struct {
-	Credentials *Credentials `json:"credentials,omitzero" yaml:"credentials,omitempty"`
-	Timeouts    *Timeouts    `json:"timeouts,omitzero"    yaml:"timeouts,omitempty"`
-	Retry       *Retry       `json:"retry,omitzero"       yaml:"retry,omitempty"`
-	// Client sets more options of the AWS client of this connection: retryMode, useDualStackEndpoint,
-	// useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate,
-	// useARNRegion and disableMultiRegionAccessPoints; the http key holds the options of the HTTP transport. The
-	// decoding is strict and typed. See docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
-	// Endpoint overrides the service endpoint, for emulators.
-	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
-	Region   string `json:"region,omitempty"   validate:"-" yaml:"region,omitempty"`
-	// CABundleFile is a PEM file of certificate authorities trusted in addition to the system roots.
-	CABundleFile string `json:"caBundleFile,omitempty" validate:"-" yaml:"caBundleFile,omitempty"`
-}
-
-// Credentials selects how the AWS client authenticates.
-type Credentials struct {
-	Type            string `json:"type,omitempty"           jsonschema:"default=chain"       validate:"oneof=chain static assumeRole webIdentity" yaml:"type,omitempty"` //nolint:lll // struct tags can not be wrapped
-	RoleARN         string `json:"roleArn,omitempty"        validate:"-"                     yaml:"roleArn,omitempty"`
-	SessionName     string `json:"sessionName,omitempty"    validate:"-"                     yaml:"sessionName,omitempty"`
-	ExternalID      Secret `json:"externalId,omitzero"      yaml:"externalId,omitempty"`
-	TokenFile       string `json:"tokenFile,omitempty"      validate:"-"                     yaml:"tokenFile,omitempty"`
-	AccessKeyID     Secret `json:"accessKeyId,omitzero"     yaml:"accessKeyId,omitempty"`
-	SecretAccessKey Secret `json:"secretAccessKey,omitzero" yaml:"secretAccessKey,omitempty"`
-	SessionToken    Secret `json:"sessionToken,omitzero"    yaml:"sessionToken,omitempty"`
-}
-
-// Timeouts of the AWS client.
-type Timeouts struct {
-	// Connect defaults to 10s.
-	Connect *Duration `json:"connect,omitempty" validate:"-" yaml:"connect,omitempty"`
-	// Request defaults to 30s.
-	Request *Duration `json:"request,omitempty" validate:"-" yaml:"request,omitempty"`
-}
-
-// Retry settings of the AWS client.
-type Retry struct {
-	// MaxAttempts defaults to 3.
-	MaxAttempts *int `json:"maxAttempts,omitempty" jsonschema:"default=3" validate:"min=1,max=20" yaml:"maxAttempts,omitempty"` //nolint:lll // struct tags can not be wrapped
-	// MaxBackoff defaults to 20s.
-	MaxBackoff *Duration `json:"maxBackoff,omitempty" validate:"-" yaml:"maxBackoff,omitempty"`
-}
-
 // mappingValue returns the scalar value of key in a mapping node, or "".
 func mappingValue(node *yaml.Node, key string) string {
 	if node.Kind != yaml.MappingNode {
@@ -413,17 +431,3 @@ func (c *CloudConnection) maxRequests() *int {
 
 	return nil
 }
-
-// Startup is what the start of the relay does with a connection that has a start-up check: wait for it, and fail
-// when it does not pass inside the startTimeout. Absent, the start does not wait: the check only reports.
-type Startup string
-
-// The values of [Startup].
-const (
-	// StartupWait holds the readiness and the liveness until the start-up check of the connection passed. When the
-	// check does not pass inside the startTimeout, the start fails.
-	StartupWait Startup = "wait"
-	// StartupSkip is the default, and the same as no setting: the relay does not wait, and the start-up check of the
-	// connection only reports. It is accepted on every type of connection.
-	StartupSkip Startup = "skip"
-)

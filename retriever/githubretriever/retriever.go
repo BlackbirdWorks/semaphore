@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -54,6 +54,9 @@ var (
 	errFilepathMustNotContain              = errors.New("filepath must not contain '..'")
 	errRepositorySlugMustNot               = errors.New("repository slug must not contain '..'")
 )
+
+// compile-time check of the interface implemented by the type.
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
 
 // Retriever is a configuration struct for a GitHub retriever.
 type Retriever struct {
@@ -116,6 +119,14 @@ type tokenMint struct {
 type installationTokenResponse struct {
 	ExpiresAt time.Time `json:"expires_at"` //nolint:tagliatelle // GitHub REST API (installation access token)
 	Token     string    `json:"token"`
+}
+
+// tokenGrant is the answer of one exchange: the token and its expiry, and the HTTP status of the answer (0 when there
+// was none).
+type tokenGrant struct {
+	expiresAt time.Time
+	token     string
+	status    int
 }
 
 // Init validates the authentication configuration.
@@ -199,6 +210,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 	defer func() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 	}()
 
@@ -242,6 +254,7 @@ func (r *Retriever) fetchWithRetry(ctx context.Context, requestURL, token string
 
 	if resp.StatusCode == http.StatusUnauthorized && r.isAppAuth() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 
 		r.invalidateCachedToken()
@@ -430,14 +443,6 @@ func (r *Retriever) mintInstallationToken(ctx context.Context) (string, time.Tim
 	return grant.token, grant.expiresAt, err
 }
 
-// tokenGrant is the answer of one exchange: the token and its expiry, and the HTTP status of the answer (0 when there
-// was none).
-type tokenGrant struct {
-	expiresAt time.Time
-	token     string
-	status    int
-}
-
 // dropParsedKey makes the next mint read the key again.
 func (r *Retriever) dropParsedKey() {
 	r.mu.Lock()
@@ -476,11 +481,13 @@ func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 	}
 	defer func() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 	}()
 
 	if resp.StatusCode != http.StatusCreated {
 		// GitHub explains the failure in the body (bad app id, suspended installation, clock skew...).
+		//nolint:errcheck // best-effort diagnostic output read
 		msg, _ := boundedio.ReadPrefix(resp.Body, maxErrorBodyBytes)
 
 		return tokenGrant{status: resp.StatusCode}, fmt.Errorf("%w %d for installation %d: %s",
@@ -495,7 +502,7 @@ func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 
 	var result installationTokenResponse
 
-	unmarshalErr := jsonv2.Unmarshal(body, &result, jsonkit.Lenient())
+	unmarshalErr := json.Unmarshal(body, &result, jsonkit.Lenient())
 	if unmarshalErr != nil {
 		return tokenGrant{}, fmt.Errorf("github app: failed to parse token response: %w", unmarshalErr)
 	}
@@ -723,9 +730,6 @@ func (r *Retriever) updateRateLimit(headers http.Header) {
 		}
 	}
 }
-
-// compile-time check of the interface implemented by the type.
-var _ retriever.InitializableRetriever = (*Retriever)(nil)
 
 // readKeyFile reads PrivateKeyFile from the FS of the retriever, or from the operating system when it has none.
 func (r *Retriever) readKeyFile() ([]byte, error) {

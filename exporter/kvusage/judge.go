@@ -32,6 +32,21 @@ type replyError struct {
 	code   string
 }
 
+// unavailable is [Config.ErrUnavailable] with the error that caused it kept for [errors.Is] and [errors.As] only: its
+// text is the text of the base, so no address or message of the client reaches a log or a reply, and a caller that
+// reads the class of the failure (refused, dns, tls, timeout) still can.
+type unavailable struct {
+	base  error
+	cause error
+}
+
+type lossTally struct {
+	code    string
+	command string
+	lost    int64
+	cmds    int
+}
+
 func (e *replyError) Error() string { return e.prefix + e.code }
 
 func judge(cfg *Config, res *TxResult, ops []Op, marked bool) verdict {
@@ -266,14 +281,6 @@ func replyOnly(cfg *Config, err error) error {
 	return &unavailable{base: cfg.ErrUnavailable, cause: err}
 }
 
-// unavailable is [Config.ErrUnavailable] with the error that caused it kept for [errors.Is] and [errors.As] only: its
-// text is the text of the base, so no address or message of the client reaches a log or a reply, and a caller that
-// reads the class of the failure (refused, dns, tls, timeout) still can.
-type unavailable struct {
-	base  error
-	cause error
-}
-
 func (u *unavailable) Error() string { return u.base.Error() }
 
 func (u *unavailable) Unwrap() []error { return []error{u.base, u.cause} }
@@ -296,13 +303,6 @@ func causeOf(code string) string {
 	}
 
 	return "a command the server refuses"
-}
-
-type lossTally struct {
-	code    string
-	command string
-	lost    int64
-	cmds    int
 }
 
 func (t *lossTally) add(res verdict) {

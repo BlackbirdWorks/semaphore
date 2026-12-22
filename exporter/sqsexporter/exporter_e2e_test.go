@@ -5,7 +5,7 @@ package sqsexporter_test
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -27,6 +27,22 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
+const (
+	// receiveDeadline is the deadline of the whole wait, and callTimeout bounds one call of the emulator (the long poll
+	// of a receive is one second): a call that hangs is stopped and reported, and no call runs past the deadline.
+	receiveDeadline = 30 * time.Second
+	callTimeout     = 10 * time.Second
+)
+
+// errDelete is the error of a message that could not be deleted. It carries the code of the API error and not its
+// text, which can repeat the receipt handle.
+var errDelete = errors.New("the message could not be deleted")
+
+type received struct {
+	event   *exporter.FeatureEvent
+	emitter string
+}
+
 func createQueue(t *testing.T, client *sqs.Client) string {
 	t.Helper()
 	// A message that a receive hands out stays invisible for the visibility timeout (30 s by default, as long as the
@@ -44,22 +60,6 @@ func createQueue(t *testing.T, client *sqs.Client) string {
 
 	return aws.ToString(out.QueueUrl)
 }
-
-type received struct {
-	event   *exporter.FeatureEvent
-	emitter string
-}
-
-const (
-	// receiveDeadline is the deadline of the whole wait, and callTimeout bounds one call of the emulator (the long poll
-	// of a receive is one second): a call that hangs is stopped and reported, and no call runs past the deadline.
-	receiveDeadline = 30 * time.Second
-	callTimeout     = 10 * time.Second
-)
-
-// errDelete is the error of a message that could not be deleted. It carries the code of the API error and not its
-// text, which can repeat the receipt handle.
-var errDelete = errors.New("the message could not be deleted")
 
 // receiveAll polls the queue until want messages were received and deleted. When the deadline passes it fails with
 // what the polling saw: the polls and the last error of the API.
@@ -135,7 +135,7 @@ func parseReceived(t *testing.T, msg *types.Message) received {
 	t.Helper()
 
 	var e *exporter.FeatureEvent
-	require.NoError(t, jsonv2.Unmarshal([]byte(aws.ToString(msg.Body)), &e, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(aws.ToString(msg.Body)), &e, jsonkit.Lenient()))
 
 	r := received{event: e}
 	if a, ok := msg.MessageAttributes["emitter"]; ok {

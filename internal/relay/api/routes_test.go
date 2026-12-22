@@ -27,9 +27,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -42,6 +43,45 @@ const (
 	contentTypeAuthorization = "content-type,authorization"
 	vary                     = "Vary"
 )
+
+// The API listener and the ops listener bind the addresses of their own settings: another host for the ops listener
+// is its own address, and it is not the one of the API.
+const apiAddress = "127.0.0.1:1031"
+
+const (
+	flagTenantA = "flag-tenant-a"
+)
+
+const (
+	getHealthRoute = "GET /health"
+)
+
+const (
+	// bulkPath is the OFREP bulk evaluation route, which reads the body of its request.
+	bulkPath = "/ofrep/v1/evaluate/flags"
+	// plantedMarker is a recognisable value of an evaluation context: it must never reach a log line.
+	plantedMarker = "planted-marker-8f3a"
+)
+
+// wsNotifier forwards the changes of a flag set to the websocket service, as the relay does for each flag set.
+type wsNotifier struct {
+	service stream.WebsocketService
+	flagset string
+}
+
+// probeService is a monitoring service that serves the probes.
+type probeService struct {
+	relaymock.MockMonitoringService
+
+	// notLive makes the service answer 503 on the liveness probe, as a relay that waits for a connection does.
+	notLive bool
+}
+
+// panicMonitoring is a monitoring service whose health endpoint panics.
+type panicMonitoring struct{ service.NoProbes }
+
+// okMonitoring is a monitoring service that answers.
+type okMonitoring struct{ service.NoProbes }
 
 // testConfig returns a minimal HTTP relay proxy configuration. startTestServer gives it its port.
 func testConfig(t *testing.T) *testConf {
@@ -78,6 +118,7 @@ func startTestServer(t *testing.T, conf *testConf, withMonitoring bool) (string,
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
 	flagsetManager := newDefaultFlags(t, nil)
@@ -149,7 +190,7 @@ func Test_CORS_SimpleRequest(t *testing.T) {
 				t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 				assert.Equal(t, tt.wantStatus, resp.StatusCode)
 				assert.Equal(t, tt.wantAllowOrigin, resp.Header.Get(accessControlAllowOrigin))
-				assert.Contains(t, resp.Header.Values(vary), protocol.HeaderOrigin)
+				assert.Contains(t, strings.Join(resp.Header.Values(vary), ", "), protocol.HeaderOrigin)
 				assert.Empty(t, resp.Header.Get("Access-Control-Allow-Credentials"))
 				assert.Equal(t, "ETag, Retry-After", resp.Header.Get("Access-Control-Expose-Headers"))
 			})
@@ -173,7 +214,7 @@ func Test_CORS_Preflight(t *testing.T) {
 	t.Parallel()
 
 	conf := testConfig(t)
-	conf.keys = mock.Keys{Evaluation: []string{"my-key"}}
+	conf.keys = relaymock.Keys{Evaluation: []string{"my-key"}}
 	baseURL, _ := startTestServer(t, conf, false)
 
 	endpoints := []string{
@@ -304,6 +345,7 @@ func TestPprofEndpointsStarts(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			require.Equal(t, tt.expectedStatusCode, resp.StatusCode)
@@ -361,10 +403,6 @@ func Test_VersionHeader_On_MonitoringServer(t *testing.T) {
 		})
 	}
 }
-
-// The API listener and the ops listener bind the addresses of their own settings: another host for the ops listener
-// is its own address, and it is not the one of the API.
-const apiAddress = "127.0.0.1:1031"
 
 func TestListenersBindTheirOwnAddresses(t *testing.T) {
 	t.Parallel()
@@ -430,10 +468,13 @@ func TestListenersBindTheirOwnAddresses(t *testing.T) {
 				close(done)
 			}()
 
+			boundTimer := time.NewTimer(10 * time.Second)
+			defer boundTimer.Stop()
+
 			for range 2 {
 				select {
 				case <-bound:
-				case <-time.After(10 * time.Second):
+				case <-boundTimer.C:
 					require.FailNow(t, "a listener was not bound")
 				}
 			}
@@ -449,10 +490,6 @@ func TestListenersBindTheirOwnAddresses(t *testing.T) {
 	}
 }
 
-const (
-	flagTenantA = "flag-tenant-a"
-)
-
 func TestDeprecatedAliasHeaders(t *testing.T) {
 	t.Parallel()
 
@@ -467,6 +504,7 @@ func TestDeprecatedAliasHeaders(t *testing.T) {
 	cfg.flags = flagsetManager
 
 	sseService := stream.NewSSEBroker()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = sseService.Close(context.Background()) }()
 
 	apiServer := newTestServer(t, cfg, &service.Services{
@@ -486,7 +524,7 @@ func TestDeprecatedAliasHeaders(t *testing.T) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer resp.Body.Close()
+	defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 	assert.Equal(t, "true", resp.Header.Get("Deprecation"))
 	assert.Equal(t, `</stream/v1/ws/flag/change>; rel="successor-version"`, resp.Header.Get("Link"))
@@ -533,27 +571,25 @@ func readWSFrames(conn *websocket.Conn) <-chan string {
 func changeFlagUntilFrame(t *testing.T, path, flagName string, frames <-chan string) string {
 	t.Helper()
 
-	deadline := time.After(20 * time.Second)
+	deadline := time.NewTimer(20 * time.Second)
+	defer deadline.Stop()
 
-	for {
-		writeFlagFile(t, path, flagName, fmt.Sprintf("value-%d", time.Now().UnixNano()))
+	retryTicks, stopRetry := poller.NewTicker(3 * time.Second)
+	defer stopRetry()
+
+	for attempt := 1; ; attempt++ {
+		writeFlagFile(t, path, flagName, fmt.Sprintf("value-%d", attempt))
 
 		select {
 		case frame, ok := <-frames:
 			require.True(t, ok, "websocket connection closed before receiving a frame")
 
 			return frame
-		case <-deadline:
+		case <-deadline.C:
 			require.Failf(t, "no websocket frame received", "after changing %s", flagName)
-		case <-time.After(3 * time.Second):
+		case <-retryTicks:
 		}
 	}
-}
-
-// wsNotifier forwards the changes of a flag set to the websocket service, as the relay does for each flag set.
-type wsNotifier struct {
-	service stream.WebsocketService
-	flagset string
 }
 
 func (n wsNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
@@ -575,23 +611,24 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
-	flagset := func(name, apiKey, path string) mock.Named {
-		cfg := mock.FileConfig(path)
+	flagset := func(name, apiKey, path string) relaymock.Named {
+		cfg := relaymock.FileConfig(path)
 		cfg.PollingInterval = 200 * time.Millisecond
 		cfg.Notifiers = []notifier.Notifier{wsNotifier{service: wsService, flagset: name}}
 
-		return mock.Named{Name: name, APIKeys: []string{apiKey}, Config: cfg}
+		return relaymock.Named{Name: name, APIKeys: []string{apiKey}, Config: cfg}
 	}
 	listener, port := testhelpers.ListenLocal(t)
 	cfg := &testConf{
 		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
-		keys: mock.Keys{
+		keys: relaymock.Keys{
 			Evaluation: []string{"tenant-A-api-key", "tenant-B-api-key"},
 			Admin:      []string{testsecret.Decode("YWRtaW4tYXBpLWtleQ==")},
 		},
-		flags: mock.NewNamed(t,
+		flags: relaymock.NewNamed(t,
 			flagset("tenant-a", "tenant-A-api-key", tenantAFile),
 			flagset("tenant-b", "tenant-B-api-key", tenantBFile),
 		),
@@ -623,8 +660,10 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 				conn, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+tt.path+apiKeyQuery()+apiKey, nil)
 				require.NoError(t, dialErr)
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = resp.Body.Close()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = conn.Close() })
 
 				return readWSFrames(conn)
@@ -651,9 +690,9 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 		want   int
 	}{
 		{
-			name:   "key not associated to a flagset",
+			name:   "admin key (no key of a client route)",
 			apiKey: testsecret.Decode("YWRtaW4tYXBpLWtleQ=="),
-			want:   http.StatusBadRequest,
+			want:   http.StatusUnauthorized,
 		},
 		{name: "unknown key", apiKey: testsecret.Decode("dW5rbm93bi1hcGkta2V5"), want: http.StatusUnauthorized},
 	}
@@ -664,11 +703,13 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 
 				ws, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+endpoint.path+apiKeyQuery()+tt.apiKey, nil)
 				if ws != nil {
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = ws.Close()
 				}
 
 				require.ErrorIs(t, dialErr, websocket.ErrBadHandshake)
 
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = resp.Body.Close() }()
 
 				assert.Equal(t, tt.want, resp.StatusCode)
@@ -729,14 +770,6 @@ func TestSource_RoutesAreRecorded(t *testing.T) {
 
 // initialized is the answer of the health endpoint.
 func initialized() model.HealthResponse { return model.HealthResponse{Initialized: true} }
-
-// probeService is a monitoring service that serves the probes.
-type probeService struct {
-	mock.MockMonitoringService
-
-	// notLive makes the service answer 503 on the liveness probe, as a relay that waits for a connection does.
-	notLive bool
-}
 
 // Probes says that the service serves the probes itself.
 func (p *probeService) Probes() service.Probes {
@@ -818,21 +851,21 @@ func TestProbeRoutes(t *testing.T) {
 			http.StatusOK,
 		},
 		{
-			&mock.MockMonitoringService{HealthResponse: initialized()},
+			&relaymock.MockMonitoringService{HealthResponse: initialized()},
 			"no probes, no readyz",
 			readyzPath,
 			"",
 			http.StatusNotFound,
 		},
 		{
-			&mock.MockMonitoringService{HealthResponse: initialized()},
+			&relaymock.MockMonitoringService{HealthResponse: initialized()},
 			"no probes, no livez",
 			livezPath,
 			"",
 			http.StatusNotFound,
 		},
 		{
-			&mock.MockMonitoringService{HealthResponse: initialized()},
+			&relaymock.MockMonitoringService{HealthResponse: initialized()},
 			"no probes, health",
 			healthPath,
 			`{"initialized":true}`,
@@ -862,19 +895,9 @@ func TestProbeRoutes(t *testing.T) {
 	}
 }
 
-const (
-	getHealthRoute = "GET /health"
-)
-
-// panicMonitoring is a monitoring service whose health endpoint panics.
-type panicMonitoring struct{ service.NoProbes }
-
 func (panicMonitoring) Health() model.HealthResponse { panic("boom") }
 
 func (panicMonitoring) Info() (model.InfoResponse, error) { return model.InfoResponse{}, nil }
-
-// okMonitoring is a monitoring service that answers.
-type okMonitoring struct{ service.NoProbes }
 
 func (okMonitoring) Health() model.HealthResponse { return model.HealthResponse{Initialized: true} }
 
@@ -962,13 +985,6 @@ func Test_AccessLog(t *testing.T) {
 	}
 }
 
-const (
-	// bulkPath is the OFREP bulk evaluation route, which reads the body of its request.
-	bulkPath = "/ofrep/v1/evaluate/flags"
-	// plantedMarker is a recognisable value of an evaluation context: it must never reach a log line.
-	plantedMarker = "planted-marker-8f3a"
-)
-
 // No evaluation context, whatever the log level: a request that carries a planted marker in its evaluation context and
 // its targeting key leaves no log line that holds it. Every route answers the request with success, so the marker went
 // through the real handler of the route.
@@ -1001,7 +1017,7 @@ func TestServer_LogsNoEvaluationContext(t *testing.T) {
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			conf := testConfig(t)
 			conf.flags = newDefaultFlags(t, nil)
-			conf.keys = mock.Keys{Admin: []string{adminKey}}
+			conf.keys = relaymock.Keys{Admin: []string{adminKey}}
 			srv := newTestServer(t, conf, &service.Services{Metrics: &metric.Metrics{}}, logger)
 
 			t.Cleanup(conf.flags.Close)

@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"os"
@@ -57,6 +57,11 @@ const (
 	stateReady    = "ready"
 )
 
+// Unknown fields of the flag files and of the segments files are counted per kind: /info shows the count and bounded
+// paths (never a value), the gauge exports every kind, the log says it once per kind when the count changes, and a file
+// that is clean again clears all three.
+const segsName = "segs"
+
 // statusSource is a core that has a fixed status and no flag set: /info answers from the status.
 type statusSource struct {
 	corehttp.NoWork
@@ -65,12 +70,18 @@ type statusSource struct {
 	status relaycore.Status
 }
 
-func (s *statusSource) Holder() *flagruntime.Holder     { return s.holder }
+func (s *statusSource) Holder() *flagruntime.Holder { return s.holder }
+
 func (*statusSource) Evaluator() *flagruntime.Evaluator { return nil }
-func (s *statusSource) Status() relaycore.Status        { return s.status }
-func (*statusSource) Collect(events.Event) bool         { return false }
-func (*statusSource) CollectClient(events.Event) bool   { return false }
-func (*statusSource) DropNotPublic(int)                 {}
+
+func (s *statusSource) Status() relaycore.Status { return s.status }
+
+func (*statusSource) Collect(events.Event) bool { return false }
+
+func (*statusSource) CollectClient(events.Event) bool { return false }
+
+func (*statusSource) DropNotPublic(int) {}
+
 func (*statusSource) Refresh(context.Context) (relaycore.RefreshResult, error) {
 	return relaycore.RefreshResult{}, nil
 }
@@ -96,7 +107,7 @@ func infoConfig(t *testing.T, status *relaycore.Status) []byte {
 		Config jsontext.Value `json:"config"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 
 	return info.Config
 }
@@ -106,7 +117,7 @@ func infoOfStatus(t *testing.T, status *relaycore.Status) model.ConfigInfo {
 
 	var cfg model.ConfigInfo
 
-	require.NoError(t, jsonv2.Unmarshal(infoConfig(t, status), &cfg, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(infoConfig(t, status), &cfg, jsonkit.Lenient()))
 
 	return cfg
 }
@@ -247,7 +258,7 @@ func TestInfo(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			want, err := jsonv2.Marshal(tt.want, jsonkit.Wire())
+			want, err := json.Marshal(tt.want, jsonkit.Wire())
 			require.NoError(t, err)
 
 			assert.JSONEq(t, string(want), string(infoConfig(t, tt.status)))
@@ -526,7 +537,7 @@ func TestInfo_SegmentStoreAccelerator(t *testing.T) {
 
 			var cfg model.ConfigInfo
 
-			require.NoError(t, jsonv2.Unmarshal(raw, &cfg, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(raw, &cfg, jsonkit.Lenient()))
 			require.Len(t, cfg.SegmentStores, 1)
 			assert.Equal(t, tt.wantAccelerator, cfg.SegmentStores[0].Accelerator)
 			assert.Equal(t, tt.wantAccelerator != nil, strings.Contains(string(raw), `"accelerator"`))
@@ -556,7 +567,7 @@ func configInfoOf(t *testing.T, base string) *model.InfoResponse {
 	require.Equal(t, http.StatusOK, code)
 
 	var info model.InfoResponse
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
 	return &info
@@ -732,11 +743,6 @@ func TestInfo_EarlierSourceWinsAClaim(t *testing.T) {
 	}
 }
 
-// Unknown fields of the flag files and of the segments files are counted per kind: /info shows the count and bounded
-// paths (never a value), the gauge exports every kind, the log says it once per kind when the count changes, and a file
-// that is clean again clears all three.
-const segsName = "segs"
-
 func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 	t.Parallel()
 
@@ -771,7 +777,7 @@ func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 		assert.NotContains(t, string(body), secretValue)
 
 		var info model.InfoResponse
-		require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 		require.NotNil(t, info.Config)
 
 		return info.Config.UnknownFields
@@ -846,4 +852,9 @@ func TestInfo_ObjectWarnings(t *testing.T) {
 	}
 
 	assert.Equal(t, map[string]int{usedName: 2, unusedName: 0}, counts)
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (s *statusSource) RefreshFlagSet(ctx context.Context, _ string) (relaycore.RefreshResult, error) {
+	return s.Refresh(ctx)
 }

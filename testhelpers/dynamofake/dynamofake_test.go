@@ -23,6 +23,8 @@ const (
 	scanTarget = "DynamoDB_20120810.Scan"
 )
 
+type failingReader struct{ err error }
+
 // call posts a body to the fake and returns the status and the answer.
 func call(t *testing.T, srv *dynamofake.Server, target, auth, body string) (int, string) {
 	t.Helper()
@@ -36,6 +38,7 @@ func call(t *testing.T, srv *dynamofake.Server, target, auth, body string) (int,
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	out, err := io.ReadAll(resp.Body)
@@ -232,6 +235,7 @@ func TestServer_EndlessAndStall(t *testing.T) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err, "the headers come")
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	// the stall window starts when the headers are here, so a slow start of the request cannot end it
@@ -293,14 +297,13 @@ func TestTransport_BodyReadError(t *testing.T) {
 
 	resp, err := client.Do(req)
 	if resp != nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 	}
 
 	require.ErrorIs(t, err, io.ErrClosedPipe)
 	assert.Empty(t, srv.Requests())
 }
-
-type failingReader struct{ err error }
 
 func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
 
@@ -332,6 +335,7 @@ func TestNewHandler(t *testing.T) {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	out, err := io.ReadAll(resp.Body)

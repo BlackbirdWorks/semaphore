@@ -60,6 +60,7 @@ func TestExporter_Export_StartupRole(t *testing.T) {
 			ctx := logctx.With(t.Context(), logger)
 			exp := hourOnly(store)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			used := now().Add(-time.Minute)

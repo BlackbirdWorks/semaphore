@@ -2,7 +2,7 @@ package semaphore_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"testing"
 	"time"
@@ -15,11 +15,21 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
+
+const codeBuildFailed = "build-failed"
+
+// refresherResolver is a resolver that polls on request.
+type refresherResolver struct {
+	service.FlagSetResolver
+
+	err     error
+	outcome service.RefreshOutcome
+}
 
 func Test_retriever_refresh_Handler_no_goff(t *testing.T) {
 	t.Parallel()
@@ -42,8 +52,8 @@ func Test_retriever_refresh_Handler_valid(t *testing.T) {
 	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
 		t.Helper()
 
-		cfg := mock.FileConfig("../../../../testdata/flag-config.yaml")
-		flagsetManager := mock.NewDefault(t, &cfg)
+		cfg := relaymock.FileConfig("../../../../testdata/flag-config.yaml")
+		flagsetManager := relaymock.NewDefault(t, &cfg)
 
 		// Get the default flagset to check refresh date
 		defaultFlagset := flagsetManager.Client("default")
@@ -63,30 +73,20 @@ func Test_retriever_refresh_Handler_valid(t *testing.T) {
 func Test_retriever_refresh_Handler_span(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.FileConfig("../../../../testdata/flag-config.yaml")
+	cfg := relaymock.FileConfig("../../../../testdata/flag-config.yaml")
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	ctrl := semaphore.NewForceFlagsRefresh(
-		mock.NewDefault(t, &cfg), &metric.Metrics{}, semaphore.WithTracing(tracing.New(provider, nil, nil)))
+		relaymock.NewDefault(t, &cfg), &metric.Metrics{}, semaphore.WithTracing(tracing.New(provider, nil, nil)))
 	_, err := ctrl.Handle(t.Context(), &semaphore.RetrieverRefreshInput{})
 	require.NoError(t, err)
 
 	spans := recorder.Ended()
 	require.Len(t, spans, 1)
 	assert.Equal(t, "retrieverRefresh", spans[0].Name())
-}
-
-const codeBuildFailed = "build-failed"
-
-// refresherResolver is a resolver that polls on request.
-type refresherResolver struct {
-	service.FlagSetResolver
-
-	err     error
-	outcome service.RefreshOutcome
 }
 
 func (r *refresherResolver) Refresh(context.Context) (service.RefreshOutcome, error) {
@@ -188,7 +188,7 @@ func Test_retriever_refresh_answer_field_names(t *testing.T) {
 		Applied: new(false), AppliedGeneration: 2, Rejection: codeBuildFailed,
 	}
 
-	data, err := jsonv2.Marshal(body, jsonkit.Wire())
+	data, err := json.Marshal(body, jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{"result":"updated","reason":"r","generation":3,"changed":true,"refreshed":true,`+
@@ -198,4 +198,9 @@ func Test_retriever_refresh_answer_field_names(t *testing.T) {
 // Capabilities states that the resolver polls on request.
 func (r *refresherResolver) Capabilities() service.ResolverCapabilities {
 	return service.ResolverCapabilities{Refresher: r}
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *refresherResolver) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return r.Refresh(ctx)
 }

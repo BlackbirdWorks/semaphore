@@ -63,13 +63,10 @@ func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// We need to set the "stream" query parameter to the flagset name.
 	// We also need to delete the "apiKey" query parameter: the service routes the request to the
 	// correct flagset by "stream", after that point the apiKey is not needed anymore, so we delete it.
+	// A client without a key is served by [stream.SSEService.ServeHTTP], the stream of the clients without a key,
+	// closed when the public flags are withdrawn.
 	query := r.URL.Query()
-	if apiKey == "" {
-		// no key: the stream of the clients without a key, closed when the public flags are withdrawn
-		query.Set("stream", stream.AnonymousStreamPrefix+flagsetName)
-	} else {
-		query.Set("stream", flagsetName)
-	}
+	query.Set("stream", flagsetName)
 
 	query.Del("apiKey")
 	r.URL.RawQuery = query.Encode()

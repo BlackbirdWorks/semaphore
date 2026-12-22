@@ -20,11 +20,6 @@ const (
 	ReasonCloudETag = "the ETag is a generation or a version of the blob: the same bytes give another one"
 )
 
-// CloudWaivers is what the cloud stores do not offer: a content-addressed ETag.
-func CloudWaivers() Waivers {
-	return NewWaivers().With(CapContentAddressedETag, ReasonCloudETag)
-}
-
 // WantGet is the outcome of one Get: a sentinel, or a FetchError with its fields, or an object.
 type WantGet struct {
 	Sentinel error
@@ -36,6 +31,18 @@ type WantGet struct {
 	RetryAfter time.Duration
 	Retryable  bool
 	Throttled  bool
+}
+
+// Answer is a fixed answer of a test server.
+type Answer struct {
+	Headers map[string]string
+	Body    string
+	Status  int
+}
+
+// CloudWaivers is what the cloud stores do not offer: a content-addressed ETag.
+func CloudWaivers() Waivers {
+	return NewWaivers().With(CapContentAddressedETag, ReasonCloudETag)
 }
 
 // AssertGet checks the outcome of one Get against want.
@@ -60,13 +67,6 @@ func AssertGet(t *testing.T, want *WantGet, obj *objectstore.Object, err error) 
 	}
 }
 
-// Answer is a fixed answer of a test server.
-type Answer struct {
-	Headers map[string]string
-	Body    string
-	Status  int
-}
-
 // ServeHTTP writes the answer.
 func (a Answer) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	for name, value := range a.Headers {
@@ -74,5 +74,6 @@ func (a Answer) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	}
 
 	w.WriteHeader(a.Status)
+	//nolint:errcheck // best-effort HTTP response write; client may have disconnected
 	_, _ = w.Write([]byte(a.Body))
 }

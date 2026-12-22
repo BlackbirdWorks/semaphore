@@ -5,6 +5,15 @@ import (
 	"errors"
 )
 
+const (
+	// RetrieverReady is the status when the retriever is ready to be used.
+	RetrieverReady Status = "READY"
+	// RetrieverNotReady is the status when the retriever is not ready yet to be used.
+	RetrieverNotReady Status = "NOT_READY"
+	// RetrieverError is the status when the retriever is in error.
+	RetrieverError Status = "ERROR"
+)
+
 // ErrEmptyContent is reported when, on a refresh, a retriever returns no bytes or only white space, or content
 // that decodes to no document at all (YAML or JSON: only comments, `---`, `null`, a byte order mark). An empty
 // read is the signature of a source that is being rewritten, so the manager keeps the current flags and
@@ -48,12 +57,3 @@ type InitializableRetriever interface {
 // It can be used to check if the retriever is ready to be used.
 // If not ready, we wi will not use it.
 type Status = string
-
-const (
-	// RetrieverReady is the status when the retriever is ready to be used.
-	RetrieverReady Status = "READY"
-	// RetrieverNotReady is the status when the retriever is not ready yet to be used.
-	RetrieverNotReady Status = "NOT_READY"
-	// RetrieverError is the status when the retriever is in error.
-	RetrieverError Status = "ERROR"
-)

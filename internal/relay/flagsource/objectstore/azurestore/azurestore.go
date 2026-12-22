@@ -19,6 +19,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+var _ objectstore.ObjectStore = (*Store)(nil)
+
 // Config is the setting of an [Store].
 type Config struct {
 	// Tracing are the OpenTelemetry providers of the store: with them enabled every request has a client span and
@@ -66,7 +68,32 @@ type Store struct {
 	timeout   time.Duration
 }
 
-var _ objectstore.ObjectStore = (*Store)(nil)
+// exchangeKey is the key of the [azureExchange] a call carries in its context.
+type exchangeKey struct{}
+
+// azureExchange is what the transport saw of the answer to a call: the library turns a failed answer into an error
+// whose type is not ours to name, so the status, the error code and the wait are read where they pass.
+type azureExchange struct {
+	code   string
+	wait   string
+	mu     sync.Mutex
+	status int
+}
+
+// azureAnswer is what [azureExchange.seen] reports.
+type azureAnswer struct {
+	code   string
+	wait   string
+	status int
+}
+
+// azureTransport sends the requests of the library and records the answer in the exchange of the call.
+type azureTransport struct{ client doer }
+
+// doer sends a request: the client that follows the redirects the store allows.
+type doer interface {
+	Do(req *http.Request) (*http.Response, error)
+}
 
 // New checks the setting and returns the store.
 func New(cfg *Config) (*Store, error) {
@@ -163,6 +190,7 @@ func newAzureContainer(
 
 // Format implements [fmt.Formatter]: every verb prints the container and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("AzureBlobStore{" + s.name + "}"))
 }
 
@@ -217,6 +245,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		}
 	}
 
+	//nolint:errcheck // best-effort HTTP body close after reading or on error path
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.ETag == nil || *resp.ETag == "" {
@@ -270,18 +299,6 @@ func setETag[T ~string](field **T, etag string) {
 	*field = &value
 }
 
-// exchangeKey is the key of the [azureExchange] a call carries in its context.
-type exchangeKey struct{}
-
-// azureExchange is what the transport saw of the answer to a call: the library turns a failed answer into an error
-// whose type is not ours to name, so the status, the error code and the wait are read where they pass.
-type azureExchange struct {
-	code   string
-	wait   string
-	mu     sync.Mutex
-	status int
-}
-
 func (e *azureExchange) record(resp *http.Response) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -294,21 +311,6 @@ func (e *azureExchange) seen() azureAnswer {
 	defer e.mu.Unlock()
 
 	return azureAnswer{status: e.status, code: e.code, wait: e.wait}
-}
-
-// azureAnswer is what [azureExchange.seen] reports.
-type azureAnswer struct {
-	code   string
-	wait   string
-	status int
-}
-
-// azureTransport sends the requests of the library and records the answer in the exchange of the call.
-type azureTransport struct{ client doer }
-
-// doer sends a request: the client that follows the redirects the store allows.
-type doer interface {
-	Do(req *http.Request) (*http.Response, error)
 }
 
 // Do implements the transport of the library.

@@ -14,6 +14,18 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 )
 
+// broadcasts is the number of changes that are sent while the clients leave.
+const broadcasts = 25
+
+// recordingConn is a websocket client that keeps what it is sent, in order: one prepared message is encoded once for
+// all the clients of a broadcast, so the pointer names the broadcast.
+type recordingConn struct {
+	*mockConn
+
+	sent []*websocket.PreparedMessage
+	mu   sync.Mutex
+}
+
 // A client leaves the slice of its flag set from the first, a middle, the last place or as the only client: the others
 // keep their places (each one is still found, and removed in its turn) and hear the next change once, the one that left
 // hears nothing, and a broadcast visits the clients that are left.
@@ -43,6 +55,7 @@ func TestWebsocketRemovalFromAnyPlace(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conns := make([]*mockConn, tt.clients)
@@ -101,6 +114,7 @@ func TestWebsocketMovedClientsAreRemovedByTheirOwnPlace(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conns := make([]*mockConn, clients)
@@ -153,6 +167,7 @@ func TestWebsocketReRegistrationKeepsOnePlace(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conns := make([]*mockConn, 4)
@@ -201,6 +216,7 @@ func TestWebsocketRemovalDuringBroadcasts(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conns := make([]*mockConn, clients)
@@ -268,15 +284,6 @@ func TestWebsocketRemovalDuringBroadcasts(t *testing.T) {
 	}
 }
 
-// recordingConn is a websocket client that keeps what it is sent, in order: one prepared message is encoded once for
-// all the clients of a broadcast, so the pointer names the broadcast.
-type recordingConn struct {
-	*mockConn
-
-	sent []*websocket.PreparedMessage
-	mu   sync.Mutex
-}
-
 func newRecordingConn() *recordingConn {
 	return &recordingConn{mockConn: newMockConn()}
 }
@@ -322,6 +329,7 @@ func TestWebsocketRemovalDuringBroadcastsKeepsEachClientsOrder(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conns := make([]*recordingConn, clients)
@@ -345,9 +353,6 @@ func TestWebsocketRemovalDuringBroadcastsKeepsEachClientsOrder(t *testing.T) {
 		})
 	}
 }
-
-// broadcasts is the number of changes that are sent while the clients leave.
-const broadcasts = 25
 
 // broadcastWhileRemoving sends the broadcasts one after the other while a second goroutine takes the clients out, one
 // after the other, as fast as it can: a removal and the walk of a broadcast overlap whenever the scheduler lets them.

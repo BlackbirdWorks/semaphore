@@ -22,6 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+// connectName names the connection in the factory: the command has one.
+const connectName = "usage"
+
 var (
 	// ErrNotDynamoDB is the failure of a connection that is not a dynamodb one.
 	ErrNotDynamoDB = errors.New("the connection is not a dynamodb connection")
@@ -33,24 +36,6 @@ var (
 		"not an RFC 3339 time, a time without a zone (2006-01-02T15:04:05, UTC) or a date (2006-01-02)",
 	)
 )
-
-// HelpVars returns the kong interpolation variables used by [Cmd] help tags.
-func HelpVars() kong.Vars {
-	return kong.Vars{
-		"helpUsage": "Work on the usage counters of a DynamoDB table",
-		"helpUsageRollup": "Fold closed usage buckets into one aggregate item for each shard (the relays do it by " +
-			"themselves unless rollUp is false in their exporter entry)",
-		"helpUsageConfig":     "Bootstrap file with the connections (or SEMAPHORE_CONFIG)",
-		"helpUsageConnection": "Name of the dynamodb connection of the bootstrap file",
-		"helpUsageTable":      "Table of the usage exporter (its tableName; default semaphore_usage)",
-		"helpUsageFlagSet":    "Flag set to fold; repeat the flag for more",
-		"helpUsageFrom":       "Start of the window: the buckets that start at or after it (RFC 3339 or 2006-01-02, UTC)",
-		"helpUsageUntil":      "End of the window: the buckets that start before it (default now)",
-		"helpUsageKind":       "Bucket kind to fold: hour or day; repeat the flag for both (default both)",
-		"helpUsageForce": "Fold the buckets of the window whatever their marker says, even a confirmed one (the remedy " +
-			"for a replication outage longer than the confirm delay)",
-	}
-}
 
 // Cmd is the usage command group.
 type Cmd struct {
@@ -81,15 +66,30 @@ type Deps struct {
 	Now func() time.Time
 }
 
-// connectName names the connection in the factory: the command has one.
-const connectName = "usage"
+// HelpVars returns the kong interpolation variables used by [Cmd] help tags.
+func HelpVars() kong.Vars {
+	return kong.Vars{
+		"helpUsage": "Work on the usage counters of a DynamoDB table",
+		"helpUsageRollup": "Fold closed usage buckets into one aggregate item for each shard (the relays do it by " +
+			"themselves unless rollUp is false in their exporter entry)",
+		"helpUsageConfig":     "Bootstrap file with the connections (or SEMAPHORE_CONFIG)",
+		"helpUsageConnection": "Name of the dynamodb connection of the bootstrap file",
+		"helpUsageTable":      "Table of the usage exporter (its tableName; default semaphore_usage)",
+		"helpUsageFlagSet":    "Flag set to fold; repeat the flag for more",
+		"helpUsageFrom":       "Start of the window: the buckets that start at or after it (RFC 3339 or 2006-01-02, UTC)",
+		"helpUsageUntil":      "End of the window: the buckets that start before it (default now)",
+		"helpUsageKind":       "Bucket kind to fold: hour or day; repeat the flag for both (default both)",
+		"helpUsageForce": "Fold the buckets of the window whatever their marker says, even a confirmed one (the remedy " +
+			"for a replication outage longer than the confirm delay)",
+	}
+}
 
 // connectFactory is the default [Deps.Connect]: the client of the connection factory of the relay (region, endpoint,
 // credentials, timeouts, retry and client spans).
 func connectFactory(
 	ctx context.Context, conn *bootstrap.Connection, secrets bootstrap.LoadOptions,
 ) (*dynamodb.Client, error) {
-	spec, err := storebuild.ConnectionSpec(*conn, secrets)
+	spec, _, err := storebuild.ConnectionSpec(*conn, secrets)
 	if err != nil {
 		return nil, fmt.Errorf("dynamodb: %w", err)
 	}
@@ -196,13 +196,13 @@ func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *De
 	return nil
 }
 
-func (cmd *RollupCmd) options() (*dynamodbrollup.RollUpOptions, error) {
+func (cmd *RollupCmd) options() (*store.RollUpOptions, error) {
 	from, err := parseTime(cmd.From)
 	if err != nil {
 		return nil, fmt.Errorf("%w: --from: %w", helper.ErrUsage, err)
 	}
 
-	opts := &dynamodbrollup.RollUpOptions{From: from, FlagSets: slices.Clone(cmd.FlagSets), Force: cmd.Force}
+	opts := &store.RollUpOptions{From: from, FlagSets: slices.Clone(cmd.FlagSets), Force: cmd.Force}
 
 	if cmd.Until != "" {
 		opts.Until, err = parseTime(cmd.Until)
@@ -239,7 +239,7 @@ func nowOption(deps *Deps) []dynamodbrollup.Option {
 }
 
 // printReport writes the typed report as "name: count" lines.
-func printReport(out io.Writer, report *dynamodbrollup.RollUpReport) error {
+func printReport(out io.Writer, report *store.RollUpReport) error {
 	var text strings.Builder
 
 	for _, line := range []struct {

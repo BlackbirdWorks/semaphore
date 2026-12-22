@@ -188,6 +188,7 @@ func TestSource_Poll_KeySourceRefusedAfterAFailedFirstReadKeepsNothing(t *testin
 
 	src := keyedSource(t, store)
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	events, _ := pass(t, src)
 	require.Equal(t, flagsource.KindUnreadable, events[0].Kind)
 	require.Equal(t, flagsource.ReasonUnavailable, events[0].Reason)

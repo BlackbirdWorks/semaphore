@@ -23,6 +23,9 @@ const (
 	numberBits      = 64
 )
 
+// metaSuffix ends the metadata key of a segment (redisproto.MetaKey).
+const metaSuffix = "}:meta"
+
 // sizePhrases is UNCONFIRMED. It lists the texts of the ValidationException that DynamoDB answers for an item over its
 // limit. The API reference does not print them (its common-error and UpdateItem pages only name the exception); they
 // are the wording of the service as known from its answers, one per request kind, and a match is made on the exception
@@ -41,9 +44,6 @@ func sizePhrases() []string {
 func sizeMessage(message string) bool {
 	return slices.ContainsFunc(sizePhrases(), func(phrase string) bool { return strings.Contains(message, phrase) })
 }
-
-// metaSuffix ends the metadata key of a segment (redisproto.MetaKey).
-const metaSuffix = "}:meta"
 
 // nameOfMetaKey reads the segment name from a metadata key: the text between the last "{" and the "}:meta" that ends
 // it.

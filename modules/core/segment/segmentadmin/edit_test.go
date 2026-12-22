@@ -16,12 +16,18 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
 const lineBreakID = "a\nb"
 
 const memberPrefix = "semaphore:segment:members:"
+
+// opLock is the operation of the lock in the fake store.
+const opLock = "LOCK"
+
+var errApply = errors.New("apply failed")
 
 func TestStat(t *testing.T) {
 	t.Parallel()
@@ -340,6 +346,67 @@ func TestSyncRound(t *testing.T) {
 	}
 }
 
+// TestSyncRound_streamCloseWarning: the warning of a stream that does not close goes to the logger of the options,
+// with the component of the sync; with no logger it is dropped.
+func TestSyncRound_streamCloseWarning(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		logged  bool
+		wantLog bool
+	}{
+		{name: "with a logger", logged: true, wantLog: true},
+		{name: "with no logger"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, objs := admintest.New(), admintest.NewObjects(1)
+			_, err := store.Seed(t.Context(), liveKey, []string{memberJunk}, 0)
+			require.NoError(t, err)
+
+			// a truncated gzip stream fails the round and does not close cleanly
+			objs.Put(keyA, gz(t, "a1\na2\n")[:12], true)
+
+			var logs bytes.Buffer
+
+			opts := &segmentadmin.SyncOptions{}
+			if tt.logged {
+				opts.Log = slog.New(slog.NewTextHandler(&logs, nil))
+			}
+
+			// the logger of the caller's context must not receive the line either
+			var ctxLogs bytes.Buffer
+
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&ctxLogs, nil)))
+
+			round := segmentadmin.SyncRound(ctx, store, vipTarget(), syncSource(objs), opts)
+
+			require.Equal(t, segmentadmin.OutcomeFailed, round.Outcome)
+			assert.Empty(t, ctxLogs.String())
+
+			if !tt.wantLog {
+				assert.Empty(t, logs.String())
+
+				return
+			}
+
+			var closeLine string
+
+			for line := range strings.SplitSeq(logs.String(), "\n") {
+				if strings.Contains(line, "closing the segment object stream failed") {
+					closeLine = line
+				}
+			}
+
+			assert.Contains(t, closeLine, "component=segmentsync")
+		})
+	}
+}
+
 // TestSync_backoff checks the pauses of the loop: the interval, doubled for each failure in a row up to a cap, and the
 // interval again after a good round.
 func TestSync_backoff(t *testing.T) {
@@ -520,9 +587,6 @@ func TestStat_showsTheImportLock(t *testing.T) {
 	}
 }
 
-// opLock is the operation of the lock in the fake store.
-const opLock = "LOCK"
-
 // TestImport_retryPauses checks the whole sequence of pauses of each step that is tried three times when its reply may
 // be lost (the lock, a staged batch, the bump of the version): 100 ms, then 200 ms, and none after the last try.
 func TestImport_retryPauses(t *testing.T) {
@@ -570,8 +634,6 @@ func TestImport_retryPauses(t *testing.T) {
 		})
 	}
 }
-
-var errApply = errors.New("apply failed")
 
 // TestSyncRound_apply: a round with an Apply takes the place of the import for a changed source, and its report and
 // error are the round's.

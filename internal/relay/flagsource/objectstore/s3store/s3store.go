@@ -19,6 +19,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
 )
 
+// requestTimeout bounds every request of the store.
+const requestTimeout = 60 * time.Second
+
+var _ objectstore.ObjectStore = (*Store)(nil)
+
+var _ objectstore.Lister = (*Store)(nil)
+
 // S3Provider gives the S3 client of a named connection. The connection factory (internal/connection) implements it.
 // The store asks on every call, so a client the factory replaced after a reload is picked up and there is never a
 // second client for the connection.
@@ -42,11 +49,6 @@ type Store struct {
 func New(provider S3Provider, connectionName, bucket string) *Store {
 	return &Store{provider: provider, connection: connectionName, bucket: bucket}
 }
-
-// requestTimeout bounds every request of the store.
-const requestTimeout = 60 * time.Second
-
-var _ objectstore.ObjectStore = (*Store)(nil)
 
 // Get implements [objectstore.ObjectStore] with GetObject, IfNoneMatch and VersionId. The body is read into one buffer
 // sized from the Content-Length (or from the limit when the answer has none), never beyond the limit.
@@ -81,6 +83,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, classifyS3(err, req.VersionID != "")
 	}
 
+	//nolint:errcheck // best-effort HTTP body close after reading or on error path
 	defer func() { _ = out.Body.Close() }()
 
 	buf, err := storekit.ReadBody(out.Body, out.ContentLength, limit)
@@ -177,8 +180,6 @@ func isNotFound(err error, status int, withVersion bool) bool {
 
 	return withVersion && isAPI && apiErr.ErrorCode() == "InvalidArgument"
 }
-
-var _ objectstore.Lister = (*Store)(nil)
 
 // List implements [objectstore.Lister] with one ListObjectsV2 request on the bucket of the store: the page has up to
 // Limit keys (at most 1000) and its token is the continuation token of S3. The marker of an entry is its ETag and size

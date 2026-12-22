@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -66,6 +66,22 @@ const (
 	phaseAfter
 )
 
+const (
+	// streamPath is the change stream of the flag sets, and configurationPath the flag configuration for local
+	// evaluation.
+	streamPath        = "/stream/v1/sse/flag/change"
+	configurationPath = "/v1/flag/configuration"
+	// eventRefetch is the type of the event that tells a client to evaluate again, as OFREP defines it.
+	eventRefetch = "refetchEvaluation"
+	// watchedSets is the number of flag sets that have a stream client and a configuration check.
+	watchedSets = 3
+	// eventBuffer holds the events of a stream until the test reads them.
+	eventBuffer = 8
+)
+
+// stampBase is the base of the text of a stamp.
+const stampBase = 36
+
 // fleetStore is where the files of a run are written, and how the relay reaches them.
 type fleetStore struct {
 	// put writes one file of the store.
@@ -88,22 +104,12 @@ type statusError struct {
 	Code int
 }
 
-func (e *statusError) Error() string { return fmt.Sprintf("unexpected status %d: %s", e.Code, e.Body) }
-
 // stats is what one worker saw.
 type stats struct {
 	problems []string
 	requests int
 	failures int
 	changed  int
-}
-
-func (s *stats) problemf(format string, args ...any) {
-	s.failures++
-
-	if len(s.problems) < maxProblems {
-		s.problems = append(s.problems, fmt.Sprintf(format, args...))
-	}
 }
 
 // ofrepResult is an OFREP evaluation result.
@@ -137,8 +143,67 @@ type runner struct {
 	phase     atomic.Int32
 }
 
+// v1Ctx is the evaluation context of a /v1 request.
+type v1Ctx struct {
+	Custom map[string]any `json:"custom"`
+	Key    string         `json:"key"`
+}
+
+// v1Request is the body of a /v1 evaluation request.
+type v1Request struct {
+	EvaluationContext v1Ctx  `json:"evaluationContext"`
+	DefaultValue      string `json:"defaultValue"`
+}
+
+// idler is a client of the relay with connections that it keeps: the load transport and the transport of the watchers
+// are two of them, and a connection of either keeps its goroutines.
+type idler interface{ CloseIdleConnections() }
+
+// streamEvent is an event of the change stream: the id of the frame (the ETag of the configuration that it announces)
+// and its payload.
+type streamEvent struct {
+	Error error
+	ID    string
+	Type  string `json:"type"`
+	ETag  string `json:"etag"`
+}
+
+// watcher is a client of the change stream of a flag set.
+type watcher struct {
+	set    *fleet.Set
+	events chan streamEvent
+	done   chan struct{}
+	cancel context.CancelFunc
+	// configETag is the ETag that the flag configuration of the set had before the reload.
+	configETag string
+}
+
+// configuration is the answer of the flag configuration endpoint.
+type configuration struct {
+	flags  map[string]jsontext.Value
+	etag   string
+	status int
+}
+
+// watchers is the stream clients and the configuration checks of the sampled flag sets of a run.
+type watchers struct {
+	client *http.Client
+	list   []*watcher
+	once   sync.Once
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("unexpected status %d: %s", e.Code, e.Body) }
+
+func (s *stats) problemf(format string, args ...any) {
+	s.failures++
+
+	if len(s.problems) < maxProblems {
+		s.problems = append(s.problems, fmt.Sprintf(format, args...))
+	}
+}
+
 func (r *runner) post(ctx context.Context, path, key string, body, out any) error {
-	data, err := jsonv2.Marshal(body, jsonkit.Wire())
+	data, err := json.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("encode: %w", err)
 	}
@@ -156,6 +221,7 @@ func (r *runner) post(ctx context.Context, path, key string, body, out any) erro
 		return fmt.Errorf("send: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
@@ -167,7 +233,7 @@ func (r *runner) post(ctx context.Context, path, key string, body, out any) erro
 		return &statusError{Code: resp.StatusCode, Body: raw}
 	}
 
-	callErr := jsonv2.Unmarshal(raw, out, jsonkit.Lenient())
+	callErr := json.Unmarshal(raw, out, jsonkit.Lenient())
 	if callErr != nil {
 		return fmt.Errorf("unmarshal: %w", callErr)
 	}
@@ -481,22 +547,6 @@ func v1Body(evaluationContext v1Ctx) v1Request {
 	return v1Request{EvaluationContext: evaluationContext, DefaultValue: sdkDefault}
 }
 
-// v1Ctx is the evaluation context of a /v1 request.
-type v1Ctx struct {
-	Custom map[string]any `json:"custom"`
-	Key    string         `json:"key"`
-}
-
-// v1Request is the body of a /v1 evaluation request.
-type v1Request struct {
-	EvaluationContext v1Ctx  `json:"evaluationContext"`
-	DefaultValue      string `json:"defaultValue"`
-}
-
-// idler is a client of the relay with connections that it keeps: the load transport and the transport of the watchers
-// are two of them, and a connection of either keeps its goroutines.
-type idler interface{ CloseIdleConnections() }
-
 // settle waits until the goroutines of the process are no more than before the run, and fails with their stacks. The
 // idle connections of every client of the run are closed once, before the first look and after the run has stopped:
 // closing them at each look would hide a server that keeps its side of an idle connection after its shutdown, as the
@@ -514,6 +564,7 @@ func settle(t *testing.T, baseline int, clients ...idler) {
 	if !ok {
 		var dump bytes.Buffer
 
+		//nolint:errcheck // in-memory buffer write never fails
 		_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
 
 		t.Logf("goroutines now %d, before the run %d:\n%s", runtime.NumGoroutine(), baseline, dump.String())
@@ -737,7 +788,9 @@ func getOK(ctx context.Context, r *runner, target string) error {
 		return fmt.Errorf("send: %w", err)
 	}
 
+	//nolint:errcheck // drains response body for connection reuse in test
 	_, _ = io.Copy(io.Discard, resp.Body)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
@@ -745,38 +798,6 @@ func getOK(ctx context.Context, r *runner, target string) error {
 	}
 
 	return nil
-}
-
-const (
-	// streamPath is the change stream of the flag sets, and configurationPath the flag configuration for local
-	// evaluation.
-	streamPath        = "/stream/v1/sse/flag/change"
-	configurationPath = "/v1/flag/configuration"
-	// eventRefetch is the type of the event that tells a client to evaluate again, as OFREP defines it.
-	eventRefetch = "refetchEvaluation"
-	// watchedSets is the number of flag sets that have a stream client and a configuration check.
-	watchedSets = 3
-	// eventBuffer holds the events of a stream until the test reads them.
-	eventBuffer = 8
-)
-
-// streamEvent is an event of the change stream: the id of the frame (the ETag of the configuration that it announces)
-// and its payload.
-type streamEvent struct {
-	Error error
-	ID    string
-	Type  string `json:"type"`
-	ETag  string `json:"etag"`
-}
-
-// watcher is a client of the change stream of a flag set.
-type watcher struct {
-	set    *fleet.Set
-	events chan streamEvent
-	done   chan struct{}
-	cancel context.CancelFunc
-	// configETag is the ETag that the flag configuration of the set had before the reload.
-	configETag string
 }
 
 // openWatcher connects to the change stream of the set, with its key, and reads the events in the background until
@@ -803,6 +824,7 @@ func openWatcher(
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 
 		cancel()
@@ -820,6 +842,7 @@ func openWatcher(
 // consume reads the stream until it ends, and closes its body.
 func (w *watcher) consume(resp *http.Response) {
 	defer close(w.done)
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	w.read(resp.Body)
@@ -851,7 +874,7 @@ func (w *watcher) read(body io.Reader) {
 			ETag string `json:"etag"`
 		}
 
-		err := jsonv2.Unmarshal([]byte(data), &payload, jsonkit.Lenient())
+		err := json.Unmarshal([]byte(data), &payload, jsonkit.Lenient())
 		w.events <- streamEvent{ID: id, Type: payload.Type, ETag: payload.ETag, Error: err}
 	}
 }
@@ -860,13 +883,6 @@ func (w *watcher) read(body io.Reader) {
 func (w *watcher) close() {
 	w.cancel()
 	<-w.done
-}
-
-// configuration is the answer of the flag configuration endpoint.
-type configuration struct {
-	flags  map[string]jsontext.Value
-	etag   string
-	status int
 }
 
 // configure asks for the flag configuration of the set, with the ETag of an earlier answer in If-None-Match when it
@@ -893,6 +909,7 @@ func configure(
 		return nil, fmt.Errorf("send: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
@@ -909,7 +926,7 @@ func configure(
 		Flags map[string]jsontext.Value `json:"flags"`
 	}
 
-	err = jsonv2.Unmarshal(raw, &body, jsonkit.Lenient())
+	err = json.Unmarshal(raw, &body, jsonkit.Lenient())
 	if err != nil {
 		return nil, fmt.Errorf("decode: %w", err)
 	}
@@ -942,13 +959,6 @@ func changedSets(flt *fleet.Fleet, count int) []*fleet.Set {
 	}
 
 	return out
-}
-
-// watchers is the stream clients and the configuration checks of the sampled flag sets of a run.
-type watchers struct {
-	client *http.Client
-	list   []*watcher
-	once   sync.Once
 }
 
 // closeAll ends every stream, once, and waits until the relay counts none open: the library that serves the streams
@@ -1069,9 +1079,6 @@ func stampOf(set *fleet.Set, now time.Time) string {
 
 	return strconv.FormatInt(latest.UnixNano(), stampBase)
 }
-
-// stampBase is the base of the text of a stamp.
-const stampBase = 36
 
 // requireQuiet checks that no stream client got an event yet: nothing changed since the streams were opened.
 func (group *watchers) requireQuiet(t *testing.T) {
