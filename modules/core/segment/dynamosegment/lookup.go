@@ -93,10 +93,23 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
 		obs.Unknown = len(lookups) - obs.Answered
-		obs.Failure = ClassCanceled
 
-		return &LookupError{Class: obs.Failure, CallerDeadline: segmentcall.CallerDeadline(ctxErr),
-			Failed: len(slots), Total: len(lookups)}
+		callerErr := segmentcall.CallerErr(ctx)
+		if callerErr != nil {
+			obs.Failure = ClassCanceled
+
+			return &LookupError{
+				Class:          obs.Failure,
+				CallerDeadline: segmentcall.CallerDeadline(callerErr),
+				Failed:         len(slots),
+				Total:          len(lookups),
+			}
+		}
+
+		obs.Failure = ClassTimeout
+		p.record(ClassTimeout)
+
+		return &LookupError{Class: obs.Failure, Failed: len(slots), Total: len(lookups)}
 	}
 
 	callCtx, cancel := p.boundedContext(ctx, p.lookupWait)

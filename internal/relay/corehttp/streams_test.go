@@ -760,7 +760,7 @@ func (g *gatedWebsocket) BroadcastChange(flagset string, _ uint64, diff notifier
 	g.mu.Unlock()
 }
 
-func (*gatedWebsocket) DisconnectAnonymous(string) {}
+func (*gatedWebsocket) DisconnectAnonymous(string) []func() { return nil }
 
 func (*gatedWebsocket) DisconnectRevoked(stream.KeyRoutes) []func() { return nil }
 
@@ -1348,7 +1348,7 @@ func (p *panicWSBroker) BroadcastChange(flagsetName string, _ uint64, _ notifier
 	p.state.mu.Unlock()
 }
 
-func (p *panicWSBroker) DisconnectAnonymous(string) {
+func (p *panicWSBroker) DisconnectAnonymous(string) []func() {
 	p.state.mu.Lock()
 	p.state.wsAnonCalled++
 	panicNow := p.state.panicOnWSAnon
@@ -1357,6 +1357,8 @@ func (p *panicWSBroker) DisconnectAnonymous(string) {
 	if panicNow {
 		panic("ws anon boom")
 	}
+
+	return nil
 }
 
 func (p *panicWSBroker) DisconnectRevoked(stream.KeyRoutes) []func() {

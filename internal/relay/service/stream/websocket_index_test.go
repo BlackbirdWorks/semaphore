@@ -106,6 +106,12 @@ func TestWebsocketBroadcastToAnEmptyFlagSetVisitsNobody(t *testing.T) {
 // Clients of both flag sets register, take their baseline, leave, are revoked and are closed while both flag sets swap
 // over and over. The clients that stay connected get every swap of their own flag set once and no swap of the other,
 // and the service ends with the clients that stayed.
+func closeAll(closers []func()) {
+	for _, closeConn := range closers {
+		closeConn()
+	}
+}
+
 func TestWebsocketBroadcastWhileClientsMove(t *testing.T) {
 	t.Parallel()
 
@@ -160,7 +166,7 @@ func TestWebsocketBroadcastWhileClientsMove(t *testing.T) {
 					}
 				default:
 					svc.Register(conn, set)
-					svc.DisconnectAnonymous("")
+					closeAll(svc.DisconnectAnonymous(""))
 					svc.Deregister(conn)
 				}
 			}
@@ -342,12 +348,10 @@ func TestWebsocketIndexReturnsToEmpty(t *testing.T) {
 		}
 	})
 	disconnect := leaveFunc(func(svc *stream.WebsocketBroker, _ []*mockConn) {
-		svc.DisconnectAnonymous("")
+		closeAll(svc.DisconnectAnonymous(""))
 	})
 	revoke := leaveFunc(func(svc *stream.WebsocketBroker, _ []*mockConn) {
-		for _, closeConn := range svc.DisconnectRevoked(routesOf(map[string]string{})) {
-			closeConn()
-		}
+		closeAll(svc.DisconnectRevoked(routesOf(map[string]string{})))
 	})
 
 	tests := []struct {

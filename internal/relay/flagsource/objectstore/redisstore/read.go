@@ -143,7 +143,15 @@ func (s *Store) lengths(ctx context.Context, keys []string) ([]int64, error) {
 
 // countOf is how many of the sizes are n.
 func countOf(sizes []int64, n int64) int {
-	return len(sizes) - len(slices.DeleteFunc(slices.Clone(sizes), func(size int64) bool { return size == n }))
+	count := 0
+
+	for _, size := range sizes {
+		if size == n {
+			count++
+		}
+	}
+
+	return count
 }
 
 // fetch is the GETRANGE of each key that holds a string, up to the byte that endOf gives for its length, in one

@@ -53,6 +53,10 @@ func (b *failureBudget) admit() (bool, int64) {
 // when the Service has used its budget of the second. The line names the flag, the rule and the size of the query,
 // never the query or the context: both are content, see queryAttr.
 func (q *queryContext) failureAttrs(query string, attrs ...any) ([]any, bool) {
+	if !q.svc.logger.Enabled(q.logContext(), slog.LevelError) {
+		return nil, false
+	}
+
 	admitted, left := q.svc.failures.admit()
 	if !admitted {
 		return nil, false

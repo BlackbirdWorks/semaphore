@@ -407,18 +407,20 @@ func (s *Store) current(file string, set *deltaset.Set) bool { return s.group.Cu
 
 func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, string, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	held, ok := s.cache[file]
+	s.mu.Unlock()
+
 	if ok && !changed && held.owner == set {
 		return held.body, held.etag, nil
 	}
 
 	body, err := assemble(set.Live())
 	if err != nil {
+		s.mu.Lock()
 		if s.current(file, set) {
 			delete(s.cache, file)
 		}
+		s.mu.Unlock()
 
 		return nil, "", err
 	}
@@ -426,9 +428,11 @@ func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, stri
 	sum := sha256.Sum256(body)
 	held = assembled{owner: set, body: body, etag: hex.EncodeToString(sum[:])}
 
+	s.mu.Lock()
 	if s.current(file, set) {
 		s.cache[file] = held
 	}
+	s.mu.Unlock()
 
 	return held.body, held.etag, nil
 }

@@ -95,11 +95,13 @@ func (c *Core) refreshPlaces(ctx context.Context, files []flagsource.Ref, scoped
 	// the end of the pass is handled by the flag data on its own goroutine: wait for it, also when a place of the pass
 	// failed (the pass was delivered, and what it left incomplete is what the status says); a stopped source delivers
 	// nothing more
-	if !errors.Is(passErr, polling.ErrStopped) {
-		err := c.data.Await(ctx, c.src.Stats().Reports)
-		if err != nil {
-			return RefreshResult{}, fmt.Errorf("refresh: %w", err)
-		}
+	if errors.Is(passErr, polling.ErrStopped) {
+		return RefreshResult{}, service.ErrNotPolling
+	}
+
+	err := c.data.Await(ctx, c.src.Stats().Reports)
+	if err != nil {
+		return RefreshResult{}, fmt.Errorf("refresh: %w", err)
 	}
 
 	status := c.data.Status()

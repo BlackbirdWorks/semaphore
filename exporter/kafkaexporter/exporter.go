@@ -184,9 +184,24 @@ func (e *Exporter) startSend(ctx context.Context, messages []*sarama.ProducerMes
 		carrier := propagation.MapCarrier{}
 		providers.Propagator.Inject(baggage.ContextWithoutBaggage(ctx), carrier)
 
-		for _, msg := range messages {
+		// Build record headers once per batch instead of allocating key/value byte slices for every message.
+		var headers []sarama.RecordHeader
+		if len(carrier) > 0 {
+			headers = make([]sarama.RecordHeader, 0, len(carrier))
 			for key, value := range carrier {
-				msg.Headers = append(msg.Headers, sarama.RecordHeader{Key: []byte(key), Value: []byte(value)})
+				headers = append(headers, sarama.RecordHeader{Key: []byte(key), Value: []byte(value)})
+			}
+		}
+
+		if len(headers) > 0 {
+			for _, msg := range messages {
+				if len(msg.Headers) == 0 {
+					msg.Headers = headers
+
+					continue
+				}
+
+				msg.Headers = append(msg.Headers, headers...)
 			}
 		}
 	}

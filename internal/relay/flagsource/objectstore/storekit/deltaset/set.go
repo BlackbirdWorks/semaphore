@@ -306,6 +306,22 @@ func (s *Set) Live() []Item {
 	return out
 }
 
+// MaxUpdated returns the largest update time among live items, ignoring items past upperBound when bounded is true.
+func (s *Set) MaxUpdated(upperBound int64, bounded bool) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var top int64
+
+	for _, held := range s.items {
+		if !held.Deleted && held.Updated > top && (!bounded || held.Updated <= upperBound) {
+			top = held.Updated
+		}
+	}
+
+	return top
+}
+
 // Modified is the largest update time the set has seen as a UTC time, zero when unknown. It never goes back, and when
 // the store time is known it is never past the store time plus the overlap.
 func (s *Set) Modified() time.Time {

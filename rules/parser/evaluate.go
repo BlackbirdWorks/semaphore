@@ -320,6 +320,14 @@ func (e *Evaluator) Process(items map[string]any) (bool, error) {
 
 // ProcessSource is Process over a Source: the attributes are read where they are, with no map built for the call.
 func (e *Evaluator) ProcessSource(src *Source) (bool, error) {
+	if src == nil {
+		if e.terms != nil {
+			return false, ErrSegmentsNotResolved
+		}
+
+		return false, e.nilSourceError(nil, false)
+	}
+
 	var st evalState
 
 	st.src = *src

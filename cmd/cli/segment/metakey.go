@@ -2,7 +2,6 @@ package segment
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
@@ -15,7 +14,7 @@ func metaKey(prefix, name string) string { return redisproto.MetaKey(prefix, nam
 func readMeta(ctx context.Context, backend segments.Store, key string) (segments.Meta, bool, error) {
 	meta, ok, err := backend.Meta(ctx, key)
 	if err != nil {
-		return segments.Meta{}, ok, fmt.Errorf("record at %s: %w", key, err)
+		return segments.Meta{}, ok, wrapPlainStoreErr("record at "+key, err)
 	}
 
 	return meta, ok, nil

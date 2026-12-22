@@ -32,13 +32,16 @@ type Retriever struct {
 	// Your flag names will be returned without the prefix.
 	Prefix string
 	status retriever.Status
-	// mu guards client and status: Shutdown can run while a Retrieve is in flight.
+	// generation increments on Shutdown so an in-flight Init cannot install a stale client or flip status back to ready.
+	generation uint64
+	// mu guards client, status, and generation: Shutdown can run while Init or Retrieve is in flight.
 	mu sync.Mutex
 }
 
 // Init is initializing the retriever to start fetching the flags configuration.
 func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	r.mu.Lock()
+	gen := r.generation
 	r.status = retriever.RetrieverNotReady
 	r.mu.Unlock()
 
@@ -48,16 +51,28 @@ func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	if err != nil {
 		// the client holds its connection pool: a client that is not kept is closed
 		//nolint:errcheck // best-effort close during teardown or error rollback
+		//nolint:errcheck // best-effort close of stale client after generation change
 		_ = client.Close()
 
 		r.mu.Lock()
-		r.status = retriever.RetrieverError
+		if r.generation == gen {
+			r.status = retriever.RetrieverError
+		}
 		r.mu.Unlock()
 
 		return fmt.Errorf("ping Redis: %w", err)
 	}
 
 	r.mu.Lock()
+	if r.generation != gen {
+		r.mu.Unlock()
+
+		//nolint:errcheck // best-effort close of stale client after generation change
+		_ = client.Close()
+
+		return nil
+	}
+
 	previous := r.client
 	r.client = client
 	r.status = retriever.RetrieverReady
@@ -94,6 +109,7 @@ func (r *Retriever) Shutdown(_ context.Context) error {
 	}
 
 	r.mu.Lock()
+	r.generation++
 	client := r.client
 	r.client = nil
 	r.status = retriever.RetrieverNotReady

@@ -156,7 +156,7 @@ func runRound(
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}
 
-	fingerprint, err := src.Fingerprint(ctx)
+	objects, fingerprint, err := src.listWithFingerprint(ctx)
 	if err != nil {
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}
@@ -181,7 +181,7 @@ func runRound(
 		return Round{Outcome: OutcomeUnchanged}
 	}
 
-	stream, err := src.Open(ctx, fingerprint, opts.Reader)
+	stream, err := src.openListed(ctx, objects, fingerprint, opts.Reader)
 	if err != nil {
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}

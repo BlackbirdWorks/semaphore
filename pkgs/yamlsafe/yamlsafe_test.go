@@ -83,3 +83,61 @@ func TestUnmarshalNamesThePanicOfOurOwnCode(t *testing.T) {
 func (*panicsOnDecode) UnmarshalYAML(node *yaml.Node) error {
 	return fmt.Errorf("%w: %c", errPanicOnPurpose, node.Value[len(node.Value)+1])
 }
+
+func TestDecodeNode(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr   error
+		name      string
+		text      string
+		wantInMsg string
+		wantVal   string
+		wantPanic bool
+	}{
+		{name: "plain node decodes", text: "key: value\n", wantVal: "value"},
+		{name: "merge of an unhashable key", text: "{<<,000,{}}", wantErr: yamlsafe.ErrPanic},
+		{
+			name:      "custom UnmarshalYAML panic names type without leaking value",
+			text:      "field: secret-node-text\n",
+			wantErr:   yamlsafe.ErrPanic,
+			wantPanic: true,
+			wantInMsg: "runtime.boundsError",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var node yaml.Node
+
+			require.NoError(t, yaml.Unmarshal([]byte(tt.text), &node))
+
+			if tt.wantPanic {
+				var out struct {
+					Field panicsOnDecode `yaml:"field"`
+				}
+
+				err := yamlsafe.DecodeNode(&node, &out)
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorContains(t, err, tt.wantInMsg)
+				require.NotContains(t, err.Error(), "secret-node-text")
+
+				return
+			}
+
+			var out map[string]any
+
+			err := yamlsafe.DecodeNode(&node, &out)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, tt.wantVal, out["key"])
+		})
+	}
+}

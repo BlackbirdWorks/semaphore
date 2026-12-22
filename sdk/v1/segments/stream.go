@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -579,7 +580,9 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 
 	before, _, err := r.writer.store.Count(ctx, &r.seg.ref, math.MaxInt)
 	if err != nil {
-		r.dropPending(ctx)
+		if !r.pend.inherited {
+			r.dropPending(ctx)
+		}
 
 		return fmt.Errorf("count the members: %w", err)
 	}
@@ -591,7 +594,9 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 	r.rep.Writes = writes
 
 	if failed.err != nil {
-		r.dropPending(ctx)
+		if !r.pend.inherited {
+			r.dropPending(ctx)
+		}
 
 		return failed.err
 	}
@@ -602,8 +607,16 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 		return r.partial(ctx, fmt.Errorf("replace the members: %w", err))
 	}
 
+	if errors.Is(err, store.ErrLockNotHeld) || errors.Is(err, segmentadmin.ErrLockLost) {
+		r.hold.lostLock = true
+
+		return fmt.Errorf("replace the members: %w: %w", ErrLockLost, err)
+	}
+
 	if err != nil {
-		r.dropPending(ctx)
+		if !r.pend.inherited {
+			r.dropPending(ctx)
+		}
 
 		return fmt.Errorf("replace the members: %w", err)
 	}

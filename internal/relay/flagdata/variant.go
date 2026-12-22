@@ -59,6 +59,13 @@ type setClaims struct {
 	keys []string
 }
 
+type servedFile struct {
+	file   *flagsource.File
+	got    *checked
+	format string
+	sum    flagspec.Checksum
+}
+
 // checked is what the validation said of one flag file or segments file.
 type checked struct {
 	err error
@@ -579,7 +586,9 @@ func (c *Consumer) variantOf(
 	unt.forgetUnnamed(slots)
 
 	for _, slt := range slots {
-		item, prob := c.serve(unt, &slt)
+		served, prob := c.serve(unt, &slt)
+		item := served.file
+
 		if prob != nil {
 			problems = append(problems, *prob)
 
@@ -600,7 +609,7 @@ func (c *Consumer) variantOf(
 			continue
 		}
 
-		c.add(vari, &set, item)
+		c.add(vari, &set, item, served.format, served.sum, served.got)
 
 		used = append(used, item)
 		good[goodKey(item.Kind, item.Ref)] = *item
@@ -660,17 +669,17 @@ func firstReason(slt *slot, prob *Problem) string {
 
 // serve picks the content to serve for one place: the fresh file when it reads and validates, else the last good
 // content of the file, else nothing. The problem says what is wrong with the fresh file.
-func (c *Consumer) serve(unt *unit, slt *slot) (*flagsource.File, *Problem) {
+func (c *Consumer) serve(unt *unit, slt *slot) (servedFile, *Problem) {
 	file := slt.file
 	last, hadGood := unt.good[goodKey(file.Kind, file.Ref)]
 
-	fallback := func(reason string, kind ProblemKind) (*flagsource.File, *Problem) {
+	fallback := func(reason string, kind ProblemKind) (servedFile, *Problem) {
 		prob := fileProblem(unt, file.Kind, file.Ref, reason, kind, hadGood)
 		if hadGood {
-			return &last, prob
+			return servedFile{file: &last}, prob
 		}
 
-		return nil, prob
+		return servedFile{}, prob
 	}
 
 	if slt.problem != nil {
@@ -682,19 +691,26 @@ func (c *Consumer) serve(unt *unit, slt *slot) (*flagsource.File, *Problem) {
 		return fallback("the extension of the key is not usable", ProblemInvalid)
 	}
 
-	got := c.check(file, format, flagspec.ChecksumOf(file.Bytes))
+	sum := flagspec.ChecksumOf(file.Bytes)
+
+	got := c.check(file, format, sum)
 	if got.err != nil {
 		return fallback(got.err.Error(), ProblemInvalid)
 	}
 
-	return file, nil
+	return servedFile{file: file, format: format, sum: sum, got: got}, nil
 }
 
-// add puts one file into the variant.
-func (c *Consumer) add(vari *variant, set *flagspec.FlagSet, item *flagsource.File) {
-	format, _ := flagsource.FormatOf(item.Ref.Key, string(item.Kind))
-	sum := flagspec.ChecksumOf(item.Bytes)
-	got := c.check(item, format, sum)
+// add puts one file into the variant, reusing the format, checksum, and check result computed by serve when available.
+func (c *Consumer) add(
+	vari *variant, set *flagspec.FlagSet, item *flagsource.File,
+	format string, sum flagspec.Checksum, got *checked,
+) {
+	if got == nil {
+		format, _ = flagsource.FormatOf(item.Ref.Key, string(item.Kind))
+		sum = flagspec.ChecksumOf(item.Bytes)
+		got = c.check(item, format, sum)
+	}
 
 	// the check is kept for the content; its tree goes with the object that this file becomes
 	tree, decoded := got.takeTree()

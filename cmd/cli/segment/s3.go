@@ -60,7 +60,7 @@ func (o *S3Objects) List(ctx context.Context, prefix, token string) (segmentadmi
 		return segmentadmin.ObjectPage{}, classify(err)
 	}
 
-	page := segmentadmin.ObjectPage{}
+	page := segmentadmin.ObjectPage{Objects: make([]segmentadmin.ObjectInfo, 0, len(out.Contents))}
 
 	for i := range out.Contents {
 		item := &out.Contents[i]
@@ -70,7 +70,12 @@ func (o *S3Objects) List(ctx context.Context, prefix, token string) (segmentadmi
 	}
 
 	if aws.ToBool(out.IsTruncated) {
-		page.Next = aws.ToString(out.NextContinuationToken)
+		next := aws.ToString(out.NextContinuationToken)
+		if next == "" || next == token {
+			return segmentadmin.ObjectPage{}, fmt.Errorf("%w: invalid continuation token", segmentadmin.ErrStore)
+		}
+
+		page.Next = next
 	}
 
 	return page, nil

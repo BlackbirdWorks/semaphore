@@ -698,7 +698,9 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 	require.Eventually(t, func() bool { return websocketService.Connections() == 2 }, bound, time.Millisecond,
 		"both clients are registered")
 
-	websocketService.DisconnectAnonymous("")
+	for _, closeConn := range websocketService.DisconnectAnonymous("") {
+		closeConn()
+	}
 
 	closeCtx, cancelClose := context.WithTimeout(t.Context(), bound)
 	defer cancelClose()

@@ -35,7 +35,7 @@ func (s *Store) Check(ctx context.Context) error {
 func classOf(err error) connectcheck.Class {
 	if api, ok := errors.AsType[smithy.APIError](err); ok {
 		switch api.ErrorCode() {
-		case "NoSuchBucket", "NotFound":
+		case "NoSuchBucket", "NotFound", "PermanentRedirect", "MovedPermanently":
 			return connectcheck.ClassNotFound
 		case "AccessDenied", "Forbidden":
 			return connectcheck.ClassPermission
@@ -50,7 +50,7 @@ func classOf(err error) connectcheck.Class {
 
 	if resp, ok := errors.AsType[*awshttp.ResponseError](err); ok {
 		switch resp.HTTPStatusCode() {
-		case http.StatusNotFound:
+		case http.StatusNotFound, http.StatusMovedPermanently:
 			return connectcheck.ClassNotFound
 		case http.StatusForbidden:
 			return connectcheck.ClassPermission

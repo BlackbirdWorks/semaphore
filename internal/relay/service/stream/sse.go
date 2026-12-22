@@ -2,6 +2,7 @@ package stream
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -42,11 +43,12 @@ type SSEService interface {
 	// set). The request must carry a "stream" query parameter set to the target flagset name, which is only a name:
 	// whatever it holds, it is never read as the marker of the anonymous stream.
 	ServeHTTP(w http.ResponseWriter, r *http.Request)
-	// ServeKeyed is ServeHTTP for a client that authenticated with an API key: the service keeps an identifier of the
-	// key (never the key), so that [SSEService.DisconnectRevoked] can end the stream when the key does not route to the
-	// flag set anymore. The stream is still shared by every client of the flag set: a message is published once.
-	// stillValid is called once the client is registered: a key that was revoked while the request was being set up is
-	// then refused (a revalidation that ran before the registration could not see the client).
+	// ServeKeyed is ServeHTTP for a client that authenticated with an API key (or an empty key for an anonymous stream):
+	// for a keyed client the service keeps an identifier of the key (never the key), so that
+	// [SSEService.DisconnectRevoked] can end the stream when the key does not route to the flag set anymore. The stream
+	// is still shared by every client of the flag set: a message is published once.
+	// stillValid is called once the client is registered: a key revoked or public flag set withdrawn while the request
+	// was being set up is then refused (a revalidation that ran before the registration could not see the client).
 	ServeKeyed(w http.ResponseWriter, r *http.Request, apiKey string, stillValid func() bool)
 	// DisconnectRevoked ends the streams of the clients whose key is not in routes anymore or routes to another flag
 	// set than the one of the stream. It cancels their requests and never waits for a client.
@@ -158,8 +160,8 @@ type frameSink interface {
 	http.ResponseWriter
 	// writeFrame writes the frames and reports whether the client took them.
 	writeFrame(frame string) bool
-	// Flush sends what was written to the client.
-	Flush()
+	// flushFrame sends what was written to the client and reports whether the client took it.
+	flushFrame() bool
 }
 
 // NewSSEBroker creates a new SSEService.
@@ -273,15 +275,16 @@ func (w *streamWriter) Write(data []byte) (int, error) {
 	return n, nil
 }
 
-func (w *streamWriter) Flush() {
+func (w *streamWriter) flushFrame() bool {
 	if !w.arm() {
-		return
+		return false
 	}
 
 	defer w.disarm()
 
-	//nolint:errcheck // best-effort flush on client stream that may have disconnected
-	_ = w.rc.Flush()
+	err := w.rc.Flush()
+
+	return err == nil || errors.Is(err, http.ErrNotSupported)
 }
 
 // arm sets the deadline of the next write; it reports false when the client was revoked.
@@ -418,8 +421,14 @@ func cancelKeyedStreams(revoked []*keyedClient) {
 	}
 }
 
-// ServeKeyed serves a client that authenticated with an API key.
+// ServeKeyed serves a client that authenticated with an API key, or an anonymous client when apiKey is empty.
 func (s *SSEBroker) ServeKeyed(w http.ResponseWriter, r *http.Request, apiKey string, stillValid func() bool) {
+	if apiKey == "" {
+		s.serve(w, r, nil, true, stillValid)
+
+		return
+	}
+
 	ctx, cancel := context.WithCancel(r.Context())
 	client := &keyedClient{
 		cancel: cancel, flagset: r.URL.Query().Get("stream"), keyID: s.hasher.id(apiKey),
@@ -450,12 +459,12 @@ func (s *SSEBroker) ServeKeyed(w http.ResponseWriter, r *http.Request, apiKey st
 		return
 	}
 
-	s.serve(w, r.WithContext(ctx), &client.revoked, false)
+	s.serve(w, r.WithContext(ctx), &client.revoked, false, nil)
 }
 
 // ServeHTTP serves a client without a key.
 func (s *SSEBroker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.serve(w, r, nil, true)
+	s.serve(w, r, nil, true, nil)
 }
 
 // SetOnSubscribe sets the callback called when a client subscribes to a stream.
@@ -500,7 +509,9 @@ func (s *SSEBroker) resumeStateFailed(ctx context.Context) {
 		slog.Uint64("failed", count))
 }
 
-func (s *SSEBroker) serve(w http.ResponseWriter, r *http.Request, revoked *atomic.Bool, anonymous bool) {
+func (s *SSEBroker) serve(
+	w http.ResponseWriter, r *http.Request, revoked *atomic.Bool, anonymous bool, stillValid func() bool,
+) {
 	key := streamKey{flagset: r.URL.Query().Get("stream"), anonymous: anonymous}
 
 	if anonymous {
@@ -520,6 +531,13 @@ func (s *SSEBroker) serve(w http.ResponseWriter, r *http.Request, revoked *atomi
 		}()
 
 		r = r.WithContext(ctx)
+	}
+
+	if stillValid != nil && !stillValid() {
+		// Public access was withdrawn between authorization and registration.
+		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+
+		return
 	}
 
 	writer := &streamWriter{
@@ -585,7 +603,7 @@ func (s *SSEBroker) stream(w frameSink, r *http.Request, key streamKey, start *r
 		preamble += "retry: " + strconv.FormatInt(retry.Milliseconds(), 10) + "\n\n"
 	}
 
-	if !w.writeFrame(preamble + catchUp) {
+	if !w.writeFrame(preamble+catchUp) || !flush(w) {
 		// the client is gone or was revoked before its first frame: the stream ends here and the failure is counted
 		if s.limiter != nil {
 			s.limiter.startWriteErrors.Add(1)
@@ -593,8 +611,6 @@ func (s *SSEBroker) stream(w frameSink, r *http.Request, key streamKey, start *r
 
 		return
 	}
-
-	flush(w)
 
 	for {
 		select {
@@ -670,9 +686,7 @@ func (s *SSEBroker) deliver(w frameSink, observer *sseObserver) bool {
 		return false
 	}
 
-	flush(w)
-
-	return true
+	return flush(w)
 }
 
 // writeFrame writes frames to the client and reports whether the write was taken.
@@ -689,8 +703,8 @@ func (w *streamWriter) writeFrame(frame string) bool {
 	return err == nil
 }
 
-// flush sends what was written to the client.
-func flush(w frameSink) { w.Flush() }
+// flush sends what was written to the client and reports whether the client still takes writes.
+func flush(w frameSink) bool { return w.flushFrame() }
 
 // sendHeartbeats periodically sends an SSE comment on every stream with connected clients,
 // so that proxies and load balancers do not close the connections while no flag changes.

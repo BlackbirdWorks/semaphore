@@ -111,29 +111,40 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string, segmentFiles .
 }
 
 // events returns the documents the exporter of that directory wrote ("features" or "tracking").
-func (e extrasEnv) events(t *testing.T, dir string) []map[string]any {
-	t.Helper()
-
+// A file read mid-write yields an error so the caller's Eventually loop can retry on the next tick.
+func (e extrasEnv) events(dir string) ([]map[string]any, error) {
 	files, err := filepath.Glob(filepath.Join(e.dir, dir, "*.json"))
-	require.NoError(t, err)
+	if err != nil {
+		return nil, fmt.Errorf("glob events: %w", err)
+	}
 
 	out := []map[string]any{}
 
 	for _, name := range files {
 		raw, readErr := os.ReadFile(name)
-		require.NoError(t, readErr)
+		if readErr != nil {
+			return nil, fmt.Errorf("read event file: %w", readErr)
+		}
 
 		scan := bufio.NewScanner(bytes.NewReader(raw))
 		for scan.Scan() {
 			var doc map[string]any
 
-			require.NoError(t, json.Unmarshal(scan.Bytes(), &doc, json.MatchCaseInsensitiveNames(true)))
+			unmarshalErr := json.Unmarshal(scan.Bytes(), &doc, json.MatchCaseInsensitiveNames(true))
+			if unmarshalErr != nil {
+				return nil, fmt.Errorf("decode event line: %w", unmarshalErr)
+			}
 
 			out = append(out, doc)
 		}
+
+		scanErr := scan.Err()
+		if scanErr != nil {
+			return nil, fmt.Errorf("scan event file: %w", scanErr)
+		}
 	}
 
-	return out
+	return out, nil
 }
 
 // eventWith waits for the event of that directory whose field has that value and returns it.
@@ -143,7 +154,12 @@ func (e extrasEnv) eventWith(t *testing.T, dir, field, value string) map[string]
 	var found map[string]any
 
 	require.Eventually(t, func() bool {
-		for _, doc := range e.events(t, dir) {
+		docs, err := e.events(dir)
+		if err != nil {
+			return false
+		}
+
+		for _, doc := range docs {
 			if doc[field] == value {
 				found = doc
 

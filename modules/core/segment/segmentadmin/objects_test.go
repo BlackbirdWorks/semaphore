@@ -294,3 +294,58 @@ func TestObjectSourceFingerprint(t *testing.T) {
 	assert.Equal(t, 2, stream.Objects())
 	require.NoError(t, stream.Close())
 }
+
+func TestSync_SinglePreDownloadList(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		prefix        bool
+		wantListCalls int
+		wantHeadCalls int
+	}{
+		{name: "single object HEADs once before download and once to verify", prefix: false, wantHeadCalls: 2},
+		{name: "prefix LISTs once before download and once to verify", prefix: true, wantListCalls: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			objs := admintest.NewObjects(10)
+			objs.Put(keyA, []byte("u1\nu2\n"), false)
+
+			store := admintest.New()
+			target := &segmentadmin.Target{Name: "s", Key: liveKey}
+
+			key := keyA
+			if tt.prefix {
+				key = dirMember
+			}
+
+			src := segmentadmin.NewObjectSource(objs, segmentadmin.ObjectRef{
+				Bucket: bucket,
+				Key:    key,
+				Prefix: tt.prefix,
+			}, 0)
+
+			round := segmentadmin.SyncRound(t.Context(), store, target, src, &segmentadmin.SyncOptions{})
+			require.NoError(t, round.Err)
+			assert.Equal(t, segmentadmin.OutcomeChanged, round.Outcome)
+
+			var lists, heads int
+
+			for _, call := range objs.Calls() {
+				switch {
+				case len(call) >= 4 && call[:4] == "LIST":
+					lists++
+				case len(call) >= 4 && call[:4] == "HEAD":
+					heads++
+				}
+			}
+
+			assert.Equal(t, tt.wantListCalls, lists)
+			assert.Equal(t, tt.wantHeadCalls, heads)
+		})
+	}
+}

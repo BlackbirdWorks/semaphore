@@ -115,12 +115,19 @@ func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 		cmds[i] = s.client.B().Set().Key(key).Value("1").Nx().Build()
 	}
 
-	var created int64
+	var (
+		created  int64
+		firstErr error
+	)
 
 	for _, one := range s.client.DoMulti(ctx, cmds...) {
 		msg, err := one.ToMessage()
 		if err != nil && !valkeyerr.IsNil(err) {
-			return created, storeErr("SET", err)
+			if firstErr == nil {
+				firstErr = storeErr("SET", err)
+			}
+
+			continue
 		}
 
 		if err == nil && !msg.IsNil() {
@@ -128,7 +135,7 @@ func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 		}
 	}
 
-	return created, nil
+	return created, firstErr
 }
 
 // Lock implements [segmentadmin.Store].
@@ -269,12 +276,17 @@ func deleteKeys(ctx context.Context, client valkey.Client, keys []string, del bo
 		firstErr error
 	)
 
+	cmdName := "UNLINK"
+	if del {
+		cmdName = "DEL"
+	}
+
 	// every reply is read: the keys of a command that worked are gone even when another command failed
 	for _, res := range client.DoMulti(ctx, cmds...) {
 		count, err := res.AsInt64()
 		if err != nil {
 			if firstErr == nil {
-				firstErr = storeErr("UNLINK", err)
+				firstErr = storeErr(cmdName, err)
 			}
 
 			continue
@@ -730,6 +742,10 @@ func (s *Store) masters(ctx context.Context) ([]masterNode, error) {
 		if name == "master" {
 			nodes = append(nodes, masterNode{name: addr, client: node})
 		}
+	}
+
+	if len(nodes) == 0 {
+		return nil, storeErr("ROLE", errBadReply)
 	}
 
 	return nodes, nil

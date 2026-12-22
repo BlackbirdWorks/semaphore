@@ -313,12 +313,12 @@ func (s *Store) applyKeys(
 	var done int64
 
 	for chunk := range slices.Chunk(requests, batchWriteLimit) {
-		held, writeErr := s.writeChunk(ctx, name, chunk, change)
+		written, held, writeErr := s.writeChunk(ctx, name, chunk, change)
+		done += written
+
 		if writeErr != nil || !held {
 			return done, held, writeErr
 		}
-
-		done += int64(len(chunk))
 	}
 
 	return done, true, nil
@@ -328,25 +328,29 @@ func (s *Store) applyKeys(
 // growing pause: items are never dropped silently. BatchWriteItem takes no condition, so the lock is renewed strictly
 // right before EVERY request, the first and each resend (the pauses between resends can outlast the life of a short
 // lock): a lock that is not the token's any more stops the chunk with held false, and what can still land after a loss
-// is the one request in flight.
+// is the one request in flight. It returns the count confirmed written by DynamoDB before stopping.
 func (s *Store) writeChunk(
 	ctx context.Context, name string, requests []types.WriteRequest, change *store.Change,
-) (bool, error) {
+) (int64, bool, error) {
 	request := map[string][]types.WriteRequest{s.table: requests}
+
+	var written int64
 
 	for try := range maxUnprocessedTries {
 		held, err := s.extend(ctx, name, change.Token, change.TTL)
 		if err != nil || !held {
-			return false, err
+			return written, false, err
 		}
 
 		out, err := s.api.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{RequestItems: request})
 		if err != nil {
-			return true, fmt.Errorf("BatchWriteItem: %w", err)
+			return written, true, fmt.Errorf("BatchWriteItem: %w", err)
 		}
 
+		written += int64(max(len(request[s.table])-len(out.UnprocessedItems[s.table]), 0))
+
 		if len(out.UnprocessedItems) == 0 {
-			return true, nil
+			return written, true, nil
 		}
 
 		request = out.UnprocessedItems
@@ -357,11 +361,11 @@ func (s *Store) writeChunk(
 
 		err = segseam.Wait(ctx, unprocessedDelay<<try)
 		if err != nil {
-			return true, fmt.Errorf("BatchWriteItem: %w", err)
+			return written, true, fmt.Errorf("BatchWriteItem: %w", err)
 		}
 	}
 
-	return true, fmt.Errorf("BatchWriteItem: %w", ErrUnprocessed)
+	return written, true, fmt.Errorf("BatchWriteItem: %w", ErrUnprocessed)
 }
 
 // Replace makes the members exactly the ids of a set segment in ONE transaction: the new set item and the guard of

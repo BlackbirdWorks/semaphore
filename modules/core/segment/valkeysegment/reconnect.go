@@ -2,11 +2,14 @@ package valkeysegment
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -86,7 +89,17 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 		return
 	}
 
+	if p.revive.run.Load() != nil {
+		return
+	}
+
+	if last := p.revive.end.Load(); last != 0 && int64(p.now().Sub(p.revive.epoch)) < last+int64(reviveGap) {
+		return
+	}
+
 	run := &revival{done: make(chan struct{})}
+	p.scopeReconnect(run, lookups)
+
 	if !p.revive.run.CompareAndSwap(nil, run) {
 		return
 	}
@@ -98,8 +111,6 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 
 		return
 	}
-
-	p.scopeReconnect(run, lookups)
 
 	p.inflight.Add() // the call that starts it is in flight still: Shutdown waits for the reconnect, which ends with it
 
@@ -214,7 +225,11 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 
 		inTx := p.tx.Load()
 
-		replies, _ := p.do(reconnectCtx, cmds, p.loneFor(steps, inTx), inTx)
+		replies, _, _ := p.do(reconnectCtx, cmds, p.loneFor(steps, inTx), inTx)
+		if anyClosing(replies) {
+			return false
+		}
+
 		if !connectionFailed(replies) {
 			return true
 		}
@@ -227,6 +242,17 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 			return false
 		}
 	}
+}
+
+// anyClosing reports whether any reply failed because the underlying client is closing or closed.
+func anyClosing(replies []reply) bool {
+	for _, rep := range replies {
+		if errors.Is(rep.err, valkey.ErrClosing) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // Snapshot returns the counts.

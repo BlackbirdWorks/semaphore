@@ -529,12 +529,7 @@ func (f *InternalFlag) RequiresBucketing() bool {
 // If requiresBucketing is false, it allows empty keys for flags that don't need them.
 func (f *InternalFlag) GetBucketingKeyValue(ctx ffcontext.Context) (string, error) {
 	// Check if custom bucketing key is provided
-	if f.BucketingKey != nil {
-		key := f.GetBucketingKey()
-		if key == "" {
-			return ctx.GetKey(), nil
-		}
-
+	if key := f.GetBucketingKey(); key != "" {
 		value, err := evalcore.GetNestedFieldValue(ctx.GetCustom(), key)
 		if err != nil {
 			return "", fmt.Errorf("impossible to find bucketingKey in context: %w", err)

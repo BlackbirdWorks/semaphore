@@ -76,7 +76,7 @@ func (a *AllFlags) AddFlag(flagKey string, state *FlagState) {
 // MarshalJSON is serializing the object to JSON, it will produce a JSON you can sent to your front-end.
 func (a AllFlags) MarshalJSON() ([]byte, error) {
 	res := allFlagsWire{
-		Flags: a.sent(),
+		Flags: a.GetFlags(),
 		Valid: a.IsValid(),
 	}
 
@@ -92,7 +92,7 @@ func (a AllFlags) MarshalJSON() ([]byte, error) {
 // build it on encoding/json/v2: the flags are written to the response as they are encoded, with no buffer of the whole
 // answer and no copy of it. The bytes are those of MarshalJSON.
 func (a AllFlags) MarshalJSONTo(enc *jsontext.Encoder) error {
-	flags := a.sent()
+	flags := a.GetFlags()
 
 	w := NewObjectWriter(enc)
 
@@ -129,18 +129,4 @@ func (a *AllFlags) GetFlags() map[string]*FlagState {
 	}
 
 	return a.set.flags
-}
-
-// sent is the flags as they are sent: the flags with the segment status of the unhealthy ones in their metadata. The
-// metadata of a state is the map that its evaluation made, so the status is written into it (no copy, and nothing for
-// a flag whose lookups were healthy). The state is changed in place: the same keys, no growth.
-func (a AllFlags) sent() map[string]*FlagState {
-	flags := a.GetFlags()
-	for _, state := range flags {
-		if state.SegmentStatus.Reported() {
-			state.Metadata = state.MetadataWithStatus()
-		}
-	}
-
-	return flags
 }

@@ -2,6 +2,7 @@ package flagruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -35,6 +36,9 @@ const (
 	// conflictingContent: another set of names, or another checksum for a name where both sides carry content.
 	conflictingContent
 )
+
+// ErrStopped is returned by AwaitDecision when Engine.Run exits before the requested revision is decided.
+var ErrStopped = errors.New("flagruntime: engine stopped")
 
 // Hooks are injection points for tests and for the wiring PR. A nil hook is not called. Hooks run on the
 // engine goroutine: a blocking hook blocks the engine.
@@ -109,6 +113,7 @@ type Engine struct {
 	lastContent *Content
 	boot        chan *bootstrap.Config
 	changes     chan Change
+	stopped     chan struct{}
 	// sched holds the changes of the schedule ticks that the loop of the engine has not taken yet.
 	sched     *schedule
 	queue     *pendingQueue
@@ -253,6 +258,7 @@ func NewEngine(logger *slog.Logger, svc *flagdef.Service, holder *Holder, opts .
 		holder:    holder,
 		content:   make(chan *Content, 1),
 		boot:      make(chan *bootstrap.Config, 1),
+		stopped:   make(chan struct{}),
 		queue:     newPendingQueue(),
 		announced: map[string]struct{}{},
 		changeBuf: DefaultChangeBuffer,
@@ -365,6 +371,12 @@ func (e *Engine) AwaitDecision(ctx context.Context, revision uint64) (Decision, 
 
 		select {
 		case <-done:
+		case <-e.stopped:
+			if decided := e.decided.Load(); decided != nil && decided.revision >= revision {
+				return Decision{Reload: decided.reload, Running: decided.running}, nil
+			}
+
+			return Decision{}, ErrStopped
 		case <-ctx.Done():
 			return Decision{}, fmt.Errorf("waiting for the revision %d: %w", revision, ctx.Err())
 		}
@@ -374,6 +386,7 @@ func (e *Engine) AwaitDecision(ctx context.Context, revision uint64) (Decision, 
 // Run is the reconcile loop. It returns when ctx is done; it starts no other goroutine, so nothing is left
 // behind. Run must be called once.
 func (e *Engine) Run(ctx context.Context) {
+	defer close(e.stopped)
 	defer close(e.changes)
 
 	// the engine's own logger (a child that carries component=engine) is the one of every round

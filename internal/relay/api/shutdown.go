@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"sync/atomic"
 )
 
@@ -20,6 +21,8 @@ type shutdownState struct {
 	started atomic.Bool
 	// serving is true once the initialisation of [Server.StartWithContext] ended: the servers answer a stop then.
 	serving atomic.Bool
+	// closeListeners guards closing caller-injected listeners exactly once.
+	closeListeners sync.Once
 }
 
 // requestCounter counts the requests that one server is serving: every listener has its own, so that a request is

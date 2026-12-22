@@ -58,12 +58,6 @@ func (w *AllFlagsWriter) Add(key string, state *FlagState) {
 		return
 	}
 
-	if state.SegmentStatus.Reported() {
-		sent := *state
-		sent.Metadata = state.MetadataWithStatus()
-		state = &sent
-	}
-
 	w.err = encodeState(w.enc, key, state)
 }
 

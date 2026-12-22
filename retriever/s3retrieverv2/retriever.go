@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"sync/atomic"
 
@@ -30,6 +31,7 @@ const (
 
 var (
 	errDownloaderIsNotInitialized = errors.New("downloader is not initialized")
+	errInvalidOffset              = errors.New("negative write offset")
 	errListerIsNotInitialized     = errors.New("lister is not initialized")
 	errS3RetrieverNotInitialized  = errors.New(
 		"S3 retriever not initialized: call Init (Item is empty means folder mode)",
@@ -41,9 +43,16 @@ var _ retriever.InitializableRetriever = (*Retriever)(nil)
 // retrieverMode is how the retriever reads the bucket, it is derived from the configuration by Init.
 type retrieverMode string
 
+type getObjectDownloader struct {
+	client *s3.Client
+	limit  int64
+}
+
 // Retriever is a configuration struct for a S3 retriever.
 type Retriever struct {
 	lister ListerAPI
+	// client is the shared S3 client built on Init and cleared on Shutdown.
+	client *s3.Client
 	// downloader is an internal field, it is the downloader use by the AWS-SDK
 	downloader DownloaderAPI
 	// AwsConfig is the AWS SDK configuration object we will use to
@@ -101,6 +110,9 @@ type statusValue struct{ value retriever.Status }
 func (s *Retriever) Init(ctx context.Context, _ *string) error {
 	ctx = nilguard.ContextOrBackground(ctx)
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	s.status.Store(&statusValue{retriever.RetrieverNotReady})
 
 	err := folderloader.Validate("item", s.Item, s.Prefix, s.Pattern, s.Recursive)
@@ -109,9 +121,6 @@ func (s *Retriever) Init(ctx context.Context, _ *string) error {
 
 		return fmt.Errorf("impossible to init S3 retriever v2: %w", err)
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	s.mode = singleFileMode
 	if s.Item == "" {
@@ -140,8 +149,9 @@ func (s *Retriever) Shutdown(_ context.Context) error {
 
 	s.status.Store(&statusValue{retriever.RetrieverNotReady})
 	s.downloader = nil
-
+	s.client = nil
 	s.lister = nil
+
 	if l := s.loader.Load(); l != nil {
 		l.Reset()
 	}
@@ -210,13 +220,17 @@ func downloadObject(ctx context.Context, d DownloaderAPI, bucket, key string) ([
 	return writerAt.buf.Bytes(), aws.ToString(out.ETag), nil
 }
 
-// WriteAt writes p at off, unless the write ends past the limit.
-func (b *limitedBuffer) WriteAt(p []byte, off int64) (int, error) {
-	if off >= 0 && off > b.limit-int64(len(p)) {
+// WriteAt writes data at off, unless the write is negative or ends past the limit.
+func (b *limitedBuffer) WriteAt(data []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, errInvalidOffset
+	}
+
+	if off > b.limit-int64(len(data)) {
 		return 0, &boundedio.LimitError{Limit: b.limit}
 	}
 
-	n, err := b.buf.WriteAt(p, off)
+	n, err := b.buf.WriteAt(data, off)
 	if err != nil {
 		return n, fmt.Errorf("write the downloaded object: %w", err)
 	}
@@ -262,6 +276,99 @@ func (s *Retriever) initLoader() {
 	}))
 }
 
+func (d getObjectDownloader) DownloadObject(
+	ctx context.Context,
+	input *transfermanager.DownloadObjectInput,
+	_ ...func(*transfermanager.Options),
+) (*transfermanager.DownloadObjectOutput, error) {
+	out, err := d.client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: input.Bucket,
+		Key:    input.Key,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get S3 object: %w", err)
+	}
+
+	defer func() {
+		//nolint:errcheck // best-effort response body close on return
+		_ = out.Body.Close()
+	}()
+
+	if out.ContentLength != nil && *out.ContentLength > d.limit {
+		return nil, &boundedio.LimitError{Limit: d.limit}
+	}
+
+	data, err := readBoundedBody(out.Body, out.ContentLength, d.limit)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = input.WriterAt.WriteAt(data, 0)
+	if err != nil {
+		return nil, fmt.Errorf("write downloaded S3 object: %w", err)
+	}
+
+	return &transfermanager.DownloadObjectOutput{ETag: out.ETag}, nil
+}
+
+func readBoundedBody(body io.Reader, contentLength *int64, limit int64) ([]byte, error) {
+	if contentLength != nil && *contentLength >= 0 {
+		return readKnownLengthBody(body, *contentLength, limit)
+	}
+
+	data, err := boundedio.Read(body, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read S3 object body: %w", err)
+	}
+
+	return data, nil
+}
+
+func readKnownLengthBody(body io.Reader, length, limit int64) ([]byte, error) {
+	buf := make([]byte, length)
+	read := 0
+
+	for read < len(buf) {
+		n, err := body.Read(buf[read:])
+		read += n
+
+		if err == nil {
+			continue
+		}
+
+		if errors.Is(err, io.EOF) {
+			break
+		}
+
+		return nil, fmt.Errorf("read S3 object body: %w", err)
+	}
+
+	if int64(read) < length {
+		return nil, io.ErrUnexpectedEOF
+	}
+
+	return buf, drainBodyEOF(body, length, limit)
+}
+
+func drainBodyEOF(body io.Reader, length, limit int64) error {
+	var probe [1]byte
+
+	extra, probeErr := body.Read(probe[:])
+	if extra > 0 {
+		if length >= limit {
+			return &boundedio.LimitError{Limit: limit}
+		}
+
+		return io.ErrUnexpectedEOF
+	}
+
+	if probeErr != nil && !errors.Is(probeErr, io.EOF) {
+		return fmt.Errorf("read S3 object body: %w", probeErr)
+	}
+
+	return nil
+}
+
 // initClients builds the S3 clients that were not provided (see SetDownloader and SetLister).
 // The caller must hold s.mu.
 func (s *Retriever) initClients(ctx context.Context, needLister bool) error {
@@ -269,18 +376,23 @@ func (s *Retriever) initClients(ctx context.Context, needLister bool) error {
 		return nil
 	}
 
-	if s.AwsConfig == nil {
-		cfg, err := config.LoadDefaultConfig(ctx)
-		if err != nil {
-			return fmt.Errorf("load AWS default config for S3 retriever: %w", err)
+	client := s.client
+	if client == nil {
+		if s.AwsConfig == nil {
+			cfg, err := config.LoadDefaultConfig(ctx)
+			if err != nil {
+				return fmt.Errorf("load AWS default config for S3 retriever: %w", err)
+			}
+
+			s.AwsConfig = &cfg
 		}
 
-		s.AwsConfig = &cfg
+		client = s3.NewFromConfig(*s.AwsConfig, s.S3ClientOptions...)
+		s.client = client
 	}
 
-	client := s3.NewFromConfig(*s.AwsConfig, s.S3ClientOptions...)
 	if s.downloader == nil {
-		s.downloader = transfermanager.New(client)
+		s.downloader = getObjectDownloader{client: client, limit: shared.MaxBodyBytes}
 	}
 
 	if needLister && s.lister == nil {

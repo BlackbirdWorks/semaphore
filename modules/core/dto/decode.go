@@ -45,7 +45,7 @@ func ConvertToFlagStruct(
 		newFlags, err = decodeJSONFlags(loadedFlags)
 	default:
 		// default unmarshaller is YAML
-		err = nameYAMLFailure(loadedFlags, yamlsafe.Unmarshal(loadedFlags, &newFlags))
+		newFlags, err = decodeYAMLFlags(loadedFlags)
 	}
 
 	if err != nil {
@@ -53,6 +53,85 @@ func ConvertToFlagStruct(
 	}
 
 	return newFlags, nil
+}
+
+// decodeYAMLFlags unmarshals YAML into a node tree once. Plain duplicate-free top-level mappings are decoded in
+// fixed-size chunks to avoid gopkg.in/yaml.v3's quadratic uniqueKeys loop, and decode errors reuse the parsed tree.
+func decodeYAMLFlags(data []byte) (map[string]DTO, error) {
+	var root yaml.Node
+
+	err := yamlsafe.Unmarshal(data, &root)
+	if err != nil {
+		return nil, decodeError{err: err}
+	}
+
+	if len(root.Content) > 0 && root.Content[0] != nil &&
+		root.Content[0].Kind == yaml.MappingNode && isPlainUniqueMapping(root.Content[0]) {
+		return decodeYAMLChunks(&root, root.Content[0])
+	}
+
+	var flags map[string]DTO
+
+	err = yamlsafe.DecodeNode(&root, &flags)
+	if err == nil {
+		return flags, nil
+	}
+
+	if errors.Is(err, yamlsafe.ErrPanic) {
+		return flags, decodeError{err: err}
+	}
+
+	return flags, NameYAMLFlags(&root, err)
+}
+
+func decodeYAMLChunks(root, top *yaml.Node) (map[string]DTO, error) {
+	const (
+		pairLen     = 2
+		decodeChunk = 128
+	)
+
+	flags := make(map[string]DTO, len(top.Content)/pairLen)
+
+	for start := 0; start < len(top.Content); start += pairLen * decodeChunk {
+		end := min(start+pairLen*decodeChunk, len(top.Content))
+		chunk := yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: top.Content[start:end]}
+
+		decErr := yamlsafe.DecodeNode(&chunk, &flags)
+		if decErr != nil {
+			if errors.Is(decErr, yamlsafe.ErrPanic) {
+				return flags, decodeError{err: decErr}
+			}
+
+			return flags, NameYAMLFlags(root, decErr)
+		}
+	}
+
+	return flags, nil
+}
+
+func isPlainUniqueMapping(top *yaml.Node) bool {
+	const pairLen = 2
+
+	if len(top.Content)%pairLen != 0 {
+		return false
+	}
+
+	seen := make(map[string]struct{}, len(top.Content)/pairLen)
+
+	for i := 0; i < len(top.Content); i += pairLen {
+		key := top.Content[i]
+		if key.Kind != yaml.ScalarNode || (key.Tag == "!!merge" && key.Value == "<<") {
+			return false
+		}
+
+		if _, dup := seen[key.Value]; dup {
+			return false
+		}
+
+		seen[key.Value] = struct{}{}
+	}
+
+	return true
 }
 
 // decodeJSONFlags decodes a JSON flag file in one pass. A flag that is written twice is taken whole from its last
@@ -151,22 +230,6 @@ func NamedFlagError(key string, err error) error {
 // flagLabel is `flag "key"`, the key cut and quoted as [NamedFlagError] does.
 func flagLabel(key string) string {
 	return fmt.Sprintf("flag %q", stringsx.TruncateRunes(key, maxFlagKey))
-}
-
-// nameYAMLFailure names the flags of the failure err to decode data, see [NameYAMLFlags]. The file is read again into
-// a node tree, with no decode of any flag, and only when it failed.
-func nameYAMLFailure(data []byte, err error) error {
-	if err == nil || errors.Is(err, yamlsafe.ErrPanic) {
-		return err
-	}
-
-	var root yaml.Node
-
-	if yamlsafe.Unmarshal(data, &root) != nil {
-		return err
-	}
-
-	return NameYAMLFlags(&root, err)
 }
 
 // Error implements error.

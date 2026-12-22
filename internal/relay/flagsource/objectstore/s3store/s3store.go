@@ -122,6 +122,8 @@ func classifyS3(err error, withVersion bool) error {
 	}
 
 	switch {
+	case isRedirectError(status, apiErr, isAPI):
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}
 	case status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
 		return &objectstore.FetchError{
 			Err: err, Reason: objectstore.ReasonError, Retryable: true,
@@ -133,6 +135,12 @@ func classifyS3(err error, withVersion bool) error {
 
 	// no HTTP answer: transport error, timeout, cancellation
 	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+}
+
+func isRedirectError(status int, apiErr smithy.APIError, isAPI bool) bool {
+	return status == http.StatusMovedPermanently ||
+		status == http.StatusPermanentRedirect ||
+		(isAPI && apiErr.ErrorCode() == "PermanentRedirect")
 }
 
 // refreshCode is an answer that says the signature was not accepted for a reason that passes: the credentials were
@@ -154,6 +162,8 @@ func classifyClientError(err error, apiErr smithy.APIError, isAPI bool) error {
 		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true}
 	case isAPI && refreshCode(apiErr.ErrorCode()):
 		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+	case isAPI && apiErr.ErrorCode() == "RequestTimeout":
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
 	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}
@@ -161,7 +171,7 @@ func classifyClientError(err error, apiErr smithy.APIError, isAPI bool) error {
 
 func throttleCode(code string) bool {
 	switch code {
-	case "SlowDown", "Throttling", "ThrottlingException", "RequestLimitExceeded", "RequestTimeout":
+	case "SlowDown", "Throttling", "ThrottlingException", "RequestLimitExceeded":
 		return true
 	}
 

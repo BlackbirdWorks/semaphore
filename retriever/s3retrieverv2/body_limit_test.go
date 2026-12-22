@@ -12,6 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
+const flagsYAMLKey = "flags.yaml"
+
 // TestRetriever_Retrieve_BodyLimit is the answer to an object at the limit of [shared.MaxBodyBytes] and to one byte
 // more.
 func TestRetriever_Retrieve_BodyLimit(t *testing.T) {
@@ -31,9 +33,9 @@ func TestRetriever_Retrieve_BodyLimit(t *testing.T) {
 			t.Parallel()
 
 			mockS3 := &testhelpers.S3PrefixMock{}
-			mockS3.Put("flags.yaml", strings.Repeat("a", tt.size))
+			mockS3.Put(flagsYAMLKey, strings.Repeat("a", tt.size))
 
-			ret := cfg{Item: "flags.yaml"}.build()
+			ret := cfg{Item: flagsYAMLKey}.build()
 			ret.SetDownloader(mockS3)
 			require.NoError(t, ret.Init(t.Context(), nil))
 

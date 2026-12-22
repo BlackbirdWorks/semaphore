@@ -196,8 +196,16 @@ func (c valkeyClient) Close() error {
 
 func (c valkeyClient) Probe(ctx context.Context) error {
 	replies := c.client.DoMulti(ctx, c.client.B().Multi().Build(), c.client.B().Discard().Build())
+	if len(replies) < multiExecOverhead {
+		return ErrUnavailable
+	}
 
-	return classifyErr(replies[0].Error())
+	err := classifyErr(replies[0].Error())
+	if err != nil {
+		return err
+	}
+
+	return classifyErr(replies[1].Error())
 }
 
 // Replica reads ROLE of the node. A cluster client is not asked: the node that answers is not the one that a key goes

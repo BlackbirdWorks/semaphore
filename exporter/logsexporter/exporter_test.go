@@ -34,6 +34,26 @@ func TestLog_Export(t *testing.T) {
 		featureEvents []exporter.ExportableEvent
 	}
 
+	mixedFeature := &exporter.FeatureEvent{
+		Kind: fixtures.KindFeature, ContextKind: "", UserKey: "u1", CreationDate: 1617970547,
+		Key: "f1", Variation: "", Value: true, Default: false, Version: "", Source: "", Metadata: nil,
+	}
+	mixedTracking := &exporter.TrackingEvent{
+		Kind: fixtures.KindTracking, ContextKind: "", UserKey: "u1", CreationDate: 1617970547,
+		Key: "ev1", EvaluationContext: nil, TrackingDetails: nil,
+	}
+	mixedUsage := &exporter.UsageEvent{
+		Kind: "usage", FlagSet: "s1", Key: "f1", Count: 3, CreationDate: 1617970547,
+		LastUsed: "", WindowStart: "", WindowEnd: "",
+	}
+
+	const (
+		featureLine  = `feature event event=\[` + testhelpers.RFC3339Regex + `\] user="u1", flag="f1", value="true"\n`
+		trackingLine = `tracking event event=\[` + testhelpers.RFC3339Regex + `\] user="u1", event="ev1"\n`
+		usageLine    = `usage record event=\[` + testhelpers.RFC3339Regex +
+			`\] flagSet="s1", flag="f1", count=3, lastUsed=".*"\n`
+	)
+
 	tests := []struct {
 		name        string
 		fields      fields
@@ -130,6 +150,21 @@ func TestLog_Export(t *testing.T) {
 			expectedLog: "^feature event event=\\[" + testhelpers.RFC3339Regex +
 				"\\] user=\"ABCD\", flag=\"random-key\", value=\"YO\"\n",
 			wantErr: true,
+		},
+		{
+			name:        "Mixed event kinds feature first",
+			args:        args{featureEvents: []exporter.ExportableEvent{mixedFeature, mixedTracking, mixedUsage}},
+			expectedLog: "^" + featureLine + trackingLine + usageLine + "$",
+		},
+		{
+			name:        "Mixed event kinds tracking first",
+			args:        args{featureEvents: []exporter.ExportableEvent{mixedTracking, mixedFeature, mixedUsage}},
+			expectedLog: "^" + trackingLine + featureLine + usageLine + "$",
+		},
+		{
+			name:        "Mixed event kinds usage first",
+			args:        args{featureEvents: []exporter.ExportableEvent{mixedUsage, mixedFeature, mixedTracking}},
+			expectedLog: "^" + usageLine + featureLine + trackingLine + "$",
 		},
 	}
 	for _, tt := range tests {

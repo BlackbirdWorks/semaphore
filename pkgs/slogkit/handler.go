@@ -242,15 +242,26 @@ func (h *handler) Handle(ctx context.Context, r slog.Record) error {
 
 	buf = append(buf, '\n')
 
-	h.core.mu.Lock()
-	_, err := h.core.out.Write(buf)
-	h.core.mu.Unlock()
+	err := h.core.write(buf)
 
 	if cap(buf) <= maxPooledBuffer {
 		*bufPtr = buf
 		h.core.pool.Put(bufPtr)
 	}
 
+	if err != nil {
+		return fmt.Errorf("write log line: %w", err)
+	}
+
+	return nil
+}
+
+// write serializes output under c.mu and always unlocks even if the writer panics.
+func (c *core) write(buf []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	_, err := c.out.Write(buf)
 	if err != nil {
 		return fmt.Errorf("write log line: %w", err)
 	}

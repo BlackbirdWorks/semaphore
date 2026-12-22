@@ -17,7 +17,9 @@ var _ exporter.Exporter = &Exporter{}
 
 // Exporter writes evaluation events to the logs.
 type Exporter struct {
-	logTemplate *template.Template
+	logTemplate      *template.Template
+	trackingTemplate *template.Template
+	usageTemplate    *template.Template
 	// LogFormat is the template configuration of the output format of your log.
 	// You can use all the key from the exporter.FeatureEvent + a key called FormattedDate that represent the date with
 	// the RFC 3339 Format
@@ -32,28 +34,14 @@ func (f *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
-	// an empty batch must not choose the default template: the first event decides it
 	if len(events) == 0 {
 		return nil
 	}
 
 	logger := logctx.From(ctx)
 
-	f.initTemplates.Do(func() {
-		defaultFormat := defaultLoggerFormat
-
-		switch {
-		case isUsage(events[0]):
-			defaultFormat = exporter.DefaultUsageLogFormat
-		case isTracking(events[0]):
-			defaultFormat = exporter.DefaultTrackingLogFormat
-		}
-
-		f.logTemplate = exporter.ParseTemplate("logFormat", f.LogFormat, defaultFormat)
-	})
-
 	for _, event := range events {
-		log, err := exporter.FormatInText(event, f.logTemplate)
+		log, err := exporter.FormatInText(event, f.templateFor(event))
 		if err != nil {
 			return fmt.Errorf("format log event: %w", err)
 		}
@@ -79,6 +67,32 @@ func (f *Exporter) Export(
 // IsBulk returns false: this exporter sends each event on its own as a log line, it does not batch events.
 func (*Exporter) IsBulk() bool {
 	return false
+}
+
+// templateFor returns the compiled template for event. A custom LogFormat applies to every event; otherwise each
+// event kind keeps its own default template so mixed batches do not fail after the first event.
+func (f *Exporter) templateFor(event exporter.ExportableEvent) *template.Template {
+	f.initTemplates.Do(func() {
+		f.logTemplate = exporter.ParseTemplate("logFormat", f.LogFormat, defaultLoggerFormat)
+		if f.LogFormat != "" {
+			f.trackingTemplate = f.logTemplate
+			f.usageTemplate = f.logTemplate
+
+			return
+		}
+
+		f.trackingTemplate = exporter.ParseTemplate("logFormat", "", exporter.DefaultTrackingLogFormat)
+		f.usageTemplate = exporter.ParseTemplate("logFormat", "", exporter.DefaultUsageLogFormat)
+	})
+
+	switch {
+	case isUsage(event):
+		return f.usageTemplate
+	case isTracking(event):
+		return f.trackingTemplate
+	default:
+		return f.logTemplate
+	}
 }
 
 // isTracking says whether the event is a tracking event.

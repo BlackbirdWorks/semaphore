@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 	"strconv"
 
 	"github.com/valkey-io/valkey-go"
@@ -211,6 +212,7 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 	var cursor uint64
 
 	seen := false
+	members := make([]string, 0, ScanCount)
 
 	for pages := 0; ; pages++ {
 		if pages >= MaxScanPages {
@@ -226,7 +228,9 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 			return seen, false
 		}
 
-		next, members, err := scanPage(res)
+		var next uint64
+
+		next, members, err = scanPage(res, members[:0])
 		if err != nil {
 			return seen, p.badPage(name, err, yield)
 		}
@@ -261,7 +265,7 @@ func (p *Provider) badPage(name string, cause error, yield func(string, error) b
 
 // scanPage reads the reply of SSCAN strictly, without the coercions of AsScanEntry (it turns a member that is not a
 // string into an empty one): a cursor that is a non-empty string of digits, and a list of strings.
-func scanPage(res valkey.ValkeyResult) (uint64, []string, error) {
+func scanPage(res valkey.ValkeyResult, dst []string) (uint64, []string, error) {
 	msgs, err := res.ToArray()
 	if err != nil {
 		return 0, nil, fmt.Errorf("reading the scan reply: %w", err)
@@ -286,7 +290,7 @@ func scanPage(res valkey.ValkeyResult) (uint64, []string, error) {
 		return 0, nil, redisproto.ErrScanShape
 	}
 
-	members := make([]string, 0, len(items))
+	members := slices.Grow(dst[:0], len(items))
 
 	for _, item := range items {
 		member, itemErr := item.ToString()

@@ -188,21 +188,16 @@ func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) e
 		return nil
 	}
 
-	replies, _ := p.do(callCtx, cmds, lone, p.tx.Load())
-	denied := false
+	replies, _, txDenied := p.do(callCtx, cmds, lone, p.tx.Load())
 
 	for i := range replies {
-		switch {
-		case replies[i].err == nil:
-		case isDenied(replies[i].err):
-			denied = true
-		default:
+		if replies[i].err != nil && !isDenied(replies[i].err) {
 			// LOADING, TRYAGAIN, a timeout: nothing says the user lacks a permission, so the mode stays
 			return p.initFailed(ctx, res, res.classify(ctx, callCtx, replies[i].err), "", nil)
 		}
 	}
 
-	if !denied {
+	if !txDenied {
 		return nil
 	}
 
@@ -297,6 +292,23 @@ func (p *Provider) Exists(ctx context.Context, names []string) ([]segment.State,
 	return out, p.askExists(ctx, names, out)
 }
 
+// preCallErr classifies a context that is already done before issuing EXISTS commands.
+func (p *Provider) preCallErr(ctx context.Context, asked, total int) error {
+	callerErr := segmentcall.CallerErr(ctx)
+	if callerErr != nil {
+		return &LookupError{
+			Class:          ClassCanceled,
+			CallerDeadline: segmentcall.CallerDeadline(callerErr),
+			Failed:         asked,
+			Total:          total,
+		}
+	}
+
+	p.record(ClassTimeout)
+
+	return &LookupError{Class: ClassTimeout, Failed: asked, Total: total}
+}
+
 // askExists sends the EXISTS of the set segments of names in one DoMulti and fills out. A panic of the client is
 // recovered: out is left all Unknown.
 func (p *Provider) askExists(ctx context.Context, names []string, out []segment.State) (err error) {
@@ -312,14 +324,8 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 		return nil
 	}
 
-	ctxErr := ctx.Err()
-	if ctxErr != nil {
-		return &LookupError{
-			Class:          ClassCanceled,
-			CallerDeadline: segmentcall.CallerDeadline(ctxErr),
-			Failed:         asked,
-			Total:          len(names),
-		}
+	if ctx.Err() != nil {
+		return p.preCallErr(ctx, asked, len(names))
 	}
 
 	defer func() {

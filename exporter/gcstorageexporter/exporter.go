@@ -32,6 +32,7 @@ var _ exporter.Exporter = &Exporter{}
 // Exporter writes evaluation events to Google Cloud Storage.
 type Exporter struct {
 	client                  *storage.Client
+	clientCancel            context.CancelFunc
 	Bucket                  string
 	Format                  string
 	Path                    string
@@ -49,10 +50,14 @@ type Exporter struct {
 // builds no client; Close can be called more than once.
 func (f *Exporter) Close() error {
 	f.mu.Lock()
-	client := f.client
-	f.client = nil
+	client, clientCancel := f.client, f.clientCancel
+	f.client, f.clientCancel = nil, nil
 	f.closed = true
 	f.mu.Unlock()
+
+	if clientCancel != nil {
+		clientCancel()
+	}
 
 	if client == nil {
 		return nil
@@ -129,23 +134,59 @@ func (f *Exporter) isClosed() bool {
 // storageClient returns the kept client; a failed build is not kept, so the next flush tries again.
 func (f *Exporter) storageClient(ctx context.Context) (*storage.Client, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-
 	if f.closed {
+		f.mu.Unlock()
+
 		return nil, ErrClosed
 	}
 
 	if f.client != nil {
-		return f.client, nil
+		client := f.client
+		f.mu.Unlock()
+
+		return client, nil
 	}
 
-	// The client lives as long as the exporter, not as long as the flush that built it.
-	client, err := storage.NewClient(context.WithoutCancel(ctx), f.Options...)
+	opts := f.Options
+	f.mu.Unlock()
+
+	// The client and its credentials live as long as the exporter, not as long as the flush that built it.
+	clientCtx, clientCancel := context.WithCancel(context.WithoutCancel(ctx))
+
+	client, err := storage.NewClient(clientCtx, opts...)
 	if err != nil {
+		clientCancel()
+
 		return nil, fmt.Errorf("create GCS client: %w", err)
 	}
 
+	f.mu.Lock()
+	if f.closed {
+		f.mu.Unlock()
+
+		clientCancel()
+
+		//nolint:errcheck // best-effort close after concurrent shutdown
+		_ = client.Close()
+
+		return nil, ErrClosed
+	}
+
+	if f.client != nil {
+		existing := f.client
+		f.mu.Unlock()
+
+		clientCancel()
+
+		//nolint:errcheck // best-effort close of superseded client
+		_ = client.Close()
+
+		return existing, nil
+	}
+
 	f.client = client
+	f.clientCancel = clientCancel
+	f.mu.Unlock()
 
 	return client, nil
 }

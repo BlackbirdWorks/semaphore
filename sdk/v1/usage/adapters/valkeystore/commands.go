@@ -38,12 +38,14 @@ func (c commands) HMGet(ctx context.Context, keys, flags []string) ([]map[string
 	size := (len(flags)/kvstore.FieldChunk + 1) * len(keys)
 	cmds := make([]valkey.Completed, 0, size)
 	owner := make([]int, 0, size)
+	chunkLens := make([]int, 0, size)
 
 	for i, key := range keys {
 		for from := 0; from < len(flags); from += kvstore.FieldChunk {
 			chunk := flags[from:min(from+kvstore.FieldChunk, len(flags))]
 			cmds = append(cmds, c.client.B().Hmget().Key(key).Field(chunk...).Build())
 			owner = append(owner, i)
+			chunkLens = append(chunkLens, len(chunk))
 		}
 	}
 
@@ -58,6 +60,11 @@ func (c commands) HMGet(ctx context.Context, keys, flags []string) ([]map[string
 		arr, err := res.ToArray()
 		if err != nil {
 			return nil, reduce(ctx, err)
+		}
+
+		if len(arr) != chunkLens[seq] {
+			return nil, fmt.Errorf("%w: HMGET returned %d items for %d fields",
+				store.ErrUnexpectedReply, len(arr), chunkLens[seq])
 		}
 
 		i := owner[seq]
@@ -167,17 +174,25 @@ func mergePairs(into map[string]int64, elems []string) error {
 func (c commands) ZMScore(ctx context.Context, key string, members []string, visit func(string, int64)) error {
 	cmds := make([]valkey.Completed, 0, len(members)/kvstore.FieldChunk+1)
 
+	chunkLens := make([]int, 0, len(members)/kvstore.FieldChunk+1)
+
 	for from := 0; from < len(members); from += kvstore.FieldChunk {
 		chunk := members[from:min(from+kvstore.FieldChunk, len(members))]
 		cmds = append(cmds, c.client.B().Zmscore().Key(key).Member(chunk...).Build())
+		chunkLens = append(chunkLens, len(chunk))
 	}
 
 	offset := 0
 
-	for _, res := range c.client.DoMulti(ctx, cmds...) {
+	for seq, res := range c.client.DoMulti(ctx, cmds...) {
 		arr, err := res.ToArray()
 		if err != nil {
 			return reduce(ctx, err)
+		}
+
+		if len(arr) != chunkLens[seq] {
+			return fmt.Errorf("%w: ZMSCORE returned %d items for %d members",
+				store.ErrUnexpectedReply, len(arr), chunkLens[seq])
 		}
 
 		for pos, msg := range arr {

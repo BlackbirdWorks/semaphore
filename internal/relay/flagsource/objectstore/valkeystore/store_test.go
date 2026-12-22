@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/valkeystore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
 const (
@@ -445,12 +447,19 @@ func TestValkeyStore_Cluster_SlotsNotCovered(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		ranges [][2]int
+		wantErr error
+		name    string
+		ranges  [][2]int
 	}{
-		{name: "one third of the slots", ranges: [][2]int{{0, 5460}}},
-		{name: "a gap in the middle", ranges: [][2]int{{0, 5460}, {10923, 16383}}},
-		{name: "the last slot missing", ranges: [][2]int{{0, 16382}}},
+		{name: "one third of the slots", ranges: [][2]int{{0, 5460}}, wantErr: storekit.ErrSlotsUncovered},
+		{
+			name:    "a gap in the middle",
+			ranges:  [][2]int{{0, 5460}, {10923, 16383}},
+			wantErr: storekit.ErrSlotsUncovered,
+		},
+		{name: "the last slot missing", ranges: [][2]int{{0, 16382}}, wantErr: storekit.ErrSlotsUncovered},
+		{name: "slot beyond 16383", ranges: [][2]int{{0, 16384}}, wantErr: storekit.ErrSlotsUncovered},
+		{name: "overlapping slot range", ranges: [][2]int{{0, 10000}, {5000, 16383}}, wantErr: storekit.ErrNoPrimary},
 	}
 
 	for _, tt := range tests {
@@ -478,7 +487,7 @@ func TestValkeyStore_Cluster_SlotsNotCovered(t *testing.T) {
 
 			fetch, ok := errorAs(err)
 			require.True(t, ok)
-			require.ErrorIs(t, fetch, storekit.ErrSlotsUncovered)
+			require.ErrorIs(t, fetch, tt.wantErr)
 			assert.True(t, fetch.Retryable, "the last good state is kept and the next poll lists again")
 			assert.Equal(t, objectstore.ReasonError, fetch.Reason)
 
@@ -638,4 +647,128 @@ func TestValkeyStore_DialPanic(t *testing.T) {
 	got, err := read(t.Context(), store, keyFlagsA, "")
 	require.NoError(t, err)
 	assert.Equal(t, "a: 1\n", string(got.Bytes))
+}
+
+func TestValkeyStore_Check(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		pingReply string
+		wantClass connectcheck.Class
+		expired   bool
+		wantOK    bool
+	}{
+		{name: "healthy PING succeeds", wantOK: true},
+		{
+			name:      "NOPERM on PING is permission",
+			pingReply: "-NOPERM User has no permissions to run ping\r\n",
+			wantClass: connectcheck.ClassPermission,
+		},
+		{
+			name:      "NOAUTH on PING is auth",
+			pingReply: "-NOAUTH Authentication required.\r\n",
+			wantClass: connectcheck.ClassAuth,
+		},
+		{
+			name:      "other server reply is other",
+			pingReply: replyReadOnly,
+			wantClass: connectcheck.ClassOther,
+		},
+		{
+			name:      "expired context is timeout",
+			expired:   true,
+			wantClass: connectcheck.ClassTimeout,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, nil)
+			if tt.pingReply != "" {
+				stub.FailCommand("PING", tt.pingReply)
+			}
+
+			store := storeOn(t, stub.Address(), nil, nil)
+			store.CloseIdleConnections()
+
+			ctx := t.Context()
+
+			if tt.expired {
+				var cancel context.CancelFunc
+
+				ctx, cancel = context.WithDeadline(ctx, time.Unix(1, 0))
+				defer cancel()
+			}
+
+			err := store.Check(ctx)
+			if tt.wantOK {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.Error(t, err)
+			assert.Equal(t, tt.wantClass, connectcheck.ClassOf(err))
+		})
+	}
+}
+
+func TestValkeyStore_Cluster_EmptyHostPrimary(t *testing.T) {
+	t.Parallel()
+
+	emptyHostReply := func(port string) string {
+		return fmt.Sprintf("*1\r\n*3\r\n:0\r\n:16383\r\n*3\r\n$0\r\n\r\n:%s\r\n$4\r\nnode\r\n", port)
+	}
+
+	tests := []struct {
+		wantErr error
+		name    string
+		port    string
+	}{
+		{name: "unique matching port succeeds"},
+		{name: "unmatched port fails", port: "1", wantErr: storekit.ErrNoPrimary},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cluster := dialtest.StartCluster(t, 1)
+			cluster.Put(prefixSets+"a.yaml", "n: 1\n")
+
+			store := storeWith(
+				t, cluster.Addresses(), func(o *valkey.ClientOption) { o.ForceSingleClient = false }, nil,
+			)
+
+			_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
+			require.NoError(t, err)
+
+			port := tt.port
+			if port == "" {
+				var splitErr error
+
+				_, port, splitErr = net.SplitHostPort(cluster.Nodes()[0].Address())
+				require.NoError(t, splitErr)
+			}
+
+			for _, node := range cluster.Nodes() {
+				node.FailCommand("CLUSTER", emptyHostReply(port))
+			}
+
+			page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
+			if tt.wantErr != nil {
+				fetch, ok := errorAs(err)
+				require.True(t, ok)
+				require.ErrorIs(t, fetch, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, page.Entries, 1)
+		})
+	}
 }

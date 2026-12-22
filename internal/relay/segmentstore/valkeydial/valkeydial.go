@@ -11,9 +11,12 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
 	"github.com/valkey-io/valkey-go"
 	"github.com/valkey-io/valkey-go/valkeyotel"
@@ -93,10 +96,13 @@ type valkeyHandle struct {
 	logger     *slog.Logger
 	atomic     *bool
 	prefix     string
+	providers  []weak.Pointer[valkeysegment.Provider]
+	mu         sync.Mutex
 	timeout    time.Duration
 	// connect is timeouts.connect: the bound of the reconnect that the provider starts when lookups cannot open a lost
 	// connection under their own, shorter timeout.
 	connect time.Duration
+	closed  bool
 }
 
 // Credentials are the secrets of a valkey connection, read from the files and variables that the connection names.
@@ -540,12 +546,42 @@ func (h *valkeyHandle) Bind(
 		return nil, fmt.Errorf("valkey provider: %w", err)
 	}
 
+	h.mu.Lock()
+
+	alreadyClosed := h.closed
+	if !alreadyClosed {
+		h.providers = slices.DeleteFunc(h.providers, func(wp weak.Pointer[valkeysegment.Provider]) bool {
+			return wp.Value() == nil
+		})
+		h.providers = append(h.providers, weak.Make(prov))
+	}
+
+	h.mu.Unlock()
+
+	if alreadyClosed {
+		//nolint:errcheck // best-effort shutdown of provider bound after handle close
+		_ = prov.Shutdown(context.Background())
+	}
+
 	return &segmentruntime.Binding{Provider: prov, Versioner: prov, Source: prov, Sizer: prov, Meta: prov}, nil
 }
 
 // Close implements [segmentstore.Handle].
 func (h *valkeyHandle) Close() error {
+	h.mu.Lock()
+	h.closed = true
+	providers := h.providers
+	h.providers = nil
+	h.mu.Unlock()
+
 	h.client.Close()
+
+	for _, wp := range providers {
+		if prov := wp.Value(); prov != nil {
+			//nolint:errcheck // best-effort shutdown during handle close
+			_ = prov.Shutdown(context.Background())
+		}
+	}
 
 	return nil
 }

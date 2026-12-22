@@ -144,28 +144,39 @@ func fingerprintOf(objects []ObjectInfo) string {
 // Fingerprint is the identity of the content of the source: one object (HEAD), or the keys and ETags of the
 // listing of a prefix, hashed into one value. It reads no content.
 func (s *ObjectSource) Fingerprint(ctx context.Context) (string, error) {
-	objects, err := s.list(ctx)
-	if err != nil {
-		return "", err
-	}
+	_, fingerprint, err := s.listWithFingerprint(ctx)
 
-	return fingerprintOf(objects), nil
+	return fingerprint, err
 }
 
 // Open lists the source and starts a stream of its objects, one after the other, with a line break between two of
 // them. With a non-empty want, a listing that has another fingerprint is [ErrSourceChanged]. The stream is a [Source];
 // it checks at its end that the listing still has the fingerprint, and it fails when it does not.
 func (s *ObjectSource) Open(ctx context.Context, want string, opts ReaderOptions) (*ObjectStream, error) {
-	objects, err := s.list(ctx)
+	objects, fingerprint, err := s.listWithFingerprint(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	fingerprint := fingerprintOf(objects)
 	if want != "" && want != fingerprint {
 		return nil, ErrSourceChanged
 	}
 
+	return s.openListed(ctx, objects, fingerprint, opts)
+}
+
+func (s *ObjectSource) listWithFingerprint(ctx context.Context) ([]ObjectInfo, string, error) {
+	objects, err := s.list(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return objects, fingerprintOf(objects), nil
+}
+
+func (s *ObjectSource) openListed(
+	ctx context.Context, objects []ObjectInfo, fingerprint string, opts ReaderOptions,
+) (*ObjectStream, error) {
 	body := &objectBody{
 		objects: objects,
 		open:    func(info ObjectInfo) (Object, error) { return s.api.Get(ctx, info.Key, info.ETag) },

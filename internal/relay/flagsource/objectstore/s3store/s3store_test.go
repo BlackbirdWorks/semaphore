@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/s3store"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
@@ -637,6 +638,40 @@ func TestS3Store_ClassificationOfFailures(t *testing.T) {
 			name: "404 NoSuchBucket is a configuration problem", wantReason: objectstore.ReasonDenied,
 			steps: []httpStep{{status: http.StatusNotFound, body: noSuchBucketXML}},
 		},
+		{
+			name:       "301 MovedPermanently is denied and not retryable",
+			wantReason: objectstore.ReasonDenied,
+			steps: []httpStep{{
+				status: http.StatusMovedPermanently,
+				body:   xmlHead + `<Error><Code>MovedPermanently</Code></Error>`,
+			}},
+		},
+		{
+			name:       "308 PermanentRedirect is denied and not retryable",
+			wantReason: objectstore.ReasonDenied,
+			steps: []httpStep{{
+				status: http.StatusPermanentRedirect,
+				body:   xmlHead + `<Error><Code>PermanentRedirect</Code></Error>`,
+			}},
+		},
+		{
+			name:       "400 PermanentRedirect is denied and not retryable",
+			wantReason: objectstore.ReasonDenied,
+			steps: []httpStep{{
+				status: http.StatusBadRequest,
+				body:   xmlHead + `<Error><Code>PermanentRedirect</Code></Error>`,
+			}},
+		},
+		{
+			name:       "400 RequestTimeout is retryable and not throttled",
+			wantReason: objectstore.ReasonError,
+			steps: attempts3(httpStep{
+				status: http.StatusBadRequest,
+				body:   xmlHead + `<Error><Code>RequestTimeout</Code></Error>`,
+			}),
+			wantRetryable: true,
+			wantThrottled: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -748,6 +783,87 @@ func TestS3Store_LimitsWithoutAndWithContentLength(t *testing.T) {
 			assert.Equal(t, s3ETag, obj.ETag)
 			assert.Equal(t, len(obj.Bytes), cap(obj.Bytes), "a buffer of exactly the size of the body")
 			assert.LessOrEqual(t, int64(cap(obj.Bytes)), max(tt.limit, 0), "nothing retained beyond the limit")
+		})
+	}
+}
+
+func TestS3Store_Check(t *testing.T) {
+	t.Parallel()
+
+	errStep := func(status int, code string) httpStep {
+		return httpStep{status: status, body: xmlHead + "<Error><Code>" + code + "</Code></Error>"}
+	}
+
+	tests := []struct {
+		name      string
+		wantClass connectcheck.Class
+		step      httpStep
+		missing   bool
+		wantOK    bool
+	}{
+		{name: "200 OK succeeds", step: httpStep{status: http.StatusOK}, wantOK: true},
+		{
+			name:      "404 NoSuchBucket is not found",
+			step:      errStep(http.StatusNotFound, "NoSuchBucket"),
+			wantClass: connectcheck.ClassNotFound,
+		},
+		{
+			name:      "301 MovedPermanently is not found",
+			step:      errStep(http.StatusMovedPermanently, "MovedPermanently"),
+			wantClass: connectcheck.ClassNotFound,
+		},
+		{
+			name:      "308 PermanentRedirect is not found",
+			step:      errStep(http.StatusPermanentRedirect, "PermanentRedirect"),
+			wantClass: connectcheck.ClassNotFound,
+		},
+		{
+			name:      "403 AccessDenied is permission",
+			step:      errStep(http.StatusForbidden, "AccessDenied"),
+			wantClass: connectcheck.ClassPermission,
+		},
+		{
+			name:      "403 InvalidAccessKeyId is auth",
+			step:      errStep(http.StatusForbidden, "InvalidAccessKeyId"),
+			wantClass: connectcheck.ClassAuth,
+		},
+		{
+			name:      "401 Unauthorized is auth",
+			step:      httpStep{status: http.StatusUnauthorized},
+			wantClass: connectcheck.ClassAuth,
+		},
+		{
+			name:      "500 InternalError is other",
+			step:      errStep(http.StatusInternalServerError, "InternalError"),
+			wantClass: connectcheck.ClassOther,
+		},
+		{
+			name:      "missing connection is other",
+			missing:   true,
+			wantClass: connectcheck.ClassOther,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			transport := &scriptedTransport{steps: attempts3(tt.step)}
+			fac := connection.New(connection.WithRoundTripper(transport))
+
+			if !tt.missing {
+				require.NoError(t, fac.Set(s3Conn, s3Spec()))
+			}
+
+			err := s3store.New(fac, s3Conn, s3Bucket).Check(t.Context())
+			if tt.wantOK {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.Error(t, err)
+			assert.Equal(t, tt.wantClass, connectcheck.ClassOf(err))
 		})
 	}
 }

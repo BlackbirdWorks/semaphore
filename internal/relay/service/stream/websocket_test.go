@@ -1009,7 +1009,10 @@ func TestWebsocketDisconnectAnonymous(t *testing.T) {
 			svc.Baseline(anonB, 0)
 			svc.Register(keyedA, setA)
 
-			svc.DisconnectAnonymous(tt.keep)
+			for _, closeConn := range svc.DisconnectAnonymous(tt.keep) {
+				closeConn()
+			}
+
 			svc.BroadcastFlagChanges(setA, sensitiveDiffCache())
 			svc.BroadcastFlagChanges(setB, sensitiveDiffCache())
 			waitIdle(t, svc)

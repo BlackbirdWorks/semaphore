@@ -43,7 +43,7 @@ func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string
 		return nil
 	}
 
-	return s.queryIndex(ctx, name, false, func(items []map[string]types.AttributeValue, _ int32) error {
+	return s.queryIndex(ctx, name, false, func(items []map[string]types.AttributeValue, _ int32, _ bool) error {
 		ids := make([]string, 0, len(items))
 
 		for _, item := range items {
@@ -64,7 +64,7 @@ func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string
 // each returning an error stops the query.
 func (s *Store) queryIndex(
 	ctx context.Context, name string, countOnly bool,
-	each func(items []map[string]types.AttributeValue, count int32) error,
+	each func(items []map[string]types.AttributeValue, count int32, hasMore bool) error,
 ) error {
 	var start map[string]types.AttributeValue
 
@@ -85,12 +85,14 @@ func (s *Store) queryIndex(
 			return fmt.Errorf("query the index: %w", err)
 		}
 
-		err = each(out.Items, out.Count)
+		hasMore := len(out.LastEvaluatedKey) > 0
+
+		err = each(out.Items, out.Count, hasMore)
 		if err != nil {
 			return err
 		}
 
-		if len(out.LastEvaluatedKey) == 0 {
+		if !hasMore {
 			return nil
 		}
 
@@ -98,7 +100,7 @@ func (s *Store) queryIndex(
 	}
 }
 
-// Count counts the members, and for a keys segment stops at limit (more is then true).
+// Count counts the members, and for a keys segment stops at limit (more is then true only if more pages remain).
 func (s *Store) Count(ctx context.Context, ref *store.Ref, limit int) (int64, bool, error) {
 	name, err := refName(ref)
 	if err != nil {
@@ -116,9 +118,9 @@ func (s *Store) Count(ctx context.Context, ref *store.Ref, limit int) (int64, bo
 
 	var total int64
 
-	err = s.queryIndex(ctx, name, true, func(_ []map[string]types.AttributeValue, count int32) error {
+	err = s.queryIndex(ctx, name, true, func(_ []map[string]types.AttributeValue, count int32, hasMore bool) error {
 		total += int64(count)
-		if limit > 0 && total >= int64(limit) {
+		if limit > 0 && total >= int64(limit) && hasMore {
 			return errStopCount
 		}
 

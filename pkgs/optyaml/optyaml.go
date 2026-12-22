@@ -174,6 +174,10 @@ func (d *decoder) value(target reflect.Value, given any, path, goPath string, de
 	switch {
 	case t.Kind() == reflect.Pointer:
 		elem := reflect.New(t.Elem())
+		if !target.IsNil() {
+			elem.Elem().Set(target.Elem())
+		}
+
 		d.value(elem.Elem(), given, path, goPath, depth)
 		target.Set(elem)
 	case t == reflect.TypeFor[time.Duration]():

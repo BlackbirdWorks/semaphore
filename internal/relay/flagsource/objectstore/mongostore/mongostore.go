@@ -151,13 +151,6 @@ type dialerFunc func(context.Context, string, string) (net.Conn, error)
 // New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
 // command is sent before the first Get. The reads take their own context.
 func New(cfg *Config) (*Store, error) {
-	conn, err := connect(cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	client, opts, timeout := conn.client, conn.opts, conn.timeout
-
 	timing := cfg.Timing
 	timing.Mode = deltaset.CountMode
 	timing.BackstopEvery = cmp.Or(timing.BackstopEvery, defaultBackstop)
@@ -167,6 +160,12 @@ func New(cfg *Config) (*Store, error) {
 		return nil, fmt.Errorf("mongostore: %w", err)
 	}
 
+	conn, err := connect(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	client, opts, timeout := conn.client, conn.opts, conn.timeout
 	timing = timing.WithDefaults()
 
 	return &Store{

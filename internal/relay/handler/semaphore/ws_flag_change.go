@@ -249,13 +249,13 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	defer f.websocketService.Deregister(safeConn)
 
-	if apiKey != "" {
-		// the key can be revoked between the check and the registration, after the revalidation of the last swap ran
-		current, nameErr := f.flagsetManager.FlagSetName(apiKey)
-		if nameErr != nil || current != flagsetName {
-			return nil
-		}
+	// Re-check after registration so a withdrawal or revocation racing with setup closes the connection.
+	current, nameErr := f.flagsetManager.FlagSetName(apiKey)
+	if nameErr != nil || current != flagsetName {
+		return nil
+	}
 
+	if apiKey != "" {
 		// from here a revocation reaches the connection, and until here no change did: it receives its changes now
 		if !f.websocketService.Activate(safeConn) {
 			return nil

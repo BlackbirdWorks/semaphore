@@ -306,7 +306,7 @@ func retry(ctx context.Context, target *Target, tries *atomic.Int32, last *atomi
 			return FailBecause(ClassOther, panicErr)
 		}
 
-		if err == nil || !target.waitCures(ClassOf(err)) {
+		if err == nil || errors.Is(err, ErrNotUsed) || !target.waitCures(ClassOf(err)) {
 			return err
 		}
 

@@ -215,17 +215,26 @@ func validateStatic(probs *problems, owner entry, path string, seg *SegmentDefin
 	total := 0
 
 	for i, member := range seg.Members {
-		memberPath := path + ".members[" + strconv.Itoa(i) + "]"
-
 		switch {
 		case member == "":
-			probs.addf(owner, CodeInvalidValue, memberPath, "is empty")
+			probs.addf(owner, CodeInvalidValue, path+".members["+strconv.Itoa(i)+"]", "is empty")
 		case len(member) > MaxSegmentMemberLen:
-			probs.addf(owner, CodeInvalidValue, memberPath, "is longer than %d bytes", MaxSegmentMemberLen)
+			probs.addf(
+				owner,
+				CodeInvalidValue,
+				path+".members["+strconv.Itoa(i)+"]",
+				"is longer than %d bytes",
+				MaxSegmentMemberLen,
+			)
 		}
 
 		if _, dup := seen[member]; dup {
-			probs.addf(owner, CodeDuplicateKey, memberPath, "is a duplicate of an earlier member")
+			probs.addf(
+				owner,
+				CodeDuplicateKey,
+				path+".members["+strconv.Itoa(i)+"]",
+				"is a duplicate of an earlier member",
+			)
 		}
 
 		seen[member] = struct{}{}

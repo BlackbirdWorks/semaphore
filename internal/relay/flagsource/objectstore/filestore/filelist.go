@@ -80,16 +80,27 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 
 // visit is the function of [fs.WalkDir].
 func (w *listWalk) visit(key string, entry fs.DirEntry, err error) error {
-	switch {
-	case err != nil:
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) && key != w.start {
+			// A child entry or subdirectory vanished between ReadDir and visit; skip it instead of aborting the walk.
+			return nil
+		}
+
 		return err
-	case entry.IsDir() && w.req.Delimiter == "/" && key != w.start && strings.HasPrefix(key+"/", w.req.Prefix):
-		// a folder below the one listed: its keys have a slash after the prefix
+	}
+
+	if entry.IsDir() && key != w.start && w.skipDir(key) {
 		return fs.SkipDir
-	case entry.IsDir() || !strings.HasPrefix(key, w.req.Prefix) || key <= w.req.Token:
+	}
+
+	if entry.IsDir() || !strings.HasPrefix(key, w.req.Prefix) || key <= w.req.Token {
 		return nil
 	}
 
+	return w.collect(key, entry)
+}
+
+func (w *listWalk) collect(key string, entry fs.DirEntry) error {
 	item, keep, itemErr := listItem(w.root, key, entry)
 	if itemErr != nil {
 		return itemErr
@@ -108,11 +119,32 @@ func (w *listWalk) visit(key string, entry fs.DirEntry, err error) error {
 	return nil
 }
 
+// skipDir reports whether no descendant of key can appear in the listing.
+func (w *listWalk) skipDir(key string) bool {
+	dirPrefix := key + "/"
+	matchesPrefix := strings.HasPrefix(dirPrefix, w.req.Prefix)
+
+	if w.req.Delimiter == "/" && matchesPrefix {
+		// a folder below the one listed: its keys have a slash after the prefix
+		return true
+	}
+
+	if !matchesPrefix && !strings.HasPrefix(w.req.Prefix, dirPrefix) {
+		return true
+	}
+
+	return w.req.Token != "" && dirPrefix <= w.req.Token && !strings.HasPrefix(w.req.Token, dirPrefix)
+}
+
 // listItem describes one file of a listing. A link is described by what it points to; a link to a directory is left
 // out, and a link that cannot be resolved is listed so that a Get refuses it by name.
 func listItem(root *os.Root, key string, entry fs.DirEntry) (objectstore.ListEntry, bool, error) {
 	info, err := entry.Info()
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return objectstore.ListEntry{}, false, nil
+		}
+
 		return objectstore.ListEntry{}, false, fmt.Errorf("stat: %w", err)
 	}
 

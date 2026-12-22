@@ -441,7 +441,7 @@ func TestCompatVersion1(t *testing.T) {
 			"segments json", "segments.json", readSegments(), wantSegmentsV1(),
 		},
 		{
-			"flag file yaml", "flagfile.yaml", readFlags(flagspec.FormatYAML),
+			"flag file yaml", fileFlagFileYAML, readFlags(flagspec.FormatYAML),
 			wantFlagsV1(),
 		},
 		{

@@ -99,10 +99,28 @@ func objectStores(
 		mongoWatched: make(map[string]*mongostore.Store),
 		incremental:  make(map[string]incrementalStore),
 	}
+
 	set := &storeSetting{
 		opts: opts, factory: factory, providers: providers, now: deps.Now, built: built,
 		trip: trip, mongoDial: deps.MongoDialer, getenv: deps.Getenv,
 	}
+
+	err := populateObjectStores(ctx, factory, cfg, set, built)
+	if err != nil {
+		if len(built.stores) > 0 {
+			objectstore.ReleaseStores(ctx, slices.Collect(maps.Values(built.stores)), nil)
+		}
+
+		return nil, err
+	}
+
+	return built, nil
+}
+
+func populateObjectStores(
+	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, set *storeSetting, built *builtStores,
+) error {
+	opts, providers, trip := set.opts, set.providers, set.trip
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
 		conn := cfg.Connections[name]
@@ -118,21 +136,21 @@ func objectStores(
 		case conn.File != nil:
 			store, err := filestore.New(conn.File.Path)
 			if err != nil {
-				return nil, &BuildError{Path: "connections." + name + ".path", Err: err}
+				return &BuildError{Path: "connections." + name + ".path", Err: err}
 			}
 
 			built.stores[name], built.listers[name] = store, store
 		case conn.HTTP != nil:
 			store, err := storebuild.HTTP(conn.HTTP, opts, providers, storebuild.WithRoundTripper(trip))
 			if err != nil {
-				return nil, &BuildError{Path: "connections." + name, Err: err}
+				return &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			built.stores[name] = store
 		case conn.Redis != nil:
 			store, err := storebuild.Redis(conn.Redis, opts, providers)
 			if err != nil {
-				return nil, &BuildError{Path: "connections." + name, Err: err}
+				return &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			built.stores[name], built.listers[name] = store, store
@@ -144,7 +162,7 @@ func objectStores(
 		case conn.Valkey != nil:
 			store, err := storebuild.Valkey(conn.Valkey, opts, providers)
 			if err != nil {
-				return nil, &BuildError{Path: "connections." + name, Err: err}
+				return &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			built.stores[name], built.listers[name] = store, store
@@ -156,12 +174,12 @@ func objectStores(
 		case conn.Cloud != nil:
 			err := addCloudStore(ctx, name, conn.Cloud, set)
 			if err != nil {
-				return nil, &BuildError{Path: "connections." + name, Err: err}
+				return &BuildError{Path: "connections." + name, Err: err}
 			}
 		}
 	}
 
-	return built, nil
+	return nil
 }
 
 // addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap,

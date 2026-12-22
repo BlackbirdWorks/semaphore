@@ -130,9 +130,26 @@ type stepKind uint8
 
 // step is one command of a call and the lookups it answers.
 type step struct {
-	cfg  *segmentConfig
-	idx  []int
-	kind stepKind
+	cfg   *segmentConfig
+	idx   []int // nil for kindKey and 1-ID kindMembers/kindSetExists (index is in first)
+	first int
+	kind  stepKind
+}
+
+func (s *step) count() int {
+	if s.idx != nil {
+		return len(s.idx)
+	}
+
+	return 1
+}
+
+func (s *step) lookupIndex(pos int) int {
+	if s.idx != nil {
+		return s.idx[pos]
+	}
+
+	return s.first
 }
 
 // New returns a Provider that reads through client. The caller owns the client and closes it.
@@ -386,10 +403,10 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 		err = p.lookup(ctx, lookups, &obs, bound)
 	}
 
-	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable {
+	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable || obs.Failure == ClassTimeout {
 		p.record(
 			obs.Failure,
-		) // a call that reached no store operation says nothing of the store (but a client panic does)
+		) // a call that reached no store operation says nothing of the store (but a client panic or reconnect timeout does)
 	}
 
 	obs.Duration = clock.Since(started)
@@ -406,7 +423,8 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 // plan groups the lookups by command: a set segment is one SMISMEMBER (and one EXISTS of its key unless a missing
 // key is a non-member) for each MaxIDsPerCommand ids, a keys segment is one EXISTS for each id.
 func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
-	var steps []step
+	steps := make([]step, 0, len(lookups))
+	needKeyCheck := false
 
 	for i := range lookups {
 		cfg := p.segs[lookups[i].Segment]
@@ -422,25 +440,41 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 
 		if cfg.layout == LayoutKeys {
 			if lookups[i].ID != "" { // the key would be the bare prefix
-				steps = append(steps, step{cfg: cfg, kind: kindKey, idx: []int{i}})
+				steps = append(steps, step{cfg: cfg, kind: kindKey, first: i})
 			}
 
 			continue
 		}
 
-		pos := lastStepOf(steps, cfg)
-		if pos < 0 || len(steps[pos].idx) >= MaxIDsPerCommand {
-			pos = len(steps)
-			steps = append(steps, step{cfg: cfg, kind: kindMembers})
-		}
+		var needsCheck bool
 
-		steps[pos].idx = append(steps[pos].idx, i)
+		steps, needsCheck = addMemberLookup(steps, cfg, i)
+		needKeyCheck = needKeyCheck || needsCheck
 	}
 
-	if !p.checksKeys {
+	if !needKeyCheck {
 		return steps
 	}
 
+	return prependKeyChecks(steps)
+}
+
+func addMemberLookup(steps []step, cfg *segmentConfig, idx int) ([]step, bool) {
+	pos := lastStepOf(steps, cfg)
+	if pos < 0 || steps[pos].count() >= MaxIDsPerCommand {
+		return append(steps, step{cfg: cfg, kind: kindMembers, first: idx}), cfg.missing == MissingUnknown
+	}
+
+	if steps[pos].idx == nil {
+		steps[pos].idx = []int{steps[pos].first, idx}
+	} else {
+		steps[pos].idx = append(steps[pos].idx, idx)
+	}
+
+	return steps, false
+}
+
+func prependKeyChecks(steps []step) []step {
 	withKeys := make([]step, 0, len(steps)*stepsPerSet)
 
 	// the key check comes first: a set that is created between the two commands is then Unknown or answered by
@@ -448,7 +482,7 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 	// is atomic, see Options.Atomic)
 	for _, each := range steps {
 		if each.kind == kindMembers && each.cfg.missing == MissingUnknown {
-			withKeys = append(withKeys, step{cfg: each.cfg, kind: kindSetExists, idx: each.idx})
+			withKeys = append(withKeys, step{cfg: each.cfg, kind: kindSetExists, first: each.first, idx: each.idx})
 		}
 
 		withKeys = append(withKeys, each)
@@ -514,33 +548,29 @@ func (p *Provider) lookup(
 		return nil
 	}
 
-	ctxErr := ctx.Err()
-	if ctxErr != nil {
-		obs.Unknown = len(lookups)
-		obs.Failure = ClassCanceled
-
-		return &LookupError{Class: obs.Failure, CallerDeadline: segmentcall.CallerDeadline(ctxErr),
-			Failed: len(lookups), Total: len(lookups)}
+	if ctx.Err() != nil {
+		return p.canceledError(ctx, lookups, obs)
 	}
 
 	cmds := p.commands(lookups, steps)
 
-	callCtx, cancel := p.callContextFor(ctx, bound)
+	callCtx, stop, cancel := p.callContextFor(ctx, bound)
 	defer cancel()
+	defer stop()
 
 	p.startRetryTx(ctx)
 
 	wasTx := p.tx.Load()
-	replies, trips := p.do(callCtx, cmds, p.loneFor(steps, wasTx), wasTx)
+	replies, trips, txDenied := p.do(callCtx, cmds, p.loneFor(steps, wasTx), wasTx)
 
 	// a user that may not run MULTI or EXEC, when Atomic was not set: the call runs again without a transaction, so
 	// that no evaluation fails for it (a command is sent once: the commands are built again)
-	if wasTx && !p.txExplicit && deniedIn(replies) {
+	if wasTx && !p.txExplicit && txDenied {
 		p.disableTx(ctx)
 
 		var again int
 
-		replies, again = p.do(callCtx, p.commands(lookups, steps), nil, false)
+		replies, again, _ = p.do(callCtx, p.commands(lookups, steps), nil, false)
 		trips += again
 	}
 
@@ -562,6 +592,26 @@ func (p *Provider) lookup(
 		Total: len(lookups)}
 }
 
+func (*Provider) canceledError(ctx context.Context, lookups []segment.Lookup, obs *Observation) error {
+	obs.Unknown = len(lookups)
+
+	callerErr := segmentcall.CallerErr(ctx)
+	if callerErr != nil {
+		obs.Failure = ClassCanceled
+
+		return &LookupError{
+			Class:          obs.Failure,
+			CallerDeadline: segmentcall.CallerDeadline(callerErr),
+			Failed:         len(lookups),
+			Total:          len(lookups),
+		}
+	}
+
+	obs.Failure = ClassTimeout
+
+	return &LookupError{Class: obs.Failure, Failed: len(lookups), Total: len(lookups)}
+}
+
 // admit lets a call in unless Shutdown has begun. The check and the Add are one step under the lock, so Shutdown
 // never waits on a group that a call joins after the wait began. The caller calls Done on the group when it returns.
 func (p *Provider) admit() bool {
@@ -580,18 +630,22 @@ func (p *Provider) admit() bool {
 // callContext returns the context of one store call: the context of the caller under the timeout of the provider,
 // and ended too when Shutdown gives up waiting.
 func (p *Provider) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return p.callContextFor(ctx, p.timeout)
-}
-
-// callContextFor is [Provider.callContext] with a bound of its own: what is left of the timeout of the provider.
-func (p *Provider) callContextFor(ctx context.Context, bound time.Duration) (context.Context, context.CancelFunc) {
-	callCtx, cancel := context.WithTimeout(ctx, bound)
-	stop := context.AfterFunc(p.stopCtx, cancel)
+	callCtx, stop, cancel := p.callContextFor(ctx, p.timeout)
 
 	return callCtx, func() {
 		stop()
 		cancel()
 	}
+}
+
+// callContextFor is [Provider.callContext] with a bound of its own: what is left of the timeout of the provider.
+func (p *Provider) callContextFor(
+	ctx context.Context, bound time.Duration,
+) (context.Context, func() bool, context.CancelFunc) {
+	callCtx, cancel := context.WithTimeout(ctx, bound)
+	stop := context.AfterFunc(p.stopCtx, cancel)
+
+	return callCtx, stop, cancel
 }
 
 // record keeps the outcome of the last call for Status. A call that the caller left (ClassCanceled) is not recorded:

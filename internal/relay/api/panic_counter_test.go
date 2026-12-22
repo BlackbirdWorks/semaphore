@@ -71,6 +71,10 @@ func (s panicAfterWriteStream) ServeHTTP(w http.ResponseWriter, _ *http.Request)
 	panic(s.panicVal)
 }
 
+func (s panicAfterWriteStream) ServeKeyed(w http.ResponseWriter, r *http.Request, _ string, _ func() bool) {
+	s.ServeHTTP(w, r)
+}
+
 // A handler panic before the response started is answered with 500, counted, and the logged panic value is capped
 // (a panic after the response started aborts the connection: TestServer_PanicAfterResponseStarted).
 func TestServer_Handler_PanicRecovery(t *testing.T) {

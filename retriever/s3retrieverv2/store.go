@@ -2,13 +2,17 @@ package s3retrieverv2
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
 )
+
+var errBadContinuationToken = errors.New("S3 ListObjectsV2 returned an empty or repeated continuation token")
 
 var _ folderloader.Store = (*s3Store)(nil)
 
@@ -30,18 +34,38 @@ func (s *s3Store) List(ctx context.Context, prefix string, recursive bool) ([]fo
 		input.Delimiter = aws.String("/")
 	}
 
-	var res []folderloader.Entry
+	var (
+		res   []folderloader.Entry
+		token string
+	)
 
-	paginator := s3.NewListObjectsV2Paginator(s.r.lister, input)
-	for paginator.HasMorePages() {
-		page, err := paginator.NextPage(ctx)
+	for {
+		if token != "" {
+			input.ContinuationToken = aws.String(token)
+		}
+
+		page, err := s.r.lister.ListObjectsV2(ctx, input)
 		if err != nil {
 			return nil, fmt.Errorf("listing a page of objects: %w", err)
 		}
 
-		for _, obj := range page.Contents {
+		res = slices.Grow(res, len(page.Contents))
+
+		for i := range page.Contents {
+			obj := &page.Contents[i]
 			res = append(res, folderloader.Entry{Key: aws.ToString(obj.Key), Version: aws.ToString(obj.ETag)})
 		}
+
+		if !aws.ToBool(page.IsTruncated) {
+			break
+		}
+
+		next := aws.ToString(page.NextContinuationToken)
+		if next == "" || next == token {
+			return nil, errBadContinuationToken
+		}
+
+		token = next
 	}
 
 	return res, nil

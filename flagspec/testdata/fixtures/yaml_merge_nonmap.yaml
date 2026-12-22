@@ -1,0 +1,5 @@
+# Merge list containing a non-mapping scalar must be rejected.
+flag:
+  <<: [123]
+  variations: {on: true}
+  defaultRule: {variation: on}

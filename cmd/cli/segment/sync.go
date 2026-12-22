@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
@@ -57,6 +58,13 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 		return wrapErr(err)
 	}
 
+	reader, err := segmentadmin.NewReader(strings.NewReader(""), opts.Reader)
+	if err != nil {
+		return wrapErr(err)
+	}
+
+	_ = reader
+
 	sess, err := open(ctx, &cmd.Common, parent.Debug, streams, deps)
 	if err != nil {
 		return wrapErr(err)
@@ -65,9 +73,13 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 
 	sess.lockTTL = cmd.LockTTL
 
-	_, err = sess.writer(0) // a lock ttl that is too small fails here, not in every round
+	_, err = sess.writer(cmd.BatchSize) // validate lock TTL and batch size before starting the loop
 	if err != nil {
 		return wrapErr(err)
+	}
+
+	if cmd.TempTTL < 0 {
+		return wrapErr(fmt.Errorf("%w: --temp-ttl must not be negative", segments.ErrBadOptions))
 	}
 
 	source, err := objectSource(ctx, sess, cmd.From, cmd.SourceConnection, cmd.MaxObjects, deps)

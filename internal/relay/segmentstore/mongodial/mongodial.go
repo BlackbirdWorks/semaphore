@@ -174,8 +174,11 @@ func dial(
 		// the driver connects on the first command: one probe tells a store that cannot be reached from one that can
 		err = client.Ping(ctx, nil)
 		if err != nil && !serverReplied(err) {
+			closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 			//nolint:errcheck // best-effort close during teardown or error rollback
-			_ = client.Disconnect(ctx)
+			_ = client.Disconnect(closeCtx)
+
+			closeCancel()
 
 			return nil, fmt.Errorf("probe the mongodb segment store: %w", classify(ctx, err))
 		}
@@ -390,8 +393,13 @@ func (s *Source) Members(ctx context.Context, name string) iter.Seq2[string, err
 			return
 		}
 
-		//nolint:errcheck // best-effort cursor/stream close on return
-		defer func() { _ = cursor.Close(readCtx) }()
+		defer func() {
+			closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(readCtx), closeTimeout)
+			defer closeCancel()
+
+			//nolint:errcheck // best-effort cursor/stream close on return
+			_ = cursor.Close(closeCtx)
+		}()
 
 		s.stream(readCtx, cursor, &opts, yield)
 	}

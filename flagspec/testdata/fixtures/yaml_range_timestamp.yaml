@@ -1,0 +1,7 @@
+# Out-of-range timestamp scalar value on a date field.
+flag:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+  scheduledRollout:
+    - date: !!timestamp 9999-12-31T23:59:59-02:00
+      defaultRule: {variation: off}

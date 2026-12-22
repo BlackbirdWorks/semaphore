@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -20,6 +21,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
+
+const abortMultipartTimeout = 10 * time.Second
 
 var _ exporter.Exporter = &Exporter{}
 
@@ -90,6 +93,16 @@ func (*Exporter) IsBulk() bool {
 	return true
 }
 
+func newUploader(client *s3.Client) *transfermanager.Client {
+	return transfermanager.New(client, func(o *transfermanager.Options) {
+		if rc := client.Options().RequestChecksumCalculation; rc != aws.RequestChecksumCalculationUnset {
+			o.RequestChecksumCalculation = rc
+		}
+
+		o.FailTimeout = abortMultipartTimeout
+	})
+}
+
 func (f *Exporter) initializeUploader(ctx context.Context) error {
 	f.initMu.Lock()
 	defer f.initMu.Unlock()
@@ -99,7 +112,7 @@ func (f *Exporter) initializeUploader(ctx context.Context) error {
 	}
 
 	if f.S3Client != nil {
-		f.s3Uploader = transfermanager.New(f.S3Client)
+		f.s3Uploader = newUploader(f.S3Client)
 		f.initDone = true
 
 		return nil
@@ -115,7 +128,7 @@ func (f *Exporter) initializeUploader(ctx context.Context) error {
 	}
 
 	client := s3.NewFromConfig(*f.AwsConfig, f.S3ClientOptions...)
-	f.s3Uploader = transfermanager.New(client)
+	f.s3Uploader = newUploader(client)
 	f.initDone = true
 
 	return nil

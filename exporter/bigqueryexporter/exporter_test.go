@@ -76,6 +76,20 @@ type sentRow struct {
 	InsertID string         `json:"insertId"`
 }
 
+type exportCase struct {
+	wantRows      map[string][][]sentRow
+	wantRowCounts map[string][]int
+	name          string
+	table         string
+	wantErr       string
+	events        []exporter.ExportableEvent
+	credentials   []byte
+	wantLines     []string
+	wantSchemas   [][]string
+	status        statuses
+	autoMigrate   bool
+}
+
 // request is a call the fake endpoint received.
 type request struct {
 	line string
@@ -319,6 +333,55 @@ func manyEvents(count int) []exporter.ExportableEvent {
 	return events
 }
 
+func sizedFeature(key string, payloadBytes int) *exporter.FeatureEvent {
+	return &exporter.FeatureEvent{
+		Kind: fixtures.KindFeature, ContextKind: "", UserKey: "u", CreationDate: 1,
+		Key: key, Variation: "v", Value: strings.Repeat("x", payloadBytes),
+		Default: false, Version: "", Source: "", Metadata: nil,
+	}
+}
+
+func runExportCase(t *testing.T, spec *exportCase) {
+	t.Helper()
+
+	fake := newFakeBigQuery(t, spec.status)
+	exp := &bigqueryexporter.Exporter{
+		ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: spec.table,
+		AutoMigrate: spec.autoMigrate, GoogleCredentials: spec.credentials,
+		ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+	}
+
+	err := exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), spec.events)
+	if spec.wantErr != "" {
+		require.ErrorContains(t, err, spec.wantErr)
+	} else {
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, spec.wantLines, append([]string(nil), fake.lines()...))
+
+	for line, want := range spec.wantRows {
+		assert.Equal(t, want, maskInstance(fake.rows(t, line)))
+	}
+
+	for line, want := range spec.wantRowCounts {
+		batches := fake.rows(t, line)
+		counts := make([]int, 0, len(batches))
+
+		for _, batch := range batches {
+			counts = append(counts, len(batch))
+		}
+
+		assert.Equal(t, want, counts)
+	}
+
+	if spec.wantSchemas != nil {
+		assert.Equal(t, spec.wantSchemas, fake.schemas(t))
+	}
+
+	require.NoError(t, exp.Close())
+}
+
 func TestExporter_Export(t *testing.T) {
 	t.Parallel()
 
@@ -337,19 +400,13 @@ func TestExporter_Export(t *testing.T) {
 	}
 	simpleFeature := []exporter.ExportableEvent{featureWith(true)}
 
-	tests := []struct {
-		wantRows      map[string][][]sentRow
-		wantRowCounts map[string][]int
-		name          string
-		table         string
-		wantErr       string
-		events        []exporter.ExportableEvent
-		credentials   []byte
-		wantLines     []string
-		wantSchemas   [][]string
-		status        statuses
-		autoMigrate   bool
-	}{
+	const (
+		threeMiB = 3 * 1024 * 1024
+		fiveMiB  = 5 * 1024 * 1024
+		nineMiB  = 9 * 1024 * 1024
+	)
+
+	tests := []exportCase{
 		{
 			name: "a feature event", events: []exporter.ExportableEvent{feature}, table: featureTable, status: ok,
 			wantLines: []string{insertFeature},
@@ -500,45 +557,31 @@ func TestExporter_Export(t *testing.T) {
 			table: featureTable, status: ok, wantLines: []string{insertFeature, insertFeature},
 			wantRowCounts: map[string][]int{insertFeature: {maxRowsPerInsert, 3}},
 		},
+		{
+			name: "three 3 MiB rows split into two streaming inserts",
+			events: []exporter.ExportableEvent{
+				sizedFeature("a", threeMiB), sizedFeature("b", threeMiB), sizedFeature("c", threeMiB),
+			},
+			table: featureTable, status: ok, wantLines: []string{insertFeature, insertFeature},
+			wantRowCounts: map[string][]int{insertFeature: {2, 1}},
+		},
+		{
+			name:   "valid 5 MiB ASCII row is inserted",
+			events: []exporter.ExportableEvent{sizedFeature("five-mib", fiveMiB)},
+			table:  featureTable, status: ok, wantLines: []string{insertFeature},
+			wantRowCounts: map[string][]int{insertFeature: {1}},
+		},
+		{
+			name:   "single oversized 9 MiB row is skipped",
+			events: []exporter.ExportableEvent{sizedFeature("huge", nineMiB)},
+			table:  featureTable, status: ok, wantLines: nil,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			fake := newFakeBigQuery(t, tt.status)
-			exp := &bigqueryexporter.Exporter{
-				ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: tt.table,
-				AutoMigrate: tt.autoMigrate, GoogleCredentials: tt.credentials,
-				ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
-			}
-
-			err := exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), tt.events)
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
-
-			assert.Equal(t, tt.wantLines, append([]string(nil), fake.lines()...))
-
-			for line, want := range tt.wantRows {
-				assert.Equal(t, want, maskInstance(fake.rows(t, line)))
-			}
-
-			for line, want := range tt.wantRowCounts {
-				var counts []int
-				for _, batch := range fake.rows(t, line) {
-					counts = append(counts, len(batch))
-				}
-
-				assert.Equal(t, want, counts)
-			}
-
-			if tt.wantSchemas != nil {
-				assert.Equal(t, tt.wantSchemas, fake.schemas(t))
-			}
-
-			require.NoError(t, exp.Close())
+			runExportCase(t, &tt)
 		})
 	}
 }

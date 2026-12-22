@@ -508,14 +508,14 @@ func (s *Store) answer(
 		return objectstore.Object{}, err
 	}
 
-	modified := s.modified(file, set)
-
 	switch {
 	case req.ETag == etag:
 		return objectstore.Object{}, objectstore.ErrNotModified
 	case int64(len(body)) > limit:
 		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
+
+	modified := s.modified(file, set)
 
 	return objectstore.Object{Bytes: body, ETag: etag, Modified: modified}, nil
 }
@@ -530,14 +530,7 @@ func (s *Store) modified(file string, set *deltaset.Set) time.Time {
 	overlap := s.overlap
 	s.mu.Unlock()
 
-	var top int64
-
-	for _, item := range set.Live() {
-		if item.Updated > top && (!known || item.Updated <= clock+overlap) {
-			top = item.Updated
-		}
-	}
-
+	top := set.MaxUpdated(clock+overlap, known)
 	if top <= 0 {
 		return time.Time{}
 	}
@@ -547,9 +540,9 @@ func (s *Store) modified(file string, set *deltaset.Set) time.Time {
 
 func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, string, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	held, ok := s.cache[file]
+	s.mu.Unlock()
+
 	if ok && !changed && held.owner == set {
 		return held.body, held.etag, nil
 	}
@@ -559,7 +552,11 @@ func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, stri
 	for _, item := range set.Live() {
 		err := flags.Put(item.Key, item.Definition)
 		if err != nil {
-			delete(s.cache, file)
+			s.mu.Lock()
+			if s.group.Current(file) == set {
+				delete(s.cache, file)
+			}
+			s.mu.Unlock()
 
 			return nil, "", fmt.Errorf("postgresql flag file: %w", err)
 		}
@@ -567,14 +564,23 @@ func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, stri
 
 	body, err := flags.Marshal()
 	if err != nil {
-		delete(s.cache, file)
+		s.mu.Lock()
+		if s.group.Current(file) == set {
+			delete(s.cache, file)
+		}
+		s.mu.Unlock()
 
 		return nil, "", &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
 	sum := sha256.Sum256(body)
 	held = assembled{owner: set, body: body, etag: hex.EncodeToString(sum[:])}
-	s.cache[file] = held
+
+	s.mu.Lock()
+	if s.group.Current(file) == set {
+		s.cache[file] = held
+	}
+	s.mu.Unlock()
 
 	return held.body, held.etag, nil
 }

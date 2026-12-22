@@ -61,6 +61,11 @@ type fakeS3 struct {
 // cutReader fails every read with errCut: what follows the data of a body that breaks.
 type cutReader struct{}
 
+type badTokenS3 struct {
+	pages []s3.ListObjectsV2Output
+	calls int
+}
+
 func newFakeS3() *fakeS3 {
 	return &fakeS3{objs: map[string][]byte{}, gzip: map[string]bool{}, cut: map[string]bool{}}
 }
@@ -511,4 +516,64 @@ func TestS3Objects_refuseAnObjectWithoutAnETag(t *testing.T) {
 	_, err := objects.Get(t.Context(), keyList, "")
 	require.ErrorIs(t, err, segmentadmin.ErrNoETag)
 	assert.NotContains(t, client.calls, "GET "+keyList, "no read is made without If-Match")
+}
+
+func (*badTokenS3) HeadObject(
+	context.Context, *s3.HeadObjectInput, ...func(*s3.Options),
+) (*s3.HeadObjectOutput, error) {
+	return &s3.HeadObjectOutput{}, nil
+}
+
+func (*badTokenS3) GetObject(
+	context.Context, *s3.GetObjectInput, ...func(*s3.Options),
+) (*s3.GetObjectOutput, error) {
+	return &s3.GetObjectOutput{Body: io.NopCloser(strings.NewReader(""))}, nil
+}
+
+func (b *badTokenS3) ListObjectsV2(
+	_ context.Context, _ *s3.ListObjectsV2Input, _ ...func(*s3.Options),
+) (*s3.ListObjectsV2Output, error) {
+	if b.calls >= len(b.pages) {
+		return &s3.ListObjectsV2Output{}, nil
+	}
+
+	out := b.pages[b.calls]
+	b.calls++
+
+	return &out, nil
+}
+
+func TestS3Objects_List_BadContinuationToken(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		cursor  string
+		wantErr string
+		pages   []s3.ListObjectsV2Output
+	}{
+		{
+			name:    "truncated with empty next token",
+			pages:   []s3.ListObjectsV2Output{{IsTruncated: aws.Bool(true)}},
+			wantErr: "invalid continuation token",
+		},
+		{
+			name:   "truncated with repeated token",
+			cursor: "page-1",
+			pages: []s3.ListObjectsV2Output{
+				{IsTruncated: aws.Bool(true), NextContinuationToken: aws.String("page-1")},
+			},
+			wantErr: "invalid continuation token",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			objects := segment.NewS3Objects(&badTokenS3{pages: tt.pages}, "bkt")
+			_, err := objects.List(t.Context(), "ids/", tt.cursor)
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
 }

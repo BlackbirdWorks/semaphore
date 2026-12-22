@@ -33,6 +33,11 @@ func Decode(dec *yaml.Decoder, out any) error {
 	return guard(func() error { return dec.Decode(out) })
 }
 
+// DecodeNode is node.Decode(out) that gives a panic of the library as [ErrPanic].
+func DecodeNode(node *yaml.Node, out any) error {
+	return guard(func() error { return node.Decode(out) })
+}
+
 func guard(read func() error) error {
 	var result error
 
