@@ -130,6 +130,7 @@ func (s *Server) closeInjectedListeners() {
 	s.shutdown.closeListeners.Do(func() {
 		for _, listener := range []net.Listener{s.listener, s.monitoringListener} {
 			if listener != nil {
+				//nolint:errcheck // best-effort close of caller-injected listener on shutdown
 				_ = listener.Close()
 			}
 		}

@@ -44,6 +44,7 @@ func TestLog_Export(t *testing.T) {
 	}
 	mixedUsage := &exporter.UsageEvent{
 		Kind: "usage", FlagSet: "s1", Key: "f1", Count: 3, CreationDate: 1617970547,
+		LastUsed: "", WindowStart: "", WindowEnd: "",
 	}
 
 	const (

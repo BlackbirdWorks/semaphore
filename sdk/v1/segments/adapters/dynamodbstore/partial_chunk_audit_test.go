@@ -27,32 +27,34 @@ type partialBatchAPI struct {
 }
 
 func (p *partialBatchAPI) BatchWriteItem(
-	ctx context.Context, in *dynamodb.BatchWriteItemInput, optFns ...func(*dynamodb.Options),
+	ctx context.Context, input *dynamodb.BatchWriteItemInput, optFns ...func(*dynamodb.Options),
 ) (*dynamodb.BatchWriteItemOutput, error) {
 	if !p.splitOnce {
 		p.splitOnce = true
 
-		for table, reqs := range in.RequestItems {
-			if len(reqs) > 1 {
-				// Return the last item unprocessed and write the earlier items without mutating the caller's map.
-				left := reqs[len(reqs)-1:]
-				sub := &dynamodb.BatchWriteItemInput{
-					RequestItems: map[string][]types.WriteRequest{table: reqs[:len(reqs)-1]},
-				}
-
-				out, err := p.fakeDynamo.BatchWriteItem(ctx, sub, optFns...)
-				if err != nil {
-					return nil, err
-				}
-
-				out.UnprocessedItems = map[string][]types.WriteRequest{table: left}
-
-				return out, nil
+		for table, reqs := range input.RequestItems {
+			if len(reqs) <= 1 {
+				continue
 			}
+
+			// Return the last item unprocessed and write the earlier items without mutating the caller's map.
+			left := reqs[len(reqs)-1:]
+			sub := &dynamodb.BatchWriteItemInput{
+				RequestItems: map[string][]types.WriteRequest{table: reqs[:len(reqs)-1]},
+			}
+
+			out, err := p.fakeDynamo.BatchWriteItem(ctx, sub, optFns...)
+			if err != nil {
+				return nil, err
+			}
+
+			out.UnprocessedItems = map[string][]types.WriteRequest{table: left}
+
+			return out, nil
 		}
 	}
 
-	return p.fakeDynamo.BatchWriteItem(ctx, in, optFns...)
+	return p.fakeDynamo.BatchWriteItem(ctx, input, optFns...)
 }
 
 func TestStore_Apply_CountsPartiallyWrittenChunk(t *testing.T) {
@@ -61,12 +63,18 @@ func TestStore_Apply_CountsPartiallyWrittenChunk(t *testing.T) {
 	tests := []struct {
 		wantErr   error
 		name      string
-		stealLock bool
 		wantDone  int64
+		stealLock bool
 		wantHeld  bool
 	}{
 		{name: "lock lost on retry keeps confirmed count", stealLock: true, wantDone: 3, wantHeld: false},
-		{name: "retry error keeps confirmed count", stealLock: false, wantDone: 3, wantHeld: true, wantErr: errRetryBoom},
+		{
+			name:      "retry error keeps confirmed count",
+			stealLock: false,
+			wantDone:  3,
+			wantHeld:  true,
+			wantErr:   errRetryBoom,
+		},
 	}
 
 	for _, tt := range tests {
@@ -87,8 +95,8 @@ func TestStore_Apply_CountsPartiallyWrittenChunk(t *testing.T) {
 			stolen := false
 			writes := 0
 
-			env.fake.before = func(op string, _ int) error {
-				if op == opWrite {
+			env.fake.before = func(operation string, _ int) error {
+				if operation == opWrite {
 					writes++
 
 					if !tt.stealLock && writes == 2 {
@@ -96,9 +104,10 @@ func TestStore_Apply_CountsPartiallyWrittenChunk(t *testing.T) {
 					}
 				}
 
-				if tt.stealLock && op == opUpdate && writes == 1 && !stolen {
+				if tt.stealLock && operation == opUpdate && writes == 1 && !stolen {
 					stolen = true
-					env.fake.items[dynamoproto.MetaPK(segKeys)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockOwner] = str(ownerB)
+					metaKey := dynamoproto.MetaPK(segKeys) + "\x00" + dynamoproto.SKMeta
+					env.fake.items[metaKey][dynamoproto.AttrLockOwner] = str(ownerB)
 				}
 
 				return nil

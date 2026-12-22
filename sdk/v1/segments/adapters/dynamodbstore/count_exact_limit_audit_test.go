@@ -46,8 +46,8 @@ func TestStore_Count_ExactLimitOnLastPage(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		pages     []struct {
+		name  string
+		pages []struct {
 			count int32
 			more  bool
 		}

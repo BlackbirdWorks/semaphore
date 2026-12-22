@@ -13,6 +13,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+var errReplaceBoom = errors.New("replace boom")
+
 type streamReplaceStore struct {
 	*segmentstest.Memory
 
@@ -24,8 +26,6 @@ func (s streamReplaceStore) Replace(
 ) (int64, error) {
 	return 0, s.replaceErr
 }
-
-var errReplaceBoom = errors.New("replace boom")
 
 func TestWriter_SetStream_PreservesInheritedPendingAndLockLost(t *testing.T) {
 	t.Parallel()

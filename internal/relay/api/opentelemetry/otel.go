@@ -262,6 +262,7 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 	sampler, err := initSampler(s.env(), serviceName, cfg)
 	if err != nil {
 		if s.spanExporter == nil {
+			//nolint:errcheck // best-effort rollback after init failure
 			_ = exporter.Shutdown(ctx)
 		}
 
@@ -275,6 +276,7 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 		}
 
 		if s.spanExporter == nil {
+			//nolint:errcheck // best-effort rollback after init failure
 			_ = exporter.Shutdown(ctx)
 		}
 

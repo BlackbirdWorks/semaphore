@@ -76,6 +76,20 @@ type sentRow struct {
 	InsertID string         `json:"insertId"`
 }
 
+type exportCase struct {
+	wantRows      map[string][][]sentRow
+	wantRowCounts map[string][]int
+	name          string
+	table         string
+	wantErr       string
+	events        []exporter.ExportableEvent
+	credentials   []byte
+	wantLines     []string
+	wantSchemas   [][]string
+	status        statuses
+	autoMigrate   bool
+}
+
 // request is a call the fake endpoint received.
 type request struct {
 	line string
@@ -325,20 +339,6 @@ func sizedFeature(key string, payloadBytes int) *exporter.FeatureEvent {
 		Key: key, Variation: "v", Value: strings.Repeat("x", payloadBytes),
 		Default: false, Version: "", Source: "", Metadata: nil,
 	}
-}
-
-type exportCase struct {
-	wantRows      map[string][][]sentRow
-	wantRowCounts map[string][]int
-	name          string
-	table         string
-	wantErr       string
-	events        []exporter.ExportableEvent
-	credentials   []byte
-	wantLines     []string
-	wantSchemas   [][]string
-	status        statuses
-	autoMigrate   bool
 }
 
 func runExportCase(t *testing.T, spec *exportCase) {

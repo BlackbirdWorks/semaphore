@@ -54,6 +54,7 @@ func TestRun_HeaderEqualsWithColon(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				gotOrigin = r.Header.Get("X-Origin")
 				gotTime = r.Header.Get("X-Time")
+				//nolint:errcheck // best-effort write in test handler
 				_, _ = w.Write([]byte("flag:\n  variations: {on: true}\n  defaultRule: {variation: on}\n"))
 			}))
 

@@ -90,27 +90,9 @@ type rowSaver struct {
 
 type byteCounter int
 
-func (c *byteCounter) Write(p []byte) (int, error) {
-	*c += byteCounter(len(p))
-
-	return len(p), nil
-}
-
 type wireRow struct {
 	Values   map[string]bigquery.Value `json:"json"`
 	InsertID string                    `json:"insertId"`
-}
-
-// encodedRowBytes measures the exact JSON-encoded wire size of one streaming insert row.
-func encodedRowBytes(values map[string]bigquery.Value, insertID string) (int, error) {
-	var count byteCounter
-
-	err := json.MarshalWrite(&count, wireRow{InsertID: insertID, Values: values}, jsonkit.Wire())
-	if err != nil {
-		return 0, fmt.Errorf("measure BigQuery row size: %w", err)
-	}
-
-	return int(count), nil
 }
 
 // Exporter streams events to Google BigQuery.
@@ -152,6 +134,24 @@ type rowPlace struct {
 
 type realBigQueryClient struct {
 	client *bigquery.Client
+}
+
+func (c *byteCounter) Write(p []byte) (int, error) {
+	*c += byteCounter(len(p))
+
+	return len(p), nil
+}
+
+// encodedRowBytes measures the exact JSON-encoded wire size of one streaming insert row.
+func encodedRowBytes(values map[string]bigquery.Value, insertID string) (int, error) {
+	var count byteCounter
+
+	err := json.MarshalWrite(&count, wireRow{InsertID: insertID, Values: values}, jsonkit.Wire())
+	if err != nil {
+		return 0, fmt.Errorf("measure BigQuery row size: %w", err)
+	}
+
+	return int(count), nil
 }
 
 func (r rowSaver) Save() (map[string]bigquery.Value, string, error) {

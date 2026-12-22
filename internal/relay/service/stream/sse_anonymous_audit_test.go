@@ -36,7 +36,10 @@ func TestSSEBroker_ServeAnonymous(t *testing.T) {
 
 			svc := stream.NewSSEBroker(stream.WithSSEHeartbeatInterval(0))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() {
+				//nolint:errcheck // best-effort teardown of test SSE broker
+				_ = svc.Close(context.Background())
+			})
 
 			ctx, cancel := context.WithCancel(t.Context())
 			if tt.stillValid {

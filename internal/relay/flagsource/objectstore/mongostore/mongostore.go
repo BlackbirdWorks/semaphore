@@ -160,12 +160,12 @@ func New(cfg *Config) (*Store, error) {
 		return nil, fmt.Errorf("mongostore: %w", err)
 	}
 
-	dialed, err := connect(cfg)
+	conn, err := connect(cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	client, opts, timeout := dialed.client, dialed.opts, dialed.timeout
+	client, opts, timeout := conn.client, conn.opts, conn.timeout
 	timing = timing.WithDefaults()
 
 	return &Store{

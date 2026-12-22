@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	reasonInvalidJSON = "invalid JSON"
-	reasonTooDeep     = "the document is too deep or too large"
-	reasonNoMatch     = "the document does not match the format"
+	reasonInvalidJSON  = "invalid JSON"
+	reasonTrailingJSON = "unexpected data after the JSON value"
+	reasonTooDeep      = "the document is too deep or too large"
+	reasonNoMatch      = "the document does not match the format"
 
 	maxDepth = 200
 )
@@ -304,6 +305,11 @@ func parse(data []byte, requireJSON bool) (document, error) {
 	if requireJSON {
 		root, err := jsonTree(data)
 		if err != nil {
+			derr, ok := errors.AsType[*DecodeError](err)
+			if ok && derr.Reason == reasonTrailingJSON {
+				return document{}, &DecodeError{Reason: reasonInvalidJSON}
+			}
+
 			return document{}, err
 		}
 
@@ -1080,7 +1086,7 @@ func jsonTree(data []byte) (*yaml.Node, error) {
 
 	_, err = dec.ReadToken()
 	if !errors.Is(err, io.EOF) {
-		return nil, &DecodeError{Reason: "unexpected data after the JSON value"}
+		return nil, &DecodeError{Reason: reasonTrailingJSON}
 	}
 
 	return node, nil

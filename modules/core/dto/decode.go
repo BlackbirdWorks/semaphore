@@ -65,34 +65,9 @@ func decodeYAMLFlags(data []byte) (map[string]DTO, error) {
 		return nil, decodeError{err: err}
 	}
 
-	if len(root.Content) == 0 {
-		return map[string]DTO{}, nil
-	}
-
-	top := root.Content[0]
-	if top != nil && top.Kind == yaml.MappingNode && isPlainUniqueMapping(top) {
-		const (
-			pairLen     = 2
-			decodeChunk = 128
-		)
-
-		flags := make(map[string]DTO, len(top.Content)/pairLen)
-
-		for start := 0; start < len(top.Content); start += pairLen * decodeChunk {
-			end := min(start+pairLen*decodeChunk, len(top.Content))
-			chunk := yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: top.Content[start:end]}
-
-			decErr := yamlsafe.DecodeNode(&chunk, &flags)
-			if decErr != nil {
-				if errors.Is(decErr, yamlsafe.ErrPanic) {
-					return flags, decodeError{err: decErr}
-				}
-
-				return flags, NameYAMLFlags(&root, decErr)
-			}
-		}
-
-		return flags, nil
+	if len(root.Content) > 0 && root.Content[0] != nil &&
+		root.Content[0].Kind == yaml.MappingNode && isPlainUniqueMapping(root.Content[0]) {
+		return decodeYAMLChunks(&root, root.Content[0])
 	}
 
 	var flags map[string]DTO
@@ -107,6 +82,31 @@ func decodeYAMLFlags(data []byte) (map[string]DTO, error) {
 	}
 
 	return flags, NameYAMLFlags(&root, err)
+}
+
+func decodeYAMLChunks(root, top *yaml.Node) (map[string]DTO, error) {
+	const (
+		pairLen     = 2
+		decodeChunk = 128
+	)
+
+	flags := make(map[string]DTO, len(top.Content)/pairLen)
+
+	for start := 0; start < len(top.Content); start += pairLen * decodeChunk {
+		end := min(start+pairLen*decodeChunk, len(top.Content))
+		chunk := yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: top.Content[start:end]}
+
+		decErr := yamlsafe.DecodeNode(&chunk, &flags)
+		if decErr != nil {
+			if errors.Is(decErr, yamlsafe.ErrPanic) {
+				return flags, decodeError{err: decErr}
+			}
+
+			return flags, NameYAMLFlags(root, decErr)
+		}
+	}
+
+	return flags, nil
 }
 
 func isPlainUniqueMapping(top *yaml.Node) bool {

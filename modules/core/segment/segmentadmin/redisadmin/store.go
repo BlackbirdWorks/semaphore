@@ -135,6 +135,7 @@ func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 		sets[i] = pipe.SetNX(ctx, key, "1", 0)
 	}
 
+	//nolint:errcheck // per-command errors are inspected on each BoolCmd below
 	_, _ = pipe.Exec(ctx)
 
 	var (
@@ -282,6 +283,7 @@ func deleteKeys(ctx context.Context, client redis.UniversalClient, keys []string
 	}
 
 	//nolint:errcheck // each pipelined command error is inspected individually below
+	//nolint:errcheck // per-command errors are inspected on each BoolCmd below
 	_, _ = pipe.Exec(ctx) // each command has its own result
 
 	var (
@@ -694,6 +696,7 @@ func (s *Store) applyPipe(
 	}
 
 	//nolint:errcheck // each pipelined command error is inspected individually below
+	//nolint:errcheck // per-command errors are inspected on each BoolCmd below
 	_, _ = pipe.Exec(ctx) // each command has its own result
 
 	var (

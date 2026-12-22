@@ -3,7 +3,7 @@ package flagstate_test
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"sync"
 	"testing"
 
@@ -79,7 +79,7 @@ func TestAllFlags_MarshalDoesNotMutateMetadata(t *testing.T) {
 						err = flags.MarshalJSONTo(enc)
 						data = buf.Bytes()
 					} else {
-						data, err = jsonv2.Marshal(flags, jsonkit.Wire())
+						data, err = json.Marshal(flags, jsonkit.Wire())
 					}
 
 					assert.NoError(t, err) //nolint:testifylint // assert is required off the test goroutine

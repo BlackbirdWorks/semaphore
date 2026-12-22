@@ -166,6 +166,7 @@ func (f *Exporter) storageClient(ctx context.Context) (*storage.Client, error) {
 
 		clientCancel()
 
+		//nolint:errcheck // best-effort close after concurrent shutdown
 		_ = client.Close()
 
 		return nil, ErrClosed
@@ -177,6 +178,7 @@ func (f *Exporter) storageClient(ctx context.Context) (*storage.Client, error) {
 
 		clientCancel()
 
+		//nolint:errcheck // best-effort close of superseded client
 		_ = client.Close()
 
 		return existing, nil

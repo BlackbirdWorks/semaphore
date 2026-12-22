@@ -612,7 +612,10 @@ func (w *WebsocketBroker) DisconnectAnonymous(keep string) []func() {
 		client := w.clients[conn]
 		if client.flagset != keep || keep == "" {
 			revoked = append(revoked, client)
-			closers = append(closers, func() { _ = client.conn.Close() })
+			closers = append(closers, func() {
+				//nolint:errcheck // best-effort close of revoked WebSocket connection
+				_ = client.conn.Close()
+			})
 
 			w.removeLocked(client)
 			delete(w.anonymous, conn)

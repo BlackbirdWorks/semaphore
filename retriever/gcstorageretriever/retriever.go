@@ -175,6 +175,7 @@ func (r *Retriever) handle(ctx context.Context) (*storage.ObjectHandle, error) {
 
 		clientCancel()
 
+		//nolint:errcheck // best-effort close of losing client
 		_ = client.Close()
 
 		return obj, nil
@@ -185,6 +186,7 @@ func (r *Retriever) handle(ctx context.Context) (*storage.ObjectHandle, error) {
 
 		clientCancel()
 
+		//nolint:errcheck // best-effort close of stale client after reset
 		_ = client.Close()
 
 		return nil, fmt.Errorf("create GCS client: %w", context.Canceled)

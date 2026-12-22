@@ -63,12 +63,18 @@ func TestExporter_MarshalAtomicity(t *testing.T) {
 
 			srv := pstest.NewServer()
 
-			t.Cleanup(func() { _ = srv.Close() })
+			t.Cleanup(func() {
+				//nolint:errcheck // best-effort teardown of fake pubsub server
+				_ = srv.Close()
+			})
 
 			conn, err := grpc.NewClient(srv.Addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 			require.NoError(t, err)
 
-			t.Cleanup(func() { _ = conn.Close() })
+			t.Cleanup(func() {
+				//nolint:errcheck // best-effort teardown of test gRPC connection
+				_ = conn.Close()
+			})
 
 			const project, topic = "p", "t"
 
@@ -77,7 +83,10 @@ func TestExporter_MarshalAtomicity(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			t.Cleanup(func() { _ = client.Close() })
+			t.Cleanup(func() {
+				//nolint:errcheck // best-effort teardown of test pubsub client
+				_ = client.Close()
+			})
 
 			_, err = client.TopicAdminClient.CreateTopic(context.Background(), &pubsubpb.Topic{
 				Name: "projects/" + project + "/topics/" + topic,

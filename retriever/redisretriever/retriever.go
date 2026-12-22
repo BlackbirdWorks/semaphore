@@ -51,6 +51,7 @@ func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	if err != nil {
 		// the client holds its connection pool: a client that is not kept is closed
 		//nolint:errcheck // best-effort close during teardown or error rollback
+		//nolint:errcheck // best-effort close of stale client after generation change
 		_ = client.Close()
 
 		r.mu.Lock()
@@ -66,6 +67,7 @@ func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	if r.generation != gen {
 		r.mu.Unlock()
 
+		//nolint:errcheck // best-effort close of stale client after generation change
 		_ = client.Close()
 
 		return nil

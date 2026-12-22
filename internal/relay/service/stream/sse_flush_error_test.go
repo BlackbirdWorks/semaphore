@@ -56,7 +56,10 @@ func TestSSEFlushErrorEndsTheStream(t *testing.T) {
 			limiter := stream.NewLimiter()
 			svc := stream.NewSSEBroker(stream.WithLimiter(limiter), stream.WithSSEHeartbeatInterval(tt.heartbeat))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() {
+				//nolint:errcheck // best-effort teardown of test SSE broker
+				_ = svc.Close(context.Background())
+			})
 
 			w := &failFlushWriter{ResponseRecorder: httptest.NewRecorder()}
 			w.failAfter.Store(tt.failAfter)

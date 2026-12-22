@@ -115,7 +115,7 @@ func scanJSONObjectEntries(dec *jsontext.Decoder, data []byte) ([]FlagEntry, boo
 
 	_, eofErr := dec.ReadToken()
 	if !errors.Is(eofErr, io.EOF) {
-		return nil, false, &DecodeError{Reason: "unexpected data after the JSON value"}
+		return nil, false, &DecodeError{Reason: reasonTrailingJSON}
 	}
 
 	return entries, true, nil

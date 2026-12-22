@@ -559,6 +559,7 @@ func (h *valkeyHandle) Bind(
 	h.mu.Unlock()
 
 	if alreadyClosed {
+		//nolint:errcheck // best-effort shutdown of provider bound after handle close
 		_ = prov.Shutdown(context.Background())
 	}
 
@@ -577,6 +578,7 @@ func (h *valkeyHandle) Close() error {
 
 	for _, wp := range providers {
 		if prov := wp.Value(); prov != nil {
+			//nolint:errcheck // best-effort shutdown during handle close
 			_ = prov.Shutdown(context.Background())
 		}
 	}

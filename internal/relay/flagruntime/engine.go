@@ -23,9 +23,6 @@ import (
 // DefaultChangeBuffer is the default size of the change channel.
 const DefaultChangeBuffer = 64
 
-// ErrStopped is returned by AwaitDecision when Engine.Run exits before the requested revision is decided.
-var ErrStopped = errors.New("flagruntime: engine stopped")
-
 // componentEngine is the value of the component attribute of the engine's lines.
 const componentEngine = "engine"
 
@@ -39,6 +36,9 @@ const (
 	// conflictingContent: another set of names, or another checksum for a name where both sides carry content.
 	conflictingContent
 )
+
+// ErrStopped is returned by AwaitDecision when Engine.Run exits before the requested revision is decided.
+var ErrStopped = errors.New("flagruntime: engine stopped")
 
 // Hooks are injection points for tests and for the wiring PR. A nil hook is not called. Hooks run on the
 // engine goroutine: a blocking hook blocks the engine.
