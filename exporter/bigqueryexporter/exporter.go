@@ -47,11 +47,6 @@ const (
 	maxRowsPerInsert = 10000
 	// maxBytesPerInsert stays under BigQuery's 10 MiB per-request streaming insert limit after JSON encoding.
 	maxBytesPerInsert = 8 * 1024 * 1024
-	// rowBaseOverhead covers JSON framing and insertId wrapper per row.
-	rowBaseOverhead = 64
-	// fieldOverhead covers quotes, colon, comma, and escaping slack per column.
-	fieldOverhead = 16
-
 	// Column names shared between the row builders and the table schemas.
 	colKind              = "kind"
 	colContextKind       = "context_kind"
@@ -87,24 +82,29 @@ type rowSaver struct {
 	wireBytes int
 }
 
-// estimateRowBytes computes a conservative upper bound on the encoded JSON size of one streaming insert row.
-func estimateRowBytes(values map[string]bigquery.Value, insertID string) int {
-	total := rowBaseOverhead + len(insertID)
-	for key, val := range values {
-		total += len(key) + fieldOverhead
+type byteCounter int
 
-		switch typed := val.(type) {
-		case string:
-			// Multiply by jsonEscapeFactor to allow for JSON escaping when pre-encoded JSON strings are embedded.
-			const jsonEscapeFactor = 2
+func (c *byteCounter) Write(p []byte) (int, error) {
+	*c += byteCounter(len(p))
 
-			total += len(typed) * jsonEscapeFactor
-		default:
-			total += fieldOverhead
-		}
+	return len(p), nil
+}
+
+type wireRow struct {
+	Values   map[string]bigquery.Value `json:"json"`
+	InsertID string                    `json:"insertId"`
+}
+
+// encodedRowBytes measures the exact JSON-encoded wire size of one streaming insert row.
+func encodedRowBytes(values map[string]bigquery.Value, insertID string) (int, error) {
+	var count byteCounter
+
+	err := jsonv2.MarshalWrite(&count, wireRow{InsertID: insertID, Values: values}, jsonkit.Wire())
+	if err != nil {
+		return 0, fmt.Errorf("measure BigQuery row size: %w", err)
 	}
 
-	return total
+	return int(count), nil
 }
 
 func (r rowSaver) Save() (map[string]bigquery.Value, string, error) {
@@ -355,7 +355,9 @@ func (*Exporter) buildRow(event exporter.ExportableEvent, place rowPlace) (rowSa
 
 		return row, trackingEventType, err
 	case *exporter.UsageEvent:
-		return usageEventRow(evt, place.instance), usageEventType, nil
+		row, err := usageEventRow(evt, place.instance)
+
+		return row, usageEventType, err
 	default:
 		return rowSaver{}, "", nil
 	}
@@ -545,7 +547,12 @@ func featureEventRow(event *exporter.FeatureEvent, place rowPlace) (rowSaver, er
 	}
 	id := insertID(event, place)
 
-	return rowSaver{values: values, insertID: id, wireBytes: estimateRowBytes(values, id)}, nil
+	size, err := encodedRowBytes(values, id)
+	if err != nil {
+		return rowSaver{}, err
+	}
+
+	return rowSaver{values: values, insertID: id, wireBytes: size}, nil
 }
 
 func trackingEventRow(event *exporter.TrackingEvent, place rowPlace) (rowSaver, error) {
@@ -570,11 +577,16 @@ func trackingEventRow(event *exporter.TrackingEvent, place rowPlace) (rowSaver, 
 	}
 	id := insertID(event, place)
 
-	return rowSaver{values: values, insertID: id, wireBytes: estimateRowBytes(values, id)}, nil
+	size, err := encodedRowBytes(values, id)
+	if err != nil {
+		return rowSaver{}, err
+	}
+
+	return rowSaver{values: values, insertID: id, wireBytes: size}, nil
 }
 
 // usageEventRow is the row of a usage record: the instants are TIMESTAMP values in UTC.
-func usageEventRow(event *exporter.UsageEvent, instance string) rowSaver {
+func usageEventRow(event *exporter.UsageEvent, instance string) (rowSaver, error) {
 	values := map[string]bigquery.Value{
 		colKind:         event.Kind,
 		colFlagSet:      event.FlagSet,
@@ -587,7 +599,12 @@ func usageEventRow(event *exporter.UsageEvent, instance string) rowSaver {
 	}
 	id := usageInsertID(event, instance)
 
-	return rowSaver{values: values, insertID: id, wireBytes: estimateRowBytes(values, id)}
+	size, err := encodedRowBytes(values, id)
+	if err != nil {
+		return rowSaver{}, err
+	}
+
+	return rowSaver{values: values, insertID: id, wireBytes: size}, nil
 }
 
 func jsonString(value any) (string, error) {

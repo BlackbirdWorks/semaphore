@@ -52,7 +52,7 @@ func TestProvider_Contains_ExpiredBudgetClassifiedAsTimeout(t *testing.T) {
 			setupCtx: func(t *testing.T) (context.Context, context.CancelFunc) {
 				t.Helper()
 
-				ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+				ctx, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
 				<-ctx.Done()
 
 				return ctx, cancel

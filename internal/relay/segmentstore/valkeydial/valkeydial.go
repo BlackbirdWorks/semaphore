@@ -11,10 +11,12 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
 	"github.com/valkey-io/valkey-go"
 	"github.com/valkey-io/valkey-go/valkeyotel"
@@ -81,7 +83,7 @@ type valkeyHandle struct {
 	logger     *slog.Logger
 	atomic     *bool
 	prefix     string
-	providers  []*valkeysegment.Provider
+	providers  []weak.Pointer[valkeysegment.Provider]
 	mu         sync.Mutex
 	timeout    time.Duration
 	// connect is timeouts.connect: the bound of the reconnect that the provider starts when lookups cannot open a lost
@@ -544,7 +546,10 @@ func (h *valkeyHandle) Bind(
 
 	alreadyClosed := h.closed
 	if !alreadyClosed {
-		h.providers = append(h.providers, prov)
+		h.providers = slices.DeleteFunc(h.providers, func(wp weak.Pointer[valkeysegment.Provider]) bool {
+			return wp.Value() == nil
+		})
+		h.providers = append(h.providers, weak.Make(prov))
 	}
 
 	h.mu.Unlock()
@@ -566,8 +571,10 @@ func (h *valkeyHandle) Close() error {
 
 	h.client.Close()
 
-	for _, prov := range providers {
-		_ = prov.Shutdown(context.Background())
+	for _, wp := range providers {
+		if prov := wp.Value(); prov != nil {
+			_ = prov.Shutdown(context.Background())
+		}
 	}
 
 	return nil

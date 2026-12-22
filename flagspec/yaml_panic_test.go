@@ -7,24 +7,25 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 func TestYAMLDecodePanicRecovered(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name  string
-		input string
+		name    string
+		fixture string
 	}{
-		{name: "top level unhashable merge key", input: "{<<,000,{}}"},
-		{name: "nested unhashable merge key", input: "my-flag: {variations: {a: {<<,000,{}}}}"},
+		{name: "top level unhashable merge key", fixture: "yaml_panic_top_level.yaml"},
+		{name: "nested unhashable merge key", fixture: "yaml_panic_nested.yaml"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			data := []byte(tc.input)
+			data := fixture.Read(t, fixturesFS, tc.fixture)
 
 			require.NotPanics(t, func() {
 				_, _, err := flagspec.UnmarshalFlags(data, flagspec.FormatYAML)
