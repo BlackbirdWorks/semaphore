@@ -10,6 +10,7 @@ import (
 const (
 	fileManifestYAML  = "manifest.yaml"
 	fileFlagSetYAML   = "flagset.yaml"
+	fileFlagFileYAML  = "flagfile.yaml"
 	nameCheckoutFlags = "checkout-flags"
 	nameFlagSets      = "flagsets"
 	channelStable     = "stable"

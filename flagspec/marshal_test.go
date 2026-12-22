@@ -120,7 +120,7 @@ func TestFixturesAreRead(t *testing.T) {
 	}
 
 	for file, format := range map[string]string{
-		"flagfile.yaml": flagspec.FormatYAML, "flagfile.json": flagspec.FormatJSON,
+		fileFlagFileYAML: flagspec.FormatYAML, "flagfile.json": flagspec.FormatJSON,
 	} {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()

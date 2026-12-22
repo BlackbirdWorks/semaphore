@@ -3,8 +3,10 @@ package s3retrieverv2_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -173,6 +175,134 @@ func TestRetriever_AuditFixes(t *testing.T) {
 			if tt.wantInMsg != "" {
 				assert.Contains(t, err.Error(), tt.wantInMsg)
 			}
+		})
+	}
+}
+
+func TestRetriever_GetObjectDownloader(t *testing.T) {
+	t.Parallel()
+
+	const validYAML = "f:\n  variations: {on: true}\n"
+
+	tests := []struct {
+		handler   func(w http.ResponseWriter, r *http.Request)
+		wantErr   error
+		name      string
+		wantBody  string
+		wantInMsg string
+	}{
+		{
+			name: "known Content-Length valid body",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", strconv.Itoa(len(validYAML)))
+				w.Header().Set("ETag", `"ok"`)
+				w.WriteHeader(http.StatusOK)
+				//nolint:errcheck // best-effort write in test handler
+				_, _ = io.WriteString(w, validYAML)
+			},
+			wantBody: validYAML,
+		},
+		{
+			name: "chunked transfer within limit",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("ETag", `"chunked"`)
+				w.WriteHeader(http.StatusOK)
+
+				flusher, ok := w.(http.Flusher)
+				//nolint:errcheck // best-effort write in test handler
+				_, _ = io.WriteString(w, validYAML)
+
+				if ok {
+					flusher.Flush()
+				}
+			},
+			wantBody: validYAML,
+		},
+		{
+			name: "chunked transfer over limit",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("ETag", `"big-chunk"`)
+				w.WriteHeader(http.StatusOK)
+
+				flusher, ok := w.(http.Flusher)
+				buf := make([]byte, 64*1024)
+				rem := int(shared.MaxBodyBytes) + 1
+
+				for rem > 0 {
+					chunk := min(rem, len(buf))
+
+					_, err := w.Write(buf[:chunk])
+					if err != nil {
+						return
+					}
+
+					rem -= chunk
+				}
+
+				if ok {
+					flusher.Flush()
+				}
+			},
+			wantErr: boundedio.ErrTooLarge,
+		},
+		{
+			name: "truncated body shorter than Content-Length",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Length", "100")
+				w.Header().Set("ETag", `"short"`)
+				w.WriteHeader(http.StatusOK)
+				//nolint:errcheck // best-effort write in test handler
+				_, _ = io.WriteString(w, "short")
+			},
+			wantInMsg: "unexpected EOF",
+		},
+		{
+			name: "server returns 404 NoSuchKey",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/xml")
+				w.WriteHeader(http.StatusNotFound)
+				//nolint:errcheck // best-effort write in test handler
+				_, _ = io.WriteString(w, `<?xml version="1.0"?><Error><Code>NoSuchKey</Code></Error>`)
+			},
+			wantInMsg: "get S3 object",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(tt.handler))
+			t.Cleanup(srv.Close)
+
+			ret := &s3retrieverv2.Retriever{
+				Bucket: "b",
+				Item:   flagsYAMLKey,
+				AwsConfig: &aws.Config{
+					Region:       "us-east-1",
+					BaseEndpoint: aws.String(srv.URL),
+					Credentials:  credentials.NewStaticCredentialsProvider("a", "b", ""),
+				},
+				S3ClientOptions: []func(*s3.Options){func(o *s3.Options) { o.UsePathStyle = true }},
+			}
+			require.NoError(t, ret.Init(t.Context(), nil))
+
+			got, err := ret.Retrieve(t.Context())
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			if tt.wantInMsg != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantInMsg)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantBody, string(got))
 		})
 	}
 }
