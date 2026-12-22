@@ -164,6 +164,10 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 		dcfg.OnGeneration = c.offerGeneration
 	}
 
+	if c.hooks.Retry != nil {
+		dcfg.OnRetrySave = c.hooks.Retry
+	}
+
 	c.data = flagdata.New(dcfg)
 }
 

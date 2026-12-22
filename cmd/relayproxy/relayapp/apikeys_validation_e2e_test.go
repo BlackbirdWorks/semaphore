@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -192,6 +193,11 @@ func TestE2E_RelayExplicitPublicAndBootstrapDefaultWarn(t *testing.T) {
 		rig.store.gen = 2
 		rig.store.put("flags/open.yaml", []byte(flagYAML(2)))
 		rig.poll()
+
+		// notePublic logs right after dispatchApply publishes the new generation.
+		require.Eventually(t, func() bool {
+			return strings.Count(rig.stderr.String(), `"msg":"`+msgE2EPublicSet+`"`) == 2
+		}, waitBound, 5*time.Millisecond, rig.stderr.String())
 
 		recs = e2eLogsFor(t, rig.stderr.String(), msgE2EPublicSet)
 		require.Len(t, recs, 2)

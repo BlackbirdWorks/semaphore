@@ -60,6 +60,9 @@ type Hooks struct {
 	Restore func(ctx context.Context) (*Restored, error)
 	// Save is called after every published snapshot. It must return quickly: a cache directory queues the write.
 	Save func(Persist)
+	// Retry re-queues the last failed save, if any, on the next poll pass. It is a no-op when the last save
+	// succeeded or a write is already queued or running. It must not block.
+	Retry func()
 	// StateStatus is called every time the status is made and returns the state of the persistence behind Save and
 	// Restore. It must not block.
 	StateStatus func() StateStatus

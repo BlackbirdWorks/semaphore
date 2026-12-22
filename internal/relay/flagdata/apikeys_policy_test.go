@@ -174,31 +174,60 @@ func TestConsumer_InvalidAPIKeysAndExplicitPublic(t *testing.T) {
 	}
 }
 
-func TestConsumer_InvalidAPIKeys_KeepsLastGoodVersion(t *testing.T) {
+func TestConsumer_InvalidAPIKeys_DropsLastGoodVersion(t *testing.T) {
 	t.Parallel()
 
 	filesA := map[string]string{fileA: flagFile(1)}
 	valid := "name: alpha\napiKeys: [alpha-key]\nflags:\n  - {key: flags/a.yaml}\n"
+	validPublic := "name: alpha\npublic: true\nflags:\n  - {key: flags/a.yaml}\n"
 
 	tests := []struct {
 		name       string
+		initial    string
 		broken     string
 		wantReason string
 	}{
 		{
 			name:       "edited to empty string key",
+			initial:    valid,
 			broken:     "name: alpha\napiKeys: [\"\"]\nflags:\n  - {key: flags/a.yaml}\n",
 			wantReason: reasonEmptyKey,
 		},
 		{
 			name:       "edited to null entry",
+			initial:    valid,
 			broken:     "name: alpha\napiKeys: [~]\nflags:\n  - {key: flags/a.yaml}\n",
 			wantReason: reasonNullKey,
 		},
 		{
 			name:       "edited to remove apiKeys without public",
+			initial:    valid,
 			broken:     "name: alpha\nflags:\n  - {key: flags/a.yaml}\n",
 			wantReason: reasonNoAPIKey,
+		},
+		{
+			name:       "edited to wrong type apiKeys",
+			initial:    valid,
+			broken:     "name: alpha\napiKeys: 3\nflags:\n  - {key: flags/a.yaml}\n",
+			wantReason: "wrong type",
+		},
+		{
+			name:       "edited to wrong type public",
+			initial:    valid,
+			broken:     "name: alpha\npublic: \"yes\"\nflags:\n  - {key: flags/a.yaml}\n",
+			wantReason: "wrong type",
+		},
+		{
+			name:       "edited to public true combined with apiKeys",
+			initial:    valid,
+			broken:     "name: alpha\npublic: true\napiKeys: [alpha-key]\nflags:\n  - {key: flags/a.yaml}\n",
+			wantReason: "public: true cannot be combined with apiKeys",
+		},
+		{
+			name:       "previously public set edited to empty string key",
+			initial:    validPublic,
+			broken:     "name: alpha\napiKeys: [\"\"]\nflags:\n  - {key: flags/a.yaml}\n",
+			wantReason: reasonEmptyKey,
 		},
 	}
 
@@ -207,22 +236,31 @@ func TestConsumer_InvalidAPIKeys_KeepsLastGoodVersion(t *testing.T) {
 			t.Parallel()
 
 			rig, logs := newLoggedRig(t)
-			rig.feed(setEvent(setOne, valid, filesA), pass(setOne))
+			rig.feed(setEvent(setOne, tt.initial, filesA), pass(setOne))
 			require.Equal(t, 1, rig.cons.Status().FlagSets)
 
 			rig.feed(setEvent(setOne, tt.broken, filesA), pass(setOne))
 
 			status := rig.cons.Status()
-			assert.Equal(t, 1, status.FlagSets, "last good version stays served")
+			assert.Equal(t, 0, status.FlagSets, "invalid keys must drop last good version")
 			assert.Equal(t, 1, status.InvalidCount)
 			require.Len(t, status.Invalid, 1)
-			assert.True(t, status.Invalid[0].KeptPrevious)
+			assert.False(t, status.Invalid[0].KeptPrevious)
 			assert.Equal(t, flagdata.ProblemInvalidKeys, status.Invalid[0].Kind)
 			assert.Contains(t, status.Invalid[0].Reason, tt.wantReason)
 
 			errRecords := parseRecords(t, logs, msgNotUsable)
 			require.Len(t, errRecords, 1)
 			assert.Equal(t, "ERROR", errRecords[0].Level)
+
+			// A later transient unreadable event with no bytes must not resurrect the dropped keys or public access.
+			rig.feed(flagsource.Event{
+				Kind:   flagsource.KindUnreadable,
+				Set:    ref(setOne),
+				Reason: flagsource.ReasonUnavailable,
+				Detail: textDown,
+			}, pass(setOne))
+			assert.Equal(t, 0, rig.cons.Status().FlagSets)
 		})
 	}
 }

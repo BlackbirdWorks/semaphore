@@ -330,7 +330,7 @@ func logSink() *eventSink {
 // publicFiles is the flag set without API keys: the caller without a key is served by it.
 func publicFiles() []fleet.File {
 	flags := "" + publicFlag + ": {variations: {on: true, off: false}, defaultRule: {variation: \"on\"}}\n"
-	setFile := "name: " + publicSet + "\nflags:\n  - {key: " + fleet.FlagsKey(publicSet) + "}\n"
+	setFile := "name: " + publicSet + "\npublic: true\nflags:\n  - {key: " + fleet.FlagsKey(publicSet) + "}\n"
 
 	return []fleet.File{
 		{Key: fleet.FlagsKey(publicSet), Body: []byte(flags)},

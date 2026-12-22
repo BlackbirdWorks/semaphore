@@ -632,9 +632,9 @@ func (r *startRig) writtenCount() int {
 	return len(r.written)
 }
 
-// While the first pull is open, no generation goes to the cache directory (it would be restored as a whole state); at
-// the end of the first pull the state does, whether every source reported or the bound passed.
-func TestStartup_NoPartialGenerationGoesToTheCacheDirectory(t *testing.T) {
+// While another source has never been read, the generation of read sources is still written to the cache directory so a
+// restart never serves a revoked key from a stale disk copy.
+func TestStartup_ReadSourcesPersistWhileAnotherWaits(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -646,25 +646,41 @@ func TestStartup_NoPartialGenerationGoesToTheCacheDirectory(t *testing.T) {
 		rig := startUp(t, map[string]*heldStore{connA: storeA, connB: storeB}, specs)
 
 		assert.Equal(t, 1, rig.cons.Status().FlagSets, "the loaded flag set is served")
-		assert.Equal(t, 0, rig.writtenCount(), "and is not offered to the cache directory")
+		assert.False(t, rig.cons.Status().Ready)
+		require.Equal(t, 1, rig.writtenCount(), "and is offered to the cache directory right away")
+		assert.Len(t, rig.written[0].Objects, 2, "one flag set with its flag file and its document")
+
+		saved := restoredOf(rig.written[0])
+
+		// Restarting from that partial copy with both stores down restores storeA and keeps storeB unread.
+		down := func() *heldStore {
+			store := newHeldStore(nil)
+			store.down.Store(true)
+
+			return store
+		}
+		restarted := startUp(t, map[string]*heldStore{connA: down(), connB: down()}, specs, saved)
+		assert.Equal(t, 1, restarted.cons.Status().FlagSets)
+		assert.False(t, restarted.cons.Status().Ready)
+		restarted.stop()
 
 		time.Sleep(startBound - time.Second)
 		synctest.Wait()
-		assert.Equal(t, 0, rig.writtenCount(), "no write while the first pull is open")
+		assert.Equal(t, 1, rig.writtenCount(), "no duplicate write while the first pull is open")
 
 		time.Sleep(time.Second)
 		synctest.Wait()
 
 		assert.False(t, rig.cons.Status().Ready)
-		assert.Equal(t, 0, rig.writtenCount(), "the bound is not a complete first pull: still nothing is saved")
+		assert.Equal(t, 1, rig.writtenCount())
 
 		releaseB()
 		time.Sleep(24 * time.Hour) // the cut request is looked at again at the next poll
 		synctest.Wait()
 
 		assert.True(t, rig.cons.Status().Ready)
-		require.Equal(t, 1, rig.writtenCount())
-		assert.Len(t, rig.written[0].Objects, 4, "two flag sets, each with a flag file and its document")
+		require.Equal(t, 2, rig.writtenCount())
+		assert.Len(t, rig.written[1].Objects, 4, "two flag sets, each with a flag file and its document")
 
 		rig.stop()
 	})
@@ -709,8 +725,8 @@ func TestStartup_DeletedFlagSetGoesWhileAnotherPlaceIsDown(t *testing.T) {
 	})
 }
 
-// The last source to report may report nothing new (an empty listing): the state that was held back from the cache
-// directory is written then, not never.
+// When the last source to report is empty, the state already persisted from the read source is kept without a duplicate
+// write.
 func TestStartup_CacheGetsTheStateWhenTheLastSourceReportsNothingNew(t *testing.T) {
 	t.Parallel()
 
@@ -721,12 +737,14 @@ func TestStartup_CacheGetsTheStateWhenTheLastSourceReportsNothingNew(t *testing.
 		specs := []polling.SourceSpec{placeOf(connA, dirSets), placeOf(connB, dirSets)}
 
 		rig := startUp(t, map[string]*heldStore{connA: storeA, connB: storeB}, specs)
-		assert.Equal(t, 0, rig.writtenCount())
+		assert.Equal(t, 1, rig.writtenCount(), "the read source is saved without waiting for storeB")
+		assert.False(t, rig.cons.Status().Ready)
 
 		releaseB()
 		synctest.Wait()
 
-		assert.Equal(t, 1, rig.writtenCount(), "the complete state is saved although nothing changed")
+		assert.True(t, rig.cons.Status().Ready)
+		assert.Equal(t, 1, rig.writtenCount(), "no duplicate write when nothing changed")
 		assert.Equal(t, uint64(1), rig.cons.Status().Generation)
 
 		rig.stop()
@@ -749,8 +767,11 @@ func TestStartup_SilentSourceKeepsItsCachedPart(t *testing.T) {
 			),
 			connB: newHeldStore(teamIn(nameTeamB, "key-b", "b", 2)),
 		}, specs)
-		require.Equal(t, 1, first.writtenCount())
-		saved := restoredOf(first.written[0])
+		require.GreaterOrEqual(t, first.writtenCount(), 1)
+		lastFirst := first.written[first.writtenCount()-1]
+		require.Len(t, lastFirst.Objects, 4)
+		saved := restoredOf(lastFirst)
+
 		first.stop()
 
 		// the restart: B is silent for ever, A changes after the bound

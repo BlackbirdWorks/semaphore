@@ -105,11 +105,7 @@ func invalidKeysProblem(line int, reason string) *ProblemError {
 }
 
 func wrongTypeProblem(line int) *ProblemError {
-	if line > 0 {
-		return Problemf("not a flag set file: line %d: wrong type", line)
-	}
-
-	return Problemf("not a flag set file: wrong type")
+	return invalidKeysProblem(line, "wrong type")
 }
 
 func isNullNode(node *yaml.Node) bool {

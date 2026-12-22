@@ -61,6 +61,9 @@ type Config struct {
 	Logger       *slog.Logger
 	Now          func() time.Time
 	OnGeneration func(*Generation)
+	// OnRetrySave is called at the end of a pass that did not emit a new generation, so the cache directory can
+	// retry a save that failed earlier. It must not block.
+	OnRetrySave func()
 	// OnReady is called once, from the goroutine of the consumer, when the first pull is complete (the status says
 	// Ready). It must not block.
 	OnReady func(context.Context)
@@ -903,4 +906,6 @@ func (c *Consumer) failed(ctx context.Context, err error) {
 		c.log.LogAttrs(ctx, slog.LevelWarn, "flag data: the pass cannot be applied, the previous generation stays",
 			slog.Uint64("generation", gen), slog.String("error", msg))
 	}
+
+	c.retrySave(ctx)
 }

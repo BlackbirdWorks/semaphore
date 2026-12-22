@@ -114,9 +114,9 @@ flags:
 ## Limits
 
 - A flag set file may not be named `default`.
-- A flag set file with missing, `null`, empty, or invalid `apiKeys` (and without `public: true`) is rejected at once with an `error` line, counted in `config.flagSources.invalidCount`, and never served as public.
+- A flag set file with missing, `null`, empty, wrong-type, or conflicting `apiKeys`/`public` settings is rejected at once with an `error` line, counted in `config.flagSources.invalidCount`, never served as public, and drops any previously served keys or public access immediately.
 - When two files claim the same name or API key, the source listed first wins and the other file is invalid.
-- A bad file never stops the others. The relay keeps serving the last good version of a changed file.
+- A bad file never stops the others. Other bad edits (such as an unreadable or invalid flag file) keep serving the last good version of the flag set.
 - A source that cannot be reached at start does not stop the relay. Its flag sets appear when it answers.
 - With a `cacheDir`, a restart serves the saved copy at once.
 

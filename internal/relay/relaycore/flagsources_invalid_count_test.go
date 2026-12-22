@@ -49,6 +49,9 @@ func TestFlagSourceMetrics_InvalidFilesUncapped(t *testing.T) {
 				"semaphore_flagsource_invalid_files %d\n",
 			total,
 		)
-		require.NoError(t, testutil.GatherAndCompare(reg, strings.NewReader(want), "semaphore_flagsource_invalid_files"))
+		require.NoError(
+			t,
+			testutil.GatherAndCompare(reg, strings.NewReader(want), "semaphore_flagsource_invalid_files"),
+		)
 	})
 }

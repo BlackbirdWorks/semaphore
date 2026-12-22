@@ -100,6 +100,7 @@ type Store struct {
 	changed chan struct{}
 	wake    chan struct{}
 	pending *job
+	failed  *job
 	disk    diskState
 	// present is what a listing of objects/ found as regular files named by a checksum when the last write began: it
 	// drives the budget priority. disk is the narrower knowledge that lets a write be skipped.
@@ -363,9 +364,9 @@ func OpenOrDisable(ctx context.Context, cfg Config) (*Store, cachestate.Hooks, s
 	return nil, cachestate.Hooks{StateStatus: func() cachestate.StateStatus { return status }}, reason
 }
 
-// Hooks returns the hooks of the reader: Restore, Save and StateStatus.
+// Hooks returns the hooks of the reader: Restore, Save, Retry and StateStatus.
 func (s *Store) Hooks() cachestate.Hooks {
-	return cachestate.Hooks{Restore: s.restore, Save: s.save, StateStatus: s.status}
+	return cachestate.Hooks{Restore: s.restore, Save: s.save, Retry: s.retry, StateStatus: s.status}
 }
 
 // Close releases the directory and its lock. Call it after [Store.Run] returned. A second call does nothing.
@@ -486,24 +487,7 @@ func (s *Store) drain(ctx context.Context) {
 		res := s.guardedWrite(ctx, job)
 
 		s.mu.Lock()
-		s.writing = false
-		s.done = job.seq
-
-		if res.written {
-			s.st.Saves++
-			s.st.LastSave = clock.Now()
-			s.st.LastSaveError = res.reason
-			s.st.LastSavePartial = res.partial
-
-			if res.reason != "" {
-				s.st.SaveErrors++
-			}
-
-			if res.partial {
-				s.st.PartialSaves++
-			}
-		}
-
+		s.recordOutcome(job, res)
 		close(s.changed)
 		s.changed = make(chan struct{})
 		s.mu.Unlock()
@@ -512,6 +496,62 @@ func (s *Store) drain(ctx context.Context) {
 			s.log.LogAttrs(ctx, slog.LevelWarn, "cache directory: save failed, polling goes on",
 				slog.String("reason", res.reason))
 		}
+	}
+}
+
+// recordOutcome updates save statistics and tracks the last failed job. The caller holds s.mu.
+func (s *Store) recordOutcome(job *job, res outcome) {
+	s.writing = false
+	s.done = job.seq
+
+	if !res.written {
+		s.failed = nil
+
+		return
+	}
+
+	s.st.Saves++
+	s.st.LastSave = clock.Now()
+	s.st.LastSaveError = res.reason
+	s.st.LastSavePartial = res.partial
+
+	if res.partial {
+		s.st.PartialSaves++
+	}
+
+	if res.reason == "" {
+		s.failed = nil
+
+		return
+	}
+
+	s.st.SaveErrors++
+
+	if s.pending == nil {
+		s.failed = job
+	}
+}
+
+// retry re-queues the last failed snapshot, if any, and wakes the writer. It is a no-op when no save failed
+// or a write is already queued or running.
+func (s *Store) retry() {
+	s.mu.Lock()
+	if s.failed == nil || s.pending != nil || s.writing {
+		s.mu.Unlock()
+
+		return
+	}
+
+	job := s.failed
+	s.failed = nil
+	s.seq++
+	job.seq = s.seq
+	s.pending = job
+	s.mu.Unlock()
+
+	select {
+	case s.wake <- struct{}{}:
+	default:
 	}
 }
 

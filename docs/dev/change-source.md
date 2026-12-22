@@ -134,8 +134,9 @@ What a source (polling or push) must do for the consumer to be right:
     (`Status.Unconfirmed`). A restored flag set stays only while a place of one of its connections cannot be listed; it
     goes when that place lists without it, or when every place is listed. Only restored flag sets stay this way: a file
     that this process served and that a place reports gone is gone at once.
-  - **Cache writes.** `publish` hands a generation to the cache directory only when no place is waiting, so a partial
-    generation is never saved; it is served all the same.
+  - **Cache writes.** `persist` hands every changed generation to the cache directory from what is known about the read
+    connections (plus restored ghosts for cached down connections), without waiting for unread connections; failed saves
+    are retried on the next pass.
   - **Claim moves.** While the first pull is open, a name, API key or public flag key that moves to the file of an
     earlier source is logged once (the flag set and the files, never a key) and counted in `Status.ClaimMoves`.
 

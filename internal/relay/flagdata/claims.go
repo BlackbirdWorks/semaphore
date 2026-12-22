@@ -241,7 +241,35 @@ func (c *Consumer) assignClaims(claimants []*claimant) {
 		c.serveLastGood(claim, owners)
 	}
 
+	dropChangedUnserved(ordered)
+	assignPhaseTwo(ordered, owners)
+}
+
+// dropChangedUnserved clears last-good content for any readable file whose key list changed but that lost a claim or
+// failed to rederive, so a later transient read failure or typo cannot resurrect the old keys.
+func dropChangedUnserved(ordered []*claimant) {
 	for _, claim := range ordered {
+		if claim.unt.claims == nil || claim.keep == nil {
+			continue
+		}
+
+		if (claim.chosen == nil || claim.chosen.stub) && !sameKeySet(claim.keep.keys, claim.unt.claims.keys) {
+			claim.keep = nil
+		}
+	}
+}
+
+// assignPhaseTwo keeps serving the last good version of files that are unreadable now, except when their API key
+// settings are invalid or another file owns one of their old claims.
+func assignPhaseTwo(ordered []*claimant, owners map[string]*claimant) {
+	for _, claim := range ordered {
+		if claim.unt.kind == ProblemInvalidKeys {
+			// Invalid or missing API key settings never fall back to previously served keys or public access.
+			claim.keep = nil
+
+			continue
+		}
+
 		last := claim.keep
 		if claim.unt.claims != nil || last == nil {
 			continue
@@ -258,6 +286,24 @@ func (c *Consumer) assignClaims(claimants []*claimant) {
 		claim.chosen = last
 		register(owners, last, claim)
 	}
+}
+
+// sameKeySet reports whether two API key lists contain the same set of keys, ignoring order.
+func sameKeySet(a, b []string) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
+
+	left := slices.Clone(a)
+	right := slices.Clone(b)
+
+	slices.Sort(left)
+	slices.Sort(right)
+
+	left = slices.Compact(left)
+	right = slices.Compact(right)
+
+	return slices.Equal(left, right)
 }
 
 // serveLastGood gives a file that holds its claims with nothing to serve its last good content under its current name
@@ -277,6 +323,7 @@ func (c *Consumer) serveLastGood(claim *claimant, owners map[string]*claimant) {
 	}
 
 	claim.chosen = vari
+	claim.keep = vari
 	register(owners, vari, claim)
 }
 
