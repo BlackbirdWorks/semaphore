@@ -200,6 +200,7 @@ func TestInfo(t *testing.T) {
 			Failures:        3,
 			FlagSets:        2,
 			Flags:           3,
+			InvalidCount:    1,
 			SlowReads:       1,
 			Objects: []model.FlagSourceObjectInfo{
 				{Name: "flagsets/a", Kind: flagspec.KindFlagSets, Connection: "c", Key: "flagsets/a.yaml",
@@ -857,4 +858,27 @@ func TestInfo_ObjectWarnings(t *testing.T) {
 // RefreshFlagSet is Refresh: the double has one place to look at.
 func (s *statusSource) RefreshFlagSet(ctx context.Context, _ string) (relaycore.RefreshResult, error) {
 	return s.Refresh(ctx)
+}
+
+func TestInfo_FlagSourceInvalidCountUncapped(t *testing.T) {
+	t.Parallel()
+
+	invalid := make([]flagdata.Problem, 20)
+	for i := range invalid {
+		invalid[i] = flagdata.Problem{File: fmt.Sprintf("src/sets/bad-%02d.yaml", i), Reason: "invalid apiKeys"}
+	}
+
+	status := relaycore.Status{
+		FlagSources: relaycore.FlagSourcesStatus{
+			Data: flagdata.Status{
+				Invalid:      invalid,
+				InvalidCount: 25,
+			},
+		},
+	}
+
+	got := infoOfStatus(t, &status)
+	require.NotNil(t, got.FlagSources)
+	assert.Len(t, got.FlagSources.Invalid, 20)
+	assert.Equal(t, 25, got.FlagSources.InvalidCount)
 }

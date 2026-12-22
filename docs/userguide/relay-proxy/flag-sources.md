@@ -105,16 +105,18 @@ flags:
 |---|---|---|---|
 | `name` | string | file name without extension | Name of the flag set |
 | `segments[]` | list | none | Segments files, with the same `connection`, `prefix` and `key` as `flags[]` |
-| `apiKeys` | list of strings | none | Keys that select this flag set. Without keys the flag set is [public](public-flag-sets.md) |
-| `flags[].connection` | string | the source's connection | Where to read the flag files. It may name any connection of the bootstrap file, so whoever can write a flag set file can serve flags from any of them, publicly if the file has no `apiKeys`. Limit who can write, or run separate relays |
+| `apiKeys` | list of strings | none | Keys that select this flag set. Required unless `public: true`; `null`, empty, and non-string entries are refused |
+| `public` | bool | `false` | Set `true` to serve the flag set without an API key ([public flag sets](public-flag-sets.md)). Cannot be combined with `apiKeys` |
+| `flags[].connection` | string | the source's connection | Where to read the flag files. Whoever can write a flag set file can serve flags from any connection in the bootstrap file, publicly if the file sets `public: true`. Limit who can write, or run separate relays |
 | `flags[].key` | string | none | One flag file |
 | `flags[].prefix` | string | none | Every flag file below it, in key order |
 
 ## Limits
 
 - A flag set file may not be named `default`.
+- A flag set file with missing, `null`, empty, wrong-type, or conflicting `apiKeys`/`public` settings is rejected at once with an `error` line, counted in `config.flagSources.invalidCount`, never served as public, and drops any previously served keys or public access immediately.
 - When two files claim the same name or API key, the source listed first wins and the other file is invalid.
-- A bad file never stops the others. The relay keeps serving the last good version of a changed file.
+- A bad file never stops the others. Other bad edits (such as an unreadable or invalid flag file) keep serving the last good version of the flag set.
 - A source that cannot be reached at start does not stop the relay. Its flag sets appear when it answers.
 - With a `cacheDir`, a restart serves the saved copy at once.
 

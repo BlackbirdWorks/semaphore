@@ -49,7 +49,8 @@
       "failures": 0,
       "passesSeen": 0,
       "flagSets": 2,
-      "flags": 18
+      "flags": 18,
+      "invalidCount": 1
     },
     "reloads": {
       "applied": 5,

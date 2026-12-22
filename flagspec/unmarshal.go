@@ -607,7 +607,8 @@ func (w *walker) walkSlice(path *pathElem, node *yaml.Node, typ reflect.Type, de
 		return w.fail(path, node, "expected a list")
 	}
 
-	strict := typ == reflect.TypeFor[MemberList]()
+	strict := typ == reflect.TypeFor[MemberList]() ||
+		(path != nil && path.key == "apiKeys" && typ == reflect.TypeFor[[]string]())
 
 	for i, item := range node.Content {
 		itemPath := w.enter(path, "", i, true)
@@ -631,8 +632,8 @@ func (w *walker) walkSlice(path *pathElem, node *yaml.Node, typ reflect.Type, de
 	return nil
 }
 
-// strictString rejects an item of a member list that is null or is not a string: the generic decoder would drop the
-// first and turn the other into text.
+// strictString rejects an item of a member list or apiKeys list that is null or is not a string: the generic decoder
+// would drop the first and turn the other into text.
 func (w *walker) strictString(path *pathElem, original *yaml.Node) error {
 	item := resolve(original)
 

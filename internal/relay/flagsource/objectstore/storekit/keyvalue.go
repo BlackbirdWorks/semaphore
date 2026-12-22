@@ -2,14 +2,17 @@ package storekit
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -18,6 +21,9 @@ import (
 
 // ClusterSlots is the number of hash slots of a Redis or Valkey cluster.
 const ClusterSlots = 16384
+
+// OversizeMarker is the marker of a flag file larger than the maximum object size: it never equals a content hash.
+const OversizeMarker = "oversize"
 
 // globMeta are the characters of the pattern of MATCH that a prefix must not carry as they are.
 const globMeta = `\*?[]`
@@ -54,6 +60,25 @@ type FlagDocument struct {
 	doc    bytes.Buffer
 	limit  int64
 	flags  int
+}
+
+// KeyListConfig configures [ListKeys] for a string-key store (Redis or Valkey).
+type KeyListConfig struct {
+	Virtual         map[string]string
+	Scan            func(ctx context.Context, prefix string) ([]string, error)
+	DescribePlain   func(ctx context.Context, keys []string) (map[string]objectstore.ListEntry, error)
+	DescribeVirtual func(ctx context.Context, name string) (objectstore.ListEntry, error)
+}
+
+// KeyBatchConfig configures [DescribeKeyBatches] for a string-key store (Redis or Valkey).
+type KeyBatchConfig struct {
+	IsChanged     func(error) bool
+	DescribeBatch func(ctx context.Context, batch []string) (map[string]objectstore.ListEntry, error)
+	ClassifyCtx   func(context.Context, error) error
+	Exhausted     func(error) error
+	Backoff       time.Duration
+	BatchSize     int
+	Retries       int
 }
 
 // NoPrimaryScanned is the failure of a cluster scan that reached no primary: retryable, so that the last good state of
@@ -221,4 +246,99 @@ func ListPage(names []string, req *objectstore.ListRequest) ([]string, string) {
 	}
 
 	return names, ""
+}
+
+// ListKeys scans keys under req.Prefix, selects a page including virtual flag files, and describes each entry.
+func ListKeys(
+	ctx context.Context, req objectstore.ListRequest, cfg KeyListConfig,
+) (objectstore.ListPage, error) {
+	scanned, err := cfg.Scan(ctx, req.Prefix)
+	if err != nil {
+		return objectstore.ListPage{}, err
+	}
+
+	names, next := ListPage(ListNames(scanned, cfg.Virtual, &req), &req)
+
+	plain := make([]string, 0, len(names))
+
+	for _, name := range names {
+		if _, virtual := cfg.Virtual[name]; !virtual {
+			plain = append(plain, name)
+		}
+	}
+
+	found, err := cfg.DescribePlain(ctx, plain)
+	if err != nil {
+		return objectstore.ListPage{}, err
+	}
+
+	entries := make([]objectstore.ListEntry, 0, len(names))
+
+	for _, name := range names {
+		if _, virtual := cfg.Virtual[name]; !virtual {
+			if entry, ok := found[name]; ok {
+				entries = append(entries, entry)
+			}
+
+			continue
+		}
+
+		entry, descErr := cfg.DescribeVirtual(ctx, name)
+
+		switch {
+		case errors.Is(descErr, objectstore.ErrNotFound):
+			continue
+		case descErr != nil:
+			return objectstore.ListPage{}, descErr
+		}
+
+		entries = append(entries, entry)
+	}
+
+	return objectstore.ListPage{Next: next, Entries: entries}, nil
+}
+
+// DescribeKeyBatches describes keys in bounded batches with reread retries on concurrent mutation.
+func DescribeKeyBatches(
+	ctx context.Context, keys []string, cfg KeyBatchConfig,
+) (map[string]objectstore.ListEntry, error) {
+	found := make(map[string]objectstore.ListEntry, len(keys))
+
+	for start := 0; start < len(keys); start += cfg.BatchSize {
+		batch := keys[start:min(start+cfg.BatchSize, len(keys))]
+
+		var part map[string]objectstore.ListEntry
+
+		err := Reread(ctx, cfg.Retries, cfg.Backoff, cfg.IsChanged, func() error {
+			var readErr error
+
+			part, readErr = cfg.DescribeBatch(ctx, batch)
+
+			return readErr
+		})
+		if err != nil {
+			if ctx.Err() != nil && errors.Is(err, context.Cause(ctx)) {
+				return nil, cfg.ClassifyCtx(ctx, err)
+			}
+
+			return nil, cfg.Exhausted(err)
+		}
+
+		maps.Copy(found, part)
+	}
+
+	return found, nil
+}
+
+// EntryFromContent converts a fetched object body (or ErrTooLarge) into a [objectstore.ListEntry].
+func EntryFromContent(name string, value []byte, err error, maxBytes int64) (objectstore.ListEntry, error) {
+	if errors.Is(err, objectstore.ErrTooLarge) {
+		return objectstore.ListEntry{Key: name, Marker: OversizeMarker, Size: maxBytes + 1}, nil
+	}
+
+	if err != nil {
+		return objectstore.ListEntry{}, err
+	}
+
+	return objectstore.ListEntry{Key: name, Marker: ValueHash(value), Size: int64(len(value))}, nil
 }

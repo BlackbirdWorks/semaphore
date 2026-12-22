@@ -160,7 +160,7 @@ func TestConsumer_Handle_ClaimsOfAFileWithNothingToServe(t *testing.T) {
 					Set:    ref(fileHolder),
 					Reason: flagsource.ReasonNotFound,
 					Detail: detailGone,
-					Bytes:  []byte("name: shared\nflags:\n  - {key: flags/p.yaml}\n"),
+					Bytes:  []byte("name: shared\npublic: true\nflags:\n  - {key: flags/p.yaml}\n"),
 				},
 				pass(fileHolder),
 				setEvent(fileOther, "name: shared\napiKeys: [k9]\nflags:\n  - {key: flags/b.yaml}\n",
@@ -258,8 +258,16 @@ func TestConsumer_Handle_PublicFlagKeyGoesByOrder(t *testing.T) {
 		pubRival = "sets/r.yaml"
 	)
 
-	first := setEvent(pubFirst, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)})
-	rival := setEvent(pubRival, "flags:\n  - {key: flags/a.yaml}\n", map[string]string{fileA: flagFile(1)})
+	first := setEvent(
+		pubFirst,
+		"public: true\nflags:\n  - {key: flags/a.yaml}\n",
+		map[string]string{fileA: flagFile(1)},
+	)
+	rival := setEvent(
+		pubRival,
+		"public: true\nflags:\n  - {key: flags/a.yaml}\n",
+		map[string]string{fileA: flagFile(1)},
+	)
 
 	tests := []struct {
 		name         string

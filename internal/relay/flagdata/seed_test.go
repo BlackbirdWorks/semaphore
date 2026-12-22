@@ -352,7 +352,7 @@ func TestConsumer_BootstrapFlagSet(t *testing.T) {
 	const (
 		taking  = "name: other\napiKeys: [key-a]\nflags:\n  - {key: flags/b.yaml}\n"
 		naming  = "name: default\napiKeys: [key-z]\nflags:\n  - {key: flags/b.yaml}\n"
-		keyless = "name: keyless\nflags:\n  - {key: flags/b.yaml}\n"
+		keyless = "name: keyless\npublic: true\nflags:\n  - {key: flags/b.yaml}\n"
 	)
 
 	filesB := map[string]string{fileB: flagFile(2)}
@@ -405,7 +405,7 @@ func TestConsumer_BootstrapFlagSet(t *testing.T) {
 				),
 				setEvent(
 					setTwo,
-					"name: other\nflags:\n  - {key: flags/a.yaml}\n",
+					"name: other\npublic: true\nflags:\n  - {key: flags/a.yaml}\n",
 					map[string]string{fileA: flagFile(1)},
 				),
 				passWithBootstrap(setTwo),

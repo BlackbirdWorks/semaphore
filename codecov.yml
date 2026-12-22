@@ -11,15 +11,22 @@ ignore:
   - "cmd/jsonschema-generator/"
   - "rules/cmd/"
 
-# The native GitHub rule requires 90% line coverage. Project status stays
-# informational until the total gets there; patch coverage is enforced.
+codecov:
+  require_ci_to_pass: true
+
+# Enforce 90% line coverage on both overall project coverage and PR patches.
 coverage:
   status:
     project:
       default:
         target: 90%
-        threshold: 0.1%
-        informational: true
+        threshold: 0%
     patch:
       default:
         target: 90%
+        threshold: 0%
+
+comment:
+  layout: "reach,diff,flags,files"
+  behavior: default
+  require_changes: false

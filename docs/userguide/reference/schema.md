@@ -375,12 +375,13 @@ A flag set file, YAML or JSON, written in a source of `flagSets.sources`. File: 
 
 | Key | Type | Required | Default | Allowed | Description |
 |---|---|---|---|---|---|
-| `apiKeys` | list of string |  |  |  | APIKeys are the keys of the clients of the flag set; with none the flag set is public. |
+| `apiKeys` | list of string |  |  |  | APIKeys are the keys of the clients of the flag set. Required unless public is true. |
 | `flags` | list of object |  |  |  | Flags are the flag files of the flag set; a later file wins on a duplicate flag key. |
 | `flags[].connection` | string |  |  |  | Connection is the name of a connection of the bootstrap file; empty means the connection of the flag set file. |
 | `flags[].key` | string |  |  |  | Key is the key of one object (a file name below the root of the connection). |
 | `flags[].prefix` | string |  |  |  | Prefix names a directory: every object below it is used. |
 | `name` | string |  |  |  | Name is the name of the flag set; it defaults to the file name without its extension. |
+| `public` | boolean |  |  |  | Public allows serving the flag set without an API key. Cannot be combined with apiKeys. |
 | `segments` | list of object |  |  |  | Segments are the segments files of the flag set. |
 | `segments[].connection` | string |  |  |  | Connection is the name of a connection of the bootstrap file; empty means the connection of the flag set file. |
 | `segments[].key` | string |  |  |  | Key is the key of one object (a file name below the root of the connection). |

@@ -3,7 +3,7 @@ package valkeystore
 import (
 	"context"
 	"errors"
-	"maps"
+	"fmt"
 
 	"github.com/valkey-io/valkey-go"
 
@@ -12,9 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
-
-// oversize is the marker of a flag file that is larger than any object can be: it never equals a hash.
-const oversize = "oversize"
 
 // List implements [objectstore.Lister]: a SCAN of the prefix to its end, then one page of the sorted keys, with the
 // value of each key of the page read for its marker and size. The token is the last key of the page before. Every call
@@ -29,61 +26,17 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 	ctx, cancel := ctxwait.WithTimeoutUnbound(ctx, s.timeout)
 	defer cancel()
 
-	scanned, err := s.scan(ctx, req.Prefix)
+	page, err := storekit.ListKeys(ctx, req, storekit.KeyListConfig{
+		Virtual:         s.virtual,
+		Scan:            s.scan,
+		DescribePlain:   s.describeKeys,
+		DescribeVirtual: s.describe,
+	})
 	if err != nil {
-		return objectstore.ListPage{}, err
+		return objectstore.ListPage{}, fmt.Errorf("list keys: %w", err)
 	}
 
-	names, next := storekit.ListPage(storekit.ListNames(scanned, s.virtual, &req), &req)
-
-	entries, err := s.describeAll(ctx, names)
-	if err != nil {
-		return objectstore.ListPage{}, err
-	}
-
-	return objectstore.ListPage{Next: next, Entries: entries}, nil
-}
-
-// describeAll is the entries of names, in order, for each one that exists: the keys are read in batches (see
-// [Store.describeKeys]) and a virtual flag file one by one, as a Get reads it.
-func (s *Store) describeAll(ctx context.Context, names []string) ([]objectstore.ListEntry, error) {
-	plain := make([]string, 0, len(names))
-
-	for _, name := range names {
-		if _, virtual := s.virtual[name]; !virtual {
-			plain = append(plain, name)
-		}
-	}
-
-	found, err := s.describeKeys(ctx, plain)
-	if err != nil {
-		return nil, err
-	}
-
-	entries := make([]objectstore.ListEntry, 0, len(names))
-
-	for _, name := range names {
-		if _, virtual := s.virtual[name]; !virtual {
-			if entry, ok := found[name]; ok {
-				entries = append(entries, entry)
-			}
-
-			continue
-		}
-
-		entry, descErr := s.describe(ctx, name)
-
-		switch {
-		case errors.Is(descErr, objectstore.ErrNotFound):
-			continue
-		case descErr != nil:
-			return nil, descErr
-		}
-
-		entries = append(entries, entry)
-	}
-
-	return entries, nil
+	return page, nil
 }
 
 // describeKeys is the entries of the keys that exist and hold a string. For each batch of keys (at most 1000, one
@@ -101,33 +54,22 @@ func (s *Store) describeKeys(ctx context.Context, keys []string) (map[string]obj
 		return nil, err
 	}
 
-	found := make(map[string]objectstore.ListEntry, len(keys))
-
-	for start := 0; start < len(keys); start += batchSize {
-		batch := keys[start:min(start+batchSize, len(keys))]
-
-		var part map[string]objectstore.ListEntry
-
-		err = storekit.Reread(ctx, s.retries, s.backoff, func(err error) bool { return errors.Is(err, ErrChanged) },
-			func() error {
-				var readErr error
-
-				part, readErr = describeBatch(ctx, client, batch)
-
-				return readErr
-			})
-		if err != nil {
-			if ctx.Err() != nil && errors.Is(err, context.Cause(ctx)) {
-				return nil, classify(ctx, err) // the pause between two attempts ended with the context
-			}
-
-			return nil, exhausted(err)
-		}
-
-		maps.Copy(found, part)
+	entries, err := storekit.DescribeKeyBatches(ctx, keys, storekit.KeyBatchConfig{
+		IsChanged: func(err error) bool { return errors.Is(err, ErrChanged) },
+		DescribeBatch: func(ctx context.Context, batch []string) (map[string]objectstore.ListEntry, error) {
+			return describeBatch(ctx, client, batch)
+		},
+		ClassifyCtx: classify,
+		Exhausted:   exhausted,
+		Backoff:     s.backoff,
+		BatchSize:   batchSize,
+		Retries:     s.retries,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("describe keys: %w", err)
 	}
 
-	return found, nil
+	return entries, nil
 }
 
 // describeBatch is one attempt at the entries of a batch of keys.
@@ -144,7 +86,7 @@ func describeBatch(
 	for i, size := range sizes {
 		if size > flagspec.DefaultMaxObjectBytes {
 			part[batch[i]] = objectstore.ListEntry{
-				Key: batch[i], Marker: oversize, Size: flagspec.DefaultMaxObjectBytes + 1,
+				Key: batch[i], Marker: storekit.OversizeMarker, Size: flagspec.DefaultMaxObjectBytes + 1,
 			}
 			sizes[i] = notString
 		}
@@ -167,15 +109,12 @@ func describeBatch(
 func (s *Store) describe(ctx context.Context, name string) (objectstore.ListEntry, error) {
 	value, err := s.content(ctx, name)
 
-	if errors.Is(err, objectstore.ErrTooLarge) {
-		return objectstore.ListEntry{Key: name, Marker: oversize, Size: flagspec.DefaultMaxObjectBytes + 1}, nil
-	}
-
+	entry, err := storekit.EntryFromContent(name, value, err, flagspec.DefaultMaxObjectBytes)
 	if err != nil {
-		return objectstore.ListEntry{}, err
+		return objectstore.ListEntry{}, fmt.Errorf("describe entry: %w", err)
 	}
 
-	return objectstore.ListEntry{Key: name, Marker: storekit.ValueHash(value), Size: int64(len(value))}, nil
+	return entry, nil
 }
 
 // content is the value of a key, or the flag file of a virtual one: the file a Get reads (the same pass, so a listing

@@ -435,7 +435,6 @@ func TestExporter_Close(t *testing.T) {
 
 			return countingClient{Client: client, closes: &closes}, nil
 		},
-		KeyPrefix: "p", HourlyRetention: time.Hour, Now: now,
 	}
 
 	require.NoError(t, exp.Close(), "Close before the first export closes nothing")

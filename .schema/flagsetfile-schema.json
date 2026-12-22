@@ -33,7 +33,7 @@
                         "type": "string"
                     },
                     "type": "array",
-                    "description": "APIKeys are the keys of the clients of the flag set; with none the flag set is public."
+                    "description": "APIKeys are the keys of the clients of the flag set. Required unless public is true."
                 },
                 "flags": {
                     "items": {
@@ -48,6 +48,10 @@
                     },
                     "type": "array",
                     "description": "Segments are the segments files of the flag set."
+                },
+                "public": {
+                    "type": "boolean",
+                    "description": "Public allows serving the flag set without an API key. Cannot be combined with apiKeys."
                 }
             },
             "additionalProperties": false,

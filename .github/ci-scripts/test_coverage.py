@@ -236,7 +236,7 @@ class OutputTest(Fixture):
         self.assertEqual(float(classes["a/a.go"].get("line-rate")), 1.0)
         pkgs = sorted(p.get("name") for p in tree.iter("package"))
         self.assertEqual(pkgs, ["a", "modules/core/m", "rules/r"])
-        nums = [int(l.get("number")) for l in classes["a/a.go"].iter("line")]
+        nums = [int(line_el.get("number")) for line_el in classes["a/a.go"].iter("line")]
         self.assertEqual(nums, [3, 4, 6, 7])
         with open(merged, encoding="utf-8") as fh:
             body = fh.read().splitlines()

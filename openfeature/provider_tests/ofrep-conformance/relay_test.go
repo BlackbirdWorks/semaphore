@@ -134,6 +134,8 @@ func writeTempFlagStore(t *testing.T, flagsYAML string, keyed bool) string {
 	flagSetFile := "name: integration\nflags:\n  - {key: flags/integration.yaml}\n"
 	if keyed {
 		flagSetFile += "apiKeys: [authorized_token]\n"
+	} else {
+		flagSetFile += "public: true\n"
 	}
 
 	write("flags/integration.yaml", flagsYAML)

@@ -85,6 +85,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Flags:           res.flags,
 		LastApplied:     now,
 		Invalid:         invalid[:min(len(invalid), maxProblems)],
+		InvalidCount:    len(invalid),
 		Incomplete:      c.incomplete,
 		Waiting:         waitingOf(incompleteOf(scopesAsIncomplete(c.waiting))),
 		Unread:          c.unread,
@@ -115,11 +116,18 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		c.mu.Unlock()
 	})
 
+	if (changed || !c.publicWarned) && len(res.public) > 0 {
+		c.publicWarned = true
+		c.notePublic(ctx, res.public)
+	}
+
 	c.lastRes = res
 
-	if !changed && c.unsaved && c.pulled {
-		// the first pull completed and changed nothing: the state that was served is the one to save
+	if !changed && c.unsaved {
+		// a previous persist panicked before delivering: offer the current state again
 		c.persist(ctx, res)
+	} else if !changed {
+		c.retrySave(ctx)
 	}
 
 	if c.pulled {
@@ -133,6 +141,21 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 	if recovered {
 		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data recovered",
 			slog.Uint64("generation", c.gen), slog.String("contentChecksum", res.sum))
+	}
+}
+
+func (c *Consumer) retrySave(ctx context.Context) {
+	if c.cfg.OnRetrySave == nil {
+		return
+	}
+
+	panicguard.Run(ctx, "flag data retry save", c.cfg.OnRetrySave)
+}
+
+func (c *Consumer) notePublic(ctx context.Context, sets []publicSet) {
+	for _, set := range sets {
+		c.log.LogAttrs(ctx, slog.LevelWarn, msgPublicSet,
+			slog.String("file", set.file), slog.String("flagSet", set.name))
 	}
 }
 
@@ -169,18 +192,11 @@ func (c *Consumer) submit(res *result) {
 	}
 }
 
-// persist hands the content to the cache directory once the first pull is complete (every source reported, or the bound
-// passed): a first generation that a source has not reported would be a partial state. What was held back goes when the
-// first pull completes, also when that changes nothing. After it every generation goes, with the restored flag sets
-// that no source has confirmed, so a source that stays silent does not lose its cached part.
+// persist hands every changed generation to the cache directory from what is known about the read connections (and the
+// restored flag sets that no source has confirmed yet), without waiting for unread connections: a key the running relay
+// refuses is never restored from a stale copy on disk.
 func (c *Consumer) persist(ctx context.Context, res *result) {
 	if c.cfg.OnGeneration == nil {
-		return
-	}
-
-	if !c.pulled {
-		c.unsaved = true
-
 		return
 	}
 

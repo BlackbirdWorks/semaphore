@@ -1,7 +1,10 @@
 package storekit_test
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,6 +20,11 @@ const (
 	fileAll = "sets/all.json"
 	objA    = "sets/a.yaml"
 	objB    = "sets/b.yaml"
+)
+
+var (
+	errKVTestChanged = errors.New("changed")
+	errKVTestBoom    = errors.New("boom")
 )
 
 func TestKeyPattern(t *testing.T) {
@@ -215,5 +223,118 @@ func TestLeftOut_Observe(t *testing.T) {
 
 	for i, step := range reads {
 		assert.Equal(t, step.want, seen.Observe(step.table, step.notFlag, step.replaced), "read %d", i)
+	}
+}
+
+func TestListKeys(t *testing.T) {
+	t.Parallel()
+
+	page, err := storekit.ListKeys(
+		context.Background(),
+		objectstore.ListRequest{Prefix: listPrefix},
+		storekit.KeyListConfig{
+			Virtual: map[string]string{fileAll: "x:", "sets/missing.json": "m:"},
+			Scan:    func(context.Context, string) ([]string, error) { return []string{objA}, nil },
+			DescribePlain: func(_ context.Context, keys []string) (map[string]objectstore.ListEntry, error) {
+				assert.Equal(t, []string{objA}, keys)
+
+				return map[string]objectstore.ListEntry{objA: {Key: objA, Marker: "m1", Size: 3}}, nil
+			},
+			DescribeVirtual: func(_ context.Context, name string) (objectstore.ListEntry, error) {
+				if name == "sets/missing.json" {
+					return objectstore.ListEntry{}, objectstore.ErrNotFound
+				}
+
+				return objectstore.ListEntry{Key: name, Marker: "mv", Size: 9}, nil
+			},
+		},
+	)
+	require.NoError(t, err)
+	assert.Empty(t, page.Next)
+	assert.Equal(t, []objectstore.ListEntry{
+		{Key: objA, Marker: "m1", Size: 3},
+		{Key: fileAll, Marker: "mv", Size: 9},
+	}, page.Entries)
+}
+
+func TestDescribeKeyBatches(t *testing.T) {
+	t.Parallel()
+
+	attempts := 0
+	got, err := storekit.DescribeKeyBatches(context.Background(), []string{"a", "b", "c"}, storekit.KeyBatchConfig{
+		IsChanged: func(err error) bool { return errors.Is(err, errKVTestChanged) },
+		DescribeBatch: func(_ context.Context, batch []string) (map[string]objectstore.ListEntry, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, errKVTestChanged
+			}
+
+			out := make(map[string]objectstore.ListEntry, len(batch))
+			for _, k := range batch {
+				out[k] = objectstore.ListEntry{Key: k, Marker: k}
+			}
+
+			return out, nil
+		},
+		ClassifyCtx: func(_ context.Context, err error) error { return err },
+		Exhausted:   func(err error) error { return err },
+		Backoff:     time.Millisecond,
+		BatchSize:   2,
+		Retries:     2,
+	})
+	require.NoError(t, err)
+	assert.Len(t, got, 3)
+	assert.Equal(t, 3, attempts)
+}
+
+func TestEntryFromContent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		key      string
+		want     objectstore.ListEntry
+		err      error
+		wantErr  error
+		value    []byte
+		maxBytes int64
+	}{
+		{
+			name:     "valid content",
+			key:      objA,
+			value:    []byte("abc"),
+			maxBytes: 10,
+			want:     objectstore.ListEntry{Key: objA, Marker: storekit.ValueHash([]byte("abc")), Size: 3},
+		},
+		{
+			name:     "too large returns oversize marker",
+			key:      objA,
+			err:      objectstore.ErrTooLarge,
+			maxBytes: 10,
+			want:     objectstore.ListEntry{Key: objA, Marker: storekit.OversizeMarker, Size: 11},
+		},
+		{
+			name:     "other error propagates",
+			key:      objA,
+			err:      errKVTestBoom,
+			maxBytes: 10,
+			wantErr:  errKVTestBoom,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := storekit.EntryFromContent(tt.key, tt.value, tt.err, tt.maxBytes)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
 	}
 }

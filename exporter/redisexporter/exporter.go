@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -50,16 +49,16 @@ var (
 // Exporter writes usage records to Redis. See the package documentation. Build it as a literal; it must not be copied
 // after its first use.
 type Exporter struct {
+	kvusage.Base
+
 	// Dial makes the client. It runs at the first export (and again after a failed dial), never when the exporter is
 	// built, so a store that is down at start does not stop the relay. To honor [Exporter.Timeout] on stalled socket
 	// calls, the returned client must enable ContextTimeoutEnabled in its go-redis options (as redisdial does).
 	Dial func() (redis.UniversalClient, error)
 	// Now is the clock of the pruning and of the expiry of the "last" set; nil takes [clock.Now].
 	Now func() time.Time
-	eng *kvusage.Engine
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
-	initOnce  sync.Once
 	// HourlyRetention is how long after its end an hourly bucket lives; zero turns hourly buckets off.
 	HourlyRetention time.Duration
 	// DailyRetention is how long after its end a daily bucket lives; zero turns daily buckets off.
@@ -77,57 +76,14 @@ type Exporter struct {
 
 type redisClient struct{ client redis.UniversalClient }
 
-// Dropped is the sum of the counts that this exporter lost for good since it was built: the increments that the
-// server refused with an error that a repeat cannot cure (WRONGTYPE, NOPERM, ERR). They are never sent again, so that
-// one bad key cannot make every later flush fail.
-func (e *Exporter) Dropped() int64 { return e.engine().Dropped() }
-
-// MarkerRefused is true while the server refuses the commands of the delivery marker (SET, GET): the exporter then
-// sends without markers, and counts can be counted twice after a lost answer. It asks the server again every ten
-// minutes and turns false when the server accepts the marker.
-func (e *Exporter) MarkerRefused() bool { return e.engine().MarkerRefused() }
-
-// RoundTrips is the number of round trips that this exporter made to the server since it was built: the read of the
-// role at the first connection, the probe of the transaction, the reads of delivery markers and one trip for each
-// transaction (go-redis sends them one after the other), so it does not grow with the number of flags.
-func (e *Exporter) RoundTrips() int64 { return e.engine().RoundTrips() }
-
-// ReadOnly is true while the server answers the writes of the exporter with READONLY (its connection points at a
-// replica). It then sends one transaction in each flush, and turns false with the first write that the server accepts.
-func (e *Exporter) ReadOnly() bool { return e.engine().ReadOnly() }
-
-// Remembered is the number of records that the exporter now remembers as written by a flush that failed.
-func (e *Exporter) Remembered() int { return e.engine().Remembered() }
-
-// IsBulk reports true: the records are written once for each flush.
-func (*Exporter) IsBulk() bool { return true }
-
-// Close closes the client, if one was made. Exports after it fail with [ErrClosed].
-func (e *Exporter) Close() error {
-	err := e.engine().Close()
-	if err != nil {
-		return fmt.Errorf("close usage engine: %w", err)
-	}
-
-	return nil
-}
-
 // Export writes the records in one transaction per flag set.
 func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
-	err := e.engine().Export(ctx, e.config(), events)
+	err := e.ExportWith(ctx, e.config(), events)
 	if err != nil {
 		return fmt.Errorf("write usage records: %w", err)
 	}
 
 	return nil
-}
-
-func (e *Exporter) engine() *kvusage.Engine {
-	e.initOnce.Do(func() {
-		e.eng = kvusage.New()
-	})
-
-	return e.eng
 }
 
 func (e *Exporter) config() *kvusage.Config {

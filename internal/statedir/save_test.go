@@ -953,3 +953,84 @@ func TestStore_AFailedWriteMakesTheStoreWriteEverythingAgain(t *testing.T) {
 		})
 	}
 }
+
+func TestStore_RetryRequeuesFailedSave(t *testing.T) {
+	t.Parallel()
+
+	stateOne := persistOf(etagOne, snapshotOne, contentAlpha)
+	stateTwo := persistOf(etagTwo, snapshotTwo, contentBeta)
+	stateThree := persistOf(etagB, snapshotB, "gamma")
+
+	tests := []struct {
+		name           string
+		wantRestored   wantRestored
+		wantSaves      uint64
+		wantSaveErrors uint64
+		supersede      bool
+		failSecond     bool
+	}{
+		{
+			name:         "retry after success is a no-op",
+			wantSaves:    1,
+			wantRestored: wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha}},
+		},
+		{
+			name:           "retry after failure saves the failed snapshot",
+			failSecond:     true,
+			wantSaves:      3,
+			wantSaveErrors: 1,
+			wantRestored:   wantRestored{etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentBeta}},
+		},
+		{
+			name:           "newer save supersedes failed snapshot so retry does not overwrite it",
+			failSecond:     true,
+			supersede:      true,
+			wantSaves:      3,
+			wantSaveErrors: 1,
+			wantRestored:   wantRestored{etag: etagB, snapshot: snapshotB, objects: []string{"gamma"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			disk := newMemDisk()
+			fault := &faults{}
+			fsys := &memFS{disk: disk, faults: fault}
+			run := openStore(t, fsys, statedirConfig())
+			hooks := run.store.Hooks()
+
+			run.saveAndFlush(stateOne)
+
+			if tt.failSecond {
+				fault.reset()
+				fault.failAt, fault.err = 1, syscall.EACCES
+
+				run.saveAndFlush(stateTwo)
+				require.Equal(t, uint64(1), hooks.StateStatus().SaveErrors)
+				require.Equal(t, statedir.ReasonDenied, hooks.StateStatus().LastSaveError)
+			}
+
+			if tt.supersede {
+				run.saveAndFlush(stateThree)
+				require.Empty(t, hooks.StateStatus().LastSaveError)
+			}
+
+			hooks.Retry()
+			run.flush()
+
+			status := hooks.StateStatus()
+			assert.Equal(t, tt.wantSaves, status.Saves)
+			assert.Equal(t, tt.wantSaveErrors, status.SaveErrors)
+			assert.Empty(t, status.LastSaveError)
+			assert.False(t, status.Pending)
+
+			run.close()
+
+			restored, _, err := restoreOf(t, &memFS{disk: disk, faults: &faults{}})
+			require.NoError(t, err)
+			assertRestored(t, tt.wantRestored, restored)
+		})
+	}
+}

@@ -411,6 +411,8 @@ func (s *store) publishDocs(sets []flagspec.FlagSet, flags map[string]string) {
 
 		if len(set.APIKeys) > 0 {
 			_, _ = doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
+		} else {
+			_, _ = doc.WriteString("public: true\n")
 		}
 
 		_, _ = doc.WriteString("flags:\n")

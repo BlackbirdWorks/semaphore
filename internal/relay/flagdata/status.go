@@ -21,6 +21,8 @@ const (
 	ProblemUnresolved ProblemKind = "unresolved"
 	// ProblemInvalid is when the content does not parse or does not validate.
 	ProblemInvalid ProblemKind = "invalid"
+	// ProblemInvalidKeys is a flag set file with invalid, missing or conflicting apiKeys or public settings.
+	ProblemInvalidKeys ProblemKind = "invalid-keys"
 	// ProblemLost is a name, an API key or a public flag key that another file claims.
 	ProblemLost ProblemKind = "lost"
 )
@@ -48,6 +50,7 @@ type Status struct {
 	ObjectCount   int                `json:"objectCount"`
 	FlagSets      int                `json:"flagSets"`
 	Flags         int                `json:"flags"`
+	InvalidCount  int                `json:"invalidCount,omitzero"`
 	Revision      uint64             `json:"revision"`
 	PassesSeen    uint64             `json:"passesSeen"`
 	Ready         bool               `json:"ready"`

@@ -326,7 +326,7 @@ func TestConsumer_SourcePrecedence_NamesPublicKeysAndDefault(t *testing.T) {
 
 	publicSet := func(name string) map[string]string {
 		return map[string]string{
-			dirSets + name + ".yaml":  "name: shared-name\nflags:\n  - {key: flags/" + name + ".yaml}\n",
+			dirSets + name + ".yaml":  "name: shared-name\npublic: true\nflags:\n  - {key: flags/" + name + ".yaml}\n",
 			"flags/" + name + ".yaml": flagFile(1),
 		}
 	}

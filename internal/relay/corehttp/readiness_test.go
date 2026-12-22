@@ -851,8 +851,9 @@ func TestInfo_Degraded(t *testing.T) {
 	rig.tick(t)
 	rig.awaitGeneration(t, rig.gen)
 
-	// the flag file that no longer parses keeps its last good version: the flag set serves, and /info names the file
-	rig.wantProbe(t, "/readyz", http.StatusOK, `{"ready":true,"state":"serving"}`)
+	// the flag file that no longer parses keeps its last good version:
+	// the flag set serves, /readyz reports degraded, and /info names the file
+	rig.wantProbe(t, "/readyz", http.StatusOK, `{"ready":true,"state":"degraded"}`)
 
 	_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 
@@ -1198,6 +1199,66 @@ func TestReadiness_WaitsForTheSnapshotSegments(t *testing.T) {
 
 			again, _ := ready.Ready()
 			assert.Equal(t, http.StatusOK, again, "ready once the segments are loaded, and ready it stays")
+		})
+	}
+}
+
+func TestReadiness_InvalidFlagSetReportsDegraded(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		wantBody string
+		sets     map[string]*flagruntime.FlagSetStatus
+		invalid  []flagdata.Problem
+		count    int
+		wantCode int
+	}{
+		{
+			name:     "zero served sets with InvalidCount reports degraded instead of empty",
+			sets:     map[string]*flagruntime.FlagSetStatus{},
+			count:    1,
+			wantCode: http.StatusOK,
+			wantBody: bodyDegraded,
+		},
+		{
+			name:     "zero served sets with Invalid slice reports degraded",
+			sets:     map[string]*flagruntime.FlagSetStatus{},
+			invalid:  []flagdata.Problem{{File: "src/sets/bad.yaml", Reason: "apiKeys must not contain a null entry"}},
+			wantCode: http.StatusOK,
+			wantBody: bodyDegraded,
+		},
+		{
+			name:     "serving set alongside InvalidCount reports degraded",
+			sets:     serving(),
+			count:    25,
+			wantCode: http.StatusOK,
+			wantBody: bodyDegraded,
+		},
+		{
+			name:     "no invalid files stays serving",
+			sets:     serving(),
+			wantCode: http.StatusOK,
+			wantBody: bodyServing,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			status := runtimeStatus(2, 1, tt.sets, nil)
+			status.FlagSources.Data.Invalid = tt.invalid
+			status.FlagSources.Data.InvalidCount = tt.count
+
+			src := &fakeStatus{}
+			src.set(status)
+
+			code, body := corehttp.NewReadiness(src).Ready()
+			got, err := json.Marshal(body, jsonkit.Wire())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCode, code)
+			assert.JSONEq(t, tt.wantBody, string(got))
 		})
 	}
 }

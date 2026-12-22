@@ -18,6 +18,12 @@ import (
 // claimedBy is the words of the reason of a file that lost a claim, before the name of the file that has it.
 const claimedBy = " is claimed by "
 
+// publicSet identifies a served public flag set for warning logs.
+type publicSet struct {
+	file string
+	name string
+}
+
 // result is what a pass computed.
 type result struct {
 	bodies map[string][]byte
@@ -25,6 +31,7 @@ type result struct {
 	// dates is the identity of the modification times of the objects: it differs when the same bytes were written again.
 	dates    string
 	objects  []flagspec.Object
+	public   []publicSet
 	flagSets int
 	flags    int
 }
@@ -46,6 +53,7 @@ type picked struct {
 	invalid  []Problem
 	selected []*variant
 	origins  []string
+	public   []publicSet
 }
 
 // collected is what the chosen versions are made of: the flag set documents, the distinct objects with their bodies,
@@ -86,6 +94,10 @@ func pick(claimants []*claimant) *picked {
 		if chosen != nil && !chosen.stub {
 			got.selected = append(got.selected, chosen)
 			got.origins = append(got.origins, claim.unt.origin)
+
+			if len(chosen.keys) == 0 {
+				got.public = append(got.public, publicSet{file: claim.unt.label, name: chosen.name})
+			}
 		}
 
 		if chosen != nil && chosen == claim.unt.cur {
@@ -138,11 +150,16 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	invalid, selected, origins := got.invalid, got.selected, got.origins
 
 	slices.SortFunc(invalid, func(a, b Problem) int { return strings.Compare(a.File, b.File) })
+	slices.SortFunc(got.public, func(a, b publicSet) int {
+		return cmp.Or(strings.Compare(a.file, b.file), strings.Compare(a.name, b.name))
+	})
 
 	res, err := c.assemble(selected, origins)
 	if err != nil {
 		return nil, nil, err
 	}
+
+	res.public = got.public
 
 	// a claim moved only when the generation that holds the move was built
 	c.trackClaims(claimants)
@@ -224,7 +241,35 @@ func (c *Consumer) assignClaims(claimants []*claimant) {
 		c.serveLastGood(claim, owners)
 	}
 
+	dropChangedUnserved(ordered)
+	assignPhaseTwo(ordered, owners)
+}
+
+// dropChangedUnserved clears last-good content for any readable file whose key list changed but that lost a claim or
+// failed to rederive, so a later transient read failure or typo cannot resurrect the old keys.
+func dropChangedUnserved(ordered []*claimant) {
 	for _, claim := range ordered {
+		if claim.unt.claims == nil || claim.keep == nil {
+			continue
+		}
+
+		if (claim.chosen == nil || claim.chosen.stub) && !sameKeySet(claim.keep.keys, claim.unt.claims.keys) {
+			claim.keep = nil
+		}
+	}
+}
+
+// assignPhaseTwo keeps serving the last good version of files that are unreadable now, except when their API key
+// settings are invalid or another file owns one of their old claims.
+func assignPhaseTwo(ordered []*claimant, owners map[string]*claimant) {
+	for _, claim := range ordered {
+		if claim.unt.kind == ProblemInvalidKeys {
+			// Invalid or missing API key settings never fall back to previously served keys or public access.
+			claim.keep = nil
+
+			continue
+		}
+
 		last := claim.keep
 		if claim.unt.claims != nil || last == nil {
 			continue
@@ -241,6 +286,24 @@ func (c *Consumer) assignClaims(claimants []*claimant) {
 		claim.chosen = last
 		register(owners, last, claim)
 	}
+}
+
+// sameKeySet reports whether two API key lists contain the same set of keys, ignoring order.
+func sameKeySet(a, b []string) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
+
+	left := slices.Clone(a)
+	right := slices.Clone(b)
+
+	slices.Sort(left)
+	slices.Sort(right)
+
+	left = slices.Compact(left)
+	right = slices.Compact(right)
+
+	return slices.Equal(left, right)
 }
 
 // serveLastGood gives a file that holds its claims with nothing to serve its last good content under its current name
@@ -260,6 +323,7 @@ func (c *Consumer) serveLastGood(claim *claimant, owners map[string]*claimant) {
 	}
 
 	claim.chosen = vari
+	claim.keep = vari
 	register(owners, vari, claim)
 }
 

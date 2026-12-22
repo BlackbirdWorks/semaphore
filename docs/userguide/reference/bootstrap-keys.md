@@ -502,9 +502,9 @@ Public flags are not a bootstrap setting: see [Public flags](#public-flags).
 
 ### Public flags
 
-A flag set file **without `apiKeys`** is public: a request without a key is served by the public flags: the evaluation, the bulk evaluation, OFREP, the flag change and the streams, everything a key of a flag set can do, and never the admin endpoints. Like the other flag sets, it changes when its file changes: no `SIGHUP`, no restart.
+A flag set file with **`public: true`** (and no `apiKeys`) is public: a request without a key is served by the public flags: the evaluation, the bulk evaluation, OFREP, the flag change and the streams, everything a key of a flag set can do, and never the admin endpoints. Like the other flag sets, it changes when its file changes: no `SIGHUP`, no restart. A flag set file without `apiKeys` and without `public: true` is refused. The `flags` section of the bootstrap file stays public when it omits `apiKeys`.
 
-- Several flag sets without keys form **one public namespace**. A flag key that two of them define is an error: the file that comes first (the earlier source, then the smaller object key) has it, the other file is invalid (see [flag sets from your buckets](../relay-proxy/flag-sources.md#what-happens-on-an-error)).
+- Several public flag sets form **one public namespace**. A flag key that two of them define is an error: the file that comes first (the earlier source, then the smaller object key) has it, the other file is invalid (see [flag sets from your buckets](../relay-proxy/flag-sources.md#what-happens-on-an-error)).
 - A request **with** a key behaves as before: a wrong key is `401`, it never falls back to the public flags.
 - When no flag set file is public, a request without a key is refused (`401`). When the last public flag set gets API keys or is removed, the open streams of the clients without a key are closed (they reconnect and are refused).
 - **What a caller without a key can do:** it is a caller of the public flags only. It evaluates them (single, bulk,

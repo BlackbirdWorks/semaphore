@@ -77,7 +77,7 @@ func startPlaces(t *testing.T) *rig {
 	}
 
 	for _, one := range []struct{ prefix, name, keys string }{
-		{"one", "pub-a", ""}, {"two", "pub-b", ""}, {"three", "keyed-c", "apiKeys: [key-c]\n"},
+		{"one", "pub-a", publicSetYAML}, {"two", "pub-b", publicSetYAML}, {"three", "keyed-c", "apiKeys: [key-c]\n"},
 	} {
 		flags := fmt.Sprintf("flags/%s.yaml", one.name)
 		doc := "name: " + one.name + "\n" + one.keys + "flags:\n  - {key: " + flags + "}\n"

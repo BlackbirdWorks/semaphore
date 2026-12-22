@@ -238,7 +238,7 @@ in [probes and metrics](probes-and-metrics.md#metrics).
   match and nothing is counted. With `missingKey: unknown` the lookup is unanswered (counted as `result="absent"` in
   `semaphore_segment_lookups_total`) and `onError` decides. Check the key and the prefix in the segments file with `semaphore-cli segment stat`.
 - `401` on every request: the flag set has `apiKeys` and no flag set is public. Send `X-API-Key`, or add a flag set
-  without `apiKeys` (see [public flag sets](public-flag-sets.md)). A wrong key is `401` too.
+  with `public: true` (see [public flag sets](public-flag-sets.md)). A wrong key is `401` too.
 
 ## Next steps
 

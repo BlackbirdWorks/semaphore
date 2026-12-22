@@ -34,6 +34,12 @@ func FuzzDecodeSetFile(f *testing.F) {
 		"flags: [" + marker + "\n",
 		"{<<,000,{}}",
 		"name: n\nflags: [{<<,000,{}}]\n",
+		"apiKeys: [~]\n",
+		"apiKeys:\n  -\n",
+		"apiKeys: [\"\"]\n",
+		"public: true\nflags:\n  - {key: f.yaml}\n",
+		"a: &a [*a]\napiKeys: *a\n",
+		"a: &n ~\napiKeys: [*n]\n",
 		"",
 	} {
 		f.Add([]byte(seed))

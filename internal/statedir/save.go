@@ -90,6 +90,7 @@ func (s *Store) save(persist cachestate.Persist) {
 	s.seq++
 	job.seq = s.seq
 	s.pending = job
+	s.failed = nil
 	s.mu.Unlock()
 
 	select {
