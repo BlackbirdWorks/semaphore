@@ -330,8 +330,12 @@ func TestConsumer_Handle_Claims(t *testing.T) {
 		{
 			name: "the same flag key in two public flag sets: the smaller object key wins",
 			events: []flagsource.Event{
-				setEvent(setOne, "name: one\nflags:\n  - {key: flags/a.yaml}\n", files), pass(setOne),
-				setEvent(setTwo, "name: two\nflags:\n  - {key: flags/a.yaml}\n", files), pass(setOne, setTwo),
+				setEvent(
+					setOne, "name: one\npublic: true\nflags:\n  - {key: flags/a.yaml}\n", files,
+				), pass(setOne),
+				setEvent(
+					setTwo, "name: two\npublic: true\nflags:\n  - {key: flags/a.yaml}\n", files,
+				), pass(setOne, setTwo),
 			},
 			wantServed:  1,
 			wantInvalid: map[string]string{setTwo: "public flag sets"},

@@ -102,6 +102,8 @@ func (s *liveStore) publish(t *testing.T, sets []flagSetSpec) {
 
 		if len(set.Keys) > 0 {
 			_, _ = doc.WriteString("apiKeys: [" + strings.Join(set.Keys, ", ") + "]\n")
+		} else {
+			_, _ = doc.WriteString("public: true\n")
 		}
 
 		_, _ = doc.WriteString("flags:\n  - {key: flags/" + set.Name + ".yaml}\n")

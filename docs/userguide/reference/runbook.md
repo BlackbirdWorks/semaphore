@@ -34,9 +34,9 @@ The flag set keeps its last good version, or is not served if it never had one. 
 
 | Where | What to look for |
 |---|---|
-| Metric | `semaphore_flagsource_invalid_files` is above 0. |
-| `/info` | `config.flagSources.invalid[]` has the `file`, the `reason` and `keptPrevious`. |
-| Log | `"flag data: a flag set file is not usable"` at level warn, with the reason. `"flag data recovered"` when it is fixed. |
+| Metric | `semaphore_flagsource_invalid_files` is above 0 (uncapped total). |
+| `/info` | `config.flagSources.invalidCount` gives the uncapped total. `config.flagSources.invalid[]` lists the first 20 with `file`, `reason`, and `keptPrevious`. |
+| Log | `"flag data: a flag set file is not usable"` (at `error` immediately for invalid, missing, or conflicting `apiKeys`, or at `warn` for other invalid files), with the reason. `"flag data recovered"` when it is fixed. |
 
 What to do:
 

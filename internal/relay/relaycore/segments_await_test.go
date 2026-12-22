@@ -67,7 +67,7 @@ func runAwaitRow(t *testing.T, row awaitRow) {
 
 	keys := "apiKeys: [key-one]\n"
 	if row.public {
-		keys = ""
+		keys = publicSetYAML
 	}
 
 	put("flagsets/one.yaml", []byte("name: one\n"+keys+"flags:\n  - {key: flags/a.yaml}\n"+

@@ -356,7 +356,7 @@ func (c *Core) flagSourceMetrics() metric.FlagSourceStatus {
 	status := metric.FlagSourceStatus{
 		LastPass: pass.LastPass, Passes: pass.Passes, PassFailures: pass.Failures + data.Failures,
 		Rereads: pass.Rereads, RereadsExhausted: pass.RereadsExhausted,
-		Generation: data.Generation, Invalid: len(data.Invalid),
+		Generation: data.Generation, Invalid: max(data.InvalidCount, len(data.Invalid)),
 		IncompleteSources: len(data.Incomplete), FlagSets: data.FlagSets, Flags: data.Flags,
 	}
 

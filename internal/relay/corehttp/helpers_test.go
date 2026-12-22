@@ -377,6 +377,8 @@ func (rig *v2) flagSetDoc(set *flagspec.FlagSet) string {
 
 	if len(set.APIKeys) > 0 {
 		_, _ = doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
+	} else {
+		_, _ = doc.WriteString("public: true\n")
 	}
 
 	_, _ = doc.WriteString("flags:\n")

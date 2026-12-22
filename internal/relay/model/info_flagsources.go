@@ -47,6 +47,8 @@ type FlagSourceInfo struct {
 	// FlagSets and Flags count what the last successful pass computed.
 	FlagSets int `json:"flagSets"`
 	Flags    int `json:"flags"`
+	// InvalidCount is the total number of invalid flag set files (uncapped); Invalid lists the first ones.
+	InvalidCount int `json:"invalidCount"`
 }
 
 // RequestLimitInfo is the request limit of one connection.

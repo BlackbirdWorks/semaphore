@@ -39,6 +39,12 @@ type builtObj struct {
 	flags    int
 }
 
+// typedProblemError pairs a problem error with a specific [ProblemKind].
+type typedProblemError struct {
+	err  error
+	kind ProblemKind
+}
+
 // variant is one version of a flag set: what a generation serves for one flag set file.
 type variant struct {
 	doc  *flagspec.FlagSetFile
@@ -491,25 +497,72 @@ func redactDecode(decode *flagspec.DecodeError) error {
 	return problemf("the object is not a valid document: decode error")
 }
 
+func (p *typedProblemError) Error() string { return p.err.Error() }
+func (p *typedProblemError) Unwrap() error { return p.err }
+
 // claimsOf reads what a flag set file claims from its own bytes: the name, the API keys. A file that does not decode,
-// or whose name is not usable, claims nothing and is a problem of that file.
+// or whose name or API key settings are not usable, claims nothing and is a problem of that file.
 func claimsOf(ref flagsource.Ref, body []byte) (*flagsource.SetFile, *setClaims, error) {
 	file, err := flagsource.DecodeSetFile(body)
 	if err != nil {
-		return nil, nil, problemf("%s", err)
+		kind := ProblemInvalid
+		if errors.Is(err, flagsource.ErrInvalidAPIKeys) {
+			kind = ProblemInvalidKeys
+		}
+
+		return nil, nil, &typedProblemError{err: problemf("%s", err), kind: kind}
 	}
 
 	name := cmp.Or(file.Name, strings.TrimSuffix(path.Base(ref.Key), path.Ext(ref.Key)))
 	if !flagspec.ValidName(name) {
-		return nil, nil, problemf("the flag set name %s does not match "+flagspec.NamePattern, shown(name))
+		return nil, nil, problemf(
+			"the flag set name %s does not match "+flagspec.NamePattern,
+			shown(name),
+		)
 	}
 
 	if name == flagsource.DefaultFlagSetName && ref != flagsource.BootstrapRef() {
-		return nil, nil, problemf("the flag set name %q is the one of the flags section of the bootstrap file",
-			flagsource.DefaultFlagSetName)
+		return nil, nil, problemf(
+			"the flag set name %q is the one of the flags section of the bootstrap file",
+			flagsource.DefaultFlagSetName,
+		)
+	}
+
+	keyErr := validateSetKeys(ref, file)
+	if keyErr != nil {
+		return nil, nil, keyErr
 	}
 
 	return file, &setClaims{name: name, keys: slices.Clone(file.APIKeys)}, nil
+}
+
+func validateSetKeys(ref flagsource.Ref, file *flagsource.SetFile) error {
+	isBootstrap := ref == flagsource.BootstrapRef()
+
+	for _, key := range file.APIKeys {
+		if key == "" || (!isBootstrap && strings.TrimSpace(key) == "") {
+			return &typedProblemError{
+				err:  problemf("apiKeys must not contain an empty key"),
+				kind: ProblemInvalidKeys,
+			}
+		}
+	}
+
+	if file.Public && len(file.APIKeys) > 0 {
+		return &typedProblemError{
+			err:  problemf("public: true cannot be combined with apiKeys"),
+			kind: ProblemInvalidKeys,
+		}
+	}
+
+	if !file.Public && len(file.APIKeys) == 0 && !isBootstrap {
+		return &typedProblemError{
+			err:  problemf("flag set has no API keys (add apiKeys or set public: true)"),
+			kind: ProblemInvalidKeys,
+		}
+	}
+
+	return nil
 }
 
 // goodKey names a file for the table of the last good content of a flag set file.

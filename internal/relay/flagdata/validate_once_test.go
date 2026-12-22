@@ -293,7 +293,11 @@ func TestConsumer_PublicKeyListOfAKnownFile(t *testing.T) {
 	t.Parallel()
 
 	public := func(key, name, file, body string) flagsource.Event {
-		return setEvent(key, "name: "+name+"\nflags:\n  - {key: "+file+"}\n", map[string]string{file: body})
+		return setEvent(
+			key,
+			"name: "+name+"\npublic: true\nflags:\n  - {key: "+file+"}\n",
+			map[string]string{file: body},
+		)
 	}
 
 	rig := newRig(t)

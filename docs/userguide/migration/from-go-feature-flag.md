@@ -124,7 +124,7 @@ refused with `version 2 required`.
 
 ## Differences you can hit
 
-- Every request needs a key. For open access write a flag set file with no `apiKeys`, see
+- Every request needs a key. For open access write a flag set file with `public: true` (and no `apiKeys`), see
   [public flag sets](../relay-proxy/public-flag-sets.md).
 - Exporters and notifiers belong to the whole relay, not to one flag set. Run one relay for each team if you need more.
 - The relay starts when the store is down and retries. `/readyz` answers `503` until each source has reported once.

@@ -40,8 +40,8 @@ const (
 	ReadyEmpty = "empty"
 	// ReadyServing: every flag set and every object is fine.
 	ReadyServing = "serving"
-	// ReadyDegraded: a flag set, an object or a source is not fine (a source that failed after it was read once); the
-	// relay still serves.
+	// ReadyDegraded: a flag set, an object, an invalid flag set file or a source is not fine (a source that failed after
+	// it was read once); the relay still serves.
 	ReadyDegraded = "degraded"
 )
 
@@ -222,7 +222,9 @@ func (r *Readiness) state(status *relaycore.Status) string {
 	sum := r.sums.of(current)
 
 	switch {
-	case len(status.FlagSources.Data.Incomplete) > 0:
+	case len(status.FlagSources.Data.Incomplete) > 0 ||
+		status.FlagSources.Data.InvalidCount > 0 ||
+		len(status.FlagSources.Data.Invalid) > 0:
 		return ReadyDegraded
 	case current == nil || len(current.FlagSets) == 0:
 		return ReadyEmpty

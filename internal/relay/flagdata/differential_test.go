@@ -79,6 +79,8 @@ func setText(tcase *corpusCase) string {
 
 	if !tcase.public {
 		_, _ = text.WriteString("apiKeys: [key-a]\n")
+	} else {
+		_, _ = text.WriteString("public: true\n")
 	}
 
 	for _, kind := range []flagsource.FileKind{flagsource.FileFlags, flagsource.FileSegments} {

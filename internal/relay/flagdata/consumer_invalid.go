@@ -9,13 +9,17 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
+func isInvalidKind(kind ProblemKind) bool {
+	return kind == ProblemInvalid || kind == ProblemInvalidKeys
+}
+
 // problemKey is what tells a problem of a flag set file apart for the log: the file and the kind of the problem. For
 // invalid content the words of the reason are part of it, never the content of the file: a tool that rewrites the file
 // on every cycle (a stamp, a counter) with the same rule broken is one problem, told once; another rule broken, or
 // another wording of the problem, is told once more.
 func problemKey(prob *Problem) string {
 	key := prob.File + "\x00" + string(prob.Kind)
-	if prob.Kind == ProblemInvalid {
+	if isInvalidKind(prob.Kind) {
 		key += "\x00" + prob.Reason
 	}
 
@@ -99,7 +103,7 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 func (c *Consumer) keepToldInvalid(next map[string]struct{}) {
 	for key := range c.loggedInval {
 		file, rest, _ := strings.Cut(key, "\x00")
-		if kind, _, _ := strings.Cut(rest, "\x00"); kind != string(ProblemInvalid) {
+		if kind, _, _ := strings.Cut(rest, "\x00"); !isInvalidKind(ProblemKind(kind)) {
 			continue
 		}
 
@@ -113,7 +117,7 @@ func (c *Consumer) keepToldInvalid(next map[string]struct{}) {
 
 func (c *Consumer) hasInvalidKind(file string) bool {
 	return slices.ContainsFunc(c.lastInvalid, func(p Problem) bool {
-		return p.File == file && p.Kind == ProblemInvalid
+		return p.File == file && isInvalidKind(p.Kind)
 	})
 }
 
@@ -132,7 +136,8 @@ func (c *Consumer) keepHeld(from map[string]struct{}, size int) map[string]struc
 }
 
 // stillSettling records that this pass saw the problem (invalid content, or a flag file that is missing from a flag set
-// file that was read), and says whether that is the first pass that did: then it is not told yet.
+// file that was read), and says whether that is the first pass that did: then it is not told yet. ProblemInvalidKeys
+// (like ProblemLost) is never held back.
 func (c *Consumer) stillSettling(prob *Problem, key string, settling map[string]struct{}) bool {
 	if prob.Kind != ProblemInvalid && (prob.Kind != ProblemMissing || !prob.settles()) {
 		return false
@@ -149,7 +154,9 @@ func (c *Consumer) stillSettling(prob *Problem, key string, settling map[string]
 func (c *Consumer) noteSetsValidAgain(ctx context.Context, next map[string]struct{}) {
 	for key := range c.loggedInval {
 		file, rest, _ := strings.Cut(key, "\x00")
-		if kind, _, _ := strings.Cut(rest, "\x00"); kind != string(ProblemInvalid) && kind != string(ProblemMissing) {
+
+		kind, _, _ := strings.Cut(rest, "\x00")
+		if !isInvalidKind(ProblemKind(kind)) && kind != string(ProblemMissing) {
 			continue
 		}
 
@@ -234,6 +241,13 @@ func (c *Consumer) tellProblem(ctx context.Context, prob *Problem) {
 	if prob.Kind == ProblemLost {
 		// two files claim one name, API key or public flag key: one of them is the mistake, and it is loud
 		c.log.LogAttrs(ctx, slog.LevelError, msgLostClaim, attrs...)
+
+		return
+	}
+
+	if prob.Kind == ProblemInvalidKeys {
+		// invalid, missing or conflicting API keys never become public, and are loud at once
+		c.log.LogAttrs(ctx, slog.LevelError, msgNotUsable, attrs...)
 
 		return
 	}

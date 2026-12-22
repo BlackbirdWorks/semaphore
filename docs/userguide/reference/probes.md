@@ -62,7 +62,7 @@ curl -s http://localhost:1031/readyz
 - Once ready the relay stays ready through any later bucket outage and serves the last known good content.
   Staleness shows in `/info` and the metrics, never in `/readyz`.
 - A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, a degraded or pending
-  flag set, or a source that failed after it was read once makes the state `degraded`, never unready.
+  flag set, an invalid flag set file, or a source that failed after it was read once makes the state `degraded`, never unready.
 - With a cache directory a restart serves the saved flag sets at once. A store that is down fails its first look, but
   its saved flag sets count as read, so the relay is ready (degraded).
 - `shutting-down` is answered first on shutdown and stays until the process exits. The relay keeps serving during the
@@ -73,7 +73,7 @@ curl -s http://localhost:1031/readyz
 | Field | Content |
 | --- | --- |
 | `generation`, `snapshot` | Applied generation and the local swap counter |
-| `flagSources` | The flag set files: last look (`lastPass`), `passes`, `failures`, `lastError`, the `objects` served, the `invalid` files with their reason, the sources still waited for (`waitingFor`), the sources that could not be listed (`incompleteSources`), `startTimedOut`, the counts of flag sets and flags, see [flag sets from your buckets](../relay-proxy/flag-sources.md#see-what-the-relay-holds) |
+| `flagSources` | The flag set files: last look (`lastPass`), `passes`, `failures`, `lastError`, the `objects` served, the `invalid` files with their reason and uncapped `invalidCount`, the sources still waited for (`waitingFor`), the sources that could not be listed (`incompleteSources`), `startTimedOut`, the counts of flag sets and flags, see [flag sets from your buckets](../relay-proxy/flag-sources.md#see-what-the-relay-holds) |
 | `requestLimits`, `eventAccelerator` | Per connection request limit and its refused count; the [event accelerator](event-accelerator.md) state |
 | `kubernetesWatches` | Per `kubernetesConfigMap` connection with a watch: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `stopped`), the `reason` it does not watch, its counts (events, streams, stale reads) and `insecureTls`, see [The watch](../integrations/retrievers/kubernetes-configmap.md#the-watch) |
 | `mongodbWatches` | Per `mongodb` connection: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `not-available`, `stopped`), the `reason` it does not watch (`forbidden`, `standalone`, `unavailable`) and its counts (events, streams, received), see [The watch](../integrations/retrievers/mongodb.md#the-watch) |

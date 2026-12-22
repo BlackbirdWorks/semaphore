@@ -678,6 +678,10 @@
               "null"
             ]
           },
+          "invalidCount": {
+            "format": "int64",
+            "type": "integer"
+          },
           "lastError": {
             "type": "string"
           },
@@ -743,7 +747,8 @@
           "failures",
           "passesSeen",
           "flagSets",
-          "flags"
+          "flags",
+          "invalidCount"
         ],
         "type": "object"
       },

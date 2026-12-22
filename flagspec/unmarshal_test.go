@@ -123,6 +123,36 @@ func TestUnmarshalFlagSet(t *testing.T) {
 		},
 		{"manifest handed in", "apiVersion: semaphore/v1\nkind: Manifest\n", flagspec.ErrWrongKind, nil, nil},
 		{"other major", "apiVersion: semaphore/v3\nkind: FlagSet\n", flagspec.ErrUnsupportedAPIVersion, nil, nil},
+		{
+			name:    "apiKeys tilde null",
+			in:      "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n  - name: a\n    apiKeys: [~]\n",
+			wantErr: flagspec.ErrDecode,
+		},
+		{
+			name:    "apiKeys bare dash null",
+			in:      "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n  - name: a\n    apiKeys:\n      -\n",
+			wantErr: flagspec.ErrDecode,
+		},
+		{
+			name:    "apiKeys literal null",
+			in:      "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n  - name: a\n    apiKeys: [null]\n",
+			wantErr: flagspec.ErrDecode,
+		},
+		{
+			name:    "apiKeys mixed null",
+			in:      "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n  - name: a\n    apiKeys: [canary-key-value, ~]\n",
+			wantErr: flagspec.ErrDecode,
+		},
+		{
+			name:    "apiKeys int item",
+			in:      "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n  - name: a\n    apiKeys: [123]\n",
+			wantErr: flagspec.ErrDecode,
+		},
+		{
+			name:    "apiKeys bool item",
+			in:      "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n  - name: a\n    apiKeys: [true]\n",
+			wantErr: flagspec.ErrDecode,
+		},
 	}
 
 	for _, tt := range tests {
@@ -132,6 +162,7 @@ func TestUnmarshalFlagSet(t *testing.T) {
 			got, info, err := flagspec.UnmarshalFlagSet([]byte(tt.in))
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+				assert.NotContains(t, err.Error(), "canary-key-value")
 
 				return
 			}

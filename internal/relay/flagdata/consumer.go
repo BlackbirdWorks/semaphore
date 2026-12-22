@@ -37,6 +37,7 @@ const (
 	msgFileRecovered = "flag data: a file of a flag set is not failing any more"
 	msgSetValid      = "flag data: a flag set file that was reported is valid again"
 	msgLostClaim     = "flag data: a flag set file lost a name, API key or public flag key to another file"
+	msgPublicSet     = "flag data: flag set is served without an API key (public)"
 )
 
 // maxWaiting is the number of places that the status names while the relay waits for them.
@@ -185,6 +186,7 @@ type Consumer struct {
 	timedOut      bool
 	timeoutLogged bool
 	pulled        bool
+	publicWarned  bool
 }
 
 // New returns a consumer. It starts nothing.
@@ -478,7 +480,7 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	if err != nil {
 		unt.version = version
 		unt.content = contentOf(event)
-		unt.cur, unt.err, unt.kind = nil, err, ProblemInvalid
+		unt.cur, unt.err, unt.kind = nil, err, kindOfErr(err)
 		unt.fileProblems = nil
 
 		c.dropSuperseded(superseded, nil)
@@ -510,9 +512,17 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 
 	switch {
 	case len(event.Bytes) > 0:
-		// the problem is one of the files the flag set file names: its own claims are known
-		//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
-		_, unt.claims, _ = claimsOf(event.Set, event.Bytes)
+		// the problem is one of the files the flag set file names: its own claims are known unless its keys fail checks
+		_, claims, cerr := claimsOf(event.Set, event.Bytes)
+		if cerr != nil && kindOfErr(cerr) == ProblemInvalidKeys {
+			unt.claims = nil
+			unt.err, unt.kind = cerr, ProblemInvalidKeys
+			unt.reason, unt.defRead = event.Reason, false
+
+			return
+		}
+
+		unt.claims = claims
 	case !event.Reason.Transient():
 		// the file is gone, refused, too large or empty: it claims nothing
 		unt.claims = nil
@@ -527,6 +537,10 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 func kindOfErr(err error) ProblemKind {
 	if err == nil {
 		return ""
+	}
+
+	if typed, ok := errors.AsType[*typedProblemError](err); ok {
+		return typed.kind
 	}
 
 	return ProblemInvalid

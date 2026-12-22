@@ -40,11 +40,12 @@ const (
 	// stuckBound guards a test that waits for an event of the core: it fails a stuck test and never decides a result.
 	stuckBound = time.Minute
 
-	connName = "control"
-	flagName = "f"
-	objA     = "flags-a"
-	objB     = "flags-b"
-	hookEnv  = "HOOK_URL"
+	connName      = "control"
+	flagName      = "f"
+	objA          = "flags-a"
+	objB          = "flags-b"
+	hookEnv       = "HOOK_URL"
+	publicSetYAML = "public: true\n"
 )
 
 // labelKey is the key of the profiler label that the tests put on the goroutines of a core.
@@ -243,6 +244,8 @@ func (p *publication) publish() {
 
 		if len(set.APIKeys) > 0 {
 			_, _ = doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
+		} else {
+			_, _ = doc.WriteString("public: true\n")
 		}
 
 		_, _ = doc.WriteString("flags:\n")

@@ -85,6 +85,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Flags:           res.flags,
 		LastApplied:     now,
 		Invalid:         invalid[:min(len(invalid), maxProblems)],
+		InvalidCount:    len(invalid),
 		Incomplete:      c.incomplete,
 		Waiting:         waitingOf(incompleteOf(scopesAsIncomplete(c.waiting))),
 		Unread:          c.unread,
@@ -115,6 +116,11 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		c.mu.Unlock()
 	})
 
+	if (changed || !c.publicWarned) && len(res.public) > 0 {
+		c.publicWarned = true
+		c.notePublic(ctx, res.public)
+	}
+
 	c.lastRes = res
 
 	if !changed && c.unsaved && c.pulled {
@@ -133,6 +139,13 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 	if recovered {
 		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data recovered",
 			slog.Uint64("generation", c.gen), slog.String("contentChecksum", res.sum))
+	}
+}
+
+func (c *Consumer) notePublic(ctx context.Context, sets []publicSet) {
+	for _, set := range sets {
+		c.log.LogAttrs(ctx, slog.LevelWarn, msgPublicSet,
+			slog.String("file", set.file), slog.String("flagSet", set.name))
 	}
 }
 

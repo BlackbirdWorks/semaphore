@@ -1,6 +1,7 @@
 package flagsource_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -12,19 +13,23 @@ import (
 )
 
 const (
-	connSrc = "src"
-	tomlKey = "a.toml"
-	setKey  = "sets/a.yaml"
+	connSrc           = "src"
+	tomlKey           = "a.toml"
+	setKey            = "sets/a.yaml"
+	flagFileKey       = "f.yaml"
+	problemWrongType  = "wrong type"
+	problemNullAPIKey = "apiKeys must not contain a null entry"
 )
 
 func TestDecodeSetFile(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		body        string
-		want        *flagsource.SetFile
-		wantProblem string
+		name           string
+		body           string
+		want           *flagsource.SetFile
+		wantProblem    string
+		wantInvalidKey bool
 	}{
 		{
 			name: "a full file",
@@ -32,18 +37,119 @@ func TestDecodeSetFile(t *testing.T) {
 				"segments:\n  - {key: s.json}\n",
 			want: &flagsource.SetFile{
 				Name: "shop", APIKeys: []string{"k1", "k2"},
-				Flags:    []flagsource.Entry{{Key: "f.yaml"}, {Prefix: "dir/", Connection: "other"}},
+				Flags:    []flagsource.Entry{{Key: flagFileKey}, {Prefix: "dir/", Connection: "other"}},
 				Segments: []flagsource.Entry{{Key: "s.json"}},
 			},
 		},
 		{
-			name: "no keys is a public flag set",
+			name: "absent apiKeys decodes nil",
 			body: "flags:\n  - {key: f.yaml}\n",
-			want: &flagsource.SetFile{Flags: []flagsource.Entry{{Key: "f.yaml"}}},
+			want: &flagsource.SetFile{Flags: []flagsource.Entry{{Key: flagFileKey}}},
+		},
+		{
+			name: "explicit public true",
+			body: "public: true\nflags:\n  - {key: f.yaml}\n",
+			want: &flagsource.SetFile{Flags: []flagsource.Entry{{Key: flagFileKey}}, Public: true},
+		},
+		{
+			name: "apiKeys null decodes nil",
+			body: "apiKeys: null\nflags:\n  - {key: f.yaml}\n",
+			want: &flagsource.SetFile{Flags: []flagsource.Entry{{Key: flagFileKey}}},
+		},
+		{
+			name: "apiKeys empty list decodes nil",
+			body: "apiKeys: []\nflags:\n  - {key: f.yaml}\n",
+			want: &flagsource.SetFile{Flags: []flagsource.Entry{{Key: flagFileKey}}},
+		},
+		{
+			name:        "public wrong type string yes",
+			body:        "public: \"yes\"\n",
+			wantProblem: problemWrongType,
+		},
+		{
+			name:        "public wrong type string true",
+			body:        "public: \"true\"\n",
+			wantProblem: problemWrongType,
+		},
+		{
+			name:        "public wrong type int",
+			body:        "public: 1\n",
+			wantProblem: problemWrongType,
+		},
+		{
+			name: "public null decodes false",
+			body: "public: null\nflags:\n  - {key: f.yaml}\n",
+			want: &flagsource.SetFile{Flags: []flagsource.Entry{{Key: flagFileKey}}, Public: false},
+		},
+		{
+			name:           "apiKeys tilde null",
+			body:           "apiKeys: [~]\n",
+			wantProblem:    problemNullAPIKey,
+			wantInvalidKey: true,
+		},
+		{
+			name:           "apiKeys bare dash null",
+			body:           "apiKeys:\n  -\n",
+			wantProblem:    problemNullAPIKey,
+			wantInvalidKey: true,
+		},
+		{
+			name:           "apiKeys literal null",
+			body:           "apiKeys: [null]\n",
+			wantProblem:    problemNullAPIKey,
+			wantInvalidKey: true,
+		},
+		{
+			name:           "apiKeys mixed null",
+			body:           "apiKeys: [k1, ~]\n",
+			wantProblem:    problemNullAPIKey,
+			wantInvalidKey: true,
+		},
+		{
+			name:           "apiKeys json null",
+			body:           `{"apiKeys":[null]}`,
+			wantProblem:    problemNullAPIKey,
+			wantInvalidKey: true,
+		},
+		{
+			name:           "apiKeys empty string",
+			body:           "apiKeys: [\"\"]\n",
+			wantProblem:    "apiKeys must not contain an empty key",
+			wantInvalidKey: true,
+		},
+		{
+			name:           "apiKeys mixed empty string",
+			body:           "apiKeys: [k1, \"\"]\n",
+			wantProblem:    "apiKeys must not contain an empty key",
+			wantInvalidKey: true,
+		},
+		{
+			name:           "apiKeys int entry",
+			body:           "apiKeys: [123]\n",
+			wantProblem:    "apiKeys entries must be strings",
+			wantInvalidKey: true,
+		},
+		{
+			name:           "apiKeys bool entry",
+			body:           "apiKeys: [true]\n",
+			wantProblem:    "apiKeys entries must be strings",
+			wantInvalidKey: true,
+		},
+		{
+			name:           "apiKeys alias to null",
+			body:           "name: &n ~\napiKeys: [*n]\n",
+			wantProblem:    problemNullAPIKey,
+			wantInvalidKey: true,
+		},
+		{
+			name:           "apiKeys via merge key with null",
+			body:           "base: &b\n  apiKeys: [null]\n<<: *b\n",
+			wantProblem:    problemNullAPIKey,
+			wantInvalidKey: true,
 		},
 		{name: "empty", body: "", wantProblem: "the file is empty"},
 		{name: "unknown field", body: "flagz: []\n", wantProblem: "line 1: unknown field"},
-		{name: "wrong type", body: "apiKeys: 3\n", wantProblem: "wrong type"},
+		{name: "wrong type", body: "apiKeys: 3\n", wantProblem: problemWrongType},
 		{name: "syntax", body: "a: [b\n", wantProblem: "syntax error"},
 		{name: "two documents", body: "name: a\n---\nname: b\n", wantProblem: "more than one document"},
 	}
@@ -57,6 +163,7 @@ func TestDecodeSetFile(t *testing.T) {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantProblem)
 				assert.NotContains(t, err.Error(), "k1", "an error holds no text of the file")
+				assert.Equal(t, tt.wantInvalidKey, errors.Is(err, flagsource.ErrInvalidAPIKeys))
 
 				return
 			}
