@@ -293,3 +293,72 @@ func TestConvertToFlagStruct_DecoderErrorsKeepTheirTextAndTypes(t *testing.T) {
 	assert.Equal(t, errPrefix+decode.Error(), tomlErr.Error())
 	require.ErrorIs(t, tomlErr, decode)
 }
+
+func TestConvertToFlagStruct_ChunkedYAML(t *testing.T) {
+	t.Parallel()
+
+	buildFlags := func(count int, badAt int) string {
+		var buf strings.Builder
+
+		for i := range count {
+			_, _ = buf.WriteString("flag_")
+			_, _ = buf.WriteString(strings.Repeat("0", 4-len(itoa(i))))
+			_, _ = buf.WriteString(itoa(i))
+			_, _ = buf.WriteString(":\n")
+
+			if i == badAt {
+				_, _ = buf.WriteString("  variations: 1\n")
+			} else {
+				_, _ = buf.WriteString("  variations: {a: true}\n")
+			}
+		}
+
+		return buf.String()
+	}
+
+	tests := []struct {
+		name      string
+		wantErr   string
+		count     int
+		badAt     int
+		wantFlags int
+	}{
+		{name: "more than one chunk decodes all flags", count: 160, badAt: -1, wantFlags: 160},
+		{name: "error in second chunk names the flag", count: 160, badAt: 140, wantErr: `flag "flag_0140"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := buildFlags(tt.count, tt.badAt)
+			flags, err := dto.ConvertToFlagStruct([]byte(body), formatYAML)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, flags, tt.wantFlags)
+		})
+	}
+}
+
+func itoa(num int) string {
+	if num == 0 {
+		return "0"
+	}
+
+	var buf [12]byte
+
+	pos := len(buf)
+	for num > 0 {
+		pos--
+		buf[pos] = byte('0' + num%10)
+		num /= 10
+	}
+
+	return string(buf[pos:])
+}

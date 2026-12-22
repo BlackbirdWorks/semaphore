@@ -25,6 +25,8 @@ const (
 	minSlotParts = 3
 	// primaryAt is where a range of slots names its primary.
 	primaryAt = 2
+	// bitsPerWord is the number of slots tracked in each uint64 word of the coverage bitmap.
+	bitsPerWord = 64
 )
 
 // scan returns the keys that start with prefix, sorted. SCAN guarantees every key that exists for the whole scan, and
@@ -79,12 +81,31 @@ func scanPrimaries(ctx context.Context, client valkey.Client, match string, add 
 	}
 
 	nodes := client.Nodes()
-	done := map[string]struct{}{}
+	addrs := make([]string, 0, len(slots))
 
-	var covered int64
+	var (
+		seen    [256]uint64
+		covered int64
+	)
 
 	for _, slot := range slots {
-		covered += slotSpan(slot)
+		first, last, spanOK := slotRange(slot)
+		if !spanOK {
+			return fmt.Errorf("cluster slots: %w", storekit.CheckSlotCoverage(0))
+		}
+
+		for pos := first; pos <= last; pos++ {
+			word := pos / bitsPerWord
+			bit := uint64(1) << (pos % bitsPerWord)
+
+			if seen[word]&bit != 0 {
+				return fmt.Errorf("cluster slots: %w", storekit.NoPrimaryScanned())
+			}
+
+			seen[word] |= bit
+		}
+
+		covered += last - first + 1
 
 		host, port, ok := primaryOf(slot)
 		if !ok {
@@ -96,6 +117,24 @@ func scanPrimaries(ctx context.Context, client valkey.Client, match string, add 
 			return fmt.Errorf("cluster nodes: %w", storekit.NoPrimaryScanned())
 		}
 
+		addrs = append(addrs, addr)
+	}
+
+	// a cluster in a failover, or a topology with no primary, has no complete listing: an empty one would read as every
+	// object deleted
+	if len(addrs) == 0 {
+		return fmt.Errorf("scan: %w", storekit.NoPrimaryScanned())
+	}
+
+	// the ranges name the primaries: a view that leaves slots out is a listing of part of the keys
+	err = storekit.CheckSlotCoverage(covered)
+	if err != nil {
+		return fmt.Errorf("cluster slots: %w", err)
+	}
+
+	done := make(map[string]struct{}, len(addrs))
+
+	for _, addr := range addrs {
 		if _, scanned := done[addr]; scanned {
 			continue
 		}
@@ -108,36 +147,25 @@ func scanPrimaries(ctx context.Context, client valkey.Client, match string, add 
 		done[addr] = struct{}{}
 	}
 
-	// a cluster in a failover, or a topology with no primary, has no complete listing: an empty one would read as every
-	// object deleted
-	if len(done) == 0 {
-		return fmt.Errorf("scan: %w", storekit.NoPrimaryScanned())
-	}
-
-	// the ranges name the primaries: a view that leaves slots out is a listing of part of the keys
-	err = storekit.CheckSlotCoverage(covered)
-	if err != nil {
-		return fmt.Errorf("cluster slots: %w", err)
-	}
-
 	return nil
 }
 
-// slotSpan is the number of slots of one range of CLUSTER SLOTS, 0 for one that is malformed.
-func slotSpan(slot valkey.ValkeyMessage) int64 {
+// slotRange returns the inclusive slot bounds of one range of CLUSTER SLOTS, validating [0, 16383].
+func slotRange(slot valkey.ValkeyMessage) (int64, int64, bool) {
 	parts, err := slot.ToArray()
 	if err != nil || len(parts) < minSlotParts {
-		return 0
+		return 0, 0, false
 	}
 
 	first, firstErr := parts[0].AsInt64()
 	last, lastErr := parts[1].AsInt64()
 
-	if firstErr != nil || lastErr != nil || last < first {
-		return 0
+	const maxSlot = 16383
+	if firstErr != nil || lastErr != nil || first < 0 || last < first || last > maxSlot {
+		return 0, 0, false
 	}
 
-	return last - first + 1
+	return first, last, true
 }
 
 // primaryOf is the host and the port of the primary of one range of slots of CLUSTER SLOTS: [start, end, [host, port,
@@ -160,23 +188,32 @@ func primaryOf(slot valkey.ValkeyMessage) (string, int64, bool) {
 }
 
 // nodeAddress is the address among the nodes of the client of a primary that CLUSTER SLOTS names. A server that names
-// itself with an empty host (it is the one that answered) matches a node by its port.
+// itself with an empty host (it is the one that answered) matches a node only when exactly one node shares its port.
 func nodeAddress(nodes map[string]valkey.Client, host string, port int64) (string, bool) {
 	suffix := ":" + strconv.FormatInt(port, 10)
 
 	if host != "" {
-		_, found := nodes[net.JoinHostPort(host, strconv.FormatInt(port, 10))]
+		addr := net.JoinHostPort(host, strconv.FormatInt(port, 10))
+		_, found := nodes[addr]
 
-		return net.JoinHostPort(host, strconv.FormatInt(port, 10)), found
+		return addr, found
 	}
+
+	match := ""
 
 	for addr := range nodes {
-		if strings.HasSuffix(addr, suffix) {
-			return addr, true
+		if !strings.HasSuffix(addr, suffix) {
+			continue
 		}
+
+		if match != "" {
+			return "", false
+		}
+
+		match = addr
 	}
 
-	return "", false
+	return match, match != ""
 }
 
 // scanNode runs the cursor loop of SCAN to its end on one node.

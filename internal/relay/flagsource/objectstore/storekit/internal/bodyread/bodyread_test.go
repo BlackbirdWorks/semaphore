@@ -116,6 +116,22 @@ func TestRead(t *testing.T) {
 			name: "no body at all, with a content length", limit: 4, length: new(int64(4)),
 			wantErr: io.ErrUnexpectedEOF,
 		},
+		{
+			name: "known length, error returned with final byte", limit: 4, length: new(int64(4)),
+			steps: []bodyStep{{data: "1234", err: errTransfer}}, wantErr: errTransfer, wantRead: 4,
+		},
+		{
+			name: "known length, error on post-full EOF probe", limit: 4, length: new(int64(4)),
+			steps: []bodyStep{{data: "1234"}, {err: errTransfer}}, wantErr: errTransfer, wantRead: 4,
+		},
+		{
+			name: "zero content length, error on EOF probe", limit: 4, length: new(int64(0)),
+			steps: []bodyStep{{err: errTransfer}}, wantErr: errTransfer, wantRead: 0,
+		},
+		{
+			name: "zero content length, unexpected extra byte", limit: 4, length: new(int64(0)),
+			steps: []bodyStep{{data: "x"}}, wantErr: io.ErrUnexpectedEOF, wantRead: 1,
+		},
 	}
 
 	for _, tt := range tests {

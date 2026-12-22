@@ -13,6 +13,17 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+var _ segmentadmin.RoundStore = (*plainRounds)(nil)
+
+// plainRounds is what a sync round reads on a store that has no admin port: the stamp that the last import stored, and
+// the metadata of the segment as the fields version and pending. The keys that a round names belong to the Redis shape
+// and are not used: the segment is the one of the session.
+type plainRounds struct {
+	plain Plain
+	seg   store.Store
+	name  string
+}
+
 // wrapPlainStoreErr marks non-sentinel store failures with [segmentadmin.ErrStore] so exit classification returns
 // [helper.ExitTransport].
 func wrapPlainStoreErr(action string, err error) error {
@@ -25,17 +36,6 @@ func wrapPlainStoreErr(action string, err error) error {
 	}
 
 	return fmt.Errorf("%s: %w: %w", action, segmentadmin.ErrStore, err)
-}
-
-var _ segmentadmin.RoundStore = (*plainRounds)(nil)
-
-// plainRounds is what a sync round reads on a store that has no admin port: the stamp that the last import stored, and
-// the metadata of the segment as the fields version and pending. The keys that a round names belong to the Redis shape
-// and are not used: the segment is the one of the session.
-type plainRounds struct {
-	plain Plain
-	seg   store.Store
-	name  string
 }
 
 // Value implements [segmentadmin.RoundStore].

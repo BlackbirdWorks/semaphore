@@ -59,16 +59,20 @@ type DecodeInfo struct {
 
 // flagsRead is a flag file that [readFlags] read: the flags, what the check of the format found, and the node tree.
 type flagsRead struct {
-	flags Flags
-	root  *yaml.Node
-	info  DecodeInfo
+	flags  Flags
+	root   *yaml.Node
+	info   DecodeInfo
+	isJSON bool
 }
 
 // formatError wraps ErrUnsupportedFormat with the format name.
 type formatError struct{ format string }
 
 // document is the node tree of one document; node is nil for an empty one.
-type document struct{ node *yaml.Node }
+type document struct {
+	node   *yaml.Node
+	isJSON bool
+}
 
 // ReadOption changes how a reader of flag files works.
 type ReadOption func(*readConfig)
@@ -169,7 +173,7 @@ func UnmarshalFlagsTree(data []byte, format string, opts ...ReadOption) (Flags, 
 		return nil, nil, err
 	}
 
-	if read.root == nil || !validJSON(data) {
+	if !read.isJSON || read.root == nil {
 		return read.flags, nil, nil
 	}
 
@@ -205,7 +209,7 @@ func readFlags(data []byte, format string, limit int) (*flagsRead, error) {
 		return nil, err
 	}
 
-	return &flagsRead{flags: flags, info: info, root: root}, nil
+	return &flagsRead{flags: flags, info: info, root: root, isJSON: parsed.isJSON}, nil
 }
 
 func (e *formatError) Error() string {
@@ -263,6 +267,21 @@ func decodeNode(root *yaml.Node, out any, limit int) (DecodeInfo, error) {
 		return DecodeInfo{}, err
 	}
 
+	if flagsPtr, ok := out.(*Flags); ok {
+		if resolved := resolve(root); resolved != nil && resolved.Kind == yaml.MappingNode && !hasTopMerge(resolved) {
+			*flagsPtr = make(Flags, len(resolved.Content)/keyPair)
+
+			err = decodeMappingChunks(resolved, flagsPtr)
+			if err != nil {
+				return DecodeInfo{}, &DecodeError{Reason: reasonNoMatch, Line: root.Line}
+			}
+
+			info.UnknownFields = walk.unknown
+
+			return info, nil
+		}
+	}
+
 	err = guardYAML(func() error { return root.Decode(out) })
 	if err != nil {
 		// The text of the library error can hold a value; keep only that decoding failed.
@@ -282,14 +301,19 @@ func validJSON(data []byte) bool {
 
 // parse reads one YAML or JSON document into a node tree. the node of the result is nil for an empty document.
 func parse(data []byte, requireJSON bool) (document, error) {
+	if requireJSON {
+		root, err := jsonTree(data)
+		if err != nil {
+			return document{}, err
+		}
+
+		return document{node: root, isJSON: true}, nil
+	}
+
 	if validJSON(data) {
 		root, err := jsonTree(data)
 
-		return document{node: root}, err
-	}
-
-	if requireJSON {
-		return document{}, &DecodeError{Reason: reasonInvalidJSON}
+		return document{node: root, isJSON: true}, err
 	}
 
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -524,7 +548,14 @@ func (w *walker) walkDate(path *pathElem, node *yaml.Node) error {
 	}
 
 	if node.Tag == tagTimestamp {
-		return nil // what the YAML library reads as a timestamp; UTCTime reads it the same way
+		var when time.Time
+
+		err := guardYAML(func() error { return node.Decode(&when) })
+		if err != nil || !inRange(when.UTC()) {
+			return w.fail(path, node, DateForms)
+		}
+
+		return nil
 	}
 
 	_, err := ParseUTC(node.Value)
@@ -552,6 +583,13 @@ func (w *walker) walkTime(path *pathElem, node *yaml.Node) error {
 	}
 
 	if node.Tag != tagTimestamp {
+		return w.fail(path, node, timestampReason(node))
+	}
+
+	var when time.Time
+
+	err := guardYAML(func() error { return node.Decode(&when) })
+	if err != nil {
 		return w.fail(path, node, timestampReason(node))
 	}
 
@@ -618,13 +656,28 @@ func textKey(key *yaml.Node) bool {
 	}
 }
 
+// isMergeKey matches gopkg.in/yaml.v3's isMerge: only a scalar "<<" with the merge tag expands as a merge.
+func isMergeKey(key *yaml.Node) bool {
+	return key != nil && key.Kind == yaml.ScalarNode && key.Tag == tagMerge && key.Value == "<<"
+}
+
+func hasTopMerge(node *yaml.Node) bool {
+	for i := 0; i+1 < len(node.Content); i += keyPair {
+		if isMergeKey(resolve(node.Content[i])) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // acceptKey tells whether a key node is a string or a merge key, or, with textKeys, a scalar that [textKey] takes.
 func acceptKey(key *yaml.Node, textKeys bool) bool {
 	if key == nil || key.Kind != yaml.ScalarNode {
 		return false
 	}
 
-	return key.Tag == tagStr || key.Tag == tagMerge || textKeys && textKey(key)
+	return key.Tag == tagStr || isMergeKey(key) || textKeys && textKey(key)
 }
 
 // notStringReason is the message for a key that is not read as a string here: it names the key text and says what to
@@ -650,13 +703,20 @@ func (w *walker) entries(path *pathElem, node *yaml.Node, textKeys bool) ([]mapE
 	var merged []mapEntry
 
 	for i := 0; i+1 < len(node.Content); i += 2 {
+		if w.merging > 0 {
+			w.steps++
+			if w.steps > w.maxSteps() {
+				return nil, &DecodeError{Path: path.String(), Reason: reasonTooDeep, Line: node.Content[i].Line}
+			}
+		}
+
 		key := resolve(node.Content[i])
 
 		if !acceptKey(key, textKeys) {
-			return nil, w.fail(path, node.Content[i], notStringReason(node.Content[i]))
+			return nil, w.fail(path, node.Content[i], notStringReason(key))
 		}
 
-		if key.Tag == tagMerge {
+		if isMergeKey(key) {
 			more, err := w.mergeEntries(path, node.Content[i+1], textKeys)
 			if err != nil {
 				return nil, err
@@ -680,7 +740,9 @@ func (w *walker) entries(path *pathElem, node *yaml.Node, textKeys bool) ([]mapE
 		}
 	}
 
-	slices.SortStableFunc(list, func(a, b mapEntry) int { return strings.Compare(a.key, b.key) })
+	if len(list) > 1 {
+		slices.SortFunc(list, func(a, b mapEntry) int { return strings.Compare(a.key, b.key) })
+	}
 
 	return list, nil
 }
@@ -741,21 +803,40 @@ func (w *walker) mergeEntries(path *pathElem, value *yaml.Node, textKeys bool) (
 
 		return w.entries(path, target, textKeys)
 	case yaml.SequenceNode:
-		var all []mapEntry
-
-		for _, item := range target.Content {
-			more, err := w.mergeEntries(path, item, textKeys)
-			if err != nil {
-				return nil, err
-			}
-
-			all = append(all, more...)
-		}
-
-		return all, nil
+		return w.mergeSequence(path, target, textKeys)
 	default:
 		return nil, w.fail(path, target, "a merge key needs a mapping")
 	}
+}
+
+func (w *walker) mergeSequence(path *pathElem, target *yaml.Node, textKeys bool) ([]mapEntry, error) {
+	w.steps++
+	if w.steps > w.maxSteps() {
+		return nil, &DecodeError{Path: path.String(), Reason: reasonTooDeep, Line: target.Line}
+	}
+
+	var all []mapEntry
+
+	for _, item := range target.Content {
+		w.steps++
+		if w.steps > w.maxSteps() {
+			return nil, &DecodeError{Path: path.String(), Reason: reasonTooDeep, Line: item.Line}
+		}
+
+		elem := resolve(item)
+		if elem == nil || elem.Kind != yaml.MappingNode {
+			return nil, w.fail(path, elem, "a merge key needs a mapping")
+		}
+
+		more, err := w.entries(path, elem, textKeys)
+		if err != nil {
+			return nil, err
+		}
+
+		all = append(all, more...)
+	}
+
+	return all, nil
 }
 
 // strictKeys reports the types whose unknown key is an error and no warning: the mapping of lru is new, so that a
@@ -1071,14 +1152,17 @@ func buildJSONContainer(dec *jsontext.Decoder, depth int, kind yaml.Kind, tag st
 func jsonNumber(text string) (*yaml.Node, error) {
 	if !strings.ContainsAny(text, ".eE") {
 		_, intErr := strconv.ParseInt(text, 10, 64)
-		_, uintErr := strconv.ParseUint(text, 10, 64)
-
-		if intErr != nil && uintErr != nil {
-			// beyond 64 bits: a float64, as encoding/json reads it in GO Feature Flag
-			return floatNode(text)
+		if intErr == nil {
+			return scalarNode(tagInt, text, 0), nil
 		}
 
-		return scalarNode(tagInt, text, 0), nil
+		_, uintErr := strconv.ParseUint(text, 10, 64)
+		if uintErr == nil {
+			return scalarNode(tagInt, text, 0), nil
+		}
+
+		// beyond 64 bits: a float64, as encoding/json reads it in GO Feature Flag
+		return floatNode(text)
 	}
 
 	return floatNode(text)

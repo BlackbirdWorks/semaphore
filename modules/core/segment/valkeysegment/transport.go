@@ -31,14 +31,21 @@ func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Com
 	builder := p.client.B()
 	cmds := make([]valkey.Completed, 0, len(steps))
 
+	var ids []string
+
 	for _, each := range steps {
 		switch each.kind {
 		case kindMembers:
-			cmds = append(cmds, builder.Smismember().Key(each.cfg.key).Member(idsOf(lookups, each.idx)...).Build())
+			if each.idx == nil {
+				cmds = append(cmds, builder.Smismember().Key(each.cfg.key).Member(lookups[each.first].ID).Build())
+			} else {
+				ids = idsInto(ids[:0], lookups, each.idx)
+				cmds = append(cmds, builder.Smismember().Key(each.cfg.key).Member(ids...).Build())
+			}
 		case kindSetExists:
 			cmds = append(cmds, builder.Exists().Key(each.cfg.key).Build())
 		case kindKey:
-			cmds = append(cmds, builder.Exists().Key(each.cfg.key+lookups[each.idx[0]].ID).Build())
+			cmds = append(cmds, builder.Exists().Key(each.cfg.key+lookups[each.first].ID).Build())
 		}
 	}
 
@@ -54,23 +61,37 @@ func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Com
 // other slots. There the commands of the lone kind go in one plain DoMulti (valkey-go sends it to each node as it
 // did before the transaction), and the other commands go in a transaction for each slot, a DoMulti each. The groups
 // run at once, at most MaxClusterConcurrency at a time.
-func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool, useTx bool) ([]reply, int) {
+func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool, useTx bool) ([]reply, int, bool) {
 	out := make([]reply, len(cmds))
 
 	// one group, on the caller's goroutine: no worker, no WaitGroup. DoMulti gets the caller's context as it did in a
 	// worker, and a panic goes up to lookup, which answers every lookup Unknown
 	if !useTx || !p.cluster {
+		txDenied := false
 		if useTx {
-			p.transaction(ctx, cmds, nil, out)
+			txDenied = p.transaction(ctx, cmds, nil, out)
 		} else {
 			p.plain(ctx, cmds, nil, out)
 		}
 
-		return out, 1
+		return out, 1, txDenied
+	}
+
+	if allLone(lone) {
+		p.plain(ctx, cmds, nil, out)
+
+		return out, 1, false
+	}
+
+	if noneLoneSameSlot(cmds, lone) {
+		txDenied := p.transaction(ctx, cmds, nil, out)
+
+		return out, 1, txDenied
 	}
 
 	groups := p.groupsOf(cmds, lone)
 	panics := make([]any, len(groups))
+	denied := make([]atomic.Bool, len(groups))
 
 	// at most MaxClusterConcurrency workers take the groups in turn: a call with many slots never opens one
 	// DoMulti for each at once
@@ -78,7 +99,9 @@ func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool,
 		defer func() { panics[grp] = recover() }()
 
 		if groups[grp].tx {
-			p.transaction(ctx, cmds, groups[grp].idx, out)
+			if p.transaction(ctx, cmds, groups[grp].idx, out) {
+				denied[grp].Store(true)
+			}
 		} else {
 			p.plain(ctx, cmds, groups[grp].idx, out)
 		}
@@ -90,7 +113,42 @@ func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool,
 		}
 	}
 
-	return out, len(groups)
+	txDenied := false
+
+	for i := range denied {
+		if denied[i].Load() {
+			txDenied = true
+
+			break
+		}
+	}
+
+	return out, len(groups), txDenied
+}
+
+func allLone(lone []bool) bool {
+	for _, flag := range lone {
+		if !flag {
+			return false
+		}
+	}
+
+	return len(lone) > 0
+}
+
+func noneLoneSameSlot(cmds []valkey.Completed, lone []bool) bool {
+	if len(cmds) == 0 {
+		return false
+	}
+
+	slot := cmds[0].Slot()
+	for i := range cmds {
+		if lone[i] || cmds[i].Slot() != slot {
+			return false
+		}
+	}
+
+	return true
 }
 
 // groupsOf splits the commands of a transaction on a cluster into the DoMulti calls of do (any other call is one
@@ -155,9 +213,8 @@ func position(idx []int, n int) int {
 }
 
 // transaction sends the commands at idx as MULTI, the commands, EXEC, in one DoMulti, and sets their replies in out.
-// A transport error, or an error reply of EXEC itself, is the error of each command of the transaction. An EXEC reply
-// that is not an array of one item for each command is an [ErrProtocol] for each command.
-func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply) {
+// It returns true only when MULTI or EXEC itself was refused by the store ACL (never for an inner command reply).
+func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply) bool {
 	builder := p.client.B()
 
 	size := len(cmds)
@@ -182,14 +239,14 @@ func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx
 	if len(results) != len(batch) {
 		p.fillAll(out, idx, ErrProtocol)
 
-		return
+		return false
 	}
 
 	for i := range results {
 		if isMalformed(results[i].Error()) {
 			p.fillAll(out, idx, results[i].Error())
 
-			return
+			return false
 		}
 	}
 
@@ -197,26 +254,28 @@ func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx
 	if isDenied(results[0].Error()) {
 		p.fillAll(out, idx, results[0].Error())
 
-		return
+		return true
 	}
 
 	exec, err := results[len(results)-1].ToMessage()
 	if err != nil {
 		p.fillAll(out, idx, err) // the transport, or EXECABORT: nothing of the transaction ran
 
-		return
+		return isDenied(err)
 	}
 
 	items, err := exec.ToArray() // a RESP set is read as an array: valkey-go cannot tell them apart
 	if err != nil || len(items) != size {
 		p.fillAll(out, idx, ErrProtocol)
 
-		return
+		return false
 	}
 
 	for n := range items {
 		out[position(idx, n)] = reply{msg: items[n], err: items[n].Error()}
 	}
+
+	return false
 }
 
 // isDenied tells whether err is the reply of a store that refuses a command to this user: a permission error (NOPERM)
@@ -237,17 +296,6 @@ func isDenied(err error) bool {
 			msg,
 			"unknown subcommand",
 		) || strings.HasPrefix(msg, "EXECABORT Transaction discarded because of: NOPERM")
-}
-
-// deniedIn tells whether a reply is a refusal of a command, see [isDenied].
-func deniedIn(replies []reply) bool {
-	for i := range replies {
-		if isDenied(replies[i].err) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // disableTx turns the transaction off for the provider and logs one warning for the provider, the first time. The
@@ -370,25 +418,66 @@ func (*Provider) fillAll(out []reply, idx []int, err error) {
 // bySlot groups the indexes idx of the commands by the hash slot of their key, in the order of the first command of
 // each slot. The commands of a slot keep their order.
 func bySlot(cmds []valkey.Completed, idx []int) [][]int {
-	var groups [][]int
+	const linearLimit = 8
 
-	slotAt := map[uint16]int{}
+	var (
+		groups [][]int
+		slots  []uint16
+		slotAt map[uint16]int
+	)
 
 	for _, i := range idx {
 		slot := cmds[i].Slot()
+		pos := findSlot(slots, slotAt, slot)
 
-		pos, ok := slotAt[slot]
-		if !ok {
+		if pos < 0 {
 			pos = len(groups)
-			slotAt[slot] = pos
-
 			groups = append(groups, nil)
+			slots, slotAt = recordSlot(slots, slotAt, slot, pos, linearLimit)
 		}
 
 		groups[pos] = append(groups[pos], i)
 	}
 
 	return groups
+}
+
+func findSlot(slots []uint16, slotAt map[uint16]int, slot uint16) int {
+	if slotAt != nil {
+		if found, ok := slotAt[slot]; ok {
+			return found
+		}
+
+		return -1
+	}
+
+	for n, seen := range slots {
+		if seen == slot {
+			return n
+		}
+	}
+
+	return -1
+}
+
+func recordSlot(
+	slots []uint16, slotAt map[uint16]int, slot uint16, pos, linearLimit int,
+) ([]uint16, map[uint16]int) {
+	switch {
+	case slotAt != nil:
+		slotAt[slot] = pos
+	case len(slots) < linearLimit:
+		return append(slots, slot), nil
+	default:
+		slotAt = make(map[uint16]int, len(slots)+1)
+		for n, seen := range slots {
+			slotAt[seen] = n
+		}
+
+		slotAt[slot] = pos
+	}
+
+	return slots, slotAt
 }
 
 // forEachBounded calls visit for each index below count, from at most limit goroutines, and waits for them.
@@ -421,11 +510,11 @@ func forEachBounded(limit, count int, visit func(int)) {
 	wg.Wait()
 }
 
-// idsOf returns the ids of the lookups at idx.
-func idsOf(lookups []segment.Lookup, idx []int) []string {
-	ids := make([]string, len(idx))
-	for pos, i := range idx {
-		ids[pos] = lookups[i].ID
+// idsInto appends the ids of the lookups at idx into dst, reusing its backing array.
+func idsInto(dst []string, lookups []segment.Lookup, idx []int) []string {
+	ids := slices.Grow(dst[:0], len(idx))
+	for _, i := range idx {
+		ids = append(ids, lookups[i].ID)
 	}
 
 	return ids

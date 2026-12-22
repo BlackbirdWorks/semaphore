@@ -55,29 +55,31 @@ func sourceConnection(cfg *bootstrap.Config, name string) (string, *bootstrap.S3
 }
 
 // objects reads the bucket of the connection with a client from the one connection factory of the relay.
-func (d *Deps) objects(ctx context.Context, spec *connection.S3Spec, name string) (*S3Objects, error) {
+func (d *Deps) objects(ctx context.Context, spec *connection.S3Spec, name string) (*S3Objects, func(), error) {
 	if d.NewS3 != nil {
 		client, err := d.NewS3(ctx, spec, name)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
-		return NewS3Objects(client, spec.Bucket), nil
+		return NewS3Objects(client, spec.Bucket), nil, nil
 	}
 
 	factory := connection.New(d.ConnectionOptions...)
 
 	err := factory.Set(name, spec)
 	if err != nil {
-		return nil, fmt.Errorf("connection %s: %w", name, err)
+		return nil, nil, fmt.Errorf("connection %s: %w", name, err)
 	}
 
 	client, err := factory.S3(ctx, name)
 	if err != nil {
-		return nil, fmt.Errorf("connection %s: %w", name, err)
+		factory.Remove(name)
+
+		return nil, nil, fmt.Errorf("connection %s: %w", name, err)
 	}
 
-	return NewS3Objects(client, spec.Bucket), nil
+	return NewS3Objects(client, spec.Bucket), func() { factory.Remove(name) }, nil
 }
 
 // objectSource is the source that --from names, read through the s3 connection of the bootstrap file.
@@ -104,9 +106,13 @@ func objectSource(
 		return nil, fmt.Errorf("connection %q: %w", name, err)
 	}
 
-	objects, err := deps.objects(ctx, spec, name)
+	objects, closeFn, err := deps.objects(ctx, spec, name)
 	if err != nil {
 		return nil, err
+	}
+
+	if closeFn != nil {
+		sess.closers = append(sess.closers, closeFn)
 	}
 
 	sess.log.LogAttrs(ctx, slog.LevelDebug, "source resolved", slog.String("connection", name),

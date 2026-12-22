@@ -36,15 +36,41 @@ func Read(body io.Reader, contentLength *int64, limit int64) ([]byte, error) {
 	}
 
 	buf := make([]byte, *contentLength)
+	read := 0
 
-	read, err := io.ReadFull(body, buf)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("read body: %w", err)
+	for read < len(buf) {
+		n, err := body.Read(buf[read:])
+		read += n
+
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+
+			// Preserve non-EOF errors (such as SDK checksum mismatches) even when n fills the buffer.
+			return nil, fmt.Errorf("read body: %w", err)
+		}
 	}
 
 	if int64(read) < *contentLength {
 		// the body ended before its content length: a broken transfer
 		return nil, io.ErrUnexpectedEOF
+	}
+
+	// Drain EOF with a stack probe so checksum validation and trailer errors always run (HTTP/2 and empty bodies).
+	var probe [1]byte
+
+	extra, probeErr := body.Read(probe[:])
+	if extra > 0 {
+		if *contentLength >= limit {
+			return nil, ErrTooLarge
+		}
+
+		return nil, io.ErrUnexpectedEOF
+	}
+
+	if probeErr != nil && !errors.Is(probeErr, io.EOF) {
+		return nil, fmt.Errorf("read body: %w", probeErr)
 	}
 
 	return buf, nil

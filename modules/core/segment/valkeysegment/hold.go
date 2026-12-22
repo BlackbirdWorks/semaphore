@@ -189,13 +189,18 @@ func (p *Provider) shardsOf(cmds []valkey.Completed) (downShards, bool) {
 // needs reports whether the commands need a shard whose connection is being opened again.
 func (p *Provider) needs(run *revival, cmds []valkey.Completed) bool {
 	down := run.down.Load()
-	need, known := p.shardsOf(cmds)
+	table := p.shards.Load()
 
-	if down == nil || !known {
+	if down == nil || table == nil {
 		return true
 	}
 
-	for shard := range need {
+	for i := range cmds {
+		shard, ok := table.shardOf(cmds[i].Slot()) // a command with no slot is past the last range
+		if !ok {
+			return true
+		}
+
 		if _, bad := (*down)[shard]; bad {
 			return true
 		}
@@ -258,12 +263,15 @@ func (p *Provider) heldContext(
 		return nil, nil, errHeld
 	}
 
-	callCtx, cancel := p.callContextFor(ctx, bound)
+	callCtx, stop, cancel := p.callContextFor(ctx, bound)
 	if end == heldStopped {
 		cancel() // the call ends as canceled, as one that Shutdown cancels: it is not sent
 	}
 
-	return callCtx, cancel, nil
+	return callCtx, func() {
+		stop()
+		cancel()
+	}, nil
 }
 
 // scopeReconnect sets the shards that a reconnect opens again to the shards of the call that started it. Until it is

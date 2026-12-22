@@ -65,6 +65,7 @@ func scanJSONObjectEntries(dec *jsontext.Decoder, data []byte) ([]FlagEntry, boo
 	seen := map[string]struct{}{}
 	arena := make([]byte, 0, len(data))
 	hasher := sha256.New()
+	jsonDigestPrefix := [2]byte{'J', 0}
 
 	for dec.PeekKind() != jsontext.KindEndObject {
 		keyTok, keyErr := dec.ReadToken()
@@ -93,7 +94,7 @@ func scanJSONObjectEntries(dec *jsontext.Decoder, data []byte) ([]FlagEntry, boo
 		raw := arena[start:len(arena):len(arena)]
 
 		hasher.Reset()
-		_, _ = hasher.Write([]byte{'J', 0})
+		_, _ = hasher.Write(jsonDigestPrefix[:])
 		_, _ = hasher.Write(raw)
 
 		var digest [sha256.Size]byte
@@ -155,20 +156,7 @@ func EncodeJSONEntries(entries []FlagEntry) []byte {
 }
 
 func validJSONDocument(data []byte) bool {
-	dec := jsontext.NewDecoder(
-		bytes.NewReader(data),
-		jsontext.AllowDuplicateNames(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
-
-	err := dec.SkipValue()
-	if err != nil {
-		return false
-	}
-
-	_, err = dec.ReadToken()
-
-	return errors.Is(err, io.EOF)
+	return validJSON(data)
 }
 
 func decodeMappingChunks(root *yaml.Node, out any) error {
@@ -250,30 +238,24 @@ func (t *FlagsTree) readJSONEntries(entries []FlagEntry) (Flags, []int, error) {
 }
 
 func (t *FlagsTree) checkJSONEntry(entry *FlagEntry) (FlagCheck, error) {
-	buf := EncodeJSONEntries([]FlagEntry{*entry})
-
-	root, err := jsonTree(buf)
+	root, err := jsonTree(entry.raw)
 	if err != nil {
 		return FlagCheck{}, err
-	}
-
-	if root.Kind != yaml.MappingNode || len(root.Content) != keyPair {
-		return FlagCheck{}, &DecodeError{Reason: reasonInvalidJSON}
 	}
 
 	walk := walker{fields: t.fields, stack: t.stack[:0], limit: t.maxSteps}
 	defer func() { t.fields, t.stack = walk.fields, walk.stack[:0] }()
 
-	err = walk.walk(childPath(nil, entry.Name), root.Content[1], reflect.TypeFor[Flags]().Elem(), 1)
+	err = walk.walk(childPath(nil, entry.Name), root, reflect.TypeFor[Flags]().Elem(), 1)
 	if err != nil {
 		return FlagCheck{}, err
 	}
 
 	var flag Flag
 
-	err = guardYAML(func() error { return root.Content[1].Decode(&flag) })
+	err = guardYAML(func() error { return root.Decode(&flag) })
 	if err != nil {
-		return FlagCheck{}, &DecodeError{Reason: reasonNoMatch, Line: root.Content[1].Line}
+		return FlagCheck{}, &DecodeError{Reason: reasonNoMatch, Line: root.Line}
 	}
 
 	return FlagCheck{Unknown: walk.unknown, Steps: walk.steps}, nil

@@ -60,7 +60,13 @@ func (e encoder) encode(path string, value reflect.Value) (*yaml.Node, error) {
 }
 
 func (e encoder) encodeStruct(path string, value reflect.Value) (*yaml.Node, error) {
-	node := &yaml.Node{Kind: yaml.MappingNode, Tag: tagMap}
+	const pairLen = 2
+
+	node := &yaml.Node{
+		Kind:    yaml.MappingNode,
+		Tag:     tagMap,
+		Content: make([]*yaml.Node, 0, pairLen*value.NumField()),
+	}
 
 	for i := range value.NumField() {
 		field := value.Type().Field(i)
@@ -108,7 +114,11 @@ func omitted(value reflect.Value) bool {
 }
 
 func (e encoder) encodeSeq(path string, value reflect.Value) (*yaml.Node, error) {
-	node := &yaml.Node{Kind: yaml.SequenceNode, Tag: tagSeq}
+	node := &yaml.Node{
+		Kind:    yaml.SequenceNode,
+		Tag:     tagSeq,
+		Content: make([]*yaml.Node, 0, value.Len()),
+	}
 
 	for i := range value.Len() {
 		child, err := e.encode(path+"["+strconv.Itoa(i)+"]", value.Index(i))
@@ -191,10 +201,14 @@ func needsQuotes(text string) bool {
 
 // ambiguous reports whether a plain scalar could be read as a bool, null, number, timestamp or special token.
 func ambiguous(text string) bool {
-	switch strings.ToLower(text) {
-	case "y", "yes", "n", "no", "on", "off", "true", "false", "null", "~", "<<", "=",
-		".nan", ".inf", "+.inf", "-.inf":
-		return true
+	const maxKeywordLen = 5
+
+	if len(text) <= maxKeywordLen {
+		switch strings.ToLower(text) {
+		case "y", "yes", "n", "no", "on", "off", "true", "false", "null", "~", "<<", "=",
+			".nan", ".inf", "+.inf", "-.inf":
+			return true
+		}
 	}
 
 	first := text[0]

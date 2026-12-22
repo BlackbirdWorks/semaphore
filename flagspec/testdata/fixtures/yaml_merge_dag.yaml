@@ -1,0 +1,12 @@
+# Alias DAG expanding merge keys to test step-limit accounting.
+a: &a {k1: 1, k2: 2, k3: 3, k4: 4}
+b: &b {<<: [*a, *a, *a, *a]}
+c: &c {<<: [*b, *b, *b, *b]}
+d: &d {<<: [*c, *c, *c, *c]}
+e: &e {<<: [*d, *d, *d, *d]}
+f: &f {<<: [*e, *e, *e, *e]}
+g: &g {<<: [*f, *f, *f, *f]}
+flag:
+  <<: *g
+  variations: {v: true}
+  defaultRule: {variation: v}

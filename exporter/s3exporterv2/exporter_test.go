@@ -459,3 +459,64 @@ func assertUploadLogged(t *testing.T, nilCtx bool, logged string) {
 
 	assert.Contains(t, logged, "[S3Exporter] file uploaded.")
 }
+
+func TestExporter_RequestChecksumCalculation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		calc         aws.RequestChecksumCalculation
+		wantChecksum bool
+	}{
+		{
+			name:         "when required does not force x-amz-checksum-crc32",
+			calc:         aws.RequestChecksumCalculationWhenRequired,
+			wantChecksum: false,
+		},
+		{
+			name:         "when supported sends x-amz-checksum-crc32",
+			calc:         aws.RequestChecksumCalculationWhenSupported,
+			wantChecksum: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				mu     sync.Mutex
+				sawCRC bool
+			)
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				if r.Header.Get("X-Amz-Checksum-Crc32") != "" {
+					sawCRC = true
+				}
+				mu.Unlock()
+
+				w.Header().Set("ETag", `"etag"`)
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(srv.Close)
+
+			client := s3.NewFromConfig(aws.Config{
+				Region:                     testRegion,
+				BaseEndpoint:               aws.String(srv.URL),
+				Credentials:                credentials.NewStaticCredentialsProvider(keyID, "secret", ""),
+				RequestChecksumCalculation: tt.calc,
+			})
+
+			exp := &s3exporterv2.Exporter{Bucket: testBucket, S3Client: client}
+			err := exp.Export(logctx.With(t.Context(), slog.Default()), []exporter.ExportableEvent{feature()})
+			require.NoError(t, err)
+
+			mu.Lock()
+			got := sawCRC
+			mu.Unlock()
+
+			assert.Equal(t, tt.wantChecksum, got)
+		})
+	}
+}

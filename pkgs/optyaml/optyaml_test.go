@@ -25,6 +25,9 @@ const (
 	keySize        = "size"
 	keyNames       = "names"
 	keyLimits      = "limits"
+	keyEnabled     = "enabled"
+	valKept        = "kept"
+	valNew         = "new"
 )
 
 type inner struct {
@@ -73,7 +76,7 @@ func TestDecode(t *testing.T) {
 		{name: "empty", raw: nil},
 		{
 			name: "both spellings",
-			raw:  map[string]any{goCount: 3, "enabled": true, "db": 2, "selectDB": 5, "Name": "n", "ratio": 1},
+			raw:  map[string]any{goCount: 3, keyEnabled: true, "db": 2, "selectDB": 5, "Name": "n", "ratio": 1},
 			want: options{Count: 3, Enabled: true, DB: 2, SelectDB: 5, Name: "n", Ratio: 1},
 		},
 		{
@@ -123,7 +126,7 @@ func TestDecode(t *testing.T) {
 		},
 		{
 			name:    "int for bool",
-			raw:     map[string]any{"enabled": 1},
+			raw:     map[string]any{keyEnabled: 1},
 			wantErr: "client.enabled: invalid client setting: expected a boolean",
 		},
 		{
@@ -397,11 +400,11 @@ func TestDecode_DuplicateField(t *testing.T) {
 func TestDecode_AllOrNothingAndSuggestions(t *testing.T) {
 	t.Parallel()
 
-	got := options{Name: "kept"}
+	got := options{Name: valKept}
 
-	err := optyaml.Decode(&got, map[string]any{"name": "new", keyCount: 300}, optyaml.Policy{})
+	err := optyaml.Decode(&got, map[string]any{"name": valNew, keyCount: 300}, optyaml.Policy{})
 	require.Error(t, err)
-	assert.Equal(t, options{Name: "kept"}, got, "an error leaves the target as it was")
+	assert.Equal(t, options{Name: valKept}, got, "an error leaves the target as it was")
 
 	err = optyaml.Decode(&got, map[string]any{"hok": 1}, optyaml.Policy{})
 	require.Error(t, err)
@@ -439,6 +442,47 @@ func TestUnbounded_AndSliceDescent(t *testing.T) {
 		optyaml.Policy{},
 	)
 	assert.Equal(t, []string{"BearerToken", "Principal"}, unclassified)
+}
+
+func TestDecode_PreservesExistingPointerDefaults(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		init options
+		raw  map[string]any
+		want options
+	}{
+		{
+			name: "nested pointer struct keeps unset fields",
+			init: options{Nested: &inner{Label: valKept, Depth: 7, Timeout: 3 * time.Second}},
+			raw:  map[string]any{keyNested: map[string]any{"depth": 9}},
+			want: options{Nested: &inner{Label: valKept, Depth: 9, Timeout: 3 * time.Second}},
+		},
+		{
+			name: "nested pointer struct untouched when omitted",
+			init: options{Nested: &inner{Label: valKept, Depth: 7}},
+			raw:  map[string]any{keyEnabled: true},
+			want: options{Enabled: true, Nested: &inner{Label: valKept, Depth: 7}},
+		},
+		{
+			name: "nil nested pointer allocates when set",
+			init: options{},
+			raw:  map[string]any{keyNested: map[string]any{"label": valNew}},
+			want: options{Nested: &inner{Label: valNew}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := tt.init
+			err := optyaml.Decode(&got, tt.raw, optyaml.Policy{})
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func keyPassword() string {

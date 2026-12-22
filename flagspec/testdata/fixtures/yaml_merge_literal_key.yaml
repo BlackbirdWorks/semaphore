@@ -1,0 +1,6 @@
+# Explicit !!merge tag with a non-"<<" scalar value must be treated as a literal key.
+flag:
+  variations:
+    !!merge foo: true
+  defaultRule:
+    variation: foo

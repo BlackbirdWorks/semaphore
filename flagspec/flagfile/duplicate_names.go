@@ -34,6 +34,14 @@ const (
 // pairSize is the number of nodes of a YAML mapping for each entry: the key and its value.
 const pairSize = 2
 
+const smallYAMLKeySet = 8
+
+type yamlKeySet struct {
+	big   map[string]struct{}
+	small [smallYAMLKeySet]string
+	count int
+}
+
 // DuplicateNameError is a name that a flag file writes twice in the same object: a flag name at the top level, or a
 // member inside a flag (a field, a variation, a key of the metadata, a field of a rule). The relay still loads such a
 // file, and the last definition wins; the validate endpoint and the linter report it.
@@ -129,9 +137,13 @@ func ParseProblem(err error, format string, duplicates []FlagError) error {
 		return &parseProblemError{err: err}
 	}
 
-	typed, ok := errors.AsType[*yaml.TypeError](err)
-	if strings.EqualFold(format, formatTOML) || !ok {
+	if strings.EqualFold(format, formatTOML) {
 		return nil
+	}
+
+	typed, ok := errors.AsType[*yaml.TypeError](err)
+	if !ok {
+		return &parseProblemError{err: err}
 	}
 
 	var rest []string
@@ -200,11 +212,11 @@ func yamlWalk(node *yaml.Node, path []string, out []FlagError) []FlagError {
 			out = yamlWalk(item, append(path, strconv.Itoa(i)), out)
 		}
 	case yaml.MappingNode:
-		seen := make(map[string]bool, len(node.Content)/pairSize)
+		var seen yamlKeySet
 
 		for i := 0; i+1 < len(node.Content); i += pairSize {
 			key, value := node.Content[i], node.Content[i+1]
-			if key.Kind != yaml.ScalarNode || key.ShortTag() == "!!merge" {
+			if key.Kind != yaml.ScalarNode || (key.ShortTag() == "!!merge" && key.Value == "<<") {
 				continue
 			}
 
@@ -212,13 +224,10 @@ func yamlWalk(node *yaml.Node, path []string, out []FlagError) []FlagError {
 
 			// the YAML reader compares the text of the keys, not their tags: 1 and "1" are the same key. The keys that
 			// are null (~, null) are not compared as one: the reader takes them as they are written
-			id := key.Value
-
-			if seen[id] {
+			if seen.add(key.Value) {
 				out = append(out, duplicateError(slices.Clone(path), key.Line, 0))
 			}
 
-			seen[id] = true
 			out = yamlWalk(value, path, out)
 			path = path[:len(path)-1]
 		}
@@ -226,6 +235,35 @@ func yamlWalk(node *yaml.Node, path []string, out []FlagError) []FlagError {
 	}
 
 	return out
+}
+
+// add records id and reports whether it was already present.
+func (s *yamlKeySet) add(id string) bool {
+	if s.big != nil {
+		_, dup := s.big[id]
+		s.big[id] = struct{}{}
+
+		return dup
+	}
+
+	switch {
+	case slices.Contains(s.small[:s.count], id):
+		return true
+	case s.count < smallYAMLKeySet:
+		s.small[s.count] = id
+		s.count++
+
+		return false
+	default:
+		s.big = make(map[string]struct{}, smallYAMLKeySet*pairSize)
+		for _, held := range s.small[:s.count] {
+			s.big[held] = struct{}{}
+		}
+
+		s.big[id] = struct{}{}
+
+		return false
+	}
 }
 
 // tomlDuplicate lets the TOML reader refuse a name defined twice: its error has the line of the repeat. The path is

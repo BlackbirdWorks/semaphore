@@ -276,7 +276,12 @@ func (d *decodeError) isDateError() bool {
 func (d *decodeError) dateFacts() string {
 	if d.format == "toml" {
 		// the flag, as the loader names it, and the forms: the text of the date is not repeated here
-		flag := tomlFlagLabel.FindString(errors.Unwrap(d.err).Error())
+		inner := errors.Unwrap(d.err)
+		if inner == nil {
+			inner = d.err
+		}
+
+		flag := tomlFlagLabel.FindString(inner.Error())
 
 		flag = strings.TrimSuffix(stringsx.TruncateRunes(safeText(flag), maxMessage), ":")
 		if flag == "" {

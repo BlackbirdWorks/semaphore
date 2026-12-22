@@ -280,7 +280,7 @@ func TestDecodeRulesOfBothFormats(t *testing.T) {
 			"generation: duplicate key",
 			false,
 		},
-		{"non-string key", manifestHead + "generation: 1\nobjects: []\n1: x\n", "keys must be strings", true},
+		{"non-string key", manifestHead + "generation: 1\nobjects: []\n1: x\n", tkNotString, true},
 		{"null key", manifestHead + "generation: 1\nobjects: []\n~: x\n", "keys must be strings", true},
 		{
 			"data after the json value",

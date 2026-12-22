@@ -21,6 +21,18 @@ const tomlGroupTables = 64
 // spanAttributesKey is the key of the block of a flag, as the flag file writes it.
 const spanAttributesKey = "spanAttributes"
 
+// tomlLineScanner tracks the flag owning each monotonically increasing line number in a single pass.
+type tomlLineScanner struct {
+	flag      string
+	nextFlag  string
+	parser    unstable.Parser
+	nextLine  int
+	isIn      bool
+	found     bool
+	nextValid bool
+	done      bool
+}
+
 // unmarshalTOML decodes a TOML flag file into its flags. The date fields are [flagspec.UTCTime], which read their own
 // TOML value (a date, a date-time with or without an offset, or a string) through the unmarshaler interface of the
 // library: a date with no offset is UTC, on every server, and the library never reads a date in the zone of the machine
@@ -166,18 +178,6 @@ func tomlDateFlag(data []byte, raw string) (string, bool) {
 	}
 
 	return first, true
-}
-
-// tomlLineScanner tracks the flag owning each monotonically increasing line number in a single pass.
-type tomlLineScanner struct {
-	flag      string
-	nextFlag  string
-	parser    unstable.Parser
-	nextLine  int
-	isIn      bool
-	found     bool
-	nextValid bool
-	done      bool
 }
 
 func (s *tomlLineScanner) flagAt(row int) (string, bool) {

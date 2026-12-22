@@ -17,6 +17,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
+// unmarkTimeout bounds the detached cleanup that clears a pending mark after a cancelled swap attempt.
+const unmarkTimeout = 10 * time.Second
+
 // ImportCmd makes the members of a segment the ids of the input.
 type ImportCmd struct {
 	Common `embed:""`
@@ -261,9 +264,6 @@ func (s *session) recordHint(err error) error {
 
 	return err
 }
-
-// unmarkTimeout bounds the detached cleanup that clears a pending mark after a cancelled swap attempt.
-const unmarkTimeout = 10 * time.Second
 
 // unmark takes the mark of an import that changed nothing away. The error of the import stays the main error; a
 // cleanup that failed is added to it with the state and the next step, and is the error itself when the import had

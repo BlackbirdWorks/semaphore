@@ -89,7 +89,17 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 		return
 	}
 
+	if p.revive.run.Load() != nil {
+		return
+	}
+
+	if last := p.revive.end.Load(); last != 0 && int64(p.now().Sub(p.revive.epoch)) < last+int64(reviveGap) {
+		return
+	}
+
 	run := &revival{done: make(chan struct{})}
+	p.scopeReconnect(run, lookups)
+
 	if !p.revive.run.CompareAndSwap(nil, run) {
 		return
 	}
@@ -101,8 +111,6 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 
 		return
 	}
-
-	p.scopeReconnect(run, lookups)
 
 	p.inflight.Add() // the call that starts it is in flight still: Shutdown waits for the reconnect, which ends with it
 
@@ -217,7 +225,7 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 
 		inTx := p.tx.Load()
 
-		replies, _ := p.do(reconnectCtx, cmds, p.loneFor(steps, inTx), inTx)
+		replies, _, _ := p.do(reconnectCtx, cmds, p.loneFor(steps, inTx), inTx)
 		if anyClosing(replies) {
 			return false
 		}

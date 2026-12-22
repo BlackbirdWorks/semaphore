@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
+	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
 
 const (
@@ -466,4 +467,46 @@ func TestDuplicateNames_YAMLPathsAreIndependent(t *testing.T) {
 		{flagKey, "a", "1", "g"},
 		{flagKey, "h"},
 	}, paths)
+}
+
+func TestParseProblem_PreservesYAMLPanic(t *testing.T) {
+	t.Parallel()
+
+	dup := []flagfile.FlagError{{Flag: "f", Err: &flagfile.DuplicateNameError{Path: []string{"f"}, Line: 2}}}
+
+	tests := []struct {
+		parseErr   error
+		wantErr    error
+		name       string
+		format     string
+		duplicates []flagfile.FlagError
+	}{
+		{
+			name:       "yaml panic is preserved even when duplicates are present",
+			parseErr:   yamlsafe.ErrPanic,
+			format:     formatYAML,
+			duplicates: dup,
+			wantErr:    yamlsafe.ErrPanic,
+		},
+		{
+			name:       "nil parse error returns nil",
+			format:     formatYAML,
+			duplicates: dup,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := flagfile.ParseProblem(tt.parseErr, tt.format, tt.duplicates)
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
 }

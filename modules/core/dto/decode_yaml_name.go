@@ -86,7 +86,7 @@ func newFlagOwners(top *yaml.Node) *flagOwners {
 
 	for i := 0; i+1 < len(top.Content); i += 2 {
 		key := top.Content[i]
-		if key.Tag == "!!merge" {
+		if key.Kind == yaml.ScalarNode && key.Tag == "!!merge" && key.Value == "<<" {
 			return nil
 		}
 

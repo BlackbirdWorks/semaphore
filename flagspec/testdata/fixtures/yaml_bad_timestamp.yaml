@@ -1,0 +1,7 @@
+# Invalid timestamp scalar value on a date field.
+flag:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+  scheduledRollout:
+    - date: !!timestamp not-a-date
+      defaultRule: {variation: off}

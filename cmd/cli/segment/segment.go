@@ -51,15 +51,16 @@ type Common struct {
 
 // session is a resolved segment and its connected store.
 type session struct {
-	store  segmentadmin.Store // nil on a store with no admin port: then plain is set
-	plain  Plain
-	seg    store.Store
-	res    *resolved
-	target *segmentadmin.Target
-	com    *Common
-	log    *slog.Logger
-	out    io.Writer
-	warn   io.Writer
+	store   segmentadmin.Store // nil on a store with no admin port: then plain is set
+	plain   Plain
+	seg     store.Store
+	res     *resolved
+	target  *segmentadmin.Target
+	com     *Common
+	log     *slog.Logger
+	out     io.Writer
+	warn    io.Writer
+	closers []func()
 	// lockTTL is the life of the writer lock; zero means the default of the writer.
 	lockTTL time.Duration
 	// concurrency is how many batches of a streamed call run at once; zero means the default of the writer.
@@ -173,8 +174,12 @@ func (s *session) ping(ctx context.Context) error {
 	return nil
 }
 
-// close releases the client.
+// close releases the client and any source connections opened during the session.
 func (s *session) close() {
+	for _, fn := range s.closers {
+		fn()
+	}
+
 	if s.store != nil {
 		s.store.Close()
 

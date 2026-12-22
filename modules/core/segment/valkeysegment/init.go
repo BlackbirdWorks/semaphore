@@ -188,21 +188,16 @@ func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) e
 		return nil
 	}
 
-	replies, _ := p.do(callCtx, cmds, lone, p.tx.Load())
-	denied := false
+	replies, _, txDenied := p.do(callCtx, cmds, lone, p.tx.Load())
 
 	for i := range replies {
-		switch {
-		case replies[i].err == nil:
-		case isDenied(replies[i].err):
-			denied = true
-		default:
+		if replies[i].err != nil && !isDenied(replies[i].err) {
 			// LOADING, TRYAGAIN, a timeout: nothing says the user lacks a permission, so the mode stays
 			return p.initFailed(ctx, res, res.classify(ctx, callCtx, replies[i].err), "", nil)
 		}
 	}
 
-	if !denied {
+	if !txDenied {
 		return nil
 	}
 

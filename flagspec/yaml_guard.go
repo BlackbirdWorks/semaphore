@@ -16,7 +16,7 @@ func guardYAML(decode func() error) error {
 	func() {
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				out = fmt.Errorf("%w: %v", errYAMLPanic, recovered)
+				out = fmt.Errorf("%w: %T", errYAMLPanic, recovered)
 			}
 		}()
 

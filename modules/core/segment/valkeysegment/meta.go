@@ -326,31 +326,42 @@ func (p *Provider) retryMeta(ctx context.Context) {
 		return
 	}
 
-	callCtx, cancel, heldErr := p.heldContext(ctx, p.metaProbe())
-	if heldErr != nil {
-		p.metaCheck.release() // no answer of the store: the schedule stays as it was
+	// a panic of the client ends the try with no answer: the claim is given back, so that the next try can run
+	settled := false
 
-		return
+	defer func() {
+		if !settled {
+			p.metaCheck.release()
+		}
+	}()
+
+	cmd := p.metaProbe()
+
+	callCtx, cancel, heldErr := p.heldContext(ctx, cmd)
+	if heldErr != nil {
+		return // no answer of the store: the deferred release leaves the schedule as it was
 	}
 
 	defer cancel()
 
 	var err error = ErrProtocol // the answer of the one command replaces it
 
-	for _, answer := range p.client.DoMulti(callCtx, p.metaProbe()) {
+	for _, answer := range p.client.DoMulti(callCtx, cmd) {
 		err = answer.Error()
 	}
 
 	switch {
-	case err != nil && ctx.Err() != nil:
-		p.metaCheck.release() // the caller left: no answer of the store, the schedule stays as it was
-
-		return
+	case err != nil && (ctx.Err() != nil || p.stopCtx.Err() != nil):
+		return // the caller left or the provider is stopping: the deferred release leaves the schedule as it was
 	case err != nil && !isWrongType(err):
+		settled = true
+
 		p.metaCheck.failed(p.now())
 
 		return
 	}
+
+	settled = true
 
 	p.metaCheck.done()
 	p.metaOff.Store(false)

@@ -445,12 +445,19 @@ func TestValkeyStore_Cluster_SlotsNotCovered(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		ranges [][2]int
+		wantErr error
+		name    string
+		ranges  [][2]int
 	}{
-		{name: "one third of the slots", ranges: [][2]int{{0, 5460}}},
-		{name: "a gap in the middle", ranges: [][2]int{{0, 5460}, {10923, 16383}}},
-		{name: "the last slot missing", ranges: [][2]int{{0, 16382}}},
+		{name: "one third of the slots", ranges: [][2]int{{0, 5460}}, wantErr: storekit.ErrSlotsUncovered},
+		{
+			name:    "a gap in the middle",
+			ranges:  [][2]int{{0, 5460}, {10923, 16383}},
+			wantErr: storekit.ErrSlotsUncovered,
+		},
+		{name: "the last slot missing", ranges: [][2]int{{0, 16382}}, wantErr: storekit.ErrSlotsUncovered},
+		{name: "slot beyond 16383", ranges: [][2]int{{0, 16384}}, wantErr: storekit.ErrSlotsUncovered},
+		{name: "overlapping slot range", ranges: [][2]int{{0, 10000}, {5000, 16383}}, wantErr: storekit.ErrNoPrimary},
 	}
 
 	for _, tt := range tests {
@@ -478,7 +485,7 @@ func TestValkeyStore_Cluster_SlotsNotCovered(t *testing.T) {
 
 			fetch, ok := errorAs(err)
 			require.True(t, ok)
-			require.ErrorIs(t, fetch, storekit.ErrSlotsUncovered)
+			require.ErrorIs(t, fetch, tt.wantErr)
 			assert.True(t, fetch.Retryable, "the last good state is kept and the next poll lists again")
 			assert.Equal(t, objectstore.ReasonError, fetch.Reason)
 

@@ -147,6 +147,15 @@ func (t *FlagsTree) Decode(out any) error {
 		return nil
 	}
 
+	if flagsPtr, ok := out.(*Flags); ok && len(t.doc.Content) > 0 {
+		if resolved := resolve(t.doc.Content[0]); resolved != nil &&
+			resolved.Kind == yaml.MappingNode && !hasTopMerge(resolved) {
+			*flagsPtr = make(Flags, len(resolved.Content)/keyPair)
+
+			return decodeMappingChunks(resolved, flagsPtr)
+		}
+	}
+
 	err := guardYAML(func() error { return t.doc.Decode(out) })
 	if err != nil {
 		return &libraryError{err: err}
@@ -300,7 +309,12 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 
 	err = t.DecodeEntries(entries, &flags)
 	if err != nil {
-		return nil, nil, &DecodeError{Reason: reasonNoMatch, Line: t.doc.Line}
+		line := 0
+		if t.doc != nil {
+			line = t.doc.Line
+		}
+
+		return nil, nil, &DecodeError{Reason: reasonNoMatch, Line: line}
 	}
 
 	err = ValidateFlags(flags)

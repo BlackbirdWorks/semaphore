@@ -32,14 +32,6 @@ type result struct {
 	deadlineRace bool
 }
 
-// decoded is the reply of one step, read once: the error of the command (an error reply or a transport error, which
-// fail only that command), or the values.
-type decoded struct {
-	err     error
-	members []int64 // kindMembers
-	flag    bool    // kindSetExists and kindKey: the key exists
-}
-
 // reply is what the store answered to one step: the message, and the error of the command (an error reply or a
 // transport error).
 type reply struct {
@@ -129,15 +121,11 @@ func replyOf(res valkey.ValkeyResult) reply {
 	return reply{msg: msg, err: err}
 }
 
-// decodeAll reads the reply of every step once. It reports false when a reply has a shape that its command does
-// not return: that means the stream of the connection cannot be trusted. An error reply or a transport error is not
-// a shape problem: it fails its own command only.
-func decodeAll(steps []step, replies []reply) ([]decoded, bool) {
-	decs := make([]decoded, len(steps))
-
+// validateReplies checks the shape of every non-error reply without allocating.
+// It reports false when any reply has an unexpected shape for its command.
+func validateReplies(steps []step, replies []reply) bool {
 	for i := range steps {
-		decs[i].err = replies[i].err
-		if decs[i].err != nil {
+		if replies[i].err != nil {
 			continue
 		}
 
@@ -145,17 +133,33 @@ func decodeAll(steps []step, replies []reply) ([]decoded, bool) {
 
 		switch steps[i].kind {
 		case kindMembers:
-			decs[i].members, err = membersOf(replies[i].msg, len(steps[i].idx))
+			err = validateMembers(replies[i].msg, steps[i].count())
 		case kindSetExists, kindKey:
-			decs[i].flag, err = flagOf(replies[i].msg)
+			_, err = flagOf(replies[i].msg)
 		}
 
 		if err != nil {
-			return nil, false
+			return false
 		}
 	}
 
-	return decs, true
+	return true
+}
+
+func validateMembers(msg valkey.ValkeyMessage, want int) error {
+	items, err := msg.ToArray()
+	if err != nil || len(items) != want {
+		return ErrProtocol
+	}
+
+	for pos := range items {
+		val, itemErr := items[pos].ToInt64()
+		if itemErr != nil || (val != 0 && val != 1) {
+			return ErrProtocol
+		}
+	}
+
+	return nil
 }
 
 // read sets the states from the replies, in the order of the steps. A malformed reply anywhere in the call means
@@ -177,8 +181,7 @@ func (r *result) read(ctx, callCtx context.Context, lookups []segment.Lookup, st
 	}
 
 	// a reply of the wrong shape anywhere means that nothing of the call is trusted, as a malformed one does
-	decs, ok := decodeAll(steps, replies)
-	if !ok {
+	if !validateReplies(steps, replies) {
 		r.fail(sent(steps), ClassProtocol)
 
 		return
@@ -187,14 +190,14 @@ func (r *result) read(ctx, callCtx context.Context, lookups []segment.Lookup, st
 	for i, each := range steps {
 		switch each.kind {
 		case kindKey:
-			r.readKey(ctx, callCtx, &each, lookups, &decs[i])
+			r.readKey(ctx, callCtx, &each, lookups, &replies[i])
 		case kindMembers:
-			var exists *decoded
+			var exists *reply
 			if i > 0 && steps[i-1].kind == kindSetExists {
-				exists = &decs[i-1]
+				exists = &replies[i-1]
 			}
 
-			r.readMembers(ctx, callCtx, &each, lookups, &decs[i], exists)
+			r.readMembers(ctx, callCtx, &each, lookups, &replies[i], exists)
 		case kindSetExists:
 		}
 	}
@@ -204,9 +207,9 @@ func (r *result) read(ctx, callCtx context.Context, lookups []segment.Lookup, st
 func sent(steps []step) int {
 	total := 0
 
-	for _, each := range steps {
-		if each.kind != kindSetExists {
-			total += len(each.idx)
+	for i := range steps {
+		if steps[i].kind != kindSetExists {
+			total += steps[i].count()
 		}
 	}
 
@@ -270,24 +273,27 @@ func membersOf(msg valkey.ValkeyMessage, want int) ([]int64, error) {
 	return replies, nil
 }
 
-func (r *result) readKey(ctx, callCtx context.Context, each *step, lookups []segment.Lookup, dec *decoded) {
-	if dec.err != nil {
-		r.fail(1, r.classify(ctx, callCtx, dec.err))
+func (r *result) readKey(ctx, callCtx context.Context, each *step, lookups []segment.Lookup, rep *reply) {
+	if rep.err != nil {
+		r.fail(1, r.classify(ctx, callCtx, rep.err))
 
 		return
 	}
 
-	lookups[each.idx[0]].State = segment.NotMember
-	if dec.flag {
-		lookups[each.idx[0]].State = segment.Member
+	//nolint:errcheck // already validated by validateReplies
+	flag, _ := flagOf(rep.msg)
+
+	lookups[each.first].State = segment.NotMember
+	if flag {
+		lookups[each.first].State = segment.Member
 	}
 
 	r.answered++
 }
 
-func (r *result) readMembers(ctx, callCtx context.Context, each *step, lookups []segment.Lookup, mem, exists *decoded) {
+func (r *result) readMembers(ctx, callCtx context.Context, each *step, lookups []segment.Lookup, mem, exists *reply) {
 	if mem.err != nil {
-		r.fail(len(each.idx), r.classify(ctx, callCtx, mem.err))
+		r.fail(each.count(), r.classify(ctx, callCtx, mem.err))
 
 		return
 	}
@@ -296,20 +302,31 @@ func (r *result) readMembers(ctx, callCtx context.Context, each *step, lookups [
 	known, keyExists := exists == nil, exists == nil
 
 	if exists != nil {
-		keyExists, known = exists.flag, exists.err == nil
+		known = exists.err == nil
+		if known {
+			//nolint:errcheck // already validated by validateReplies
+			keyExists, _ = flagOf(exists.msg)
+		}
 	}
 
-	for pos, reply := range mem.members {
+	//nolint:errcheck // already validated by validateReplies
+	items, _ := mem.msg.ToArray()
+
+	for pos := range items {
+		//nolint:errcheck // already validated by validateReplies
+		val, _ := items[pos].ToInt64()
+		idx := each.lookupIndex(pos)
+
 		switch {
-		case reply == 1:
-			lookups[each.idx[pos]].State = segment.Member
+		case val == 1:
+			lookups[idx].State = segment.Member
 			r.answered++
 		case known && keyExists:
-			lookups[each.idx[pos]].State = segment.NotMember
+			lookups[idx].State = segment.NotMember
 			r.answered++
 		case known:
 			// the key is missing: the segment is not loaded, the lookup stays unknown and says why
-			lookups[each.idx[pos]].Absent = true
+			lookups[idx].Absent = true
 		default:
 			r.fail(1, r.classify(ctx, callCtx, exists.err))
 		}

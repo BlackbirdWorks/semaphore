@@ -637,6 +637,40 @@ func TestS3Store_ClassificationOfFailures(t *testing.T) {
 			name: "404 NoSuchBucket is a configuration problem", wantReason: objectstore.ReasonDenied,
 			steps: []httpStep{{status: http.StatusNotFound, body: noSuchBucketXML}},
 		},
+		{
+			name:       "301 MovedPermanently is denied and not retryable",
+			wantReason: objectstore.ReasonDenied,
+			steps: []httpStep{{
+				status: http.StatusMovedPermanently,
+				body:   xmlHead + `<Error><Code>MovedPermanently</Code></Error>`,
+			}},
+		},
+		{
+			name:       "308 PermanentRedirect is denied and not retryable",
+			wantReason: objectstore.ReasonDenied,
+			steps: []httpStep{{
+				status: http.StatusPermanentRedirect,
+				body:   xmlHead + `<Error><Code>PermanentRedirect</Code></Error>`,
+			}},
+		},
+		{
+			name:       "400 PermanentRedirect is denied and not retryable",
+			wantReason: objectstore.ReasonDenied,
+			steps: []httpStep{{
+				status: http.StatusBadRequest,
+				body:   xmlHead + `<Error><Code>PermanentRedirect</Code></Error>`,
+			}},
+		},
+		{
+			name:       "400 RequestTimeout is retryable and not throttled",
+			wantReason: objectstore.ReasonError,
+			steps: attempts3(httpStep{
+				status: http.StatusBadRequest,
+				body:   xmlHead + `<Error><Code>RequestTimeout</Code></Error>`,
+			}),
+			wantRetryable: true,
+			wantThrottled: false,
+		},
 	}
 
 	for _, tt := range tests {

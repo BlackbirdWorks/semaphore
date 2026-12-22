@@ -276,12 +276,17 @@ func deleteKeys(ctx context.Context, client valkey.Client, keys []string, del bo
 		firstErr error
 	)
 
+	cmdName := "UNLINK"
+	if del {
+		cmdName = "DEL"
+	}
+
 	// every reply is read: the keys of a command that worked are gone even when another command failed
 	for _, res := range client.DoMulti(ctx, cmds...) {
 		count, err := res.AsInt64()
 		if err != nil {
 			if firstErr == nil {
-				firstErr = storeErr("UNLINK", err)
+				firstErr = storeErr(cmdName, err)
 			}
 
 			continue
@@ -737,6 +742,10 @@ func (s *Store) masters(ctx context.Context) ([]masterNode, error) {
 		if name == "master" {
 			nodes = append(nodes, masterNode{name: addr, client: node})
 		}
+	}
+
+	if len(nodes) == 0 {
+		return nil, storeErr("ROLE", errBadReply)
 	}
 
 	return nodes, nil
