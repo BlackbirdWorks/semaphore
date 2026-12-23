@@ -1,5 +1,5 @@
 # The ignore list mirrors .github/ci-scripts/coverage-exclude.txt exactly
-# (checked by .github/ci-scripts/coverage.py --check-codecov).
+# (checked by toolkit coverage report --check-codecov).
 ignore:
   - "rules/parser/jsonquery_lexer.go"
   - "rules/parser/jsonquery_parser.go"

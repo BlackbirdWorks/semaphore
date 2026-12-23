@@ -176,19 +176,25 @@ else
 fi
 
 # go.sum is skipped by gitleaks for every rule; the shape check must accept hash lines and refuse any other line.
-gosum="$(dirname "${BASH_SOURCE[0]}")/gosum-shape.sh"
+gosum_check() {
+	if command -v toolkit >/dev/null 2>&1; then
+		toolkit check gosum "$1"
+	else
+		go run github.com/blackbirdworks/toolkit/cmd/toolkit@v0.1.0 check gosum "$1"
+	fi
+}
 mkdir -p "$work/gosum-ok" "$work/gosum-bad"
 printf '%s\n' "golang.org/x/text v0.3.0 h1:g61tztE5qeGQ89tm6NTjjM9VPIm088od1l6aSorWRWg=" \
 	"golang.org/x/text v0.3.0/go.mod h1:NqM8EUOU14njkJ3fqMW+pc6Ldnwhi/IjpwHt7yyuwOQ=" >"$work/gosum-ok/go.sum"
 printf '%s\n' "golang.org/x/text v0.3.0 h1:g61tztE5qeGQ89tm6NTjjM9VPIm088od1l6aSorWRWg=" \
 	"pass""word = ${q}${pw}${pw}${q}" >"$work/gosum-bad/go.sum"
-if bash "$gosum" "$work/gosum-ok" >/dev/null 2>&1; then
+if gosum_check "$work/gosum-ok" >/dev/null 2>&1; then
 	echo "ok   go.sum shape check: hash lines accepted"
 else
 	echo "FAIL go.sum shape check: refuses real go.sum lines" >&2
 	fail=1
 fi
-if bash "$gosum" "$work/gosum-bad" >/dev/null 2>&1; then
+if gosum_check "$work/gosum-bad" >/dev/null 2>&1; then
 	echo "FAIL go.sum shape check: accepts a line that is not a hash line" >&2
 	fail=1
 else

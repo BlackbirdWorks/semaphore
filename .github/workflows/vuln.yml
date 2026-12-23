@@ -98,17 +98,17 @@ jobs:
         with:
           name: govulncheck-report
           path: ${{ runner.temp }}/report
+      - name: Install toolkit
+        uses: BlackbirdWorks/toolkit/actions/setup@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
       - name: Open, update or close the issue
         run: |
           set -euo pipefail
-          # The title is compared as data (jq --arg), never spliced into a program or a command.
-          number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
-            | jq -r --arg t "$TITLE" 'map(select(.title == $t)) | .[0].number // empty')
           today=$(date -u +%F)
           if [[ "$RESULT" == "clean" ]]; then
-            if [[ -n "$number" ]]; then
-              gh issue close "$number" --comment "clean on ${today} (UTC): ${RUN_URL}"
-            fi
+            toolkit github issue-sync \
+              --title "$TITLE" \
+              --state closed \
+              --body "clean on ${today} (UTC): ${RUN_URL}"
             exit 0
           fi
           # The tool output goes into a file that is passed with --body-file: it is never part of a command line.
@@ -119,8 +119,7 @@ jobs:
             tail -c 50000 "$RUNNER_TEMP/report/vuln.txt"
             printf '\n~~~~\n\nThis issue is closed by the weekly run when it is clean again.\n'
           } > "$body"
-          if [[ -n "$number" ]]; then
-            gh issue comment "$number" --body-file "$body"
-          else
-            gh issue create --title "$TITLE" --body-file "$body"
-          fi
+          toolkit github issue-sync \
+            --title "$TITLE" \
+            --state open \
+            --body-file "$body"
