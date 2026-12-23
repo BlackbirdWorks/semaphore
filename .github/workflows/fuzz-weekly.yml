@@ -44,12 +44,14 @@ jobs:
           persist-credentials: false
       - name: List packages with fuzz targets
         id: plan
+        uses: BlackbirdWorks/toolkit/actions/fuzz-plan@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          lang: go
+      - name: Require at least one fuzz target
+        if: steps.plan.outputs.count == '0'
         run: |
-          list=$(.github/ci-scripts/fuzz.sh --list)
-          echo "$list"
-          [[ -n "$list" ]] || { echo "::error::no fuzz targets found"; exit 1; }
-          matrix=$(jq -Rsc '{include: (split("\n") | map(select(length > 0) | split(" ") | {module: .[0], dir: .[1]}))}' <<< "$list")
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "::error::no fuzz targets found"
+          exit 1
 
   fuzz:
     name: fuzz (${{ matrix.module }} ${{ matrix.dir }})

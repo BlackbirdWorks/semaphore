@@ -1,0 +1,13 @@
+# Package test-group configuration for `toolkit shard groups` (CI and Taskfile.yml).
+groups:
+  unit-cmd:
+    - cmd
+    - internal/relay
+  unit-plugins:
+    - exporter
+    - retriever
+    - notifier
+rest_group: unit-rest
+all_group: unit-all
+build_tag: docker
+e2e_pattern: E2E

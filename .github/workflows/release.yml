@@ -86,6 +86,7 @@ jobs:
     outputs:
       dry-run: ${{ steps.plan.outputs.dry-run }}
       tag: ${{ steps.plan.outputs.tag }}
+      commit: ${{ steps.plan.outputs.commit }}
       create-tag: ${{ steps.plan.outputs.create-tag }}
     steps:
       - name: Checkout repository
@@ -95,16 +96,17 @@ jobs:
           persist-credentials: false
       - name: Compute the version and decide what the run does
         id: plan
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_BUMP: ${{ inputs.bump }}
-          INPUT_DRY_RUN: ${{ inputs.dry_run }}
-          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
-        run: .github/ci-scripts/release-plan.sh
+        uses: BlackbirdWorks/toolkit/actions/release-plan@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          bump: ${{ inputs.bump }}
+          dry-run: ${{ inputs.dry_run }}
+          release-tag: ${{ inputs.release_tag }}
+          allowed-bumps: "minor,major"
+          allow-prerelease: "true"
+          allow-push: "true"
+          module-path: github.com/blackbirdworks/semaphore
 
-  # Creates the annotated tag on the commit this run was started on (main) and pushes it.
+  # Creates the annotated tag on the commit this run was started on (main) via the GitHub API.
   # The tag is made by github-actions[bot] and is not signed (the project has no signing key).
   create-tag:
     name: create tag
@@ -113,28 +115,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write # push the tag
+      contents: write # create the tag object and ref
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false # the token is passed to the push explicitly below
-      - name: Create and push the tag
+      - name: Install toolkit
+        uses: BlackbirdWorks/toolkit/actions/setup@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+      - name: Create annotated tag
         env:
           TAG: ${{ needs.plan.outputs.tag }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          # Re-check right before pushing: the plan job ran earlier.
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null 2>&1; then
-            echo "::error::tag $TAG already exists"; exit 1
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "$TAG"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "refs/tags/$TAG"
+        run: toolkit release create-tag
 
   # Dry run: the same builds as a release, with nothing published. Also builds the multi-arch
   # image variants (they are not pushed: GoReleaser skips publishing in snapshot mode).
@@ -256,8 +247,7 @@ jobs:
         id: images
         run: |
           # artifacts.json is written by GoReleaser after it published; fails when no image is listed.
-          images=$(.github/ci-scripts/release-images.sh release/artifacts.json)
-          echo "images=$images" >> "$GITHUB_OUTPUT"
+          images=$(toolkit release images release/artifacts.json)
           echo "$images" | jq -r '.[] | "image \(.name)@\(.digest)"'
 
   # Signs and attests each distinct image digest once. `dockers_v2` makes one artifact per image
