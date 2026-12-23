@@ -38,6 +38,11 @@ set, the Semaphore name wins.
   (`GO Feature Flag`) added by the Pub/Sub and SQS exporters.
 - Evaluation context attribute names used in your own targeting rules.
 
+## Behaviour differences
+
+- Exact float-vs-integer comparisons: the relay compares float context attributes against integer rule literals by exact
+  numeric value (`5.5 eq 5` is `false`). GO Feature Flag truncates floats to integers (`5.5 eq 5` is `true`).
+
 ## Migrating step by step
 
 1. Write the [bootstrap file](../relay-proxy/bootstrap-config.md): the relay refuses a file in the old configuration format and does not start.

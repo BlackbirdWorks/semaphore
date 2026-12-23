@@ -89,7 +89,7 @@ func Test_bitbucket_Retrieve(t *testing.T) {
 			fields: fields{
 				httpClient: mock.HTTP{},
 				filePath:   "tests/__init__.py",
-				branch:     "main",
+				branch:     mainBranch,
 			},
 			wantErr: true,
 		},
@@ -210,6 +210,135 @@ func Test_bitbucket_Retrieve_ErrorRedactsTheURL(t *testing.T) {
 			require.Error(t, err)
 			assert.NotContains(t, err.Error(), secret)
 			assert.Contains(t, err.Error(), tt.wantContains)
+		})
+	}
+}
+
+func Test_bitbucket_Retrieve_PathValidation(t *testing.T) {
+	t.Parallel()
+
+	const (
+		testRepoSlug = "org/repo"
+		testBaseURL  = "https://bitbucket.example.com"
+	)
+
+	tests := []struct {
+		name     string
+		baseURL  string
+		slug     string
+		branch   string
+		filePath string
+		wantURL  string
+		wantErr  bool
+	}{
+		{
+			name:     "trims trailing slash and escapes segments",
+			baseURL:  testBaseURL + "/",
+			slug:     "org/my repo",
+			branch:   "feature/a b",
+			filePath: "/dir/my flags.yaml",
+			wantURL: testBaseURL + "/2.0/repositories/org/my%20repo/" +
+				"src/feature/a%20b/dir/my%20flags.yaml",
+		},
+		{
+			name:     "preserves pre-encoded spaces without double encoding",
+			baseURL:  testBaseURL,
+			slug:     "org/my%20repo",
+			branch:   "feature/a%20b",
+			filePath: "dir/my%20flags.yaml",
+			wantURL: testBaseURL + "/2.0/repositories/org/my%20repo/" +
+				"src/feature/a%20b/dir/my%20flags.yaml",
+		},
+		{
+			name:     "normalizes doubled and trailing slashes in filePath",
+			baseURL:  testBaseURL,
+			slug:     testRepoSlug,
+			branch:   mainBranch,
+			filePath: "dir//flags.yaml/",
+			wantURL:  testBaseURL + "/2.0/repositories/org/repo/src/main/dir/flags.yaml",
+		},
+		{
+			name:     "preserves encoded hash and question mark in filePath",
+			baseURL:  testBaseURL,
+			slug:     testRepoSlug,
+			branch:   "release%231",
+			filePath: "dir/flags%23prod.yaml",
+			wantURL:  testBaseURL + "/2.0/repositories/org/repo/src/release%231/dir/flags%23prod.yaml",
+		},
+		{
+			name:     "preserves encoded uppercase question mark in branch and filePath",
+			baseURL:  testBaseURL,
+			slug:     testRepoSlug,
+			branch:   "release%3F1",
+			filePath: "dir/flags%3Fprod.yaml",
+			wantURL:  testBaseURL + "/2.0/repositories/org/repo/src/release%3F1/dir/flags%3Fprod.yaml",
+		},
+		{
+			name:     "preserves encoded lowercase question mark in filePath",
+			baseURL:  testBaseURL,
+			slug:     testRepoSlug,
+			branch:   mainBranch,
+			filePath: "dir/flags%3fprod.yaml",
+			wantURL:  testBaseURL + "/2.0/repositories/org/repo/src/main/dir/flags%3Fprod.yaml",
+		},
+		{
+			name:     "escapes literal percent sign in filePath",
+			baseURL:  testBaseURL,
+			slug:     testRepoSlug,
+			branch:   mainBranch,
+			filePath: "dir/100%flags.yaml",
+			wantURL:  testBaseURL + "/2.0/repositories/org/repo/src/main/dir/100%25flags.yaml",
+		},
+		{name: "bad slug single segment", slug: "orgonly", filePath: flagsFile, wantErr: true},
+		{name: "bad slug empty owner", slug: "/repo", filePath: flagsFile, wantErr: true},
+		{name: "bad slug empty repo", slug: "org/", filePath: flagsFile, wantErr: true},
+		{name: "bad slug three segments", slug: "a/b/c", filePath: flagsFile, wantErr: true},
+		{name: "slug traversal", slug: "../repo", filePath: flagsFile, wantErr: true},
+		{name: "slug encoded traversal", slug: "org/%2e%2e", filePath: flagsFile, wantErr: true},
+		{name: "slug encoded slash", slug: "org/a%2fb", filePath: flagsFile, wantErr: true},
+		{name: "slug query", slug: testRepoSlug + "?x=1", filePath: flagsFile, wantErr: true},
+		{name: "branch traversal", slug: testRepoSlug, branch: "main/../other", filePath: flagsFile, wantErr: true},
+		{name: "branch encoded slash", slug: testRepoSlug, branch: "main%2Fother", filePath: flagsFile, wantErr: true},
+		{name: "branch slash only", slug: testRepoSlug, branch: "///", filePath: flagsFile, wantErr: true},
+		{name: "branch fragment", slug: testRepoSlug, branch: "main#x", filePath: flagsFile, wantErr: true},
+		{name: "filePath slash only", slug: testRepoSlug, filePath: "/", wantErr: true},
+		{name: "filePath multiple slashes only", slug: testRepoSlug, filePath: "///", wantErr: true},
+		{name: "filePath traversal", slug: testRepoSlug, filePath: "dir/../secret.yaml", wantErr: true},
+		{name: "filePath encoded traversal", slug: testRepoSlug, filePath: "dir/%2e%2e/secret.yaml", wantErr: true},
+		{name: "filePath encoded slash", slug: testRepoSlug, filePath: "dir/a%2fb.yaml", wantErr: true},
+		{name: "filePath uppercase encoded slash", slug: testRepoSlug, filePath: "dir/a%2Fb.yaml", wantErr: true},
+		{name: "filePath decoded control char", slug: testRepoSlug, filePath: "dir/bad%0afile.yaml", wantErr: true},
+		{name: "filePath decoded backslash", slug: testRepoSlug, filePath: "dir/a%5cb.yaml", wantErr: true},
+		{name: "filePath dot segment", slug: testRepoSlug, filePath: "./" + flagsFile, wantErr: true},
+		{name: "filePath query", slug: testRepoSlug, filePath: flagsFile + "?raw=1", wantErr: true},
+		{name: "filePath fragment", slug: testRepoSlug, filePath: flagsFile + "#frag", wantErr: true},
+		{name: "filePath control char", slug: testRepoSlug, filePath: "flags\nyaml", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := &mock.HTTP{}
+			ret := bitbucketretriever.Retriever{
+				BaseURL:        tt.baseURL,
+				RepositorySlug: tt.slug,
+				Branch:         tt.branch,
+				FilePath:       tt.filePath,
+			}
+			ret.SetHTTPClient(client)
+
+			_, err := ret.Retrieve(t.Context())
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Nil(t, client.Req.URL)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NotNil(t, client.Req.URL)
+			assert.Equal(t, tt.wantURL, client.Req.URL.String())
 		})
 	}
 }

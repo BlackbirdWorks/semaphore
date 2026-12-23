@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -104,6 +105,14 @@ func New(cfg *Config) (*Store, error) {
 
 	if strings.TrimSpace(cfg.AccountName) == "" {
 		return nil, fmt.Errorf("%w: the account name is required", objectstore.ErrInvalidConfig)
+	}
+
+	if !storename.ValidAzureAccountName(cfg.AccountName) {
+		return nil, fmt.Errorf("%w: the account name is not valid", objectstore.ErrInvalidConfig)
+	}
+
+	if !storename.ValidAzureContainer(cfg.Container) {
+		return nil, fmt.Errorf("%w: the container is not valid", objectstore.ErrInvalidConfig)
 	}
 
 	endpoint := cfg.Endpoint

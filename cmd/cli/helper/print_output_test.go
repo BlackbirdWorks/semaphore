@@ -3,6 +3,7 @@ package helper_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -97,6 +99,26 @@ func TestPrintFatal(t *testing.T) {
 	assert.True(t, called, "the exit function should have been called")
 	assert.Equal(t, 1, gotCode)
 	assert.Equal(t, "  ERROR   error executing command: boom\n", buf.String())
+}
+
+func TestPrintFatal_RedactsURLCredentials(t *testing.T) {
+	t.Parallel()
+
+	secret := testsecret.Decode("Y2FuYXJ5LXVybC1jcmVkLTdhMWI=")
+
+	var (
+		buf     bytes.Buffer
+		gotCode int
+	)
+
+	helper.PrintFatal(
+		helper.FatalPrinter(&buf),
+		func(code int) { gotCode = code },
+		fmt.Errorf("dial https://user:%s@db.example.com/flags?token=%s failed: %w", secret, secret, errBoom),
+	)
+
+	assert.Equal(t, 1, gotCode)
+	assert.NotContains(t, buf.String(), secret)
 }
 
 func TestLegacyWarner(t *testing.T) {

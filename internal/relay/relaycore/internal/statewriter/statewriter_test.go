@@ -462,3 +462,135 @@ func TestWriter_Stats(t *testing.T) {
 		})
 	}
 }
+
+func TestWriter_MatchesRawChecksum(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rawSum     = "raw-flagset-sum"
+		publicSum  = "public-flagset-sum"
+		listedName = "s-set"
+	)
+
+	var saved []cachestate.Persist
+
+	writer := statewriter.New(func(p cachestate.Persist) { saved = append(saved, p) }, never)
+	objects := map[string]cachestate.ObjectState{
+		listedName: *objectOf(flagspec.KindFlagSets, rawSum),
+	}
+	status := map[string]*flagruntime.ObjectStatus{
+		listedName: {
+			Name: listedName, Kind: flagspec.KindFlagSets, State: flagruntime.ObjectOK,
+			Checksum: publicSum, RawChecksum: rawSum,
+		},
+	}
+
+	writer.Offer(cachestate.Persist{State: &cachestate.Snapshot{Revision: 1, Objects: objects}})
+	writer.Decided(round(1, flagruntime.OutcomeApplied, true), status)
+
+	require.Len(t, saved, 1)
+	got, ok := saved[0].State.Objects[listedName]
+	require.True(t, ok)
+	assert.Equal(t, cachestate.StateOK, got.State)
+	assert.Equal(t, rawSum, got.Checksum.Value)
+	assert.Equal(t, objects[listedName].Bytes, got.Bytes)
+}
+
+func TestWriter_ServedObjectStatusEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rawSum     = "raw-flagset-sum"
+		otherSum   = "other-flagset-sum"
+		listedName = "s-set"
+	)
+
+	tests := []struct {
+		status    map[string]*flagruntime.ObjectStatus
+		name      string
+		wantState cachestate.State
+		wantBytes bool
+	}{
+		{
+			name:      "missing status leaves object without bytes",
+			status:    map[string]*flagruntime.ObjectStatus{},
+			wantState: cachestate.StateMissing,
+		},
+		{
+			name: "empty held checksum leaves object without bytes",
+			status: map[string]*flagruntime.ObjectStatus{
+				listedName: {Name: listedName, Kind: flagspec.KindFlagSets, State: flagruntime.ObjectOK},
+			},
+			wantState: cachestate.StateMissing,
+		},
+		{
+			name: "unknown held checksum leaves object without bytes",
+			status: map[string]*flagruntime.ObjectStatus{
+				listedName: {
+					Name: listedName, Kind: flagspec.KindFlagSets, State: flagruntime.ObjectOK,
+					RawChecksum: "missing-sum",
+				},
+			},
+			wantState: cachestate.StateMissing,
+		},
+		{
+			name: "stale raw checksum keeps bytes with stale state",
+			status: map[string]*flagruntime.ObjectStatus{
+				listedName: {
+					Name: listedName, Kind: flagspec.KindFlagSets, State: flagruntime.ObjectOK,
+					Checksum: "public-sum", RawChecksum: otherSum,
+				},
+			},
+			wantState: cachestate.StateStale,
+			wantBytes: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var saved []cachestate.Persist
+
+			writer := statewriter.New(func(p cachestate.Persist) { saved = append(saved, p) }, never)
+			objects := map[string]cachestate.ObjectState{
+				listedName: *objectOf(flagspec.KindFlagSets, rawSum),
+			}
+
+			if tt.wantBytes {
+				writer.Offer(cachestate.Persist{State: &cachestate.Snapshot{
+					Revision: 1,
+					Objects:  map[string]cachestate.ObjectState{listedName: *objectOf(flagspec.KindFlagSets, otherSum)},
+				}})
+				writer.Decided(round(1, flagruntime.OutcomeApplied, true), map[string]*flagruntime.ObjectStatus{
+					listedName: {
+						Name: listedName, Kind: flagspec.KindFlagSets, State: flagruntime.ObjectOK,
+						RawChecksum: otherSum,
+					},
+				})
+
+				saved = nil
+			}
+
+			rev := uint64(1)
+			if tt.wantBytes {
+				rev = 2
+			}
+
+			writer.Offer(cachestate.Persist{State: &cachestate.Snapshot{Revision: rev, Objects: objects}})
+			writer.Decided(round(rev, flagruntime.OutcomeApplied, true), tt.status)
+
+			require.Len(t, saved, 1)
+			got, ok := saved[0].State.Objects[listedName]
+			require.True(t, ok)
+			assert.Equal(t, tt.wantState, got.State)
+
+			if tt.wantBytes {
+				assert.NotEmpty(t, got.Bytes)
+				assert.Equal(t, otherSum, got.Checksum.Value)
+			} else {
+				assert.Empty(t, got.Bytes)
+			}
+		})
+	}
+}

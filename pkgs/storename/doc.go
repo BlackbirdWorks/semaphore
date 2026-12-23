@@ -1,4 +1,5 @@
 // Package storename checks the names that the datastores of the relay accept: a DynamoDB table, a MongoDB database and
-// collection, a PostgreSQL identifier, a Kubernetes namespace and ConfigMap name. Each check follows the rules of the
-// service, so a name that passes is a name the service takes, and a name that fails is refused before any call.
+// collection, a PostgreSQL identifier, an Azure Storage account and container, a Kubernetes namespace and ConfigMap
+// name. Each check blocks malformed or unsafe names before any call, following each service's rules (the Azure account
+// and container checks allow short labels used by local emulators).
 package storename

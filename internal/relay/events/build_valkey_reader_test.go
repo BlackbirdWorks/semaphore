@@ -227,6 +227,7 @@ func TestExporterDef_GoString(t *testing.T) {
 	text := defs[0].GoString()
 
 	assert.Equal(t, defs[0].String(), text)
-	assert.Contains(t, text, "name=e kind=valkey identity=")
+	assert.Contains(t, text, "name=e kind=valkey")
+	assert.NotContains(t, text, "identity=")
 	assert.NotContains(t, text, "127.0.0.1")
 }

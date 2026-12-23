@@ -175,7 +175,7 @@ func quotedText(text string) string {
 		return text
 	}
 
-	if strings.ContainsAny(text[:1], "=+-@\t\r") {
+	if strings.ContainsAny(text[:1], "=+-@\t\r\n") {
 		text = "'" + text
 	}
 

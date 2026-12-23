@@ -1,6 +1,7 @@
 package flagruntime
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -19,8 +20,11 @@ type ObjectStatus struct {
 	Kind string `json:"kind"`
 	// State is the state: ok, stale, missing, pending or invalid (undecodable, last good content kept).
 	State ObjectState `json:"state"`
-	// Checksum is the checksum of the content held.
+	// Checksum is the checksum of the content held (keyless for flagSets documents).
 	Checksum string `json:"checksum"`
+	// RawChecksum is the checksum of the exact held bytes for internal cache persistence only; never published.
+	// Empty when identical to Checksum.
+	RawChecksum string `json:"-"`
 	// Reason says why the state is not ok.
 	Reason string `json:"reason"`
 	// Rejected lists the flags that failed validation.
@@ -57,3 +61,6 @@ type FlagWarning struct {
 	// Reason says what is wrong. It names the setting and the dates of the window, never flag content.
 	Reason string `json:"reason"`
 }
+
+// HeldChecksum returns the checksum of the exact held bytes, falling back to Checksum when RawChecksum is empty.
+func (s *ObjectStatus) HeldChecksum() string { return cmp.Or(s.RawChecksum, s.Checksum) }

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -563,10 +564,7 @@ func (s *SSEBroker) serve(
 // read is in the state (the client is told of it by the catch-up when it resumed), one that lands after is newer than
 // the state and reaches the client, and the client never reads a response that is older than the state it was told of.
 func (s *SSEBroker) stream(w frameSink, r *http.Request, key streamKey, start *resume, lastID string) {
-	header := w.Header()
-	header.Set("Content-Type", "text/event-stream")
-	header.Set("Cache-Control", "no-cache")
-	header.Set("Connection", "keep-alive")
+	setSSEHeaders(w.Header())
 
 	if key.flagset == "" {
 		http.Error(w, "Please specify a stream!", http.StatusInternalServerError)
@@ -728,4 +726,16 @@ func (s *SSEBroker) sendHeartbeats() {
 
 		return nil
 	})
+}
+
+func setSSEHeaders(header http.Header) {
+	header.Set("Content-Type", "text/event-stream")
+
+	if existing := header.Get("Cache-Control"); existing == "" {
+		header.Set("Cache-Control", "no-cache")
+	} else if !strings.Contains(existing, "no-cache") {
+		header.Set("Cache-Control", existing+", no-cache")
+	}
+
+	header.Set("Connection", "keep-alive")
 }

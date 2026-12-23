@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
@@ -82,6 +83,18 @@ func TestPoolRegistry_SlowOpeningBlocksOnlyItsOwnURI(t *testing.T) {
 	require.NoError(t, <-opened)
 	registry.ReleasePool(t.Context(), uriOf(slow))
 	assert.NotNil(t, registry)
+}
+
+func TestPoolRegistry_GetPool_InvalidURIRedactsCredentials(t *testing.T) {
+	t.Parallel()
+
+	secret := testsecret.Decode("Q0FOQVJZLXBnc3FsLXBhc3MtNGRmMQ==")
+	registry := postgresqlretriever.NewPoolRegistry()
+
+	_, err := registry.GetPool(t.Context(), "postgres://admin:"+secret+"@db.example.com:badport/flags")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), secret)
+	assert.ErrorContains(t, err, "invalid PostgreSQL URI")
 }
 
 // The last release of a URI closes its pool, and the close waits for the connections in use. Meanwhile a call for

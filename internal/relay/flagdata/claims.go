@@ -12,7 +12,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
-	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // claimedBy is the words of the reason of a file that lost a claim, before the name of the file that has it.
@@ -26,14 +25,16 @@ type publicSet struct {
 
 // result is what a pass computed.
 type result struct {
-	bodies map[string][]byte
-	sum    string
+	bodies    map[string][]byte
+	sum       string
+	publicSum string
 	// dates is the identity of the modification times of the objects: it differs when the same bytes were written again.
-	dates    string
-	objects  []flagspec.Object
-	public   []publicSet
-	flagSets int
-	flags    int
+	dates         string
+	objects       []flagspec.Object
+	publicObjects []flagspec.Object
+	public        []publicSet
+	flagSets      int
+	flags         int
 }
 
 // claimant is a flag set file in the choice of what to serve.
@@ -59,11 +60,13 @@ type picked struct {
 // collected is what the chosen versions are made of: the flag set documents, the distinct objects with their bodies,
 // and the sizes by checksum.
 type collected struct {
-	bodies   map[string][]byte
-	distinct map[string]int64
-	objects  []flagspec.Object
-	docs     []*flagspec.FlagSetFile
-	flags    int
+	bodies         map[string][]byte
+	distinct       map[string]int64
+	publicDistinct map[string]int64
+	objects        []flagspec.Object
+	publicObjects  []flagspec.Object
+	docs           []*flagspec.FlagSetFile
+	flags          int
 }
 
 // content maps the objects of the generation to the content that the engine takes.
@@ -391,7 +394,7 @@ func firstLoss(vari *variant, claim *claimant, owners map[string]*claimant) (str
 	return "", nil
 }
 
-// claimLabel words a claim for a message: an API key is its hash, never the key.
+// claimLabel words a claim for a message: an API key is never named or hashed.
 func claimLabel(id string) string {
 	kind, what, _ := strings.Cut(id, "\x00")
 
@@ -399,7 +402,7 @@ func claimLabel(id string) string {
 	case "n":
 		return "the flag set name " + strconv.Quote(what)
 	case "k":
-		return "the API key " + slogkit.RedactedValue + " (sha256 " + what[:8] + ")"
+		return "an API key"
 	default:
 		return "a flag key of the public flag sets"
 	}
@@ -414,21 +417,51 @@ func lostReason(label string, winner, loser *claimant) string {
 	return label + claimedBy + winner.unt.label + ", which comes first by its object key"
 }
 
+// manifestChecksum computes the sha256 of the canonical manifest document for objects with modification times cleared.
+func manifestChecksum(objects []flagspec.Object) (string, error) {
+	// the identity of the content leaves out the modification times: a file written again with the same bytes is no new
+	// generation
+	bare := flagspec.Document{
+		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel, Generation: 1,
+		Objects: slices.Clone(objects),
+	}
+
+	slices.SortFunc(bare.Objects, func(a, b flagspec.Object) int { return strings.Compare(a.Name, b.Name) })
+
+	for i := range bare.Objects {
+		bare.Objects[i].Modified = nil
+	}
+
+	canonical, err := flagspec.Marshal(&bare)
+	if err != nil {
+		return "", fmt.Errorf("%w: marshal document: %w", ErrGeneration, err)
+	}
+
+	sum := sha256.Sum256(canonical)
+
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // assemble builds the generation of the chosen versions and validates it as a whole.
 func (c *Consumer) assemble(selected []*variant, origins []string) (*result, error) {
 	col := collectObjects(selected, origins)
-	objects, distinct := col.objects, col.distinct
+	objects, publicObjects, distinct := col.objects, col.publicObjects, col.distinct
 	total := sumOf(distinct)
 
 	switch {
 	case len(objects) > c.cfg.MaxObjects:
 		return nil, fmt.Errorf("%w: %d objects, the limit is %d", ErrGeneration, len(objects), c.cfg.MaxObjects)
 	case total > c.cfg.MaxTotalBytes:
-		return nil, fmt.Errorf("%w: the distinct objects total %d bytes, the limit is %d", ErrGeneration, total,
-			c.cfg.MaxTotalBytes)
+		if publicTotal := sumOf(col.publicDistinct); publicTotal > c.cfg.MaxTotalBytes {
+			return nil, fmt.Errorf("%w: the distinct objects total %d bytes, the limit is %d", ErrGeneration,
+				publicTotal, c.cfg.MaxTotalBytes)
+		}
+
+		return nil, fmt.Errorf("%w: the distinct objects exceed the %d byte limit", ErrGeneration, c.cfg.MaxTotalBytes)
 	}
 
 	slices.SortFunc(objects, func(a, b flagspec.Object) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(publicObjects, func(a, b flagspec.Object) int { return strings.Compare(a.Name, b.Name) })
 
 	doc := &flagspec.Document{
 		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel, Generation: 1,
@@ -444,29 +477,25 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 		return nil, fmt.Errorf("%w: the flag sets together: %w", ErrGeneration, err)
 	}
 
-	// the identity of the content leaves out the modification times: a file written again with the same bytes is no new
-	// generation
-	bare := *doc
-	bare.Objects = slices.Clone(objects)
-
-	for i := range bare.Objects {
-		bare.Objects[i].Modified = nil
-	}
-
-	canonical, err := flagspec.Marshal(&bare)
+	sum, err := manifestChecksum(objects)
 	if err != nil {
-		return nil, fmt.Errorf("%w: marshal document: %w", ErrGeneration, err)
+		return nil, err
 	}
 
-	sum := sha256.Sum256(canonical)
+	publicSum, err := manifestChecksum(publicObjects)
+	if err != nil {
+		return nil, err
+	}
 
 	return &result{
-		objects:  objects,
-		bodies:   col.bodies,
-		dates:    datesOf(objects),
-		sum:      hex.EncodeToString(sum[:]),
-		flagSets: len(col.docs),
-		flags:    col.flags,
+		objects:       objects,
+		publicObjects: publicObjects,
+		bodies:        col.bodies,
+		dates:         datesOf(objects),
+		sum:           sum,
+		publicSum:     publicSum,
+		flagSets:      len(col.docs),
+		flags:         col.flags,
 	}, nil
 }
 
@@ -503,7 +532,7 @@ func sumOf(sizes map[string]int64) int64 {
 // collectObjects lists the objects of the chosen versions once each, in the order of the names of their files.
 func collectObjects(selected []*variant, origins []string) *collected {
 	col := &collected{
-		bodies: map[string][]byte{}, distinct: map[string]int64{},
+		bodies: map[string][]byte{}, distinct: map[string]int64{}, publicDistinct: map[string]int64{},
 		docs: make([]*flagspec.FlagSetFile, 0, len(selected)),
 	}
 	byName := map[string]struct{}{}
@@ -525,9 +554,12 @@ func collectObjects(selected []*variant, origins []string) *collected {
 			}
 
 			byName[obj.obj.Name] = struct{}{}
+			pub := obj.publicObject()
 			col.objects = append(col.objects, obj.obj)
+			col.publicObjects = append(col.publicObjects, pub)
 			col.bodies[obj.obj.Name] = obj.body
 			col.distinct[obj.obj.Checksum.Value] = obj.obj.Size
+			col.publicDistinct[pub.Checksum.Value] = pub.Size
 			col.flags += obj.flags
 		}
 	}

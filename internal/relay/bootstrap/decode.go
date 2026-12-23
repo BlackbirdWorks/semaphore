@@ -17,8 +17,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
 
-// maxDepth bounds the nesting the loader follows, so a hostile document cannot exhaust the stack.
-const maxDepth = 32
+// maxDepth bounds the nesting the loader follows, and maxWalkSteps bounds total expanded visits, so a hostile alias
+// DAG cannot exhaust the stack or CPU.
+const (
+	maxDepth     = 32
+	maxWalkSteps = 100_000
+)
 
 // retiredControlPlaneKey is the top-level key that held the cache directory before it became the key cacheDir.
 const retiredControlPlaneKey = "controlPlane"
@@ -38,9 +42,11 @@ type positions map[string]int
 // walker checks a YAML node tree against the Go types of the schema and records the position of every key.
 // It reports the unknown keys, duplicate keys, wrong shapes and bad scalar values with their path and line.
 type walker struct {
-	pos   positions
-	errs  []error
-	depth int
+	pos          positions
+	errs         []error
+	depth        int
+	steps        int
+	stepLimitHit bool
 }
 
 // fieldInfo is a struct field addressed by its YAML name.
@@ -99,7 +105,27 @@ func yamlFields(t reflect.Type, into map[string]fieldInfo) {
 	}
 }
 
+func (w *walker) consumeStep(path string, node *yaml.Node) bool {
+	if w.stepLimitHit {
+		return false
+	}
+
+	w.steps++
+	if w.steps > maxWalkSteps {
+		w.stepLimitHit = true
+		w.failf(path, node.Line, ErrSyntax, "document exceeds complexity limit")
+
+		return false
+	}
+
+	return true
+}
+
 func (w *walker) walk(path string, node *yaml.Node, t reflect.Type) {
+	if !w.consumeStep(path, node) {
+		return
+	}
+
 	if node.Kind == yaml.AliasNode {
 		node = node.Alias
 	}
@@ -131,6 +157,10 @@ func (w *walker) walk(path string, node *yaml.Node, t reflect.Type) {
 		return
 	}
 
+	w.walkByKind(path, node, t)
+}
+
+func (w *walker) walkByKind(path string, node *yaml.Node, t reflect.Type) {
 	switch {
 	case t.Kind() == reflect.Interface:
 		w.walkAny(path, node, t)

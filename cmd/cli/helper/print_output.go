@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 const (
@@ -91,7 +92,7 @@ func (p *PrefixPrinter) Printf(format string, a ...any) {
 // PrintFatal prints err with printer, then calls exit with the code of the error ([ExitCodeOf]). The printer and
 // the exit function are parameters so that the callers that must not stop the process (tests) can pass their own.
 func PrintFatal(printer *PrefixPrinter, exit func(int), err error) {
-	printer.Printf("error executing command: %v\n", err)
+	printer.Printf("error executing command: %s\n", urlredact.ErrorText(err))
 	exit(ExitCodeOf(err))
 }
 

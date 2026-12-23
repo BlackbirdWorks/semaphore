@@ -54,7 +54,7 @@ func TestCmdEvaluate_RemoteRetrievers(t *testing.T) {
 				repositorySlugFlag, fixtures.RepoGoFeatureFlag, authTokenFlag(), "XXX", baseURLFlag, "/",
 				pathFlag, fixtures.FlagConfigYAMLPath,
 			},
-			wantRequest: "GET //api/v4/projects/thomaspoignant%2Fgo-feature-flag/repository/files/" +
+			wantRequest: "GET /api/v4/projects/thomaspoignant%2Fgo-feature-flag/repository/files/" +
 				"testdata%2Fflag-config.yaml/raw?ref=main",
 		},
 		{
@@ -63,7 +63,7 @@ func TestCmdEvaluate_RemoteRetrievers(t *testing.T) {
 				repositorySlugFlag, fixtures.RepoGoFeatureFlag, authTokenFlag(), "XXX", baseURLFlag, "/",
 				pathFlag, fixtures.FlagConfigYAMLPath,
 			},
-			wantRequest: "GET //2.0/repositories/thomaspoignant/go-feature-flag/src/main/testdata/flag-config.yaml",
+			wantRequest: "GET /2.0/repositories/thomaspoignant/go-feature-flag/src/main/testdata/flag-config.yaml",
 		},
 	}
 	for _, tt := range tests {

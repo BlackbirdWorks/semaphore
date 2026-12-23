@@ -213,7 +213,7 @@ func (b Builder) applyKafkaTLS(id *identity, cfg *sarama.Config, spec *bootstrap
 		}
 
 		id.add("kafka.tls.cert", string(certPEM))
-		id.add("kafka.tls.key", string(keyPEM))
+		id.addRawSecret("kafka.tls.key", string(keyPEM))
 
 		cert, err := tls.X509KeyPair(certPEM, keyPEM)
 		if err != nil {

@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -43,7 +44,7 @@ func (b Builder) Notifiers(_ context.Context, specs Specs) ([]NotifierDef, error
 	var errs []error
 
 	for i, name := range names {
-		def, err := b.notifier(name, new(specs.Notifiers[name]), specs.Hostname)
+		def, err := b.notifier(name, new(specs.Notifiers[name]), specs.Hostname, specs.IdentityKey)
 		if err != nil {
 			errs = append(errs, &EntryError{Resource: "notifiers", Index: i, Name: name, Err: err})
 
@@ -60,8 +61,10 @@ func (b Builder) Notifiers(_ context.Context, specs Specs) ([]NotifierDef, error
 	return defs, nil
 }
 
-func (b Builder) notifier(name string, spec *bootstrap.Notifier, hostname string) (NotifierDef, error) {
-	id, err := newIdentity(spec.Kind, *spec)
+func (b Builder) notifier(
+	name string, spec *bootstrap.Notifier, hostname string, identityKey *[sha256.Size]byte,
+) (NotifierDef, error) {
+	id, err := newIdentity(spec.Kind, *spec, identityKey)
 	if err != nil {
 		return NotifierDef{}, err
 	}
@@ -161,9 +164,9 @@ func NewNotifierDef(name, kind, identity string, notif notifier.Notifier) Notifi
 	return NotifierDef{Name: name, Kind: kind, Identity: identity, Notifier: secret.Seal(notif)}
 }
 
-// String implements [fmt.Stringer]: the name, the kind and the identity, never the notifier.
+// String implements [fmt.Stringer]: the name and the kind, never the notifier or its identity hash.
 func (d NotifierDef) String() string {
-	return fmt.Sprintf("NotifierDef{name=%s kind=%s identity=%.8s}", d.Name, d.Kind, d.Identity)
+	return fmt.Sprintf("NotifierDef{name=%s kind=%s}", d.Name, d.Kind)
 }
 
 // GoString implements [fmt.GoStringer].

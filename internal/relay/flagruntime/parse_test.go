@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -316,4 +317,60 @@ func variationNames(flag *flagdef.InternalFlag) []string {
 	}
 
 	return names
+}
+
+func TestPublicFlagSetDigest(t *testing.T) {
+	t.Parallel()
+
+	sampleKey := testsecret.Decode("a2V5LXJvdGF0aW9uLW9uZQ==")
+	keyless := &flagspec.FlagSetFile{
+		FlagSets: []flagspec.FlagSet{{Name: "app", Sources: []string{"f1"}}},
+	}
+	wantSum, wantSize, err := flagruntime.PublicFlagSetDigest(keyless)
+	require.NoError(t, err)
+	require.Positive(t, wantSize)
+
+	tests := []struct {
+		doc      *flagspec.FlagSetFile
+		wantErr  error
+		name     string
+		wantSum  flagspec.Checksum
+		wantKeys []string
+		wantSize int64
+	}{
+		{
+			name:    "nil document returns ErrDecode",
+			doc:     nil,
+			wantErr: flagruntime.ErrDecode,
+		},
+		{
+			name: "strips API keys without mutating input",
+			doc: &flagspec.FlagSetFile{
+				FlagSets: []flagspec.FlagSet{{Name: "app", Sources: []string{"f1"}, APIKeys: []string{sampleKey}}},
+			},
+			wantSum:  wantSum,
+			wantSize: wantSize,
+			wantKeys: []string{sampleKey},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			gotSum, gotSize, gotErr := flagruntime.PublicFlagSetDigest(tt.doc)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, gotErr, tt.wantErr)
+				assert.Empty(t, gotSum.Value)
+				assert.Zero(t, gotSize)
+
+				return
+			}
+
+			require.NoError(t, gotErr)
+			assert.Equal(t, tt.wantSum, gotSum)
+			assert.Equal(t, tt.wantSize, gotSize)
+			assert.Equal(t, tt.wantKeys, tt.doc.FlagSets[0].APIKeys)
+		})
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,11 +18,19 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
-var errRequestTo = errors.New("request to")
+const (
+	slugPartCount     = 2
+	asciiControlLimit = 0x20
+	asciiDEL          = 0x7f
+)
 
 var (
+	errRequestTo                           = errors.New("request to")
 	errMissingMandatoryInformationFilePath = errors.New("missing mandatory information filePath")
 	errRateLimitExceededNext               = errors.New("rate limit exceeded. Next call will be after")
+	errInvalidRepositorySlug               = errors.New("invalid Bitbucket repositorySlug")
+	errInvalidBranch                       = errors.New("invalid Bitbucket branch")
+	errInvalidFilePath                     = errors.New("invalid Bitbucket filePath")
 )
 
 // Retriever is the interface to fetch the flags from Bitbucket.
@@ -57,6 +66,11 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		branch = "main"
 	}
 
+	requestURL, err := r.buildRequestURL(branch)
+	if err != nil {
+		return nil, err
+	}
+
 	if r.BitBucketToken != "" {
 		header.Add("Authorization", "Bearer "+r.BitBucketToken)
 	}
@@ -68,19 +82,6 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	if (rateLimitRemaining <= 0) && clock.Now().Before(rateLimitReset) {
 		return nil, fmt.Errorf("%w %s", errRateLimitExceededNext, rateLimitReset)
 	}
-
-	// the configuration is read, never written: the default is no setting of the retriever
-	baseURL := r.BaseURL
-	if baseURL == "" {
-		baseURL = "https://api.bitbucket.org"
-	}
-
-	requestURL := fmt.Sprintf(
-		"%s/2.0/repositories/%s/src/%s/%s",
-		baseURL,
-		r.RepositorySlug,
-		branch,
-		r.FilePath)
 
 	resp, err := shared.CallHTTPAPI(ctx, requestURL, http.MethodGet, "", r.Timeout, header, httpClient)
 	if err != nil {
@@ -150,4 +151,133 @@ func (r *Retriever) updateRateLimit(headers http.Header) {
 			r.rateLimitReset = time.Unix(resetInt, 0)
 		}
 	}
+}
+
+func escapeSlug(slug string) (string, error) {
+	if hasUnsafeURLChars(slug) {
+		return "", errInvalidRepositorySlug
+	}
+
+	parts := strings.Split(slug, "/")
+	if len(parts) != slugPartCount {
+		return "", errInvalidRepositorySlug
+	}
+
+	for i, part := range parts {
+		escaped, err := escapeOneSegment(part, errInvalidRepositorySlug)
+		if err != nil {
+			return "", err
+		}
+
+		parts[i] = escaped
+	}
+
+	return strings.Join(parts, "/"), nil
+}
+
+// escapePathSegments splits a branch or filePath on "/", skipping empty segments to normalize repeated and trailing
+// slashes, and validates and escapes each remaining segment via escapeOneSegment.
+func escapePathSegments(raw string, sentinel error) (string, error) {
+	if raw == "" || hasUnsafeURLChars(raw) {
+		return "", sentinel
+	}
+
+	parts := strings.Split(raw, "/")
+	out := make([]string, 0, len(parts))
+
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+
+		escaped, err := escapeOneSegment(part, sentinel)
+		if err != nil {
+			return "", err
+		}
+
+		out = append(out, escaped)
+	}
+
+	if len(out) == 0 {
+		return "", sentinel
+	}
+
+	return strings.Join(out, "/"), nil
+}
+
+// escapeOneSegment accepts a literal or single-level percent-encoded path segment, rejects empty segments, traversal
+// ("." or ".."), decoded slashes, backslashes, and control bytes, and returns the canonically percent-escaped segment.
+// Percent-encoded punctuation such as %23 and %3F is preserved as path data and re-escaped by [url.PathEscape].
+func escapeOneSegment(part string, sentinel error) (string, error) {
+	if part == "" {
+		return "", sentinel
+	}
+
+	decoded := part
+
+	unescaped, err := url.PathUnescape(part)
+	if err == nil {
+		decoded = unescaped
+	}
+
+	if decoded == "" || decoded == "." || decoded == ".." || hasUnsafeDecodedChars(decoded) {
+		return "", sentinel
+	}
+
+	return url.PathEscape(decoded), nil
+}
+
+func hasUnsafeURLChars(s string) bool {
+	for i := range len(s) {
+		b := s[i]
+		if b < asciiControlLimit || b == asciiDEL || b == '?' || b == '#' || b == '\\' {
+			return true
+		}
+	}
+
+	return false
+}
+
+func hasUnsafeDecodedChars(s string) bool {
+	for i := range len(s) {
+		b := s[i]
+		if b < asciiControlLimit || b == asciiDEL || b == '/' || b == '\\' {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (r *Retriever) buildRequestURL(branch string) (string, error) {
+	slugPath, err := escapeSlug(r.RepositorySlug)
+	if err != nil {
+		return "", err
+	}
+
+	branchPath, err := escapePathSegments(branch, errInvalidBranch)
+	if err != nil {
+		return "", err
+	}
+
+	filePath, err := escapePathSegments(strings.TrimLeft(r.FilePath, "/"), errInvalidFilePath)
+	if err != nil {
+		return "", err
+	}
+
+	// the configuration is read, never written: the default is no setting of the retriever
+	baseURL := r.BaseURL
+	if baseURL == "" {
+		baseURL = "https://api.bitbucket.org"
+	}
+
+	baseURL = strings.TrimRight(baseURL, "/")
+
+	return fmt.Sprintf(
+		"%s/2.0/repositories/%s/src/%s/%s",
+		baseURL,
+		slugPath,
+		branchPath,
+		filePath,
+	), nil
 }

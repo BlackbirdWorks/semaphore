@@ -62,6 +62,7 @@ An in-process provider evaluates the flags itself, with the evaluator of GO Feat
 | Percentage, progressive and scheduled rollouts | yes | Same percentage buckets on 32-bit and 64-bit clients |
 | Experimentation windows | yes | Running, ended and pending windows match the relay |
 | Integers in the 32-bit range (`-2147483648` to `2147483647`), floats with a fraction, and numbers in object or array variations | yes | On a 32-bit client build, comparing a rule literal against a wide context attribute (such as `n gt 2147483647` with `n = 2147483648`) can still miss |
+| Float context value compared with an integer rule literal | differs | The relay compares exact numeric values (`5.5 eq 5` is `false`); GO Feature Flag's in-process evaluator truncates floats (`5.5 eq 5` is `true`) |
 | Integers outside the 32-bit range (variation value or rule literal) | no | `DISABLED`; `metadata.semaphore_in_process_refused` starts with `the flag holds an integer outside the 32-bit range (-2147483648 to 2147483647), which an in-process client built for 32 bits reads wrongly; evaluate it on the relay; the number is in: ...` |
 | Static and `snapshot` segments within bounds, on a keyed flag set | yes | Members are written into rules as `(attr in [...])`; snapshots follow refreshes |
 | Static or `snapshot` segments above a bound, or with ineligible members or rules | no | `DISABLED`; metadata starts with `the flag uses segments that an in-process provider cannot evaluate and that cannot be written into its rules: ...; evaluate it on the relay` |

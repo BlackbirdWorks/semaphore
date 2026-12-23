@@ -2,11 +2,16 @@ package postgresqlretriever
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
+
+var errInvalidPostgreSQLURI = errors.New("invalid PostgreSQL URI")
 
 type poolEntry struct {
 	pool     *pgxpool.Pool
@@ -72,16 +77,22 @@ func (p *PoolRegistry) GetPool(ctx context.Context, uri string) (*pgxpool.Pool, 
 
 // openPool creates a pool and checks that the database answers.
 func openPool(ctx context.Context, uri string) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, uri)
+	cfg, err := pgxpool.ParseConfig(uri)
 	if err != nil {
-		return nil, fmt.Errorf("creating the PostgreSQL pool: %w", err)
+		// Drop the driver parse error because it can quote fragments of the URI containing credentials.
+		return nil, fmt.Errorf("creating the PostgreSQL pool: %w", errInvalidPostgreSQLURI)
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("creating the PostgreSQL pool: %w", urlredact.RedactURLError(err))
 	}
 
 	pingErr := pool.Ping(ctx)
 	if pingErr != nil {
 		pool.Close()
 
-		return nil, fmt.Errorf("ping postgres pool: %w", pingErr)
+		return nil, fmt.Errorf("ping postgres pool: %w", urlredact.RedactURLError(pingErr))
 	}
 
 	return pool, nil

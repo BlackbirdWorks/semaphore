@@ -33,10 +33,12 @@ const (
 
 // builtObj is a document object with its bytes.
 type builtObj struct {
-	obj      flagspec.Object
-	body     []byte
-	flagKeys []string
-	flags    int
+	obj            flagspec.Object
+	publicChecksum flagspec.Checksum
+	body           []byte
+	flagKeys       []string
+	publicSize     int64
+	flags          int
 }
 
 // typedProblemError pairs a problem error with a specific [ProblemKind].
@@ -99,6 +101,16 @@ type flagID struct {
 type slot struct {
 	file    *flagsource.File
 	problem *Problem
+}
+
+func (b *builtObj) publicObject() flagspec.Object {
+	obj := b.obj
+	if b.publicChecksum.Value != "" {
+		obj.Checksum = b.publicChecksum
+		obj.Size = b.publicSize
+	}
+
+	return obj
 }
 
 // takeTree gives the tree of the file and the flags that the check decoded from it, once: the check is kept for the
@@ -818,6 +830,12 @@ func (*Consumer) finish(
 	}
 
 	sum := flagspec.ChecksumOf(body)
+
+	publicSum, publicSize, err := flagruntime.PublicFlagSetDigest(vari.doc)
+	if err != nil {
+		return nil, fmt.Errorf("flag set: %w", err)
+	}
+
 	id := setObjectName(origin.String())
 	key := "flagsets/" + strings.TrimPrefix(id, "s-") + ".yaml"
 	vari.objs = append(vari.objs, builtObj{
@@ -826,7 +844,9 @@ func (*Consumer) finish(
 			Name: id, Kind: flagspec.KindFlagSets, Connection: origin.Connection, Key: key,
 			Format: flagspec.FormatYAML, Checksum: sum, Size: int64(len(body)), Modified: timePtr(modified),
 		},
-		body: body,
+		publicChecksum: publicSum,
+		publicSize:     publicSize,
+		body:           body,
 	})
 
 	err = flagspec.ValidateFlagSets([]*flagspec.FlagSetFile{vari.doc}, documentOf(vari.objs))

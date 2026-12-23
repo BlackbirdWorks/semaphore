@@ -271,6 +271,10 @@ func TestNewAzureBlobStore(t *testing.T) {
 	}{
 		{name: "minimal", change: func(*azurestore.Config) {}},
 		{
+			name:   "reserved container $root",
+			change: func(c *azurestore.Config) { c.Container = "$root" },
+		},
+		{
 			name:   "no account",
 			change: func(c *azurestore.Config) { c.AccountName = "" },
 			want:   "the account name is required",
@@ -279,6 +283,16 @@ func TestNewAzureBlobStore(t *testing.T) {
 			name:   "no container",
 			change: func(c *azurestore.Config) { c.Container = "" },
 			want:   msgNoBucket,
+		},
+		{
+			name:   "invalid account name",
+			change: func(c *azurestore.Config) { c.AccountName = "acct.evil" },
+			want:   "the account name is not valid",
+		},
+		{
+			name:   "invalid container",
+			change: func(c *azurestore.Config) { c.Container = "c/../other" },
+			want:   "the container is not valid",
 		},
 		{
 			name:   "bad prefix",
