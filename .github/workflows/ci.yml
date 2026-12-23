@@ -58,30 +58,15 @@ jobs:
           # On pull_request the checkout is a merge commit: HEAD^1 is the base tip.
           fetch-depth: 2
           persist-credentials: false
+      - name: Install toolkit
+        uses: BlackbirdWorks/toolkit/actions/setup@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
       - name: Detect code changes
         id: filter
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "docs=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed=$(git diff --name-only HEAD^1 HEAD)
-          echo "Changed files:"
-          echo "$changed"
-          # Anything outside documentation and templates is code.
-          if grep -qvE '^(docs/|\.github/(ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE\.md)|.*\.md$|LICENSE$|NOTICE$)' <<< "$changed"; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "code=false" >> "$GITHUB_OUTPUT"
-          fi
-          if grep -qE '^docs/' <<< "$changed"; then
-            echo "docs=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "docs=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: >-
+          toolkit check changes
+          --base HEAD^1 --head HEAD
+          --exclude-filter 'code=^(docs/|\.github/(ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE\.md)|.*\.md$|LICENSE$|NOTICE$)'
+          --filter 'docs=^docs/'
 
   # Three jobs so the FIPS compile and the cross builds (each a different toolchain configuration that shares little
   # of the build cache) run next to the regular build, each with its own rolling Go cache.
@@ -273,7 +258,7 @@ jobs:
   # `coverage` job merges them and `codecov-upload` uploads the merged report.
 
   # Root module unit tests (no docker tag), sharded by package group. The shard
-  # lists come from `go list` (.github/ci-scripts/test-pkgs.sh), so a new
+  # lists come from `toolkit shard groups` (.github/ci-scripts/test-groups.yml), so a new
   # package is always picked up; the first step fails if the shards stop
   # partitioning `go list ./...`.
   test-unit-root:
@@ -327,7 +312,7 @@ jobs:
           if-no-files-found: ignore
 
   # testcontainers tests (azurite, mongo, postgres, redis, ...): the docker-tagged tests whose name has no E2E (see
-  # test-pkgs.sh). The tests with E2E in the name run in test-e2e.
+  # test-groups.yml). The tests with E2E in the name run in test-e2e.
   test-integration:
     name: test (integration, containers)
     needs: [changes]
@@ -348,19 +333,16 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup-go
       - name: Pre-pull container images
-        run: |
-          # The gopherstack tag is the single source of truth in the test helper (the getting-started test of docs uses it too).
-          image=$(sed -n 's/^[[:space:]]*Image = "\(.*\)"$/\1/p' testhelpers/gopherstack/gopherstack.go)
-          [[ -n "$image" ]] || { echo "::error::cannot read the gopherstack image"; exit 1; }
-          .github/ci-scripts/pull-images.sh \
-            "$image" \
-            mcr.microsoft.com/azure-storage/azurite:3.38.0 \
-            mongo:9 \
-            postgres:19-alpine \
-            redis:8 \
-            docker.io/redis:8-alpine \
-            docker.io/valkey/valkey:9-alpine \
-            docker.io/rancher/k3s:v1.36.6-k3s1
+        run: >-
+          toolkit docker pull
+          --extract-from 'testhelpers/gopherstack/gopherstack.go:(?m)^\s*Image = "([^"]+)"$'
+          mcr.microsoft.com/azure-storage/azurite:3.38.0
+          mongo:9
+          postgres:19-alpine
+          redis:8
+          docker.io/redis:8-alpine
+          docker.io/valkey/valkey:9-alpine
+          docker.io/rancher/k3s:v1.36.6-k3s1
       - name: Run integration tests with the race detector
         run: |
           mkdir -p test-logs coverage
@@ -384,7 +366,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Every test with E2E in its name (docker-tagged), against gopherstack and the other containers (see test-pkgs.sh):
+  # Every test with E2E in its name (docker-tagged), against gopherstack and the other containers (see test-groups.yml):
   # S3/SQS/Kinesis/relay proxy e2e tests against gopherstack
   # (ghcr.io/blackbirdworks/gopherstack, a public image pulled anonymously).
   test-e2e:
@@ -407,12 +389,11 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup-go
       - name: Pre-pull the gopherstack, Valkey and Redis images
-        run: |
-          # The gopherstack tag is the single source of truth in the test helper. The Valkey and Redis images are the ones of the
-          # segment provider tests (modules/core/segment/redissegment).
-          image=$(sed -n 's/^[[:space:]]*Image = "\(.*\)"$/\1/p' testhelpers/gopherstack/gopherstack.go)
-          [[ -n "$image" ]] || { echo "::error::cannot read the gopherstack image"; exit 1; }
-          .github/ci-scripts/pull-images.sh "$image" docker.io/valkey/valkey:9-alpine docker.io/redis:8-alpine
+        run: >-
+          toolkit docker pull
+          --extract-from 'testhelpers/gopherstack/gopherstack.go:(?m)^\s*Image = "([^"]+)"$'
+          docker.io/valkey/valkey:9-alpine
+          docker.io/redis:8-alpine
       - name: Run e2e tests with the race detector
         run: |
           mkdir -p test-logs coverage
@@ -475,15 +456,7 @@ jobs:
         run: task test-ci-scripts
       - name: Check the tested tree is the pull request head
         id: tree
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT" = pull_request ] && [ "$(git rev-parse 'HEAD^{tree}')" != "$(git rev-parse 'HEAD^2^{tree}')" ]; then
-            echo "head-tested=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::tested merge commit differs from the PR head (branch not up to date); native coverage upload skipped"
-          else
-            echo "head-tested=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: toolkit coverage check-head
       - name: Download coverage profiles
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -492,32 +465,38 @@ jobs:
           path: coverage
       - name: Check that every test suite succeeded
         id: suites
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          # `changes` is included: all of them must be success.
-          if [[ " $RESULTS " == *" failure "* || " $RESULTS " == *" cancelled "* || " $RESULTS " == *" skipped "* ]]; then
-            echo "complete=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::a test suite did not succeed ($RESULTS): partial coverage summary, minimum not enforced"
-          else
-            echo "complete=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Merge profiles, report and enforce the minimum
+        uses: BlackbirdWorks/toolkit/actions/ci-ok@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          needs: ${{ toJSON(needs) }}
+          output-complete: "true"
+      - name: Check for coverage profiles
+        id: has-profiles
         env:
           COMPLETE: ${{ steps.suites.outputs.complete }}
         run: |
-          if ! find coverage -maxdepth 2 -name '*.out' | grep -q .; then
+          if find coverage -maxdepth 2 -name '*.out' | grep -q .; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
             echo "::warning::no coverage profile available (every test suite failed early)"
             [[ "$COMPLETE" == true ]] && exit 1 || exit 0
           fi
-          # Partial profiles must never be judged against the minimum.
-          min="$COVERAGE_MIN"
-          [[ "$COMPLETE" == true ]] || min=""
-          set +e
-          task coverage-report COVERAGE_MIN="$min"
-          rc=$?
-          [[ -f coverage/report/summary.md ]] && cat coverage/report/summary.md >> "$GITHUB_STEP_SUMMARY"
-          exit "$rc"
+      - name: Merge profiles, report and enforce the minimum
+        if: steps.has-profiles.outputs.found == 'true'
+        uses: BlackbirdWorks/toolkit/actions/coverage@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          profiles: coverage
+          exclude-file: .github/ci-scripts/coverage-exclude.txt
+          check-codecov: codecov.yml
+          merged: coverage/report/merged.out
+          cobertura: coverage/report/cobertura.xml
+          summary: coverage/report/summary.md
+          write-step-summary: "true"
+          top: "40"
+          min-line: ${{ steps.suites.outputs.complete == 'true' && env.COVERAGE_MIN || '' }}
+      - name: Verify merged profile is readable by go tool cover
+        if: steps.has-profiles.outputs.found == 'true'
+        run: GOWORK=off go tool cover -func=coverage/report/merged.out > /dev/null
       - name: Upload merged coverage
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -612,12 +591,14 @@ jobs:
           persist-credentials: false
       - name: List packages with fuzz targets
         id: plan
+        uses: BlackbirdWorks/toolkit/actions/fuzz-plan@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          lang: go
+      - name: Require at least one fuzz target
+        if: steps.plan.outputs.count == '0'
         run: |
-          list=$(.github/ci-scripts/fuzz.sh --list)
-          echo "$list"
-          [[ -n "$list" ]] || { echo "::error::no fuzz targets found"; exit 1; }
-          matrix=$(jq -Rsc '{include: (split("\n") | map(select(length > 0) | split(" ") | {module: .[0], dir: .[1]}))}' <<< "$list")
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "::error::no fuzz targets found"
+          exit 1
 
   fuzz:
     name: fuzz (${{ matrix.module }} ${{ matrix.dir }})
@@ -721,12 +702,7 @@ jobs:
           go version -m "$bin" | grep -- '-X main.version='
           go version -m "$bin" | grep -- 'GOFIPS140='
       - name: Check the Dockerfiles that GoReleaser does not build here
-        run: |
-          # Every release Dockerfile must drop root and keep its entrypoint.
-          for f in cmd/relayproxy/DockerfileGoreleaser* cmd/cli/Dockerfile; do
-            grep -q '^USER 65532:65532$' "$f" || { echo "::error file=$f::the image must run as uid 65532"; exit 1; }
-            grep -q '^ENTRYPOINT \[' "$f" || { echo "::error file=$f::the image must set an ENTRYPOINT"; exit 1; }
-          done
+        run: toolkit check dockerfiles cmd/relayproxy/DockerfileGoreleaser* cmd/cli/Dockerfile
 
   # Build the VitePress documentation site when docs/ changes.
   docs-build:
@@ -783,7 +759,9 @@ jobs:
         run: '"$RUNNER_TEMP/gitleaks" dir . --config .gitleaks.toml --max-decode-depth 0 --no-banner --redact'
       # gitleaks skips go.sum by path for every rule: every line there must be a hash line.
       - name: go.sum lines have the go.sum shape
-        run: bash .github/ci-scripts/gosum-shape.sh .
+        uses: BlackbirdWorks/toolkit/actions/setup@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          args: check gosum .
       # Plants 50 shapes of secret in a generated directory and requires a finding for each, and none for the
       # placeholder and innocent spellings, so a rule that stops matching cannot go unnoticed.
       - name: Self-test of the rules
@@ -806,31 +784,14 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: write # list and delete the cache entries of this repository; this job only
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
       - name: Delete superseded cache entries
-        run: |
-          gh cache list --ref refs/heads/main --limit 1000 --json id,key,createdAt > caches.json \
-            || { echo "::warning::could not list the caches"; exit 0; }
-          # Group id: the whole rolling name (`go-<name>`, the key up to its `-<runner os>-` part, so `go-lint-none` and
-          # `go-lint-vet` are separate groups), or the CodeQL key without its trailing `-<sha>-<run>-<n>`.
-          # Keep count: 1 for rolling caches, 3 for CodeQL overlay databases.
-          jq -r '
-            map(select(.key | startswith("go-") or startswith("codeql-overlay-base-database-")))
-            | map(. + {group: (if (.key | startswith("go-")) then (.key | sub("-(Linux|Windows|macOS)-.*$"; ""))
-                               else (.key | sub("-[0-9a-f]{40}-[0-9]+-[0-9]+$"; "")) end)})
-            | group_by(.group)[]
-            | sort_by(.createdAt) | reverse
-            | .[(if (.[0].key | startswith("go-")) then 1 else 3 end):][]
-            | "\(.id)\t\(.key)"' caches.json > stale.tsv \
-            || { echo "::warning::could not select the stale caches"; exit 0; }
-          echo "stale entries: $(wc -l < stale.tsv)"
-          while IFS=$'\t' read -r id key; do
-            if gh cache delete "$id"; then echo "deleted $key"; else echo "::warning::could not delete $key"; fi
-          done < stale.tsv
-          exit 0
+        uses: BlackbirdWorks/toolkit/actions/cache-cleanup@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          token: ${{ github.token }}
+          ref: refs/heads/main
+          keep-go: "1"
+          keep-codeql: "3"
 
   # Single required check for branch protection. `needs` lists every job above;
   # a job skipped by the path filter counts as success, a failed or cancelled
@@ -864,11 +825,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Require every job to be successful or skipped
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          if echo "$NEEDS" | jq -e '[.[].result] | any(. != "success" and . != "skipped")' > /dev/null; then
-            echo "::error::at least one required job failed or was cancelled"
-            exit 1
-          fi
+        uses: BlackbirdWorks/toolkit/actions/ci-ok@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
+        with:
+          needs: ${{ toJSON(needs) }}
+          allow-skipped: "true"
+          summary: "true"

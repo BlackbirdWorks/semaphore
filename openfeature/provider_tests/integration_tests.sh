@@ -5,9 +5,16 @@ set -euo pipefail
 
 ROOT=$(pwd)
 TESTS="${ROOT}/openfeature/provider_tests"
-RETRY="${ROOT}/.github/ci-scripts/retry.sh"
 # the attempts of every download: Maven, NuGet, PyPI, npm and the Go module proxy fail on a dropped connection
 ATTEMPTS=3
+
+retry_cmd() {
+  if command -v toolkit >/dev/null 2>&1; then
+    toolkit retry --attempts "${ATTEMPTS}" --pause "${RETRY_PAUSE:-5s}" --backoff linear -- "$@"
+  else
+    go run github.com/blackbirdworks/toolkit/cmd/toolkit@v0.1.1 retry --attempts "${ATTEMPTS}" --pause "${RETRY_PAUSE:-5s}" --backoff linear -- "$@"
+  fi
+}
 
 # CI runs every language: a toolchain that is missing there is a failure. Locally a language whose toolchain is missing
 # is skipped with a message.
@@ -108,7 +115,7 @@ java_suites() {
   # addresses for minutes at a time; the retries (not the first attempt) pass -U, which drops a failed lookup that an
   # earlier attempt cached (*.lastUpdated), and the longer pause outlasts a throttling window.
   local settings="${TESTS}/maven-settings.xml"
-  # shellcheck disable=SC2317 # called through bash -c by retry.sh
+  # shellcheck disable=SC2317 # called through bash -c by toolkit retry
   mvn_retry() {
     local update=()
     if ((${RETRY_ATTEMPT:-1} > 1)); then
@@ -129,23 +136,23 @@ java_suites() {
       echo "ERROR: could not read maven-surefire-plugin version from ${TESTS}/${dir}/pom.xml" >&2
       return 1
     fi
-    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30 "${RETRY}" "${ATTEMPTS}" bash -c 'mvn_retry "$@"' _ test -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false)
-    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30 "${RETRY}" "${ATTEMPTS}" bash -c 'mvn_retry "$@"' _ -q dependency:get -Dartifact="org.apache.maven.surefire:surefire-junit-platform:${surefire_version}")
+    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30s retry_cmd bash -c 'mvn_retry "$@"' _ test -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false)
+    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30s retry_cmd bash -c 'mvn_retry "$@"' _ -q dependency:get -Dartifact="org.apache.maven.surefire:surefire-junit-platform:${surefire_version}")
     (cd "${TESTS}/${dir}" && mvn -s "${settings}" -o test)
   done
 }
 
 dotnet_suites() {
-  "${RETRY}" "${ATTEMPTS}" dotnet restore --locked-mode "${TESTS}/dotnet-integration-tests"
+  retry_cmd dotnet restore --locked-mode "${TESTS}/dotnet-integration-tests"
   dotnet test --no-restore "${TESTS}/dotnet-integration-tests"
-  "${RETRY}" "${ATTEMPTS}" dotnet restore --locked-mode "${TESTS}/ofrep-dotnet-tests"
+  retry_cmd dotnet restore --locked-mode "${TESTS}/ofrep-dotnet-tests"
   dotnet test --no-restore "${TESTS}/ofrep-dotnet-tests"
 }
 
 js_suites() {
   local suite
   for suite in js-integration-tests js-web-integration-tests ofrep-js-server ofrep-js-web; do
-    "${RETRY}" "${ATTEMPTS}" npm ci --no-audit --no-fund --prefix "${TESTS}/${suite}"
+    retry_cmd npm ci --no-audit --no-fund --prefix "${TESTS}/${suite}"
     npm test --prefix "${TESTS}/${suite}"
   done
 }
@@ -153,7 +160,7 @@ js_suites() {
 go_suites() {
   (
     cd "${TESTS}/go-integration-tests"
-    "${RETRY}" "${ATTEMPTS}" env GOWORK=off go mod download
+    retry_cmd env GOWORK=off go mod download
     # the GO Feature Flag provider suites, then the official OFREP provider
     GOWORK=off go test -count=1 -tags=integration -skip '^TestOFREP' .
     GOWORK=off go test -count=1 -run '^TestOFREP' .
@@ -163,7 +170,7 @@ go_suites() {
 python_suites() {
   local venv="${WORK}/python-venv"
   python3 -m venv "${venv}"
-  "${RETRY}" "${ATTEMPTS}" "${venv}/bin/pip" install --require-hashes --no-deps -r "${TESTS}/ofrep-python/requirements.txt"
+  retry_cmd "${venv}/bin/pip" install --require-hashes --no-deps -r "${TESTS}/ofrep-python/requirements.txt"
   (cd "${TESTS}/ofrep-python" && "${venv}/bin/python" -m pytest)
 }
 

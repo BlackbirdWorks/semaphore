@@ -52,10 +52,9 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup-go
       - name: Pre-pull the gopherstack image
-        run: |
-          image=$(sed -n 's/^[[:space:]]*Image = "\(.*\)"$/\1/p' testhelpers/gopherstack/gopherstack.go)
-          [[ -n "$image" ]] || { echo "::error::cannot read the gopherstack image"; exit 1; }
-          .github/ci-scripts/pull-images.sh "$image"
+        run: >-
+          toolkit docker pull
+          --extract-from 'testhelpers/gopherstack/gopherstack.go:(?m)^\s*Image = "([^"]+)"$'
       - name: Fleet test on the file store
         run: go test -race -count=1 -timeout 40m -run 'TestFleet_FileStore' -v ./internal/fleet
       - name: Fleet test on the exporters
@@ -92,10 +91,9 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup-go
       - name: Pre-pull the gopherstack image
-        run: |
-          image=$(sed -n 's/^[[:space:]]*Image = "\(.*\)"$/\1/p' testhelpers/gopherstack/gopherstack.go)
-          [[ -n "$image" ]] || { echo "::error::cannot read the gopherstack image"; exit 1; }
-          .github/ci-scripts/pull-images.sh "$image"
+        run: >-
+          toolkit docker pull
+          --extract-from 'testhelpers/gopherstack/gopherstack.go:(?m)^\s*Image = "([^"]+)"$'
       - name: Produce the profile (every fleet test group, full size, merged)
         run: |
           mkdir -p out/pgo
