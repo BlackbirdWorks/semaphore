@@ -23,6 +23,9 @@ const staleAfter = time.Hour
 // maxBase is the most bytes of the target name that a temporary name holds.
 const maxBase = 100
 
+// existingTempPerm is the mode used when staging a replacement for an existing file before copying its mode.
+const existingTempPerm fs.FileMode = 0o600
+
 // tempSuffix matches the part of a temporary name after [tempPrefix]: the process id and eight hex digits.
 var tempSuffix = regexp.MustCompile(`^\d+-[0-9a-f]{8}$`)
 
@@ -46,7 +49,12 @@ func Write(path string, data []byte, perm fs.FileMode) (err error) {
 
 	mode, exists := existingMode(path, perm)
 
-	tmp, err := createTemp(dir, base, perm)
+	createPerm := perm
+	if exists {
+		createPerm = existingTempPerm
+	}
+
+	tmp, err := createTemp(dir, base, createPerm)
 	if err != nil {
 		return writeInPlace(path, data, perm)
 	}

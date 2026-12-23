@@ -241,7 +241,7 @@ func TestHTTPConnection_DumpsShowReferencesOnly(t *testing.T) {
 
 	for name, out := range map[string]string{
 		"as json": string(asJSON), "as yaml": string(asYAML), "%v": fmt.Sprintf("%v", cfg.Connections["h"].HTTP.Headers),
-		"%+v": fmt.Sprintf("%+v", cfg.Connections["h"]), "%#v": fmt.Sprintf("%#v", cfg.Connections["h"].HTTP.Headers),
+		"%+v": fmt.Sprintf("%+v", cfg.Connections["h"]), fmtGo: fmt.Sprintf(fmtGo, cfg.Connections["h"].HTTP.Headers),
 	} {
 		assert.NotContains(t, out, "CANARY", name)
 	}
@@ -251,6 +251,11 @@ func TestHTTPConnection_DumpsShowReferencesOnly(t *testing.T) {
 
 func TestCloudConnection_Validation(t *testing.T) {
 	t.Parallel()
+
+	const (
+		pathAzAccount   = "connections.g.accountName"
+		pathAzContainer = "connections.g.container"
+	)
 
 	tests := []struct {
 		name     string
@@ -267,6 +272,11 @@ func TestCloudConnection_Validation(t *testing.T) {
 		},
 		{name: "azure, the smallest", doc: azDocHead, wantType: bootstrap.TypeAzureBlobStorage},
 		{
+			name:     "azure, reserved container $web",
+			doc:      "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: acct\n    container: $web\n",
+			wantType: bootstrap.TypeAzureBlobStorage,
+		},
+		{
 			name: "azure, every setting", wantType: bootstrap.TypeAzureBlobStorage,
 			doc: azDocHead + "    prefix: tenant/a\n    endpoint: https://blob.example.com/acct\n" +
 				"    accountKey: {fromEnv: TOKEN}\n    timeouts: {request: 9s}\n",
@@ -279,13 +289,27 @@ func TestCloudConnection_Validation(t *testing.T) {
 			name:     "azure, no account",
 			doc:      "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    container: c\n",
 			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "connections.g.accountName",
+			wantPath: pathAzAccount,
 		},
 		{
 			name:     "azure, no container",
 			doc:      "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: a\n",
 			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "connections.g.container",
+			wantPath: pathAzContainer,
+		},
+		{
+			name: "azure, invalid account name",
+			doc: "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n" +
+				"    accountName: acct.evil\n    container: c\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathAzAccount,
+		},
+		{
+			name: "azure, invalid container",
+			doc: "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n" +
+				"    accountName: acct\n    container: c/../x\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathAzContainer,
 		},
 		{
 			name:     "gcs, a prefix that leaves the bucket",

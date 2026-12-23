@@ -17,6 +17,8 @@ import (
 
 var (
 	errMissingMandatoryInformationFilePath = errors.New("missing mandatory information filePath")
+	errInvalidRepositorySlug               = errors.New("invalid GitLab repositorySlug")
+	errInvalidFilePath                     = errors.New("invalid GitLab filePath")
 )
 
 // Retriever is a configuration struct for a GitHub retriever.
@@ -52,6 +54,14 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		)
 	}
 
+	if hasTraversalSegment(r.RepositorySlug) {
+		return nil, errInvalidRepositorySlug
+	}
+
+	if hasTraversalSegment(r.FilePath) {
+		return nil, errInvalidFilePath
+	}
+
 	branch := r.Branch
 	if branch == "" {
 		branch = "main"
@@ -62,6 +72,8 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	if baseURL == "" {
 		baseURL = "https://gitlab.com"
 	}
+
+	baseURL = strings.TrimRight(baseURL, "/")
 
 	path := strings.Join([]string{
 		baseURL, "api/v4/projects",
@@ -107,6 +119,16 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 // so we keep encoding it as "%2B".
 func escapePathSegment(s string) string {
 	return strings.ReplaceAll(url.PathEscape(s), "+", "%2B")
+}
+
+func hasTraversalSegment(raw string) bool {
+	for part := range strings.SplitSeq(raw, "/") {
+		if part == "." || part == ".." {
+			return true
+		}
+	}
+
+	return strings.ContainsRune(raw, '\x00')
 }
 
 // SetHTTPClient is here if you want to override the default [http.Client] we are using.

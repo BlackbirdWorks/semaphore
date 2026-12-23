@@ -404,8 +404,8 @@ func (c *Manager) persist(ctx context.Context, seq uint64, newCache map[string]f
 // a reader sees the old file or the new one, never a part of it, and a failed write leaves the old file. The target
 // keeps the permissions it has; a new one gets perm.
 func writeFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
-	info, statErr := os.Stat(path)
-	if statErr == nil {
+	info, statErr := os.Lstat(path)
+	if statErr == nil && info.Mode().IsRegular() {
 		perm = info.Mode().Perm()
 	}
 

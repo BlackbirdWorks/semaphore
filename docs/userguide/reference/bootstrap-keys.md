@@ -14,6 +14,8 @@ flag set files are, listeners, observability and admin keys. It is strict: an un
   path-addressed error that holds no secret. An invalid file or one in the old format exits with a non-zero
   status and starts nothing. After the start the process never exits because the store is unreachable: `/readyz` shows
   the state, see [probes](probes.md).
+- YAML limits: bootstrap files reject more than 100,000 expanded YAML node visits. Flag files reject YAML nesting
+  deeper than 200 levels or excessive alias expansion.
 - Listeners: one `api` listener and at most one `ops` listener, each with its own address (the ops listener can bind another host, for
   example `127.0.0.1:1032`), with ports from 1 to 65535 (`:0` is refused by the relay and by `semaphore-cli config validate`, with the path of the
   address; a tool that only reads the file does not check the layout). More
@@ -752,7 +754,7 @@ Extra keys per type:
 | `googleStorage` | `credentialsJson` | secret | none (ambient credentials) | `fromEnv` or `fromFile`: the key file of a service account; a set value that is empty is refused |
 | `googleStorage` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
 | `azureBlobStorage` | `accountName` | string | required | non-blank; builds the default endpoint |
-| `azureBlobStorage` | `container` | string | required | non-blank; see [Azure Blob Storage](../integrations/retrievers/azure-blob-storage.md) |
+| `azureBlobStorage` | `container` | string | required | letters, digits or hyphens (not starting or ending with a hyphen), or reserved `$root`, `$web`, `$logs`; see [Azure Blob Storage](../integrations/retrievers/azure-blob-storage.md) |
 | `azureBlobStorage` | `prefix` | string | none | a clean relative path put before every key |
 | `azureBlobStorage` | `endpoint` | string | `https://<accountName>.blob.core.windows.net` | `https`, or `http` for a loopback host; no credentials, query or fragment |
 | `azureBlobStorage` | `accountKey` | secret | none (ambient credentials) | `fromEnv` or `fromFile`: the shared key of the account; a set value that is empty is refused |
@@ -837,7 +839,7 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 | `maxEventInMemory` | integer | `100000` | 1 or more; a batch is flushed when it holds that many events |
 | `eventType` | string | `feature` | `feature` (the evaluation events), `tracking` (the events of the OpenFeature Tracking API) or `usage` (one count per used flag and window, see the exporter pages; every kind takes it except `opentelemetry`, which fails to build); any other value makes the exporter fail to build. An exporter gets the events of its own type only |
 | `format` | string | `json` | `json`, `csv`, `parquet`; see below for the kinds that ignore it |
-| `filename` | string | `flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}`; `flag-usage-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}` for an entry with `eventType: usage` | Go template of the object or file name. `{{ .Timestamp}}` is the milliseconds since the epoch followed by 12 random digits, so two exports in the same millisecond have about a one-in-a-trillion chance of getting the same name; a name without it is the same for every export (a JSON or CSV file is appended to, a Parquet file is overwritten, an object is replaced) |
+| `filename` | string | `flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}`; `flag-usage-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}` for an entry with `eventType: usage` | Go template of the object or file name. `{{ .Timestamp}}` is the milliseconds since the epoch followed by 12 random digits, so two exports in the same millisecond have about a one-in-a-trillion chance of getting the same name; a name without it is the same for every export (a JSON or CSV file is appended to, a Parquet file is overwritten, an object is replaced). For `file` exporters, the rendered name must stay inside `outputDir`: relative subdirectories must already exist; paths that clean outside `outputDir` (such as `../escape.json` or `sub/../../escape.json`), absolute paths, backslashes and NUL bytes are refused. The check is lexical on the name and does not prevent symlink traversal inside `outputDir`. |
 | `csvTemplate` | string | feature: `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};{{ .Value}};{{ .Default}};{{ .Source}}`; tracking: `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}` | Go template of a CSV row, for `format: csv`; it may read only the fields of the events of the exporter (`eventType`), otherwise the exporter fails to build |
 | `parquetCompressionCodec` | string | `SNAPPY` | Parquet compression codec, for `format: parquet` |
 | `path` | string | bucket root | directory inside the bucket or container (`s3`, `googleStorage`, `azureBlobStorage`) |
@@ -845,7 +847,7 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 | `logFormat` | string | feature: `[{{ .FormattedDate}}] user="{{ .UserKey}}", flag="{{ .Key}}", value="{{ .Value}}"`; tracking: `[{{ .FormattedDate}}] user="{{ .UserKey}}", event="{{ .Key}}"` | Go template of a log line (`log`); same rule as `csvTemplate` |
 | `tracerName` | string | none | name of the tracer (`opentelemetry`) |
 | `bucket` | string | required for `googleStorage` | name of the bucket |
-| `container` | string | required for `azureBlobStorage` | name of the blob container |
+| `container` | string | required for `azureBlobStorage` | name of the blob container (letters, digits or hyphens, not starting or ending with a hyphen, or reserved `$root`, `$web`, `$logs`) |
 | `accountName` | string | required for `azureBlobStorage` | storage account name |
 | `accountKey` | secret | none | storage account key (`azureBlobStorage`) |
 | `googleCredentials` | secret | none | credentials JSON (`googleStorage`, `pubsub`, `bigquery`) |

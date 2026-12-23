@@ -359,3 +359,58 @@ func Test_gitlab_RetrieveWhileTheClientIsSet(t *testing.T) {
 
 	wg.Wait()
 }
+
+func Test_gitlab_Retrieve_TraversalRejected(t *testing.T) {
+	t.Parallel()
+
+	const teamConfigSlug = "team/config"
+
+	tests := []struct {
+		name     string
+		baseURL  string
+		slug     string
+		filePath string
+		wantURL  string
+		wantErr  bool
+	}{
+		{
+			name:     "trims trailing slash on baseURL",
+			baseURL:  "https://gitlab.example.com/",
+			slug:     teamConfigSlug,
+			filePath: flagsYaml,
+			wantURL:  "https://gitlab.example.com/api/v4/projects/team%2Fconfig/repository/files/flags.yaml/raw?ref=main",
+		},
+		{name: "slug dotdot", slug: "team/../other", filePath: flagsYaml, wantErr: true},
+		{name: "slug dot", slug: "./config", filePath: flagsYaml, wantErr: true},
+		{name: "slug nul", slug: "team/con\x00fig", filePath: flagsYaml, wantErr: true},
+		{name: "filePath dotdot", slug: teamConfigSlug, filePath: "a/../" + flagsYaml, wantErr: true},
+		{name: "filePath dot", slug: teamConfigSlug, filePath: "./" + flagsYaml, wantErr: true},
+		{name: "filePath nul", slug: teamConfigSlug, filePath: "flags\x00.yaml", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := &mock.HTTP{}
+			ret := gitlabretriever.Retriever{
+				BaseURL:        tt.baseURL,
+				RepositorySlug: tt.slug,
+				FilePath:       tt.filePath,
+			}
+			ret.SetHTTPClient(client)
+
+			_, err := ret.Retrieve(t.Context())
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Nil(t, client.Req.URL)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NotNil(t, client.Req.URL)
+			assert.Equal(t, tt.wantURL, client.Req.URL.String())
+		})
+	}
+}

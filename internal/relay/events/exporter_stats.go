@@ -298,9 +298,9 @@ func scrubForms(secrets []string) []string {
 		}
 	}
 
-	for _, secret := range secrets {
+	addForms := func(secret string) {
 		if len(secret) < minScrubLength {
-			continue
+			return
 		}
 
 		add(secret)
@@ -318,9 +318,39 @@ func scrubForms(secrets []string) []string {
 		add(base64.RawURLEncoding.EncodeToString(raw))
 	}
 
+	for _, secret := range secrets {
+		addForms(secret)
+		addAuthCredentialForms(secret, addForms)
+	}
+
 	slices.SortStableFunc(forms, func(a, b string) int { return len(b) - len(a) })
 
 	return forms
+}
+
+func addAuthCredentialForms(secret string, addForms func(string)) {
+	trimmed := strings.TrimSpace(secret)
+
+	scheme, rest, found := strings.Cut(trimmed, " ")
+	if !found {
+		return
+	}
+
+	cred := strings.TrimSpace(rest)
+
+	switch {
+	case strings.EqualFold(scheme, "bearer"):
+		addForms(cred)
+	case strings.EqualFold(scheme, "basic"):
+		addForms(cred)
+
+		decoded, err := base64.StdEncoding.DecodeString(cred)
+		if err == nil {
+			if _, pass, ok := strings.Cut(string(decoded), ":"); ok {
+				addForms(pass)
+			}
+		}
+	}
 }
 
 // jsonEscaped returns the content of the JSON string that encodes secret.

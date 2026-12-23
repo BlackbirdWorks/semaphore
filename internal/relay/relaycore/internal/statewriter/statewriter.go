@@ -181,22 +181,36 @@ func (p *Writer) served(
 		}
 
 		status := objects[name]
-		if status != nil && status.Checksum != "" {
-			found, ok := finder.find(listed.Kind, status.Checksum)
-			if ok {
-				state.Bytes, state.Format = found.bytes, found.format
-				state.Checksum = found.sum
+		if status == nil {
+			out[name] = state
 
-				if status.State == flagruntime.ObjectOK && status.Checksum == listed.Checksum.Value {
-					state.State, state.Reason = cachestate.StateOK, ""
-				} else {
-					state.State = cachestate.StateStale
-				}
-
-				now[contentKey(listed.Kind, status.Checksum)] = found
-			}
+			continue
 		}
 
+		heldSum := status.HeldChecksum()
+		if heldSum == "" {
+			out[name] = state
+
+			continue
+		}
+
+		found, ok := finder.find(listed.Kind, heldSum)
+		if !ok {
+			out[name] = state
+
+			continue
+		}
+
+		state.Bytes, state.Format = found.bytes, found.format
+		state.Checksum = found.sum
+
+		if status.State == flagruntime.ObjectOK && heldSum == listed.Checksum.Value {
+			state.State, state.Reason = cachestate.StateOK, ""
+		} else {
+			state.State = cachestate.StateStale
+		}
+
+		now[contentKey(listed.Kind, heldSum)] = found
 		out[name] = state
 	}
 

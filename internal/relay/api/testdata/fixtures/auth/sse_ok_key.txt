@@ -1,5 +1,5 @@
 status: 200
-Cache-Control: no-cache
+Cache-Control: private, no-store, no-cache
 Content-Type: text/event-stream
 Vary: Authorization, X-API-Key, Origin
 X-Gofeatureflag-Version: v0.0.0-fixture

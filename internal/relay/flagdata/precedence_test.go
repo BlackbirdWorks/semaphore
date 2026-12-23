@@ -19,7 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -526,12 +526,13 @@ func TestConsumer_SourcePrecedence_ReasonNamesNoKey(t *testing.T) {
 	t.Parallel()
 
 	rig := newRig(t)
+	dupKey := testsecret.Decode("c2VjcmV0LWtleS0x")
 
-	first := setEvent("a/one.yaml", "name: one\napiKeys: [secret-key-1]\nflags:\n  - {key: flags/one.yaml}\n",
+	first := setEvent("a/one.yaml", "name: one\napiKeys: ["+dupKey+"]\nflags:\n  - {key: flags/one.yaml}\n",
 		map[string]string{"flags/one.yaml": flagFile(1)})
 	first.Rank = 1
 
-	second := setEvent("b/two.yaml", "name: two\napiKeys: [secret-key-1]\nflags:\n  - {key: flags/two.yaml}\n",
+	second := setEvent("b/two.yaml", "name: two\napiKeys: ["+dupKey+"]\nflags:\n  - {key: flags/two.yaml}\n",
 		map[string]string{"flags/two.yaml": flagFile(2)})
 	second.Rank = 2
 
@@ -540,8 +541,10 @@ func TestConsumer_SourcePrecedence_ReasonNamesNoKey(t *testing.T) {
 	status := rig.cons.Status()
 	prob, lost := problemOf(&status, connSrc, "b/two.yaml")
 	require.True(t, lost)
-	assert.Contains(t, prob.Reason, slogkit.RedactedValue)
-	assert.NotContains(t, prob.Reason, "secret-key-1")
+	assert.Contains(t, prob.Reason, "an API key")
+	assert.NotContains(t, prob.Reason, dupKey)
+	assert.NotContains(t, prob.Reason, "sha256")
+	assert.NotContains(t, prob.Reason, flagspec.ChecksumOf([]byte(dupKey)).Value[:8])
 	assert.Contains(t, prob.Reason, "is claimed by "+connSrc+"/a/one.yaml in an earlier source")
 }
 

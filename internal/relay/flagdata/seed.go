@@ -48,23 +48,12 @@ func (c *Consumer) Seed(restored *Restored) {
 
 	c.lastGood = restoredVariants(doc, byChecksum)
 
-	objects := make(map[string]flagruntime.Object, len(doc.Objects))
+	objects, publicSum, ok := restoreObjects(doc, byChecksum, c.lastGood)
+	if !ok {
+		// a restored state that lacks an object is not served: the first pass brings the content
+		c.gen, c.sum, c.lastGood = 0, "", map[string]*variant{}
 
-	for i := range doc.Objects {
-		obj := &doc.Objects[i]
-
-		body, ok := byChecksum[obj.Checksum.Value]
-		if !ok {
-			// a restored state that lacks an object is not served: the first pass brings the content
-			c.gen, c.sum, c.lastGood = 0, "", map[string]*variant{}
-
-			return
-		}
-
-		objects[obj.Name] = flagruntime.Object{
-			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: body,
-			Origin: flagruntime.OriginOf(obj.Connection, obj.Key), Modified: modifiedOf(obj),
-		}
+		return
 	}
 
 	c.revision++
@@ -97,9 +86,40 @@ func (c *Consumer) Seed(restored *Restored) {
 	}
 
 	c.mu.Lock()
-	c.stats.Generation, c.stats.ContentChecksum = c.gen, c.sum
+	c.stats.Generation, c.stats.ContentChecksum = c.gen, publicSum
 	c.stats.Unconfirmed = len(c.restored)
 	c.mu.Unlock()
+}
+
+// publicRestoredObject returns obj with its checksum and size replaced by the keyless digest when obj is a flagSets
+// document.
+func publicRestoredObject(obj *flagspec.Object, body []byte, vari *variant) (flagspec.Object, bool) {
+	if obj.Kind != flagspec.KindFlagSets {
+		return *obj, true
+	}
+
+	if vari != nil && len(vari.objs) > 0 {
+		last := &vari.objs[len(vari.objs)-1]
+		if last.obj.Name == obj.Name && last.publicChecksum.Value != "" {
+			return last.publicObject(), true
+		}
+	}
+
+	doc, _, err := flagspec.UnmarshalFlagSet(body)
+	if err != nil {
+		return flagspec.Object{}, false
+	}
+
+	publicSum, publicSize, err := flagruntime.PublicFlagSetDigest(doc)
+	if err != nil {
+		return flagspec.Object{}, false
+	}
+
+	out := *obj
+	out.Checksum = publicSum
+	out.Size = publicSize
+
+	return out, true
 }
 
 // restoredVariants rebuilds the last good version of each flag set file from a restored document, by the name of the
@@ -157,6 +177,11 @@ func restoredVariant(obj *flagspec.Object, body []byte, byName map[string]*built
 		return nil
 	}
 
+	publicSum, publicSize, err := flagruntime.PublicFlagSetDigest(doc)
+	if err != nil {
+		return nil
+	}
+
 	set := &doc.FlagSets[0]
 	vari := &variant{doc: doc, name: set.Name, keys: slices.Clone(set.APIKeys)}
 
@@ -175,7 +200,9 @@ func restoredVariant(obj *flagspec.Object, body []byte, byName map[string]*built
 		}
 	}
 
-	vari.objs = append(vari.objs, builtObj{obj: *obj, body: body})
+	vari.objs = append(vari.objs, builtObj{
+		obj: *obj, publicChecksum: publicSum, publicSize: publicSize, body: body,
+	})
 
 	return vari
 }
@@ -205,4 +232,38 @@ func restoredGood(vari *variant) map[string]flagsource.File {
 	}
 
 	return good
+}
+
+func restoreObjects(
+	doc *flagspec.Document, byChecksum map[string][]byte, lastGood map[string]*variant,
+) (map[string]flagruntime.Object, string, bool) {
+	objects := make(map[string]flagruntime.Object, len(doc.Objects))
+	publicObjects := make([]flagspec.Object, len(doc.Objects))
+
+	for i := range doc.Objects {
+		obj := &doc.Objects[i]
+
+		body, ok := byChecksum[obj.Checksum.Value]
+		if !ok {
+			return nil, "", false
+		}
+
+		pubObj, pubOK := publicRestoredObject(obj, body, lastGood[obj.Name])
+		if !pubOK {
+			return nil, "", false
+		}
+
+		publicObjects[i] = pubObj
+		objects[obj.Name] = flagruntime.Object{
+			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: body,
+			Origin: flagruntime.OriginOf(obj.Connection, obj.Key), Modified: modifiedOf(obj),
+		}
+	}
+
+	publicSum, err := manifestChecksum(publicObjects)
+	if err != nil {
+		return nil, "", false
+	}
+
+	return objects, publicSum, true
 }

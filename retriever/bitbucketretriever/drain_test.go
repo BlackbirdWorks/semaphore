@@ -35,7 +35,7 @@ func TestRetriever_DrainsTheBodyOfAnErrorStatus(t *testing.T) {
 	t.Parallel()
 
 	body := &closeTracker{Reader: strings.NewReader(strings.Repeat("x", 4096)), leftAtClose: -1}
-	r := &bitbucketretriever.Retriever{RepositorySlug: "ws/repo", Branch: "main", FilePath: flagsFile}
+	r := &bitbucketretriever.Retriever{RepositorySlug: "ws/repo", Branch: mainBranch, FilePath: flagsFile}
 	r.SetHTTPClient(trackerClient{body})
 
 	_, err := r.Retrieve(t.Context())

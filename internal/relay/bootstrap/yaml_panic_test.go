@@ -1,6 +1,8 @@
 package bootstrap_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,4 +25,20 @@ func TestParse_YAMLLibraryPanicIsAnError(t *testing.T) {
 		require.Error(t, err)
 		assert.ErrorIs(t, err, bootstrap.ErrSyntax)
 	}
+}
+
+func TestParse_DeepAliasDAGIsAnError(t *testing.T) {
+	t.Parallel()
+
+	var doc strings.Builder
+
+	_, _ = doc.WriteString("version: 2\nevaluation:\n  contextEnrichment:\n    a0: &a0 {x: 1, y: 2}\n")
+
+	for i := 1; i <= 25; i++ {
+		fmt.Fprintf(&doc, "    a%d: &a%d {x: *a%d, y: *a%d}\n", i, i, i-1, i-1)
+	}
+
+	_, err := bootstrap.Parse([]byte(doc.String()), nil, bootstrap.LoadOptions{})
+	require.ErrorIs(t, err, bootstrap.ErrSyntax)
+	assert.Contains(t, err.Error(), "complexity limit")
 }

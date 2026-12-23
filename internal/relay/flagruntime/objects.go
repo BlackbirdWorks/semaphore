@@ -273,7 +273,7 @@ func (st *stage) parsedDoc(name string, obj *Object, sum string) *parsedDoc {
 		parsed = parseDoc(obj)
 		st.built.docSet[sum] = parsed
 
-		st.emit(name, KindFlagSets, sum)
+		st.emit(name, KindFlagSets, parsed.publicChecksum)
 	}
 
 	return parsed
@@ -342,13 +342,15 @@ func keepDoc(name string, prev *docState) *docState {
 
 func docStatus(held *docState) *ObjectStatus {
 	var (
-		flagSets      int
-		unknownCount  int
-		unknownFields []string
+		flagSets       int
+		unknownCount   int
+		unknownFields  []string
+		publicChecksum string
 	)
 
 	if held.parsed != nil {
 		unknownCount, unknownFields = held.parsed.unknownCount, held.parsed.unknownFields
+		publicChecksum = held.parsed.publicChecksum
 
 		if held.parsed.doc != nil {
 			flagSets = len(held.parsed.doc.FlagSets)
@@ -356,8 +358,8 @@ func docStatus(held *docState) *ObjectStatus {
 	}
 
 	return &ObjectStatus{
-		Name: held.name, Kind: KindFlagSets, State: held.state, Checksum: held.checksum, Reason: held.reason,
-		UnknownFields: unknownCount, UnknownFieldPaths: unknownFields, Flags: flagSets,
+		Name: held.name, Kind: KindFlagSets, State: held.state, Checksum: publicChecksum, RawChecksum: held.checksum,
+		Reason: held.reason, UnknownFields: unknownCount, UnknownFieldPaths: unknownFields, Flags: flagSets,
 	}
 }
 

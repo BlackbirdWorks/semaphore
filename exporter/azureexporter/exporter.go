@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
 var (
@@ -59,8 +60,16 @@ func (f *Exporter) Export(
 		return fmt.Errorf("%w %v is invalid", errYouShouldSpecifyAn, f.AccountName)
 	}
 
+	if !storename.ValidAzureAccountName(f.AccountName) {
+		return fmt.Errorf("%w %q is invalid", errYouShouldSpecifyAn, f.AccountName)
+	}
+
 	if f.Container == "" {
 		return fmt.Errorf("%w %v is invalid", errYouShouldSpecifyA, f.Container)
+	}
+
+	if !storename.ValidAzureContainer(f.Container) {
+		return fmt.Errorf("%w %q is invalid", errYouShouldSpecifyA, f.Container)
 	}
 
 	client, err := f.blobClient()

@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
@@ -52,7 +53,7 @@ func (r *Retriever) Init(_ context.Context, _ *string) error {
 		if err != nil {
 			r.status = retriever.RetrieverError
 
-			return fmt.Errorf("connecting to MongoDB: %w", err)
+			return fmt.Errorf("connecting to MongoDB: %w", urlredact.RedactURLError(err))
 		}
 
 		r.dbClient = client

@@ -1,5 +1,13 @@
 package bootstrap
 
+import (
+	"encoding/json/v2"
+	"fmt"
+	"log/slog"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+)
+
 // FlagSets names where the flag set files live and how often to look. The relay finds the flag set files itself, reads
 // the flag files and segments files they name, and computes what it serves
 // (see docs/userguide/relay-proxy/flag-sources.md).
@@ -33,6 +41,9 @@ type DefaultFlagSet struct {
 	// APIKeys are the keys of the clients of the flag set; with none the flag set is public.
 	APIKeys []string `json:"apiKeys,omitempty" validate:"-" yaml:"apiKeys,omitempty"`
 }
+
+// plainDefaultFlagSet breaks recursion when marshaling a redacted [DefaultFlagSet].
+type plainDefaultFlagSet DefaultFlagSet
 
 // FlagEntry is one line of the sources or segments of the default flag set: one object or every object below a prefix
 // of a connection.
@@ -69,6 +80,50 @@ type EventAccelerator struct {
 	MinInterval *Duration `json:"minInterval,omitempty" validate:"-" yaml:"minInterval,omitempty"`
 	// Connection names an sqs connection that sets queueUrl: the queue of this replica.
 	Connection string `json:"connection" validate:"-" yaml:"connection"`
+}
+
+// MarshalYAML implements [yaml.Marshaler] with APIKeys redacted.
+func (d DefaultFlagSet) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marshaler signature
+	return d.redacted(), nil
+}
+
+// MarshalJSON implements [json.Marshaler] with APIKeys redacted.
+func (d DefaultFlagSet) MarshalJSON() ([]byte, error) {
+	out, err := json.Marshal(d.redacted(), jsonkit.Wire())
+	if err != nil {
+		return nil, fmt.Errorf("marshal default flag set: %w", err)
+	}
+
+	return out, nil
+}
+
+// String implements [fmt.Stringer] without exposing APIKeys.
+func (d DefaultFlagSet) String() string {
+	return fmt.Sprintf("DefaultFlagSet{sources=%d segments=%d apiKeys=%d}",
+		len(d.Sources), len(d.Segments), len(d.APIKeys))
+}
+
+// GoString implements [fmt.GoStringer] without exposing APIKeys.
+func (d DefaultFlagSet) GoString() string { return d.String() }
+
+// Format implements [fmt.Formatter] so no verb prints APIKeys.
+//
+//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
+func (d DefaultFlagSet) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(d.String())) }
+
+// LogValue implements [slog.LogValuer] without exposing APIKeys.
+func (d DefaultFlagSet) LogValue() slog.Value { return slog.StringValue(d.String()) }
+
+func (d DefaultFlagSet) redacted() plainDefaultFlagSet {
+	out := plainDefaultFlagSet(d)
+	if len(d.APIKeys) > 0 {
+		out.APIKeys = make([]string, len(d.APIKeys))
+		for i := range out.APIKeys {
+			out.APIKeys[i] = RedactedValue
+		}
+	}
+
+	return out
 }
 
 // HasFlagSources tells that the file names a place to read flags from: flagSets.sources or flags.sources.

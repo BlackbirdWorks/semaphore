@@ -75,10 +75,11 @@ type rejection struct {
 
 // parsedDoc is the result of decoding one flag-set document. It is cached by checksum and never changed.
 type parsedDoc struct {
-	err           error
-	doc           *flagspec.FlagSetFile
-	unknownFields []string
-	unknownCount  int
+	err            error
+	doc            *flagspec.FlagSetFile
+	publicChecksum string
+	unknownFields  []string
+	unknownCount   int
 }
 
 // tables is the effective flag table of a source object.
@@ -234,6 +235,28 @@ func unknownFieldsOf(obj *Object, maxSteps int) (flagspec.DecodeInfo, bool) {
 	return info, false
 }
 
+// PublicFlagSetDigest computes the checksum and byte size of doc with all API keys stripped, so served metadata and
+// logs never expose an unsalted hash of API keys.
+func PublicFlagSetDigest(doc *flagspec.FlagSetFile) (flagspec.Checksum, int64, error) {
+	if doc == nil {
+		return flagspec.Checksum{}, 0, fmt.Errorf("%w: nil flag-set document", ErrDecode)
+	}
+
+	redacted := *doc
+	redacted.FlagSets = slices.Clone(doc.FlagSets)
+
+	for i := range redacted.FlagSets {
+		redacted.FlagSets[i].APIKeys = nil
+	}
+
+	body, err := flagspec.MarshalFlagSet(&redacted)
+	if err != nil {
+		return flagspec.Checksum{}, 0, fmt.Errorf("marshal redacted flag-set document: %w", err)
+	}
+
+	return flagspec.ChecksumOf(body), int64(len(body)), nil
+}
+
 // parseDoc decodes a flag-set document.
 func parseDoc(obj *Object) *parsedDoc {
 	doc, info, err := flagspec.UnmarshalFlagSet(obj.Bytes)
@@ -241,10 +264,16 @@ func parseDoc(obj *Object) *parsedDoc {
 		return &parsedDoc{err: fmt.Errorf("%w: %w", ErrDecode, err)}
 	}
 
+	publicSum, _, err := PublicFlagSetDigest(doc)
+	if err != nil {
+		return &parsedDoc{err: err}
+	}
+
 	return &parsedDoc{
-		doc:           doc,
-		unknownFields: CapUnknownFieldPaths(info.UnknownFields),
-		unknownCount:  len(info.UnknownFields),
+		doc:            doc,
+		publicChecksum: publicSum.Value,
+		unknownFields:  CapUnknownFieldPaths(info.UnknownFields),
+		unknownCount:   len(info.UnknownFields),
 	}
 }
 

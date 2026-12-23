@@ -45,6 +45,10 @@ const writeBufferSize = 32 * 1024
 // kinds: write each kind to its own exporter (or, for CSV, set csvTemplate).
 var ErrMixedKinds = errors.New("a batch of this format mixes kinds of events")
 
+// ErrInvalidFilename is returned when a computed export filename contains path separators or traversal elements
+// while writing into an output directory.
+var ErrInvalidFilename = errors.New("invalid export filename")
+
 // Writer writes a batch of evaluation events to one file of a directory in the format of its fields: the part of the
 // file exporter that the exporters of the object stores share (they write the batch to a temporary directory and
 // upload the file). The zero value is ready to use and not safe for concurrent use.
@@ -207,6 +211,10 @@ func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (strin
 	if outputDir == "" {
 		filePath = filename
 	} else {
+		if !validExportFilename(filename) {
+			return "", fmt.Errorf("%w: %q", ErrInvalidFilename, filename)
+		}
+
 		// Ensure OutputDir exists or create it
 		mkdirAllErr := os.MkdirAll(outputDir, dirMode)
 		if mkdirAllErr != nil {
@@ -221,6 +229,19 @@ func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (strin
 	}
 
 	return filePath, f.writeFile(filePath, templates.csv, events)
+}
+
+func validExportFilename(name string) bool {
+	if name == "" || strings.ContainsAny(name, "\\\x00") {
+		return false
+	}
+
+	cleaned := filepath.Clean(name)
+	if cleaned == "." || cleaned == ".." {
+		return false
+	}
+
+	return filepath.IsLocal(cleaned)
 }
 
 // mixedKinds is an error when the batch holds events of two kinds: their default CSV templates have other columns, so

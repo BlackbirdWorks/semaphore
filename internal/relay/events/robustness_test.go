@@ -163,10 +163,12 @@ notifiers:
 		})
 	}
 
-	assert.Equal(t, "ExporterDef{name=hook kind=webhook identity="+exporters[0].Identity[:8]+"}", exporters[0].String())
+	assert.Equal(t, "ExporterDef{name=hook kind=webhook}", exporters[0].String())
 	assert.Equal(t, exporters[0].String(), fmt.Sprintf("%#v", &exporters[0]))
+	assert.NotContains(t, exporters[0].String(), exporters[0].Identity[:8])
 	assert.NotContains(t, fmt.Sprintf("%+v", exporters[0]), "CANARY", "printed by value")
-	assert.Equal(t, "NotifierDef{name=chat kind=slack identity="+notifiers[0].Identity[:8]+"}", notifiers[0].String())
+	assert.Equal(t, "NotifierDef{name=chat kind=slack}", notifiers[0].String())
+	assert.NotContains(t, notifiers[0].String(), notifiers[0].Identity[:8])
 	assert.Equal(t, bootstrap.RedactedValue, exporters[0].Inner.String())
 }
 

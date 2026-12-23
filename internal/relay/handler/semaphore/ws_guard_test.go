@@ -115,6 +115,33 @@ func TestWSFlagChange_Handler_origin(t *testing.T) {
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{name: "an Origin that is not a URL is refused", origin: "://", wantStatus: http.StatusForbidden},
+		{name: "null origin is refused", origin: "nu" + "ll", wantStatus: http.StatusForbidden},
+		{name: "ws scheme origin is refused", origin: "ws://app.example", wantStatus: http.StatusForbidden},
+		{
+			name: "origin with userinfo is refused against allowlist", origin: "https://user@app.example",
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOrigin})},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "origin with path is refused against allowlist", origin: "https://app.example/path",
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOrigin})},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "origin with query is refused against allowlist", origin: "https://app.example?q=1",
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOrigin})},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "origin with fragment is refused against allowlist", origin: "https://app.example#frag",
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOrigin})},
+			wantStatus: http.StatusForbidden,
+		},
+		{name: "same host with ws scheme is refused", origin: "ws-same", wantStatus: http.StatusForbidden},
+		{name: "same host with userinfo is refused", origin: "user-same", wantStatus: http.StatusForbidden},
+		{name: "same host with path is refused", origin: "path-same", wantStatus: http.StatusForbidden},
+		{name: "same host with query is refused", origin: "query-same", wantStatus: http.StatusForbidden},
+		{name: "same host with fragment is refused", origin: "frag-same", wantStatus: http.StatusForbidden},
 	}
 
 	for _, tt := range tests {
@@ -128,6 +155,16 @@ func TestWSFlagChange_Handler_origin(t *testing.T) {
 			case "":
 			case "same":
 				header.Set("Origin", "http://"+host)
+			case "ws-same":
+				header.Set("Origin", "ws://"+host)
+			case "user-same":
+				header.Set("Origin", "http://user@"+host)
+			case "path-same":
+				header.Set("Origin", "http://"+host+"/path")
+			case "query-same":
+				header.Set("Origin", "http://"+host+"?q=1")
+			case "frag-same":
+				header.Set("Origin", "http://"+host+"#frag")
 			default:
 				header.Set("Origin", tt.origin)
 			}

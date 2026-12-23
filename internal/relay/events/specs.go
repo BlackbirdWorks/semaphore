@@ -2,11 +2,12 @@ package events
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
 	"fmt"
 	"hash"
-	"hash/fnv"
 	"maps"
 	"net/http"
 	"slices"
@@ -26,6 +27,9 @@ type Specs struct {
 	Connections map[string]bootstrap.Connection
 	Exporters   map[string]bootstrap.Exporter
 	Notifiers   map[string]bootstrap.Notifier
+	// IdentityKey is an optional per-process key for HMAC-SHA256 entry identities; the runtime sets it. When nil,
+	// SHA-256 is used.
+	IdentityKey *[sha256.Size]byte
 	// Hostname is the name of the machine that the notifiers put in their messages and metadata; the runtime sets it.
 	Hostname string
 }
@@ -65,8 +69,13 @@ func SpecsFrom(cfg *bootstrap.Config) Specs {
 	return Specs{Connections: cfg.Connections, Exporters: cfg.Exporters, Notifiers: cfg.Notifiers}
 }
 
-func newIdentity(kind string, spec any) (*identity, error) {
-	id := &identity{sum: fnv.New128a()}
+func newIdentity(kind string, spec any, key *[sha256.Size]byte) (*identity, error) {
+	sum := sha256.New()
+	if key != nil {
+		sum = hmac.New(sha256.New, key[:])
+	}
+
+	id := &identity{sum: sum}
 
 	_, _ = id.sum.Write([]byte(kind + "\n"))
 
@@ -88,6 +97,15 @@ func (id *identity) add(label, value string) {
 	_, _ = id.sum.Write([]byte("\n" + label + "=" + strconv.Itoa(len(value)) + ":" + value))
 }
 
+// addRawSecret mixes a secret value into the identity and records it for error scrubbing.
+func (id *identity) addRawSecret(label, value string) {
+	id.add(label, value)
+
+	if value != "" {
+		id.secrets = append(id.secrets, value)
+	}
+}
+
 // addSecret adds the value of a secret that the settings name (the reference s) to the identity and to the values that
 // the errors hide. A secret that is not set adds nothing.
 func (id *identity) addSecret(label string, s bootstrap.Secret, value string) {
@@ -95,11 +113,7 @@ func (id *identity) addSecret(label string, s bootstrap.Secret, value string) {
 		return
 	}
 
-	id.add(label, value)
-
-	if value != "" {
-		id.secrets = append(id.secrets, value)
-	}
+	id.addRawSecret(label, value)
 }
 
 // secret resolves s, adds its value to the identity and returns it. An unset secret is the empty string.
