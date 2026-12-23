@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/config"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
@@ -457,6 +458,42 @@ func TestValidate_ClientSections(t *testing.T) {
 			require.Error(t, err)
 			assert.Equal(t, helper.ExitInvalid, helper.ExitCodeOf(err), err.Error())
 			assert.Contains(t, err.Error(), tt.wantError)
+		})
+	}
+}
+
+func TestPrint_EffectiveRedactsFlagsAPIKeys(t *testing.T) {
+	t.Parallel()
+
+	canaryFlagKey := testsecret.Decode("Y2FuYXJ5LWZsYWctYXBpLWtleS05ZjIx")
+
+	doc := "version: 2\nconnections:\n  cp: {type: file, path: /x}\n" +
+		"flags:\n  sources: [{connection: cp, prefix: flags/}]\n  apiKeys: [" + canaryFlagKey + "]\n"
+
+	deps := config.Deps{
+		LookupEnv: func(string) (string, bool) { return "", false },
+		ReadFile:  func(string) ([]byte, error) { return []byte(doc), nil },
+	}
+
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "yaml", args: []string{cmdPrint, optEffective, "flags.yaml"}},
+		{name: "json", args: []string{cmdPrint, optEffective, "-o", fmtJSON, "flags.yaml"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out, errOut bytes.Buffer
+
+			err := config.Run(tt.args, &helper.Streams{Stdout: &out, Stderr: &errOut}, deps)
+			require.NoError(t, err)
+			assert.Empty(t, errOut.String())
+			assert.NotContains(t, out.String(), canaryFlagKey)
+			assert.Contains(t, out.String(), "[REDACTED]")
 		})
 	}
 }

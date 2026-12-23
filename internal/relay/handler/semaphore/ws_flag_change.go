@@ -346,18 +346,33 @@ func (f *WSFlagChange) checkOrigin(r *http.Request) bool {
 	}
 
 	parsed, err := url.Parse(origin)
-	if err != nil || !strings.EqualFold(parsed.Host, normalizeHost(r.Host, r.TLS != nil)) {
+	if err != nil || !isOriginURL(parsed) || r.Host == "" {
 		return false
 	}
 
-	return r.TLS == nil || parsed.Scheme == schemeHTTPS
+	if !strings.EqualFold(parsed.Host, normalizeHost(r.Host, r.TLS != nil)) {
+		return false
+	}
+
+	if r.TLS != nil {
+		return parsed.Scheme == schemeHTTPS
+	}
+
+	return parsed.Scheme == schemeHTTP || parsed.Scheme == schemeHTTPS
+}
+
+// isOriginURL reports whether parsed has the exact shape scheme://host[:port] with no userinfo, path, query, fragment,
+// or opaque part.
+func isOriginURL(parsed *url.URL) bool {
+	return parsed.Host != "" && parsed.User == nil && parsed.Path == "" &&
+		parsed.RawQuery == "" && parsed.Fragment == "" && parsed.Opaque == ""
 }
 
 // normalizeOrigin lower-cases the scheme and the host of an origin and drops the port that is the default of the scheme
 // (a browser never sends it); anything that is not scheme://host[:port] is only lower-cased.
 func normalizeOrigin(origin string) string {
 	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != schemeHTTP && parsed.Scheme != schemeHTTPS) {
+	if err != nil || !isOriginURL(parsed) || (parsed.Scheme != schemeHTTP && parsed.Scheme != schemeHTTPS) {
 		return strings.ToLower(origin)
 	}
 

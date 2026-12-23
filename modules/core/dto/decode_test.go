@@ -100,6 +100,30 @@ func TestConvertToFlagStruct(t *testing.T) {
 			content: "0: &x #0\n1: {<<,000,{}}",
 			wantErr: "the YAML reader failed on this document",
 		},
+		{
+			name:    "yaml cyclic alias is rejected",
+			format:  formatYAML,
+			content: "a: &a [*a]\n",
+			wantErr: dto.ErrYAMLTooComplex.Error(),
+		},
+		{
+			name:   "yaml exponential alias bomb is rejected",
+			format: formatYAML,
+			content: "a: &a [\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\",\"x\"]\n" +
+				"b: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a,*a]\n" +
+				"c: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b,*b]\n" +
+				"d: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c,*c]\n" +
+				"e: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d,*d]\n" +
+				"f: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e,*e]\n" +
+				"g: &g [*f,*f,*f,*f,*f,*f,*f,*f,*f,*f]\n",
+			wantErr: dto.ErrYAMLTooComplex.Error(),
+		},
+		{
+			name:   "yaml plain multi-flag document succeeds",
+			format: formatYAML,
+			content: "f:\n  variations: {a: true, b: false}\n  defaultRule: {variation: a}\n" +
+				"g:\n  variations: {a: true, b: false}\n  defaultRule: {variation: b}\n",
+		},
 	}
 
 	for _, tt := range tests {
@@ -336,6 +360,86 @@ func TestConvertToFlagStruct_ChunkedYAML(t *testing.T) {
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, flags, tt.wantFlags)
+		})
+	}
+}
+
+func TestConvertToFlagStruct_YAMLAnchorsAndLimits(t *testing.T) {
+	t.Parallel()
+
+	buildSharedAnchorDoc := func(flagCount, itemCount int) string {
+		var buf strings.Builder
+
+		_, _ = buf.WriteString(
+			"flag_0000:\n  variations: {a: true, b: false}\n  defaultRule: {variation: a}\n  metadata:\n    items: &shared\n",
+		)
+		for i := range itemCount {
+			_, _ = buf.WriteString("      - item_")
+			_, _ = buf.WriteString(itoa(i))
+			_, _ = buf.WriteString("\n")
+		}
+
+		for i := 1; i < flagCount; i++ {
+			_, _ = buf.WriteString("flag_")
+			_, _ = buf.WriteString(strings.Repeat("0", 4-len(itoa(i))))
+			_, _ = buf.WriteString(itoa(i))
+			_, _ = buf.WriteString(
+				":\n  variations: {a: true, b: false}\n  defaultRule: {variation: a}\n  metadata:\n    items: *shared\n",
+			)
+		}
+
+		return buf.String()
+	}
+
+	buildUnusedAnchorDoc := func(flagCount int) string {
+		var buf strings.Builder
+
+		for i := range flagCount {
+			_, _ = buf.WriteString("flag_")
+			_, _ = buf.WriteString(strings.Repeat("0", 4-len(itoa(i))))
+			_, _ = buf.WriteString(itoa(i))
+
+			if i == 0 {
+				_, _ = buf.WriteString(":\n  variations: &unused {a: true}\n")
+			} else {
+				_, _ = buf.WriteString(":\n  variations: {a: true}\n")
+			}
+		}
+
+		return buf.String()
+	}
+
+	tests := []struct {
+		wantErr   error
+		name      string
+		body      string
+		wantFlags int
+	}{
+		{
+			name:      "1000 flags sharing 1000-item anchored list",
+			body:      buildSharedAnchorDoc(1000, 1000),
+			wantFlags: 1000,
+		},
+		{
+			name:      "multi-flag document with unused anchor decodes cleanly",
+			body:      buildUnusedAnchorDoc(160),
+			wantFlags: 160,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			flags, err := dto.ConvertToFlagStruct([]byte(tt.body), formatYAML)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
 
 				return
 			}

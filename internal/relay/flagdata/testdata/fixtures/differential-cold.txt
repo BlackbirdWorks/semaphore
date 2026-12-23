@@ -359,7 +359,7 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "f" 6a578fc5b876504a
 == set-limit-over
-generation=0 flagSets=0 flags=0 lastError="flagdata: the generation cannot be built: the distinct objects total 263 bytes, the limit is 64"
+generation=0 flagSets=0 flags=0 lastError="flagdata: the generation cannot be built: the distinct objects total 236 bytes, the limit is 64"
 no runtime
 == set-limit-two-files
 generation=1 flagSets=1 flags=2 lastError=""

@@ -86,6 +86,12 @@ func TestExporter_ExportFake(t *testing.T) {
 			wantBlobCount: 1,
 		},
 		{
+			name:          "reserved container $web uploads cleanly",
+			exporter:      &azureexporter.Exporter{Container: "$web"},
+			wantBlobName:  "^\\$web/flag-variation-" + hostname + "-[0-9]{25}\\.json$",
+			wantBlobCount: 1,
+		},
+		{
 			name:          "a path is prepended to the blob name",
 			exporter:      &azureexporter.Exporter{Container: "c1", Path: "random/path"},
 			wantBlobName:  "^c1/random/path/flag-variation-" + hostname + "-[0-9]*\\.json$",
@@ -155,6 +161,17 @@ func TestExporter_ExportFake(t *testing.T) {
 			name:     "an account key that is not base64 is an error",
 			exporter: &azureexporter.Exporter{Container: "c1", AccountKey: "%%%not-base64"},
 			wantErr:  true,
+		},
+		{
+			name:     "an invalid container name is an error",
+			exporter: &azureexporter.Exporter{Container: "c/../x"},
+			wantErr:  true,
+		},
+		{
+			name:      "an invalid account name is an error",
+			exporter:  &azureexporter.Exporter{AccountName: "acct.evil", Container: "c1"},
+			noAccount: true,
+			wantErr:   true,
 		},
 	}
 

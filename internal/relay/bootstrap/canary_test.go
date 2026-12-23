@@ -367,3 +367,50 @@ auth:
   adminKeys: [CANARY-admin-key-9b2e, CANARY-admin-key-9b2e]
 `
 }
+
+func TestCanaryDefaultFlagSetAPIKeys(t *testing.T) {
+	t.Parallel()
+
+	canaryFlagKey := testsecret.Decode("Q0FOQVJZLWZsYWdzZXQtYXBpLWtleS00YzFh")
+
+	doc := "version: 2\nconnections:\n  cp: {type: file, path: /x}\n" +
+		"flags:\n  sources: [{connection: cp, prefix: flags/}]\n  apiKeys: [" + canaryFlagKey + "]\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, true))
+	require.NoError(t, err)
+
+	var printed bytes.Buffer
+	require.NoError(t, cfg.Print(&printed))
+
+	asYAML, err := yaml.Marshal(cfg.Flags)
+	require.NoError(t, err)
+
+	asJSON, err := json.Marshal(cfg.Flags, jsonkit.Wire())
+	require.NoError(t, err)
+
+	var logs bytes.Buffer
+
+	slog.New(slog.NewJSONHandler(&logs, nil)).Info("flags", slog.Any("flags", *cfg.Flags))
+
+	outputs := map[string]string{
+		"print output":   printed.String(),
+		kindYAML:         string(asYAML),
+		logFormatDefault: string(asJSON),
+		"%v":             cfg.Flags.String(),
+		fmtPlus:          fmt.Sprintf(fmtPlus, *cfg.Flags),
+		fmtGo:            fmt.Sprintf(fmtGo, *cfg.Flags),
+		"log output":     logs.String(),
+	}
+
+	for name, out := range outputs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.NotContains(t, out, canaryFlagKey)
+		})
+	}
+
+	assert.Contains(t, printed.String(), bootstrap.RedactedValue)
+	assert.Contains(t, string(asYAML), bootstrap.RedactedValue)
+	assert.Contains(t, string(asJSON), bootstrap.RedactedValue)
+}

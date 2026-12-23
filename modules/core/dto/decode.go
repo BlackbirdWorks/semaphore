@@ -17,10 +17,20 @@ import (
 )
 
 // maxFlagKey is the number of characters of a flag key that an error repeats.
-const maxFlagKey = 64
+const (
+	maxFlagKey            = 64
+	minYAMLAliasSteps     = 5_000_000
+	yamlAliasStepsPerByte = 50
+	maxYAMLAliasStepsCap  = 25_000_000
+	maxYAMLDecodeDepth    = 200
+)
 
-// errTrailingData is the error of a flag file that has a second value after its object.
-var errTrailingData = errors.New("invalid data after the top-level value")
+var (
+	// errTrailingData is the error of a flag file that has a second value after its object.
+	errTrailingData = errors.New("invalid data after the top-level value")
+	// ErrYAMLTooComplex is returned when a YAML flag document exceeds the expansion step or nesting depth limit.
+	ErrYAMLTooComplex = errors.New("yaml document exceeds expansion limit")
+)
 
 // decodeError is an error of the decoder, kept as it is. The text of a decode error reaches the clients of the relay
 // (the reason of a rejected flag set and the answers of the admin API), where it is compared with the text that GO
@@ -55,12 +65,22 @@ func ConvertToFlagStruct(
 	return newFlags, nil
 }
 
-// decodeYAMLFlags unmarshals YAML into a node tree once. Plain duplicate-free top-level mappings are decoded in
-// fixed-size chunks to avoid gopkg.in/yaml.v3's quadratic uniqueKeys loop, and decode errors reuse the parsed tree.
+// decodeYAMLFlags unmarshals YAML into a node tree once. checkYAMLNode bounds whole-document nesting depth and alias
+// expansion before decodeYAMLChunks decodes plain duplicate-free top-level mappings in fixed-size chunks to avoid
+// gopkg.in/yaml.v3's quadratic uniqueKeys loop and per-chunk alias-ratio false positives on large shared anchors.
+// Decode errors reuse the parsed tree.
 func decodeYAMLFlags(data []byte) (map[string]DTO, error) {
 	var root yaml.Node
 
 	err := yamlsafe.Unmarshal(data, &root)
+	if err != nil {
+		return nil, decodeError{err: err}
+	}
+
+	aliasSteps := 0
+	maxSteps := min(max(minYAMLAliasSteps, len(data)*yamlAliasStepsPerByte), maxYAMLAliasStepsCap)
+
+	err = checkYAMLNode(&root, &aliasSteps, maxSteps, 0, false)
 	if err != nil {
 		return nil, decodeError{err: err}
 	}
@@ -82,6 +102,39 @@ func decodeYAMLFlags(data []byte) (map[string]DTO, error) {
 	}
 
 	return flags, NameYAMLFlags(&root, err)
+}
+
+func checkYAMLNode(node *yaml.Node, aliasSteps *int, maxSteps, depth int, expanding bool) error {
+	if node == nil {
+		return nil
+	}
+
+	if depth > maxYAMLDecodeDepth {
+		return ErrYAMLTooComplex
+	}
+
+	if expanding {
+		*aliasSteps++
+		if *aliasSteps > maxSteps {
+			return ErrYAMLTooComplex
+		}
+	}
+
+	if node.Alias != nil {
+		err := checkYAMLNode(node.Alias, aliasSteps, maxSteps, depth+1, true)
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, child := range node.Content {
+		err := checkYAMLNode(child, aliasSteps, maxSteps, depth+1, expanding)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func decodeYAMLChunks(root, top *yaml.Node) (map[string]DTO, error) {

@@ -77,9 +77,9 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Passes:          c.stats.Passes + 1,
 		Failures:        c.stats.Failures,
 		Generation:      c.gen,
-		ContentChecksum: res.sum,
-		Objects:         res.objects,
-		ObjectCount:     len(res.objects),
+		ContentChecksum: res.publicSum,
+		Objects:         res.publicObjects,
+		ObjectCount:     len(res.publicObjects),
 		Revision:        c.revision,
 		FlagSets:        res.flagSets,
 		Flags:           res.flags,
@@ -140,7 +140,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 
 	if recovered {
 		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data recovered",
-			slog.Uint64("generation", c.gen), slog.String("contentChecksum", res.sum))
+			slog.Uint64("generation", c.gen), slog.String("contentChecksum", res.publicSum))
 	}
 }
 

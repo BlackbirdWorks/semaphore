@@ -13,7 +13,10 @@ import (
 )
 
 // flagsFile is the path of the flag file the tests of this package ask for.
-const flagsFile = "flags.yaml"
+const (
+	flagsFile  = "flags.yaml"
+	mainBranch = "main"
+)
 
 // TestRetriever_Retrieve_BodyLimit is the answer to a body at the limit of [shared.MaxBodyBytes] and to one byte more.
 func TestRetriever_Retrieve_BodyLimit(t *testing.T) {

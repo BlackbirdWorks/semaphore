@@ -10,6 +10,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
@@ -18,6 +19,8 @@ var (
 	errUnableToConnectTo = errors.New(
 		"unable to connect to Azure Blob Storage, \"AccountName\" cannot be empty",
 	)
+	errInvalidAccountName                = errors.New("invalid Azure Blob Storage AccountName")
+	errInvalidContainer                  = errors.New("invalid Azure Blob Storage Container")
 	errClientIsNotInitialized            = errors.New("client is not initialized")
 	errMissingMandatoryInformationObject = errors.New("missing mandatory information object")
 )
@@ -56,6 +59,10 @@ type Retriever struct {
 func (r *Retriever) Init(_ context.Context, _ *string) error {
 	if r.AccountName == "" {
 		return errUnableToConnectTo
+	}
+
+	if !storename.ValidAzureAccountName(r.AccountName) {
+		return errInvalidAccountName
 	}
 
 	url := r.ServiceURL
@@ -145,6 +152,10 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 			r.Object,
 			r.Container,
 		)
+	}
+
+	if !storename.ValidAzureContainer(r.Container) {
+		return nil, errInvalidContainer
 	}
 
 	fileStream, err := client.DownloadStream(ctx, r.Container, r.Object, nil)

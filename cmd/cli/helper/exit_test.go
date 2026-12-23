@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 var errVerifyFailed = errors.New("verification failed")
@@ -152,4 +153,21 @@ func TestFatalPrinterWritesToStderr(t *testing.T) {
 			assert.Contains(t, stderr.String(), tt.wantStderr)
 		})
 	}
+}
+
+func TestWriteJSONError_RedactsURLCredentials(t *testing.T) {
+	t.Parallel()
+
+	secret := testsecret.Decode("Y2FuYXJ5LWpzb24tY3JlZC04ZTJj")
+
+	var buf bytes.Buffer
+
+	err := helper.WriteJSONError(
+		&buf,
+		"invalid",
+		fmt.Errorf("dial postgres://user:%s@db.example.com/flags?pw=%s: %w", secret, secret, errBoom),
+		nil,
+	)
+	require.NoError(t, err)
+	assert.NotContains(t, buf.String(), secret)
 }

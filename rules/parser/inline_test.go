@@ -1,6 +1,7 @@
 package parser_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -130,4 +131,21 @@ func TestInlineSegmentsRefusalKeepsTheSentinel(t *testing.T) {
 	})
 
 	assert.ErrorIs(t, err, parser.ErrInlineRefused)
+}
+
+func TestInlineSegments_RejectsOversizedRule(t *testing.T) {
+	t.Parallel()
+
+	oversized := strings.Repeat("a", parser.MaxQueryBytes+1)
+	called := false
+
+	got, err := parser.InlineSegments(oversized, func(string, string) (string, error) {
+		called = true
+
+		return "", nil
+	})
+
+	require.ErrorIs(t, err, parser.ErrQueryLimit)
+	assert.False(t, called)
+	assert.Len(t, got, len(oversized))
 }

@@ -558,6 +558,11 @@ func TestNewGCSStore_KeyErrorsQuoteNothing(t *testing.T) {
 		"empty object":         `{}`,
 		"type as a number":     `{"type": 1, "private_key": "CANARY-KEY"}`,
 		"token uri not google": `{"type":"service_account","token_uri":"https://attacker.example/CANARY-KEY"}`,
+		"upper token uri":      `{"type":"service_account","TOKEN_URI":"https://attacker.example/CANARY-KEY"}`,
+		"mixed token uri":      `{"type":"service_account","Token_Uri":"https://oauth2.googleapis.com/token"}`,
+		"duplicate token uri": `{"type":"service_account","token_uri":"https://attacker.example/CANARY-KEY",` +
+			`"token_uri":"https://oauth2.googleapis.com/token"}`,
+		"upper type key": `{"type":"service_account","TYPE":"external_account","private_key":"CANARY-KEY"}`,
 	}
 
 	for name, doc := range tests {

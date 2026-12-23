@@ -214,8 +214,14 @@ func (w walk) run(t *testing.T) {
 
 		switch {
 		case path == streamV1Sse && got.code == http.StatusOK:
-			// the event stream keeps what the protocol asks for
-			assert.Equal(t, "no-cache", cacheControl, label)
+			// the event stream keeps no-cache and preserves private, no-store on protected responses
+			if w.wantStore {
+				assert.Contains(t, cacheControl, "private", label)
+				assert.Contains(t, cacheControl, "no-store", label)
+				assert.Contains(t, cacheControl, "no-cache", label)
+			} else {
+				assert.Equal(t, "no-cache", cacheControl, label)
+			}
 		case w.wantStore:
 			assert.Contains(t, cacheControl, "no-store", label)
 		default:

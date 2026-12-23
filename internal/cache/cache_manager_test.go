@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1061,4 +1062,66 @@ func TestCacheManagerPersistReaderNeverSeesAPartialFile(t *testing.T) {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
+}
+
+func TestCacheManagerPersistDoesNotInheritSymlinkMode(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX file permissions are not enforced on Windows")
+	}
+
+	const (
+		regularMode os.FileMode = 0o640
+		targetMode  os.FileMode = 0o644
+		persistMode os.FileMode = 0o600
+	)
+
+	tests := []struct {
+		name     string
+		symlink  bool
+		wantPerm os.FileMode
+	}{
+		{name: "regular file keeps mode 0640", symlink: false, wantPerm: regularMode},
+		{name: "symlink target mode is not inherited and becomes 0600", symlink: true, wantPerm: persistMode},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			persistPath := filepath.Join(dir, persistYaml)
+			targetPath := filepath.Join(dir, "target.yaml")
+			origTarget := []byte("untouched: true\n")
+
+			if tt.symlink {
+				require.NoError(t, os.WriteFile(targetPath, origTarget, targetMode))
+				require.NoError(t, os.Chmod(targetPath, targetMode))
+				require.NoError(t, os.Symlink(targetPath, persistPath))
+			} else {
+				require.NoError(t, os.WriteFile(persistPath, []byte("{}\n"), regularMode))
+				require.NoError(t, os.Chmod(persistPath, regularMode))
+			}
+
+			manager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), persistPath, nil)
+			manager.UpdateCache(t.Context(), persistFlags(t), false)
+			require.NoError(t, manager.Close(t.Context()))
+
+			info, err := os.Lstat(persistPath)
+			require.NoError(t, err)
+			assert.True(t, info.Mode().IsRegular())
+			assert.Equal(t, tt.wantPerm, info.Mode().Perm())
+
+			if tt.symlink {
+				gotTarget, readErr := os.ReadFile(targetPath)
+				require.NoError(t, readErr)
+				assert.Equal(t, origTarget, gotTarget)
+
+				targetInfo, statErr := os.Stat(targetPath)
+				require.NoError(t, statErr)
+				assert.Equal(t, targetMode, targetInfo.Mode().Perm())
+			}
+		})
+	}
 }

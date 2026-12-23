@@ -462,3 +462,36 @@ func TestWriter_Stats(t *testing.T) {
 		})
 	}
 }
+
+func TestWriter_MatchesRawChecksum(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rawSum     = "raw-flagset-sum"
+		publicSum  = "public-flagset-sum"
+		listedName = "s-set"
+	)
+
+	var saved []cachestate.Persist
+
+	writer := statewriter.New(func(p cachestate.Persist) { saved = append(saved, p) }, never)
+	objects := map[string]cachestate.ObjectState{
+		listedName: *objectOf(flagspec.KindFlagSets, rawSum),
+	}
+	status := map[string]*flagruntime.ObjectStatus{
+		listedName: {
+			Name: listedName, Kind: flagspec.KindFlagSets, State: flagruntime.ObjectOK,
+			Checksum: publicSum, RawChecksum: rawSum,
+		},
+	}
+
+	writer.Offer(cachestate.Persist{State: &cachestate.Snapshot{Revision: 1, Objects: objects}})
+	writer.Decided(round(1, flagruntime.OutcomeApplied, true), status)
+
+	require.Len(t, saved, 1)
+	got, ok := saved[0].State.Objects[listedName]
+	require.True(t, ok)
+	assert.Equal(t, cachestate.StateOK, got.State)
+	assert.Equal(t, rawSum, got.Checksum.Value)
+	assert.Equal(t, objects[listedName].Bytes, got.Bytes)
+}

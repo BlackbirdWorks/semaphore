@@ -499,7 +499,7 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 			expectedErr: "initializing the evaluation client: impossible to initialize the retrievers, " +
 				"please check your configuration: error while initializing the retrievers: " +
 				"retriever *postgresqlretriever.Retriever: creating the PostgreSQL pool: " +
-				"cannot parse `inv4lid`: failed to parse as keyword/value (invalid keyword/value)",
+				"invalid PostgreSQL URI",
 		},
 		{
 			name: "should return RetrieverConfError with CLI-friendly message when required property is missing",

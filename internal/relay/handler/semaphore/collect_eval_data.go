@@ -136,7 +136,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 
 	// The flag set is looked up after the body is read, not taken from the authentication: the events are
 	// acknowledged to the flag set, which must not have been closed by a reload while the body was received.
-	flagset, httpErr := helper.FlagSet(h.flagsetManager, input.APIKey())
+	flagset, httpErr := helper.AuthenticatedFlagSet(h.flagsetManager, input.APIKey(), input.KeySource())
 	if httpErr != nil {
 		return nil, fmt.Errorf("getting the flag set of the evaluation data: %w", httpErr)
 	}

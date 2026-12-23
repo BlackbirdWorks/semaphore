@@ -27,6 +27,11 @@ type inlineSpan struct {
 // error, which is returned with it. The text that is returned is the rule as the parser reads it (the line ends and the
 // blanks are normalised the way the parser does).
 func InlineSegments(rule string, replace func(name, attribute string) (string, error)) (string, error) {
+	err := checkLength(rule)
+	if err != nil {
+		return rule, err
+	}
+
 	text, hasSegments, err := scanSegments(rule)
 	if err != nil {
 		return rule, err

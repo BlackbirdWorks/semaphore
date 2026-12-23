@@ -52,25 +52,45 @@ func TestWrite(t *testing.T) {
 		assert.Equal(t, []string{"out.json"}, names(t, dir))
 	})
 
-	t.Run("an existing file is replaced and keeps its mode", func(t *testing.T) {
-		t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		filename string
+		initMode os.FileMode
+		fallback os.FileMode
+	}{
+		{
+			name:     "an existing file is replaced and keeps its mode",
+			filename: "out.json",
+			initMode: 0o644,
+			fallback: 0o600,
+		},
+		{
+			name:     "overwriting a restrictive file keeps its mode with permissive fallback",
+			filename: "secret.json",
+			initMode: 0o600,
+			fallback: 0o644,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		dir := t.TempDir()
-		path := filepath.Join(dir, "out.json")
-		require.NoError(t, os.WriteFile(path, []byte("old"), 0o644))
-		require.NoError(t, os.Chmod(path, 0o644)) // the umask does not decide the fixture mode
+			dir := t.TempDir()
+			path := filepath.Join(dir, tt.filename)
+			require.NoError(t, os.WriteFile(path, []byte("old"), tt.initMode))
+			require.NoError(t, os.Chmod(path, tt.initMode)) // the umask does not decide the fixture mode
 
-		require.NoError(t, atomicfile.Write(path, []byte("new"), 0o600))
+			require.NoError(t, atomicfile.Write(path, []byte("new"), tt.fallback))
 
-		got, err := os.ReadFile(path)
-		require.NoError(t, err)
-		assert.Equal(t, "new", string(got))
+			got, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, "new", string(got))
 
-		info, err := os.Stat(path)
-		require.NoError(t, err)
-		assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
-		assert.Equal(t, []string{"out.json"}, names(t, dir))
-	})
+			info, err := os.Stat(path)
+			require.NoError(t, err)
+			assert.Equal(t, tt.initMode, info.Mode().Perm())
+			assert.Equal(t, []string{tt.filename}, names(t, dir))
+		})
+	}
 
 	t.Run("a failure leaves the target and no temporary file", func(t *testing.T) {
 		t.Parallel()

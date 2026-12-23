@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // The exit codes of the commands that report more than success or failure. A command returns an [ExitError] to
@@ -97,7 +98,7 @@ func WriteJSONError(w io.Writer, code string, err error, details []string) error
 
 	data, writeErr := jsonkit.MarshalLine(struct {
 		Error jsonErrorBody `json:"error"`
-	}{Error: jsonErrorBody{Code: code, Message: err.Error(), Details: details}}, jsonkit.Indented("  "))
+	}{Error: jsonErrorBody{Code: code, Message: urlredact.ErrorText(err), Details: details}}, jsonkit.Indented("  "))
 	if writeErr != nil {
 		return fmt.Errorf("write output: %w", writeErr)
 	}

@@ -54,21 +54,6 @@ func toFloat(operand Operand) (float64, bool) {
 	return 0, false
 }
 
-func toInt(operand Operand) (int, bool) {
-	switch val := operand.(type) {
-	case int:
-		return val, true
-	case float64:
-		return int(val), true
-	case int32:
-		return int(val), true
-	case int64:
-		return int(val), true
-	}
-
-	return 0, false
-}
-
 func newInvalidOperandError(val Operand, typeObj any) *InvalidOperandError {
 	return &InvalidOperandError{
 		Val:     val,

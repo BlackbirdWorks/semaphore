@@ -47,6 +47,8 @@ const (
 	tagCloudPrefix       = "cloudprefix"
 	tagSpanAttribute     = "span_attribute_problem"
 	tagDynamoTable       = "dynamo_table"
+	tagAzureAccount      = "azure_account"
+	tagAzureContainer    = "azure_container"
 )
 
 const (
@@ -113,6 +115,14 @@ func customRules() []customRule {
 		{
 			ErrInvalidValue, tagDynamoTable,
 			"expected a DynamoDB table name: 3 to 255 letters, digits, underscore, hyphen or dot",
+		},
+		{
+			ErrInvalidValue, tagAzureAccount,
+			"expected an Azure Storage account name of ASCII letters, digits or hyphens, not starting or ending with -",
+		},
+		{
+			ErrInvalidValue, tagAzureContainer,
+			"expected an Azure container name of ASCII letters, digits or hyphens, not starting or ending with -",
 		},
 		{ErrInvalidValue, tagCloudKeyJSON, "expected a clean relative key that ends in .json"},
 		{ErrInvalidValue, tagCloudPrefix, "expected a prefix without control characters, at most " +
@@ -423,6 +433,14 @@ func googleRule(conn *GoogleStorageConnection, report validate.Report) {
 
 func azureRule(conn *AzureBlobStorageConnection, report validate.Report) {
 	reportEndpoint(conn.Endpoint, report)
+
+	if conn.AccountName != "" && !storename.ValidAzureAccountName(conn.AccountName) {
+		report("accountName", tagAzureAccount, "")
+	}
+
+	if conn.Container != "" && !storename.ValidAzureContainer(conn.Container) {
+		report("container", tagAzureContainer, "")
+	}
 }
 
 // dynamoRule checks the table of a dynamodb connection with the table name rule of DynamoDB. A tag of its own would

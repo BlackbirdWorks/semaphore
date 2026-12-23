@@ -305,7 +305,7 @@ func TestConsumer_Handle_Claims(t *testing.T) {
 				setEvent(setOne, named, files), setEvent(setTwo, sameKey, filesB), pass(setOne, setTwo),
 			},
 			wantServed:   1,
-			wantInvalid:  map[string]string{setTwo: "the API key"},
+			wantInvalid:  map[string]string{setTwo: "an API key"},
 			wantNotInMsg: "real-key",
 		},
 		{
@@ -324,7 +324,7 @@ func TestConsumer_Handle_Claims(t *testing.T) {
 				setEvent(setOne, named, files), pass(setOne, setTwo),
 			},
 			wantServed:   1,
-			wantInvalid:  map[string]string{setTwo: "the API key"},
+			wantInvalid:  map[string]string{setTwo: "an API key"},
 			wantNotInMsg: "real-key",
 		},
 		{

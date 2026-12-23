@@ -3,6 +3,7 @@ package events
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -188,7 +189,9 @@ func (b Builder) Exporters(ctx context.Context, specs Specs) ([]ExporterDef, err
 	var errs []error
 
 	for i, name := range names {
-		def, err := b.exporter(ctx, name, new(specs.Exporters[name]), specs.Connections, specs.Hostname)
+		def, err := b.exporter(
+			ctx, name, new(specs.Exporters[name]), specs.Connections, specs.Hostname, specs.IdentityKey,
+		)
 		if err != nil {
 			errs = append(errs, &EntryError{Resource: "exporters", Index: i, Name: name, Err: err})
 
@@ -244,14 +247,15 @@ func (b Builder) databaseExporter(
 }
 
 func (b Builder) exporter(
-	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection, hostname string,
+	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
+	hostname string, identityKey *[sha256.Size]byte,
 ) (ExporterDef, error) {
 	err := checkEventType(exp)
 	if err != nil {
 		return ExporterDef{}, err
 	}
 
-	id, err := newIdentity(exp.Kind, *exp)
+	id, err := newIdentity(exp.Kind, *exp, identityKey)
 	if err != nil {
 		return ExporterDef{}, err
 	}
@@ -341,10 +345,10 @@ func NewExporterDef(p *ExporterDefParams) ExporterDef {
 	}
 }
 
-// String implements [fmt.Stringer]: the name, the kind and the identity, never the exporter. A definition that
+// String implements [fmt.Stringer]: the name and the kind, never the exporter or its identity hash. A definition that
 // is printed by value shows no secret either: the exporter it holds is [secret.Of].
 func (d *ExporterDef) String() string {
-	return fmt.Sprintf("ExporterDef{name=%s kind=%s identity=%.8s}", d.Name, d.Kind, d.Identity)
+	return fmt.Sprintf("ExporterDef{name=%s kind=%s}", d.Name, d.Kind)
 }
 
 // GoString implements [fmt.GoStringer].

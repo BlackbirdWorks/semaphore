@@ -61,6 +61,11 @@ func TestRetriever_Retrieve(t *testing.T) {
 			wantErr: "download Azure blob flags.yaml", wantStatus: retriever.RetrieverReady,
 		},
 		{
+			name:   "reserved container $root passes validation and reaches download",
+			object: blobName, container: "$root",
+			wantErr: "download Azure blob flags.yaml", wantStatus: retriever.RetrieverReady,
+		},
+		{
 			name: "no container is refused", object: blobName,
 			wantErr: "missing mandatory information object", wantStatus: retriever.RetrieverReady,
 		},
@@ -129,6 +134,12 @@ func TestRetriever_Init(t *testing.T) {
 			name:       "no account name is refused",
 			retriever:  &azblobstorageretriever.Retriever{AccountKey: cloudfake.AzureKey()},
 			wantErr:    "\"AccountName\" cannot be empty",
+			wantStatus: "",
+		},
+		{
+			name:       "invalid account name is refused",
+			retriever:  &azblobstorageretriever.Retriever{AccountName: "acct.evil", AccountKey: cloudfake.AzureKey()},
+			wantErr:    "invalid Azure Blob Storage AccountName",
 			wantStatus: "",
 		},
 		{

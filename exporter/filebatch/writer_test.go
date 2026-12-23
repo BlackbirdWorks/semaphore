@@ -690,6 +690,18 @@ func TestWriter_Write_CSVInjection(t *testing.T) {
 			want:      "feature;user;\"a feature;user;evil\";1;k;v;YO;false;SERVER\n",
 			wantLines: 1,
 		},
+		{
+			name:      "newline then equals",
+			userKey:   "\n=1+1",
+			want:      "feature;user;' =1+1;1;k;v;YO;false;SERVER\n",
+			wantLines: 1,
+		},
+		{
+			name:      "newline then plus",
+			userKey:   "\n+cmd",
+			want:      "feature;user;' +cmd;1;k;v;YO;false;SERVER\n",
+			wantLines: 1,
+		},
 	}
 
 	for _, tt := range tests {
@@ -708,6 +720,70 @@ func TestWriter_Write_CSVInjection(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, string(content))
 			assert.Equal(t, tt.wantLines, countLines(content))
+		})
+	}
+}
+
+func TestWriter_Write_InvalidFilename(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		filename string
+	}{
+		{name: "parent traversal", filename: "../escape.json"},
+		{name: "nested parent traversal", filename: "sub/../../escape.json"},
+		{name: "absolute path", filename: "/etc/passwd"},
+		{name: "backslash separator", filename: `a\b.json`},
+		{name: "current directory", filename: "."},
+		{name: "parent directory", filename: ".."},
+		{name: "nul byte", filename: "bad\x00.json"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writer := filebatch.Writer{Format: formatJSON, OutputDir: dir, Filename: tt.filename}
+
+			err := writer.Write(featureEvents())
+			require.ErrorIs(t, err, filebatch.ErrInvalidFilename)
+		})
+	}
+}
+
+func TestWriter_Write_RelativeSubdirectory(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		subdir   string
+		filename string
+		wantRel  string
+	}{
+		{
+			name:     "writes into existing relative subdirectory",
+			subdir:   "sub",
+			filename: "sub/nested.json",
+			wantRel:  filepath.Join("sub", "nested.json"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, tt.subdir), 0o750))
+
+			writer := filebatch.Writer{Format: formatJSON, OutputDir: dir, Filename: tt.filename}
+			require.NoError(t, writer.Write(featureEvents()))
+
+			content, err := os.ReadFile(filepath.Join(dir, tt.wantRel))
+			require.NoError(t, err)
+			assert.NotEmpty(t, content)
+			assert.Contains(t, string(content), "random-key")
 		})
 	}
 }

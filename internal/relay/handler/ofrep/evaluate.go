@@ -310,7 +310,11 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 		h.checkFlagSources(ctx, flagset)
 
 		// the authentication of the request resolved the flag set it holds: look it up again
-		fresh, freshErr := helper.FlagSet(h.flagsetManager, helper.APIKey(r))
+		apiKey, source := helper.ParseAPIKey(
+			r.Header.Get(helper.XAPIKeyHeader), r.Header[protocol.HeaderAuthorization],
+		)
+
+		fresh, freshErr := helper.AuthenticatedFlagSet(h.flagsetManager, apiKey, source)
 		if freshErr != nil {
 			return fmt.Errorf("getting the flag set of the bulk evaluation: %w", flagSetError(freshErr))
 		}

@@ -2,6 +2,7 @@ package gcsstore
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -255,8 +256,19 @@ func checkGoogleEnvironment(getenv func(string) string, endpoint string) error {
 func checkServiceAccountKey(doc string) error {
 	var key map[string]any
 
-	if json.Unmarshal([]byte(doc), &key, jsonkit.Lenient()) != nil || key["type"] != "service_account" {
+	err := json.Unmarshal([]byte(doc), &key, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
+	if err != nil || key["type"] != "service_account" {
 		return fmt.Errorf("%w: the credentials are not a service account key file", objectstore.ErrInvalidConfig)
+	}
+
+	for name := range key {
+		if strings.EqualFold(name, "type") && name != "type" {
+			return fmt.Errorf("%w: the credentials are not a service account key file", objectstore.ErrInvalidConfig)
+		}
+
+		if strings.EqualFold(name, "token_uri") && name != "token_uri" {
+			return ErrCloudTokenURI
+		}
 	}
 
 	// a token_uri that is not a string is not one the library reads

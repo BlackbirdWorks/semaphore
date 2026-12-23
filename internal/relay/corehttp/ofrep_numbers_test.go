@@ -66,10 +66,10 @@ func TestOFREP_NumbersInTheContext(t *testing.T) {
 	}{
 		{name: "int", age: "18", want: "yyyyy"},
 		{name: "whole float", age: "18.0", want: "yyyyy"},
-		{name: "fraction", age: "17.5", want: "nynny"},
+		{name: "fraction", age: "17.5", want: "nyyny"},
 		{name: "below", age: "16", want: "nnnny"},
 		{name: "above 2^53", age: "9007199254740993", want: "nyynn"},
-		{name: "above int64", age: "18446744073709551616", want: "nynny"},
+		{name: "above int64", age: "18446744073709551616", want: "nyynn"},
 		{name: "negative zero", age: "-0", want: "nnnny"},
 	}
 

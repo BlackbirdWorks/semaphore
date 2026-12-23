@@ -275,8 +275,7 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 	case ExporterRedshift:
 		v.redshift(path, exp)
 	case ExporterAzure:
-		v.require(path+".container", exp.Container != "", "")
-		v.require(path+".accountName", exp.AccountName != "", "")
+		v.azureExporter(path, exp)
 	case ExporterValkey:
 		v.usageStoreExporter(path, "a valkey exporter", exp)
 		v.readConnection(path, exp, TypeValkey)
@@ -285,6 +284,22 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 		v.readConnection(path, exp, TypeRedis)
 	case ExporterPostgreSQL, ExporterMongoDB, ExporterDynamoDB:
 		v.databaseExporter(path, exp)
+	}
+}
+
+func (v *validator) azureExporter(path string, exp *Exporter) {
+	v.require(path+".container", exp.Container != "", "")
+	v.require(path+".accountName", exp.AccountName != "", "")
+
+	if exp.Container != "" && !storename.ValidAzureContainer(exp.Container) {
+		v.failf(path+".container", ErrInvalidValue,
+			"expected an Azure container name of ASCII letters, digits or hyphens, not starting or ending with -")
+	}
+
+	if exp.AccountName != "" && !storename.ValidAzureAccountName(exp.AccountName) {
+		v.failf(path+".accountName", ErrInvalidValue,
+			"expected an Azure Storage account name of ASCII letters, digits or hyphens, "+
+				"not starting or ending with -")
 	}
 }
 

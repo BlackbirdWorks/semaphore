@@ -85,6 +85,9 @@ content at once, even while the bucket is down. See [flag sets from your buckets
 
 1. Compare `semaphore_flagsource_last_pass_timestamp_seconds` and `semaphore_flagsource_generation` with the other
    replicas. A generation is not comparable between relays: compare `config.flagSources.contentChecksum` in `/info`.
+   - `contentChecksum` and `flagSets` object `checksum`, `size`, `checksumHeld` and `checksumListed` exclude API keys.
+     During a rolling upgrade across that change, old and new relays show different checksums for keyed flag sets until
+     all replicas run the new build.
 2. `semaphore_flagsource_pass_failures_total` rising: the store or the network is the problem. The replica serves what
    it has. Check `semaphore_s3_requests_total` by `result`.
 3. Looks are healthy but `semaphore_flagsource_invalid_files` is above 0: a file is invalid. `/info` names it with its

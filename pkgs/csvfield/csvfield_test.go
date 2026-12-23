@@ -34,6 +34,8 @@ func TestField(t *testing.T) {
 		{name: "quote doubling", value: `say "hi"`, want: `"say ""hi"""`},
 		{name: "separator plus formula", value: `=HYPERLINK("x";"y")`, want: `"'=HYPERLINK(""x"";""y"")"`},
 		{name: "formula and newline", value: "=1\nrow", want: "'=1 row"},
+		{name: "newline then equals", value: "\n=1+1", want: "' =1+1"},
+		{name: "newline then plus", value: "\n+cmd", want: "' +cmd"},
 	}
 
 	for _, tt := range tests {
