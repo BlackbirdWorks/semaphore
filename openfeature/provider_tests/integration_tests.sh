@@ -12,7 +12,7 @@ retry_cmd() {
   if command -v toolkit >/dev/null 2>&1; then
     toolkit retry --attempts "${ATTEMPTS}" --pause "${RETRY_PAUSE:-5s}" --backoff linear -- "$@"
   else
-    go run github.com/blackbirdworks/toolkit/cmd/toolkit@v0.1.0 retry --attempts "${ATTEMPTS}" --pause "${RETRY_PAUSE:-5s}" --backoff linear -- "$@"
+    go run github.com/blackbirdworks/toolkit/cmd/toolkit@v0.1.1 retry --attempts "${ATTEMPTS}" --pause "${RETRY_PAUSE:-5s}" --backoff linear -- "$@"
   fi
 }
 

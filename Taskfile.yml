@@ -10,7 +10,7 @@ vars:
   LINT_TOOLS_DIR: ./tools/lint/
   GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
   APIDIFF: golang.org/x/exp/cmd/apidiff@v0.0.0-20261211212107-2c960c75c82f
-  TOOLKIT_PKG: github.com/blackbirdworks/toolkit/cmd/toolkit@v0.1.0
+  TOOLKIT_PKG: github.com/blackbirdworks/toolkit/cmd/toolkit@v0.1.1
   TOOLKIT_BIN:
     sh: command -v toolkit 2>/dev/null || true
   TOOLKIT: '{{if .TOOLKIT_BIN}}{{.TOOLKIT_BIN}}{{else}}{{.GOCMD}} run {{.TOOLKIT_PKG}}{{end}}'
@@ -336,7 +336,7 @@ tasks:
   fuzz:
     desc: Run every fuzz test for a bounded time (FUZZTIME=10s)
     cmds:
-      - '{{if eq (env "CI") "true"}}GOWORK=off {{end}}{{.TOOLKIT}} fuzz run --lang go --fuzztime "{{.FUZZTIME}}"'
+      - '{{if eq (env "CI") "true"}}GOWORK=off {{end}}{{.TOOLKIT}} fuzz run --lang go --go-cmd "{{.GOCMD}}" --fuzztime "{{.FUZZTIME}}"'
 
   fuzz-list:
     desc: Print "<module> <dir>" for every package with fuzz tests
@@ -350,7 +350,7 @@ tasks:
       - sh: 'test -n "{{.MODULE}}" && test -n "{{.DIR}}"'
         msg: 'usage: task fuzz-dir MODULE=<module> DIR=<dir>'
     cmds:
-      - '{{if eq (env "CI") "true"}}GOWORK=off {{end}}{{.TOOLKIT}} fuzz run --lang go --module "{{.MODULE}}" --target-dir "{{.DIR}}" --fuzztime "{{.FUZZTIME}}"'
+      - '{{if eq (env "CI") "true"}}GOWORK=off {{end}}{{.TOOLKIT}} fuzz run --lang go --go-cmd "{{.GOCMD}}" --module "{{.MODULE}}" --target-dir "{{.DIR}}" --fuzztime "{{.FUZZTIME}}"'
 
   ofrep-conformance:
     desc: Run the OFREP conformance suite (real relays, every response checked against the pinned OFREP document; no docker)

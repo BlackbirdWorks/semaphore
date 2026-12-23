@@ -25,7 +25,7 @@ jobs:
       # pull request can mix both, so every updated dependency is checked (not only the highest type of the metadata),
       # and an unknown or missing type is no auto-merge.
       - id: gate
-        uses: BlackbirdWorks/toolkit/actions/dependabot-safe@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+        uses: BlackbirdWorks/toolkit/actions/dependabot-safe@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
         with:
           dependencies-json: ${{ steps.metadata.outputs.updated-dependencies-json }}
 

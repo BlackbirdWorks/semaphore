@@ -180,7 +180,7 @@ gosum_check() {
 	if command -v toolkit >/dev/null 2>&1; then
 		toolkit check gosum "$1"
 	else
-		go run github.com/blackbirdworks/toolkit/cmd/toolkit@v0.1.0 check gosum "$1"
+		go run github.com/blackbirdworks/toolkit/cmd/toolkit@v0.1.1 check gosum "$1"
 	fi
 }
 mkdir -p "$work/gosum-ok" "$work/gosum-bad"

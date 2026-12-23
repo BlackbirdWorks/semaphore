@@ -33,7 +33,7 @@ runs:
   using: composite
   steps:
     - name: Keep Go temp files and build cache off the /tmp tmpfs
-      uses: BlackbirdWorks/toolkit/actions/setup-go-env@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+      uses: BlackbirdWorks/toolkit/actions/setup-go-env@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
 
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

@@ -96,7 +96,7 @@ jobs:
           persist-credentials: false
       - name: Compute the version and decide what the run does
         id: plan
-        uses: BlackbirdWorks/toolkit/actions/release-plan@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+        uses: BlackbirdWorks/toolkit/actions/release-plan@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
         with:
           bump: ${{ inputs.bump }}
           dry-run: ${{ inputs.dry_run }}
@@ -118,7 +118,7 @@ jobs:
       contents: write # create the tag object and ref
     steps:
       - name: Install toolkit
-        uses: BlackbirdWorks/toolkit/actions/setup@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+        uses: BlackbirdWorks/toolkit/actions/setup@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
       - name: Create annotated tag
         env:
           TAG: ${{ needs.plan.outputs.tag }}

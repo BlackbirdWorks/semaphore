@@ -59,7 +59,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - name: Install toolkit
-        uses: BlackbirdWorks/toolkit/actions/setup@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+        uses: BlackbirdWorks/toolkit/actions/setup@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
       - name: Detect code changes
         id: filter
         run: >-
@@ -465,7 +465,7 @@ jobs:
           path: coverage
       - name: Check that every test suite succeeded
         id: suites
-        uses: BlackbirdWorks/toolkit/actions/ci-ok@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+        uses: BlackbirdWorks/toolkit/actions/ci-ok@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
         with:
           needs: ${{ toJSON(needs) }}
           output-complete: "true"
@@ -483,7 +483,7 @@ jobs:
           fi
       - name: Merge profiles, report and enforce the minimum
         if: steps.has-profiles.outputs.found == 'true'
-        uses: BlackbirdWorks/toolkit/actions/coverage@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+        uses: BlackbirdWorks/toolkit/actions/coverage@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
         with:
           profiles: coverage
           exclude-file: .github/ci-scripts/coverage-exclude.txt
@@ -591,7 +591,7 @@ jobs:
           persist-credentials: false
       - name: List packages with fuzz targets
         id: plan
-        uses: BlackbirdWorks/toolkit/actions/fuzz-plan@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+        uses: BlackbirdWorks/toolkit/actions/fuzz-plan@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
         with:
           lang: go
       - name: Require at least one fuzz target
@@ -759,7 +759,7 @@ jobs:
         run: '"$RUNNER_TEMP/gitleaks" dir . --config .gitleaks.toml --max-decode-depth 0 --no-banner --redact'
       # gitleaks skips go.sum by path for every rule: every line there must be a hash line.
       - name: go.sum lines have the go.sum shape
-        uses: BlackbirdWorks/toolkit/actions/setup@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+        uses: BlackbirdWorks/toolkit/actions/setup@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
         with:
           args: check gosum .
       # Plants 50 shapes of secret in a generated directory and requires a finding for each, and none for the
@@ -786,7 +786,7 @@ jobs:
       actions: write # list and delete the cache entries of this repository; this job only
     steps:
       - name: Delete superseded cache entries
-        uses: BlackbirdWorks/toolkit/actions/cache-cleanup@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+        uses: BlackbirdWorks/toolkit/actions/cache-cleanup@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
         with:
           token: ${{ github.token }}
           ref: refs/heads/main
@@ -825,7 +825,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Require every job to be successful or skipped
-        uses: BlackbirdWorks/toolkit/actions/ci-ok@139222f891ab7b27b7cbf2426228e3f0debe7e2ddeb6524e5be281e6eddc3c1c # v0.1.0
+        uses: BlackbirdWorks/toolkit/actions/ci-ok@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
         with:
           needs: ${{ toJSON(needs) }}
           allow-skipped: "true"
