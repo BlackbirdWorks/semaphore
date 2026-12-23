@@ -806,7 +806,7 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 | Key | Type | Default | Allowed |
 |---|---|---|---|
 | `waitForStores` | boolean | `true` | `/readyz` waits for the first dial outcome (connected or failed) of every `redis` or `valkey` connection that the served generation uses, at most `timeouts.connect` of the connection (`timeouts.read` more for `redis`; see the connection settings above); `false` makes the relay ready as soon as a generation is applied (see [Probes](probes.md#readiness-rules)); with `server.inProcessEvaluation` on, `/readyz` still waits for the snapshot segments that the flags need inlined |
-| `resolver.callTimeout` | duration | `2s` | positive |
+| `resolver.callTimeout` | duration | `2s` | positive; waiters and the overdue check allow `50ms` (`DefaultWaitGrace`) past this bound for a store returning at its deadline |
 | `resolver.shutdownGrace` | duration | `5s` | positive |
 | `resolver.maxOverdue` | integer | `8` | 1 or more |
 | `resolver.maxIdBytes` | integer | `512` | 1 or more |

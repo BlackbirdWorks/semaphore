@@ -58,6 +58,14 @@ type slotSet [slotCount / wordBits]uint64
 // holdEnd tells how the wait of [Provider.holdBack] ended.
 type holdEnd int
 
+// heldSplit divides a lookup call during a cluster reconnect into lookups on healthy shards (readyIdx) and lookups
+// on shards that are opening again (heldIdx, with their commands in heldCmds).
+type heldSplit struct {
+	readyIdx []int
+	heldIdx  []int
+	heldCmds []valkey.Completed
+}
+
 // shardOf returns the shard of a slot, false when the table does not know the slot.
 func (t *shardTable) shardOf(slot uint16) (string, bool) {
 	for _, each := range t.ranges {
@@ -219,37 +227,104 @@ func (p *Provider) needs(run *revival, cmds []valkey.Completed) bool {
 // as a timeout, or because Shutdown began (the reconnect ends with it and the shard stays down: the call must not go on
 // to wait out its timeout in front of a Shutdown that waits for it).
 func (p *Provider) holdBack(ctx context.Context, cmds []valkey.Completed) (time.Duration, holdEnd) {
+	return p.holdBackFor(ctx, cmds, p.timeout)
+}
+
+func (p *Provider) holdBackFor(
+	ctx context.Context,
+	cmds []valkey.Completed,
+	bound time.Duration,
+) (time.Duration, holdEnd) {
 	run := p.revive.run.Load()
 	if run == nil || len(cmds) == 0 || !p.needs(run, cmds) {
-		return p.timeout, heldNot
+		return bound, heldNot
 	}
 
 	started := clock.Start()
-	waitCtx, cancel := context.WithTimeout(ctx, p.timeout)
+	waitCtx, cancel := context.WithTimeout(ctx, bound)
 
 	defer cancel()
 
 	select {
 	case <-p.revive.stop:
-		return p.timeout, heldStopped
+		return bound, heldStopped
 	case <-run.done:
 		select {
 		case <-p.revive.stop: // the reconnect ended because Shutdown began: both are ready, the stop is the cause
-			return p.timeout, heldStopped
+			return bound, heldStopped
 		default:
 		}
 
-		return max(p.timeout-clock.Since(started), time.Nanosecond), heldNot
+		return max(bound-clock.Since(started), time.Nanosecond), heldNot
 	case <-waitCtx.Done():
 	}
 
 	// the caller left: the call says so. The end of the budget of the relay is no caller: it is a timeout.
 	ctxErr := ctx.Err()
 	if ctxErr != nil && (!segment.IsBudget(ctx) || !segmentcall.CallerDeadline(ctxErr)) {
-		return p.timeout, heldNot
+		return bound, heldNot
 	}
 
 	return 0, heldTimeout
+}
+
+// splitHeld splits a lookup call during a cluster reconnect when some commands target healthy shards and others target
+// shards in run.down. It returns false when every command goes one way or when the shard table is unknown.
+func (p *Provider) splitHeld(
+	run *revival,
+	lookups []segment.Lookup,
+	steps []step,
+	cmds []valkey.Completed,
+) (heldSplit, bool) {
+	down := run.down.Load()
+	table := p.shards.Load()
+
+	if down == nil || table == nil {
+		return heldSplit{}, false
+	}
+
+	held := make([]bool, len(lookups))
+
+	var (
+		heldCmds   []valkey.Completed
+		heldSteps  int
+		readySteps int
+	)
+
+	for stepIdx := range steps {
+		shard, ok := table.shardOf(cmds[stepIdx].Slot())
+		if !ok {
+			return heldSplit{}, false
+		}
+
+		if _, bad := (*down)[shard]; bad {
+			heldSteps++
+
+			heldCmds = append(heldCmds, cmds[stepIdx])
+
+			for pos := range steps[stepIdx].count() {
+				held[steps[stepIdx].lookupIndex(pos)] = true
+			}
+		} else {
+			readySteps++
+		}
+	}
+
+	if heldSteps == 0 || readySteps == 0 {
+		return heldSplit{}, false
+	}
+
+	var readyIdx, heldIdx []int
+
+	for i := range held {
+		if held[i] {
+			heldIdx = append(heldIdx, i)
+		} else {
+			readyIdx = append(readyIdx, i)
+		}
+	}
+
+	return heldSplit{readyIdx: readyIdx, heldIdx: heldIdx, heldCmds: heldCmds}, true
 }
 
 // heldContext is the context of a store call that sends cmds: [Provider.callContext] after the wait of holdBack, so
@@ -303,5 +378,56 @@ func (p *Provider) narrowReconnect(run *revival, cmds []valkey.Completed, replie
 
 	if down, known := p.shardsOf(failed); known {
 		run.down.Store(&down)
+	}
+}
+
+// narrowGroup removes the shards of an answered cluster group from run.down so healthy shards stop waiting as soon as
+// their group completes during a reconnect.
+func (p *Provider) narrowGroup(run *revival, cmds []valkey.Completed, idx []int, replies []reply) {
+	if len(replies) == 0 || connectionFailed(replies) {
+		return
+	}
+
+	down := run.down.Load()
+	table := p.shards.Load()
+
+	if down == nil || table == nil {
+		return
+	}
+
+	count := len(cmds)
+	if idx != nil {
+		count = len(idx)
+	}
+
+	var next downShards
+
+	for pos := range count {
+		cmdIdx := pos
+		if idx != nil {
+			cmdIdx = idx[pos]
+		}
+
+		shard, ok := table.shardOf(cmds[cmdIdx].Slot())
+		if !ok {
+			continue
+		}
+
+		if _, bad := (*down)[shard]; !bad {
+			continue
+		}
+
+		if next == nil {
+			next = make(downShards, len(*down)-1)
+			for key := range *down {
+				next[key] = struct{}{}
+			}
+		}
+
+		delete(next, shard)
+	}
+
+	if next != nil {
+		run.down.Store(&next)
 	}
 }

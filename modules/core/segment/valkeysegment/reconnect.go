@@ -29,6 +29,10 @@ const reviveGap = 250 * time.Millisecond
 // background pipelining, so a store that merely timed out once gets none).
 const reviveAfterFailures = 2
 
+// maxJoinedDialRetries caps immediate retries when reconnectLoop joins a dying dial started by an earlier lookup
+// whose shorter deadline expired before reconnectCtx did.
+const maxJoinedDialRetries = 2
+
 // reconnectState is what the provider keeps for its reconnect, see reviveAfter.
 type reconnectState struct {
 	// stop is closed when Shutdown begins: a reconnect in flight ends then.
@@ -98,7 +102,8 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 	}
 
 	run := &revival{done: make(chan struct{})}
-	p.scopeReconnect(run, lookups)
+	again := p.failedLookups(lookups)
+	p.scopeReconnect(run, again)
 
 	if !p.revive.run.CompareAndSwap(nil, run) {
 		return
@@ -114,7 +119,6 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 
 	p.inflight.Add() // the call that starts it is in flight still: Shutdown waits for the reconnect, which ends with it
 
-	again := slices.Clone(lookups)                           // the caller owns the slice once Contains returns
 	own := logctx.With(context.WithoutCancel(ctx), p.logger) // the logger of the relay when there is one
 
 	panicguard.Go(own, "valkey segment reconnect", func() {
@@ -131,6 +135,32 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 	})
 }
 
+// failedLookups returns the unanswered valid lookups of a call so a reconnect scopes to and replays only shards that
+// failed, leaving healthy shards that already answered out of run.down.
+func (p *Provider) failedLookups(lookups []segment.Lookup) []segment.Lookup {
+	var failed []segment.Lookup
+
+	for i := range lookups {
+		lookup := lookups[i]
+		if lookup.State != segment.Unknown || lookup.Absent {
+			continue
+		}
+
+		cfg := p.segs[lookup.Segment]
+		if cfg == nil || len(lookup.ID) > p.maxID || (cfg.layout == LayoutKeys && lookup.ID == "") {
+			continue
+		}
+
+		failed = append(failed, lookup)
+	}
+
+	if len(failed) == 0 {
+		return slices.Clone(lookups)
+	}
+
+	return failed
+}
+
 // endRevival ends the reconnect: the time of its end starts the gap, then the lookups that wait for it go on.
 func (p *Provider) endRevival(run *revival) {
 	p.revive.end.Store(int64(p.now().Sub(p.revive.epoch)) + 1)
@@ -138,38 +168,159 @@ func (p *Provider) endRevival(run *revival) {
 	close(run.done)
 }
 
-// awaitReconnect is [Provider.holdBack] for the commands of a lookup call; a lookup that the wait cannot let go on in
-// time ends as a timeout.
-func (p *Provider) awaitReconnect(
+// lookupWithReconnect runs a lookup while cooperating with any cluster reconnect in flight. When a batch mixes healthy
+// shards and shards that are reopening, the healthy lookups run immediately and only the held lookups wait for the
+// reconnect within the remaining timeout budget.
+func (p *Provider) lookupWithReconnect(
 	ctx context.Context,
 	lookups []segment.Lookup,
 	obs *Observation,
-) (time.Duration, error) {
-	if p.revive.run.Load() == nil {
-		return p.timeout, nil
+	started clock.Mark,
+) error {
+	run := p.revive.run.Load()
+	if run == nil {
+		return p.lookup(ctx, lookups, obs, p.timeout)
 	}
 
 	// a call that needs no store operation (an unknown segment, an id that is too long or empty) has nothing to wait for
 	steps := p.plan(lookups, &Observation{})
 	if len(steps) == 0 {
-		return p.timeout, nil
+		return p.lookup(ctx, lookups, obs, p.timeout)
 	}
 
-	left, end := p.holdBack(ctx, p.commands(lookups, steps))
-
-	switch end {
-	case heldNot:
-		return left, nil
-	case heldStopped:
-		obs.Unknown, obs.Failure = len(lookups), ClassCanceled
-
-		return 0, &LookupError{Class: ClassCanceled, Failed: len(lookups), Total: len(lookups)}
-	case heldTimeout:
+	cmds := p.commands(lookups, steps)
+	if split, mixed := p.splitHeld(run, lookups, steps, cmds); mixed {
+		return p.lookupMixedReconnect(ctx, lookups, split, obs, started)
 	}
 
-	obs.Unknown, obs.Failure = len(lookups), ClassTimeout
+	left, end := p.holdBack(ctx, cmds)
+	if end == heldNot {
+		return p.lookup(ctx, lookups, obs, left)
+	}
 
-	return 0, &LookupError{Class: ClassTimeout, Failed: len(lookups), Total: len(lookups)}
+	return heldEndError(end, len(lookups), obs)
+}
+
+func (p *Provider) lookupMixedReconnect(
+	ctx context.Context,
+	lookups []segment.Lookup,
+	split heldSplit,
+	obs *Observation,
+	started clock.Mark,
+) error {
+	readyLookups := pickLookups(lookups, split.readyIdx)
+
+	var readyObs Observation
+
+	readyErr := p.lookup(ctx, readyLookups, &readyObs, p.timeout)
+	copyLookups(lookups, split.readyIdx, readyLookups)
+
+	heldLookups := pickLookups(lookups, split.heldIdx)
+
+	var heldObs Observation
+
+	heldErr := p.lookupHeldSubset(ctx, heldLookups, split.heldCmds, &heldObs, p.timeout-clock.Since(started))
+	copyLookups(lookups, split.heldIdx, heldLookups)
+
+	return mergeSplitResults(obs, len(lookups), &readyObs, &heldObs, readyErr, heldErr)
+}
+
+func (p *Provider) lookupHeldSubset(
+	ctx context.Context,
+	lookups []segment.Lookup,
+	cmds []valkey.Completed,
+	obs *Observation,
+	rem time.Duration,
+) error {
+	if ctx.Err() != nil {
+		return p.canceledError(ctx, lookups, obs)
+	}
+
+	if rem <= 0 {
+		return heldEndError(heldTimeout, len(lookups), obs)
+	}
+
+	left, end := p.holdBackFor(ctx, cmds, rem)
+	if end == heldNot {
+		return p.lookup(ctx, lookups, obs, left)
+	}
+
+	return heldEndError(end, len(lookups), obs)
+}
+
+func heldEndError(end holdEnd, count int, obs *Observation) error {
+	obs.Unknown = count
+
+	if end == heldStopped {
+		obs.Failure = ClassCanceled
+
+		return &LookupError{Class: ClassCanceled, Failed: count, Total: count}
+	}
+
+	obs.Failure = ClassTimeout
+
+	return &LookupError{Class: ClassTimeout, Failed: count, Total: count}
+}
+
+func pickLookups(lookups []segment.Lookup, idx []int) []segment.Lookup {
+	out := make([]segment.Lookup, len(idx))
+	for i, pos := range idx {
+		out[i] = lookups[pos]
+	}
+
+	return out
+}
+
+func copyLookups(dst []segment.Lookup, idx []int, src []segment.Lookup) {
+	for i, pos := range idx {
+		dst[pos].State = src[i].State
+		dst[pos].Absent = src[i].Absent
+	}
+}
+
+func mergeSplitResults(
+	obs *Observation,
+	total int,
+	readyObs, heldObs *Observation,
+	readyErr, heldErr error,
+) error {
+	obs.Answered = readyObs.Answered + heldObs.Answered
+	obs.Oversized = readyObs.Oversized + heldObs.Oversized
+	obs.Unknown = total - obs.Answered
+	obs.RoundTrips = readyObs.RoundTrips + heldObs.RoundTrips
+
+	var (
+		failed         int
+		class          Class
+		callerDeadline bool
+	)
+
+	for _, err := range [2]error{readyErr, heldErr} {
+		if err == nil {
+			continue
+		}
+
+		var lookupErr *LookupError
+		if !errors.As(err, &lookupErr) {
+			return err
+		}
+
+		failed += lookupErr.Failed
+		if lookupErr.Class != ClassNone && (class == ClassNone || lookupErr.Class < class) {
+			class = lookupErr.Class
+			callerDeadline = lookupErr.CallerDeadline
+		} else if lookupErr.Class == class && lookupErr.CallerDeadline {
+			callerDeadline = true
+		}
+	}
+
+	if failed == 0 {
+		return nil
+	}
+
+	obs.Failure = class
+
+	return &LookupError{Class: class, CallerDeadline: callerDeadline, Failed: failed, Total: total}
 }
 
 // reconnect sends the commands of a call under the connect timeout, and drops the answers: the call is the means to
@@ -216,6 +367,8 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 		return false
 	}
 
+	joinedRetries := 0
+
 	for {
 		if p.closed.Load() {
 			return false
@@ -225,7 +378,13 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 
 		inTx := p.tx.Load()
 
-		replies, _, _ := p.do(reconnectCtx, cmds, p.loneFor(steps, inTx), inTx)
+		replies, _, _ := p.doWithProgress(
+			reconnectCtx,
+			cmds,
+			p.loneFor(steps, inTx),
+			inTx,
+			func(idx []int, reps []reply) { p.narrowGroup(run, cmds, idx, reps) },
+		)
 		if anyClosing(replies) {
 			return false
 		}
@@ -236,12 +395,42 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 
 		p.narrowReconnect(run, cmds, replies)
 
-		// the call joined a dial that a lookup had started and that ended at the shorter deadline of that lookup, or
-		// the store refused: try again after the gap, until the connect timeout ends the reconnect
+		if joinedRetries < maxJoinedDialRetries && joinedExpiredDial(reconnectCtx, replies) {
+			joinedRetries++
+
+			continue
+		}
+
+		// the store refused (or immediate retries were exhausted): try again after the gap, until the connect timeout
+		// ends the reconnect
 		if poller.Wait(reconnectCtx, reviveGap, nil) != nil {
 			return false
 		}
 	}
+}
+
+// joinedExpiredDial reports whether reconnectCtx is still live yet every failed reply ended with a context error,
+// which happens when valkey-go's mux joined a dying dial started by an earlier lookup whose shorter deadline expired.
+func joinedExpiredDial(reconnectCtx context.Context, replies []reply) bool {
+	if reconnectCtx.Err() != nil {
+		return false
+	}
+
+	sawErr := false
+
+	for _, rep := range replies {
+		if rep.err == nil {
+			continue
+		}
+
+		if !errors.Is(rep.err, context.Canceled) && !errors.Is(rep.err, context.DeadlineExceeded) {
+			return false
+		}
+
+		sawErr = true
+	}
+
+	return sawErr
 }
 
 // anyClosing reports whether any reply failed because the underlying client is closing or closed.

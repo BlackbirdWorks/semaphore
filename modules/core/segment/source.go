@@ -85,7 +85,8 @@ type StoreCapabilities struct {
 	// the relay, so that a change of the members is seen and the store cache can be bypassed for a while.
 	MetaForUncached bool
 	// LookupBound (optional) is the time that a lookup of this store may take: the lookupTimeout of its connection. The
-	// resolver ends the wait for a shared lookup call at the smaller of this and its CallTimeout. A client library can
+	// resolver passes the smaller of this and its CallTimeout to the store, and waiters and the overdue check allow
+	// resolver.DefaultWaitGrace (50ms) past it. A client library can
 	// block a call where its context does not reach (valkey-go waits for room in the ring of a connection that does not
 	// answer): the provider's own timeout then never fires, and without this bound every evaluation waits for the
 	// CallTimeout of the resolver (2s by default). Zero means no bound beyond the CallTimeout.

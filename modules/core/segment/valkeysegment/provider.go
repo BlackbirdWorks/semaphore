@@ -398,10 +398,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	started := clock.Start()
 	obs := Observation{Lookups: len(lookups)}
 
-	bound, err := p.awaitReconnect(ctx, lookups, &obs)
-	if err == nil {
-		err = p.lookup(ctx, lookups, &obs, bound)
-	}
+	err := p.lookupWithReconnect(ctx, lookups, &obs, started)
 
 	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable || obs.Failure == ClassTimeout {
 		p.record(
