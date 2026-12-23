@@ -22,7 +22,7 @@ Poignant (MIT); see `NOTICE` for attribution.
 - `retriever/`, `exporter/`, `notifier/`: integrations (flag sources, evaluation-data sinks, change notifications).
 - `testhelpers/` (fakes of external services, `mock`, `fixture`, `gopherstack` emulator helpers), `testdata/`: test helpers and fixtures.
 - `openfeature/provider_tests/`: compatibility tests of the relay proxy against real OpenFeature providers.
-- `.github/ci-scripts/`: CI helper scripts (test sharding, coverage, fuzz); `docs/`: the user guide (`docs/userguide/`, with its overview `docs/userguide/overview.md`), developer notes (`docs/dev/`) and the VitePress site config (`docs/.vitepress/`).
+- `.github/ci-scripts/`: repository-specific CI helpers and config (`test-groups.yml`, `coverage-exclude.txt`, PGO, Maven check, gitleaks self-test); shared CI tooling lives in `BlackbirdWorks/toolkit`; `docs/`: the user guide (`docs/userguide/`, with its overview `docs/userguide/overview.md`), developer notes (`docs/dev/`) and the VitePress site config (`docs/.vitepress/`).
 - `.schema/flag-schema.json`: JSON schema of the flag file.
 - Entry points: `semaphore.New()`, `cmd/relayproxy/main.go`, `cmd/cli/main.go`; interfaces `Retriever`, `Exporter`, `Notifier`.
 

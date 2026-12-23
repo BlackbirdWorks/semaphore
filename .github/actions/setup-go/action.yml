@@ -33,19 +33,7 @@ runs:
   using: composite
   steps:
     - name: Keep Go temp files and build cache off the /tmp tmpfs
-      shell: bash
-      run: |
-        # /tmp can be a small tmpfs on hosted runners; use /mnt when mounted, else the runner temp dir.
-        if mountpoint -q /mnt; then base=/mnt; else base="$RUNNER_TEMP"; fi
-        sudo mkdir -p "$base/gotmp" "$base/gocache"
-        sudo chown -R "$(id -u):$(id -g)" "$base/gotmp" "$base/gocache"
-        {
-          echo "GOTMPDIR=$base/gotmp"
-          echo "TMPDIR=$base/gotmp"
-          echo "GOCACHE=$base/gocache"
-          echo "GOLANGCI_LINT_CACHE=$base/lintcache"
-        } >> "$GITHUB_ENV"
-        df -h / "$base" || true
+      uses: BlackbirdWorks/toolkit/actions/setup-go-env@cf76c1b67e68360a76f74935613018475d948d869e20c955d0c1479b152da94d # v0.1.1
 
     - name: Set up Go
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -92,10 +80,4 @@ runs:
     - name: Download Go modules (retry proxy stream errors)
       if: ${{ inputs.download == 'true' }}
       shell: bash
-      run: |
-        ok=0
-        for i in 1 2 3 4 5; do
-          if go mod download; then ok=1; break; fi
-          sleep $((i * 15))
-        done
-        [[ "$ok" -eq 1 ]] || { echo "go mod download failed"; exit 1; }
+      run: toolkit retry --attempts 5 --pause 15s --backoff linear -- go mod download

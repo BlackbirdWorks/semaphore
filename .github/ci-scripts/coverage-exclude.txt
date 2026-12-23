@@ -1,13 +1,13 @@
 # Files and directories left out of the coverage denominator.
 #
-# Single source of truth: .github/ci-scripts/coverage.py (CI job `coverage` and
+# Single source of truth: `toolkit coverage report` (CI job `coverage` and
 # `task coverage`) reads it, and codecov.yml `ignore:` must list exactly the
-# same entries (coverage.py --check-codecov fails otherwise).
+# same entries (`--check-codecov` fails otherwise).
 # Patterns are repository-relative, gitignore-like: `*` stays inside a path
 # segment, `**` crosses directories, an entry also covers everything below it.
 # Only exclude what is not product behaviour: generated code, test helpers and
 # mocks, documentation stubs, developer-only tools. Never exclude product code
-# to raise the number. coverage.py also fails when a file carrying a
+# to raise the number. `toolkit coverage report` also fails when a file carrying a
 # "Code generated ... DO NOT EDIT." header is not listed here.
 
 # Generated: antlr parser of the rules engine.

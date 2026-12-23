@@ -5,10 +5,14 @@ on:
     branches: ["main"]
     paths:
       - '.github/workflows/**'
+      - '.github/actions/**'
+      - '.github/zizmor.yml'
   pull_request:
     branches: ["**"]
     paths:
       - '.github/workflows/**'
+      - '.github/actions/**'
+      - '.github/zizmor.yml'
 
 permissions: {}
 
@@ -30,3 +34,15 @@ jobs:
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Require 64-hex SHA-256 pins on BlackbirdWorks/toolkit actions
+        shell: bash
+        run: |
+          set -euo pipefail
+          refs=$(grep -rniE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*["'\'']?BlackbirdWorks/toolkit' .github --include='*.yml' --include='*.yaml' || true)
+          bad=$(printf '%s\n' "$refs" | grep -viE '^$|uses:[[:space:]]*["'\'']?BlackbirdWorks/toolkit(/[^@[:space:]"'\'']*)?@[0-9a-f]{64}["'\'']?([[:space:]]|#|$)' || true)
+          if [[ -n "$bad" ]]; then
+            echo "::error::BlackbirdWorks/toolkit actions must be pinned to a 64-hex SHA-256 commit:"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
