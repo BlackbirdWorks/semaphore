@@ -24,6 +24,11 @@ const (
 	DefaultBreakerFailures = 5
 	DefaultBreakerCooldown = 10 * time.Second
 	DefaultCallTimeout     = 2 * time.Second
+	// DefaultWaitGrace is how long waiters and the overdue check wait past CallTimeout for the store to finish
+	// unwinding at its deadline and deliver partial answers (for instance from healthy cluster nodes while another
+	// node hangs). A store that still has not returned after CallTimeout + DefaultWaitGrace times out and counts
+	// as overdue.
+	DefaultWaitGrace = 50 * time.Millisecond
 	// DefaultMaxOverdue is the number of overdue shared calls from which no new call is started (see Options.MaxOverdue).
 	DefaultMaxOverdue = 8
 	// DefaultMaxIDBytes is the longest id that is looked up: a longer one is not a member and is never sent to the store.
@@ -99,10 +104,12 @@ type Options struct {
 	// Default is the settings of the segments that Segments does not name.
 	Default SegmentOptions
 	// CallTimeout bounds the shared call to the store, which does not depend on the context of any one caller.
-	// Zero means DefaultCallTimeout.
+	// Waiters and the overdue check wait DefaultWaitGrace past CallTimeout for the store to finish returning at its
+	// deadline. Zero means DefaultCallTimeout.
 	CallTimeout time.Duration
 	// ExistsTimeout bounds the shared call that asks the store whether a segment exists, apart from the lookups of
-	// members. Zero means CallTimeout.
+	// members. The overdue check waits DefaultWaitGrace (50ms) past ExistsTimeout, and an answer arriving inside that
+	// grace is accepted. Zero means CallTimeout.
 	ExistsTimeout time.Duration
 	// MaxOverdue is the number of shared calls still running after their call timeout (a store that ignores its
 	// context) from which no new call is started: the lookups that would need one are Unknown with ErrOverdue. It is

@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
@@ -54,9 +55,9 @@ func (b *stuckBinder) Bind(
 }
 
 // The wait of an evaluation for a lookup ends at the smaller of the lookupTimeout of the connection (the bound of the
-// binding) and the call timeout of the resolver, also when the store client blocks where its context does not reach:
-// the lookup is unknown and the evaluation answers (the default of the flag). The bubble has its own clock, so the time
-// the evaluation waited is exact.
+// binding) and the call timeout of the resolver, plus DefaultWaitGrace when the store client blocks where its context
+// does not reach: the lookup is unknown and the evaluation answers (the default of the flag). The bubble has its own
+// clock, so the time the evaluation waited is exact.
 func TestSegmentLookupBoundEndsTheWaitOfAnEvaluation(t *testing.T) {
 	t.Parallel()
 
@@ -105,7 +106,7 @@ func TestSegmentLookupBoundEndsTheWaitOfAnEvaluation(t *testing.T) {
 
 				require.NoError(t, err)
 				assert.False(t, got.Value, "the lookup is unknown: the default of the flag")
-				assert.Equal(t, tt.wantWaited, time.Since(started))
+				assert.Equal(t, tt.wantWaited+resolver.DefaultWaitGrace, time.Since(started))
 			})
 		})
 	}

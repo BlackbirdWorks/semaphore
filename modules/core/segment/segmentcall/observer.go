@@ -15,8 +15,9 @@ type Observation struct {
 	Oversized int
 	// Unknown is the number of lookups left Unknown (a failure, an unconfigured segment, a missing key).
 	Unknown int
-	// RoundTrips is the number of pipelines the call sent: 0 when nothing was sent, 1 usually, 2 when the store
-	// answered NOSCRIPT and the script was sent again with its text.
+	// RoundTrips is the number of pipelines the call sent: 0 when nothing was sent, 1 for a single-node or single-shard
+	// call, one per shard for a multi-shard plain cluster batch (or one per slot for cluster transactions), and 2 when
+	// a script call got NOSCRIPT and sent the script text again.
 	RoundTrips int
 	// ConsistentWindow is the number of requests of the call that read consistently only because a followed version of a
 	// segment changed lately (the DynamoDB provider; zero elsewhere). With a DAX client these are the requests to the

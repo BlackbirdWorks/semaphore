@@ -15,9 +15,9 @@ import (
 )
 
 // Many callers ask the same id while the store blocks where its context does not reach: they share one call, all of
-// them end at the timeout of that call (none waits longer), the store is asked once, and its late answer, when it
-// comes, leaves no call behind and keeps only the answer for its own id. The bubble has its own clock: nothing waits
-// in real time.
+// them end at the wait deadline of that call (CallTimeout + DefaultWaitGrace, none waits longer), the store is asked
+// once, and its late answer, when it comes, leaves no call behind and keeps only the answer for its own id. The bubble
+// has its own clock: nothing waits in real time.
 func TestResolver_Contains_ManyWaitersOfOneBlockedCallEndTogether(t *testing.T) {
 	t.Parallel()
 
@@ -51,15 +51,17 @@ func TestResolver_Contains_ManyWaitersOfOneBlockedCallEndTogether(t *testing.T) 
 		}
 
 		wg.Wait()
-		// the waiters ended at the timeout; the resolver marks the call overdue in a goroutine of its own, which may
-		// not have run yet: wait until every goroutine of the bubble is blocked before the status is read
+		// the waiters ended at the wait deadline; the resolver marks the call overdue in a goroutine of its own, which
+		// may not have run yet: wait until every goroutine of the bubble is blocked before the status is read
 		synctest.Wait()
 
 		require.Len(t, errs, waiters)
 
+		wantWaited := timeout + resolver.DefaultWaitGrace
+
 		for i := range errs {
 			require.ErrorIs(t, errs[i], resolver.ErrWaiting)
-			assert.Equal(t, timeout, ended[i], "every waiter ends at the timeout of the shared call")
+			assert.Equal(t, wantWaited, ended[i], "every waiter ends at the wait deadline of the shared call")
 		}
 
 		assert.Equal(t, [][]string{{callAlice}}, store.callList(), "one call to the store for all of them")

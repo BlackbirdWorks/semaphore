@@ -40,6 +40,8 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 	defer p.inflight.Done()
 
+	p.initTried.Store(true)
+
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
 		return fmt.Errorf("%w: %w", ErrInit, contextSentinel(ctxErr))
@@ -84,26 +86,41 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		return pingErr
 	}
 
-	if len(cmds) > 0 {
-		results := p.client.DoMulti(callCtx, cmds...)
-		if len(results) != len(cmds) {
-			return p.initFailed(ctx, nil, ClassProtocol, "", nil)
-		}
+	// Load the shard map as soon as at least one cluster node answers PING so healthy shards still isolate when a
+	// paused node fails the segment probe below.
+	p.loadShardsWith(callCtx, true, false)
 
-		for i := range results {
-			replyErr := probeReply(results[i], probes[i].name)
-			if replyErr != nil {
-				return p.initFailed(ctx, &res, res.classify(ctx, callCtx, replyErr), probes[i].name, replyErr)
-			}
-		}
-
-		txErr := p.probeTransaction(ctx, callCtx, &res)
-		if txErr != nil {
-			return txErr
-		}
+	probeErr := p.runProbes(ctx, callCtx, &res, probes, cmds)
+	if probeErr != nil {
+		return probeErr
 	}
 
 	return p.finishInit(ctx, callCtx, &res)
+}
+
+func (p *Provider) runProbes(
+	ctx, callCtx context.Context,
+	res *result,
+	probes []probe,
+	cmds []valkey.Completed,
+) error {
+	if len(cmds) == 0 {
+		return nil
+	}
+
+	results := p.client.DoMulti(callCtx, cmds...)
+	if len(results) != len(cmds) {
+		return p.initFailed(ctx, nil, ClassProtocol, "", nil)
+	}
+
+	for i := range results {
+		replyErr := probeReply(results[i], probes[i].name)
+		if replyErr != nil {
+			return p.initFailed(ctx, res, res.classify(ctx, callCtx, replyErr), probes[i].name, replyErr)
+		}
+	}
+
+	return p.probeTransaction(ctx, callCtx, res)
 }
 
 // checkPong checks the reply to PING. A user that has no PING permission (the documented read-only line has none) is
@@ -131,7 +148,6 @@ func (p *Provider) finishInit(ctx, callCtx context.Context, res *result) error {
 	}
 
 	p.record(ClassNone)
-	p.loadShards(ctx) // which shard serves a slot: the calls that wait for a reconnect need it
 
 	return nil
 }
@@ -188,7 +204,7 @@ func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) e
 		return nil
 	}
 
-	replies, _, txDenied := p.do(callCtx, cmds, lone, p.tx.Load())
+	replies, _, txDenied := p.doWithProgress(callCtx, cmds, lone, p.tx.Load(), nil, nil, false)
 
 	for i := range replies {
 		if replies[i].err != nil && !isDenied(replies[i].err) {

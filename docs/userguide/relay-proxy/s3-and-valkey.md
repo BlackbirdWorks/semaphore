@@ -118,7 +118,9 @@ flagSets:
   connection, from `1s` to `1m` and not below `lookupTimeout`. Unset, it is ten lookup timeouts, at least `1s`.
 - `lookupTimeout` bounds one lookup of one evaluation (default `100ms`). A lookup that is not answered in time is
   unknown, the `onError` of the segment applies, and a late reply is dropped, never cached. Do not set it below three
-  times the 99th percentile round trip that you measure. `segments.resolver.callTimeout` (default `2s`) is the outer bound.
+  times the 99th percentile round trip that you measure. `segments.resolver.callTimeout` (default `2s`) is the outer
+  bound. Waiters and the overdue check allow `50ms` (`DefaultWaitGrace`) past the effective timeout for a store finishing
+  at its deadline or ignoring its context.
 - The Valkey user needs `+multi +exec +smismember +exists +scard +sscan +hmget` and `+get` on the member keys of its
   segments, for the key patterns of your segments. At start the relay checks that a user can run `SSCAN` and `GET` for each
   segment in snapshot mode, and names the missing command. See [dynamic segments](../configure-flags/segments-dynamic.md#limits).

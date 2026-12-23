@@ -57,6 +57,6 @@ store, err := valkeysegment.Dial(&valkey.ClientOption{InitAddress: []string{"val
 | resolver `TTL` / `NegativeTTL` | 30 s / 5 s |
 | resolver `MaxEntries` (per segment) | 10000 |
 | resolver `BreakerFailures` / `BreakerCooldown` | 5 / 10 s |
-| resolver `CallTimeout` (the shared call) | 2 s |
+| resolver `CallTimeout` (the shared call) | 2 s (+ 50 ms `DefaultWaitGrace` for waiters and overdue checks) |
 
 Next: [targeting](targeting.md).

@@ -66,7 +66,7 @@ func (r *Resolver) runGuarded(shared *call, leaders []leader) {
 	// too. The store's return and the deadline are decided under one lock (see callState).
 	state := &calldecision.Decision{}
 	fired := make(chan struct{})
-	stop := context.AfterFunc(shared.ctx, func() {
+	stop := context.AfterFunc(shared.waitCtx, func() {
 		defer close(fired)
 
 		state.Expire(func() {
@@ -301,12 +301,19 @@ func (s *segState) releaseExists() {
 func (r *Resolver) existsCall(
 	ctx context.Context, existencer segment.Existencer, names []string,
 ) ([]segment.State, error) {
-	callCtx, cancel := segment.WithBudget(context.WithoutCancel(ctx), cmp.Or(r.opts.ExistsTimeout, r.timeout))
-	defer cancel()
+	base := context.WithoutCancel(ctx)
+
+	callCtx, callCancel := segment.WithBudget(base, cmp.Or(r.opts.ExistsTimeout, r.timeout))
+	defer callCancel()
+
+	deadline, _ := callCtx.Deadline()
+
+	waitCtx, waitCancel := context.WithDeadline(base, deadline.Add(DefaultWaitGrace))
+	defer waitCancel()
 
 	state := &calldecision.Decision{}
 	fired := make(chan struct{})
-	stop := context.AfterFunc(callCtx, func() {
+	stop := context.AfterFunc(waitCtx, func() {
 		defer close(fired)
 
 		state.Expire(func() { r.overdue.Add(1) })

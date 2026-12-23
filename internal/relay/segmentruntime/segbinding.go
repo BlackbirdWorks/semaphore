@@ -674,8 +674,8 @@ func (b *segBinding) openResolver(
 	opts := env.options(string(key))
 	opts.Segments = segs
 
-	// the wait for a lookup ends at the lookupTimeout of the connection even when the client library does not honour
-	// its context; the existence check keeps the call timeout of the resolver
+	// the wait for a lookup ends at the lookupTimeout of the connection plus resolver.DefaultWaitGrace (50ms) even when
+	// the client library does not honour its context; the existence check keeps the call timeout of the resolver
 	if bound := binding.LookupBound; bound > 0 {
 		callTimeout := cmp.Or(opts.CallTimeout, resolver.DefaultCallTimeout)
 		opts.ExistsTimeout = cmp.Or(opts.ExistsTimeout, callTimeout)

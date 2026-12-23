@@ -68,8 +68,9 @@ type StoreError struct {
 // call is the context of one shared call to the store. It does not depend on the context of the caller that
 // started it, so a caller that leaves does not cancel the others; it keeps the values of that context.
 type call struct {
-	ctx    context.Context //nolint:containedctx // the context of one shared call, read by the callers that wait for it
-	cancel context.CancelFunc
+	ctx     context.Context //nolint:containedctx // the context of one shared call, passed to the store
+	waitCtx context.Context //nolint:containedctx // ends DefaultWaitGrace after ctx, for waiters and overdue timer
+	cancel  context.CancelFunc
 }
 
 // flight is one lookup that a caller has sent to the store; the other callers that ask the same wait on it.
@@ -629,10 +630,10 @@ func (r *Resolver) register(
 
 		flt := sst.flights[pnd.key]
 
-		// a flight whose shared deadline passed without an answer is not joined: it is detached, so that a retry
+		// a flight whose wait deadline passed without an answer is not joined: it is detached, so that a retry
 		// makes a call of its own (the breaker and the overdue bound decide whether it may); the old call, when it
 		// returns, settles only itself
-		if flt != nil && !isDone(flt) && flt.call.ctx.Err() != nil {
+		if flt != nil && !isDone(flt) && flt.call.waitCtx.Err() != nil {
 			delete(sst.flights, pnd.key)
 
 			flt = nil
@@ -672,7 +673,7 @@ func (r *Resolver) register(
 		}
 
 		if shared == nil {
-			shared = newCall(ctx, r.timeout)
+			shared = newCall(ctx, r.timeout, DefaultWaitGrace)
 		}
 
 		flt = &flight{done: make(chan struct{}), call: shared, epoch: sst.epoch.Load()}
@@ -729,10 +730,20 @@ func (r *Resolver) skip(pnd *pending, now time.Time, obs *CallObservation, acc *
 	return false, nil
 }
 
-func newCall(ctx context.Context, timeout time.Duration) *call {
-	callCtx, cancel := segment.WithBudget(context.WithoutCancel(ctx), timeout)
+func newCall(ctx context.Context, timeout, grace time.Duration) *call {
+	base := context.WithoutCancel(ctx)
+	callCtx, callCancel := segment.WithBudget(base, timeout)
+	deadline, _ := callCtx.Deadline()
+	waitCtx, waitCancel := context.WithDeadline(base, deadline.Add(grace))
 
-	return &call{ctx: callCtx, cancel: cancel}
+	return &call{
+		ctx:     callCtx,
+		waitCtx: waitCtx,
+		cancel: func() {
+			callCancel()
+			waitCancel()
+		},
+	}
 }
 
 // allowed asks the breaker of the segment once for each call: a probe is one permission for the whole call.

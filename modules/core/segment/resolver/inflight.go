@@ -133,7 +133,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 
 			accs.of(pnd.sst.name).mark(ReasonTimeout)
 
-			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.ctx.Err()))
+			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.waitCtx.Err()))
 		case callerGone:
 			accs.gone = true
 
@@ -142,10 +142,10 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, ctx.Err()))
 
 			// the caller is gone: what is already known of the others is kept, and so are the causes, whatever the order
-			if pnd.flt.call.ctx.Err() != nil {
+			if pnd.flt.call.waitCtx.Err() != nil {
 				accs.storeFault = true
 
-				waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.ctx.Err()))
+				waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.waitCtx.Err()))
 			}
 
 			storeErrs, waitErrs = keepAnswered(lookups, pend[i+1:], accs, storeErrs, waitErrs)
@@ -227,12 +227,12 @@ func keepAnswered(
 			lookups[pnd.idx].Absent = pnd.flt.absent
 
 			storeErrs = accountAnswer(accs, pnd, storeErrs)
-		case pnd.flt.call.ctx.Err() != nil:
+		case pnd.flt.call.waitCtx.Err() != nil:
 			accs.storeFault = true
 
 			accs.of(pnd.sst.name).mark(ReasonTimeout)
 
-			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.ctx.Err()))
+			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.waitCtx.Err()))
 		default:
 			accs.of(pnd.sst.name).mark(ReasonWaiting)
 		}
@@ -241,8 +241,8 @@ func keepAnswered(
 	return storeErrs, waitErrs
 }
 
-// awaitFlight waits for a flight, and tells how the wait ended: a flight that timed out ended with the context of its
-// call, a caller that is gone with its own context.
+// awaitFlight waits for a flight, and tells how the wait ended: a flight that timed out ended with the wait context of
+// its call (DefaultWaitGrace past the call deadline), a caller that is gone with its own context.
 func awaitFlight(ctx context.Context, flt *flight) flightVerdict {
 	if isDone(flt) {
 		return flightAnswered
@@ -257,7 +257,7 @@ func awaitFlight(ctx context.Context, flt *flight) flightVerdict {
 		}
 
 		return callerGone
-	case <-flt.call.ctx.Done():
+	case <-flt.call.waitCtx.Done():
 		if isDone(flt) {
 			return flightAnswered
 		}

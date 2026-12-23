@@ -114,8 +114,9 @@ func TestResolver_Contains_ABoundThatRacesTheStoreAnswersOneWay(t *testing.T) {
 	t.Parallel()
 
 	const (
-		bound = 10 * time.Millisecond
-		runs  = 2000
+		bound     = 10 * time.Millisecond
+		deafBound = bound + resolver.DefaultWaitGrace
+		runs      = 2000
 	)
 
 	tests := []struct {
@@ -143,11 +144,15 @@ func TestResolver_Contains_ABoundThatRacesTheStoreAnswersOneWay(t *testing.T) {
 			store:       delayStore{delay: bound + time.Millisecond, ownBound: bound},
 			mustTimeOut: true,
 		},
-		{name: "deaf, 1 ms before", store: delayStore{delay: bound - time.Millisecond, deaf: true}, mayAnswer: true},
-		{name: "deaf, at the bound", store: delayStore{delay: bound, deaf: true}, mayAnswer: true},
+		{
+			name:      "deaf, 1 ms before",
+			store:     delayStore{delay: deafBound - time.Millisecond, deaf: true},
+			mayAnswer: true,
+		},
+		{name: "deaf, at the bound", store: delayStore{delay: deafBound, deaf: true}, mayAnswer: true},
 		{
 			name:        "deaf, 1 ms after",
-			store:       delayStore{delay: bound + time.Millisecond, deaf: true},
+			store:       delayStore{delay: deafBound + time.Millisecond, deaf: true},
 			mustTimeOut: true,
 		},
 	}

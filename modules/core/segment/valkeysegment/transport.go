@@ -2,6 +2,7 @@ package valkeysegment
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -17,13 +18,107 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
-// txOverhead is the commands of a transaction that are not the commands of the lookups: MULTI and EXEC.
-const txOverhead = 2
+const (
+	// txOverhead is the commands of a transaction that are not the commands of the lookups: MULTI and EXEC.
+	txOverhead = 2
+	// maxDetachedPerShard caps concurrent abandoned worker goroutines per cluster shard after a lookup deadline return.
+	maxDetachedPerShard = 8
+)
+
+// detachedTracker counts workers left behind on a hung shard after a caller returned at its deadline. Healthy lookups
+// skip the mutex completely when total is zero.
+type detachedTracker struct {
+	byShard map[string]int
+	total   atomic.Int64
+	mu      sync.Mutex
+}
 
 // group is the commands of one DoMulti, by index, and whether they run in a transaction.
 type group struct {
-	idx []int
-	tx  bool
+	shard string
+	idx   []int
+	tx    bool
+}
+
+// groupResult holds the private outcome of one concurrent cluster group so an early deadline return never races.
+type groupResult struct {
+	panicVal any
+	replies  []reply
+	settled  atomic.Bool
+	txDenied bool
+	ran      bool
+}
+
+func (d *detachedTracker) saturated(shard string) bool {
+	if d.total.Load() == 0 {
+		return false
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return d.byShard[shard] >= maxDetachedPerShard
+}
+
+func (d *detachedTracker) acquire(shard string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.byShard == nil {
+		d.byShard = make(map[string]int)
+	}
+
+	d.byShard[shard]++
+	d.total.Add(1)
+}
+
+func (d *detachedTracker) release(shard string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.byShard[shard]--
+	if d.byShard[shard] <= 0 {
+		delete(d.byShard, shard)
+	}
+
+	d.total.Add(-1)
+}
+
+func (d *detachedTracker) acquireAll(shards []string) {
+	if len(shards) == 0 {
+		return
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.byShard == nil {
+		d.byShard = make(map[string]int)
+	}
+
+	for _, shard := range shards {
+		d.byShard[shard]++
+	}
+
+	d.total.Add(int64(len(shards)))
+}
+
+func (d *detachedTracker) releaseAll(shards []string) {
+	if len(shards) == 0 {
+		return
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	for _, shard := range shards {
+		d.byShard[shard]--
+		if d.byShard[shard] <= 0 {
+			delete(d.byShard, shard)
+		}
+	}
+
+	d.total.Add(-int64(len(shards)))
 }
 
 // commands builds the command of each step.
@@ -62,68 +157,399 @@ func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Com
 // did before the transaction), and the other commands go in a transaction for each slot, a DoMulti each. The groups
 // run at once, at most MaxClusterConcurrency at a time.
 func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool, useTx bool) ([]reply, int, bool) {
+	return p.doWithProgress(ctx, cmds, lone, useTx, nil, nil, true)
+}
+
+func (p *Provider) doWithProgress(
+	ctx context.Context,
+	cmds []valkey.Completed,
+	lone []bool,
+	useTx bool,
+	onGroup func([]int, []reply),
+	rebuild func() []valkey.Completed,
+	allowShed bool,
+) ([]reply, int, bool) {
 	out := make([]reply, len(cmds))
 
 	// one group, on the caller's goroutine: no worker, no WaitGroup. DoMulti gets the caller's context as it did in a
 	// worker, and a panic goes up to lookup, which answers every lookup Unknown
-	if !useTx || !p.cluster {
-		txDenied := false
-		if useTx {
-			txDenied = p.transaction(ctx, cmds, nil, out)
-		} else {
-			p.plain(ctx, cmds, nil, out)
+	if !p.cluster {
+		txDenied := p.runSingleGroup(ctx, cmds, nil, useTx, out)
+		if onGroup != nil {
+			onGroup(nil, out)
 		}
 
 		return out, 1, txDenied
 	}
 
-	if allLone(lone) {
-		p.plain(ctx, cmds, nil, out)
+	if useTx && noneLoneSameSlot(cmds, lone) {
+		if allowShed && p.detached.saturated(p.groupShard(cmds, nil)) {
+			p.fillAll(out, nil, context.DeadlineExceeded, false)
 
-		return out, 1, false
-	}
+			return out, 0, false
+		}
 
-	if noneLoneSameSlot(cmds, lone) {
-		txDenied := p.transaction(ctx, cmds, nil, out)
+		txDenied := p.transaction(ctx, cmds, nil, out, false)
+		if onGroup != nil {
+			onGroup(nil, out)
+		}
 
 		return out, 1, txDenied
 	}
 
-	groups := p.groupsOf(cmds, lone)
-	panics := make([]any, len(groups))
-	denied := make([]atomic.Bool, len(groups))
+	groups := p.clusterGroups(cmds, lone, useTx)
+	if len(groups) == 0 {
+		return out, 0, false
+	}
 
-	// at most MaxClusterConcurrency workers take the groups in turn: a call with many slots never opens one
-	// DoMulti for each at once
-	forEachBounded(MaxClusterConcurrency, len(groups), func(grp int) {
-		defer func() { panics[grp] = recover() }()
+	if len(groups) == 1 {
+		if allowShed && p.detached.saturated(groups[0].shard) {
+			p.fillAll(out, groups[0].idx, context.DeadlineExceeded, false)
 
-		if groups[grp].tx {
-			if p.transaction(ctx, cmds, groups[grp].idx, out) {
-				denied[grp].Store(true)
+			return out, 0, false
+		}
+
+		txDenied := p.runSingleGroup(ctx, cmds, groups[0].idx, groups[0].tx, out)
+		if onGroup != nil {
+			onGroup(groups[0].idx, out)
+		}
+
+		return out, 1, txDenied
+	}
+
+	return p.runClusterGroups(ctx, cmds, groups, out, onGroup, rebuild, allowShed)
+}
+
+func (p *Provider) groupShard(cmds []valkey.Completed, idx []int) string {
+	table := p.shards.Load()
+	if table == nil || len(cmds) == 0 {
+		return ""
+	}
+
+	first := 0
+	if len(idx) > 0 {
+		first = idx[0]
+	}
+
+	shard, ok := table.shardOf(cmds[first].Slot())
+	if !ok {
+		return ""
+	}
+
+	return shard
+}
+
+func (p *Provider) runSingleGroup(
+	ctx context.Context,
+	cmds []valkey.Completed,
+	idx []int,
+	useTx bool,
+	out []reply,
+) bool {
+	if useTx {
+		return p.transaction(ctx, cmds, idx, out, false)
+	}
+
+	p.plain(ctx, cmds, idx, out, false)
+
+	return false
+}
+
+func (p *Provider) clusterGroups(cmds []valkey.Completed, lone []bool, useTx bool) []group {
+	if !useTx || allLone(lone) {
+		if len(cmds) == 0 {
+			return nil
+		}
+
+		allIdx := make([]int, len(cmds))
+		for i := range cmds {
+			allIdx[i] = i
+		}
+
+		shardGroups := p.byShard(cmds, allIdx)
+		if len(shardGroups) == 1 {
+			return []group{{idx: nil, shard: p.groupShard(cmds, nil)}}
+		}
+
+		groups := make([]group, len(shardGroups))
+		for i, shardIdx := range shardGroups {
+			groups[i] = group{idx: shardIdx, shard: p.groupShard(cmds, shardIdx)}
+		}
+
+		return groups
+	}
+
+	return p.groupsOf(cmds, lone)
+}
+
+func (p *Provider) runClusterGroups(
+	ctx context.Context,
+	cmds []valkey.Completed,
+	groups []group,
+	out []reply,
+	onGroup func([]int, []reply),
+	rebuild func() []valkey.Completed,
+	allowShed bool,
+) ([]reply, int, bool) {
+	shed, dispatched := p.planClusterDispatch(groups, allowShed)
+	if dispatched == 0 {
+		for grpIdx := range groups {
+			fillGroupErr(out, groups[grpIdx].idx, context.DeadlineExceeded)
+		}
+
+		return out, 0, false
+	}
+
+	results := make([]groupResult, len(groups))
+	doneCh := make(chan int, dispatched)
+
+	var sem chan struct{}
+	if dispatched > MaxClusterConcurrency {
+		sem = make(chan struct{}, MaxClusterConcurrency)
+	}
+
+	for grpIdx := range groups {
+		if shed[grpIdx] {
+			continue
+		}
+
+		p.launchClusterGroup(ctx, cmds, groups[grpIdx], grpIdx, sem, rebuild, &results[grpIdx], doneCh)
+	}
+
+	completed := p.awaitClusterGroups(ctx, doneCh, groups, results, shed, dispatched, onGroup)
+	txDenied := mergeGroupResults(groups, results, completed, shed, out, ctx.Err())
+
+	return out, dispatched, txDenied
+}
+
+func (p *Provider) planClusterDispatch(groups []group, allowShed bool) ([]bool, int) {
+	shed := make([]bool, len(groups))
+	dispatched := 0
+
+	for grpIdx := range groups {
+		if allowShed && p.detached.saturated(groups[grpIdx].shard) {
+			shed[grpIdx] = true
+
+			continue
+		}
+
+		dispatched++
+	}
+
+	return shed, dispatched
+}
+
+func (p *Provider) launchClusterGroup(
+	ctx context.Context,
+	cmds []valkey.Completed,
+	grp group,
+	grpIdx int,
+	sem chan struct{},
+	rebuild func() []valkey.Completed,
+	dst *groupResult,
+	doneCh chan<- int,
+) {
+	p.inflight.Go(func() {
+		defer func() {
+			if !dst.settled.CompareAndSwap(false, true) {
+				p.detached.release(grp.shard)
 			}
-		} else {
-			p.plain(ctx, cmds, groups[grp].idx, out)
-		}
-	})
 
-	for _, caught := range panics {
-		if caught != nil {
-			panic(caught) // lookup answers every lookup Unknown
+			doneCh <- grpIdx
+		}()
+
+		if sem != nil {
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+		}
+
+		p.execClusterGroup(ctx, cmds, grp, rebuild, dst)
+	})
+}
+
+func mergeGroupResults(
+	groups []group,
+	results []groupResult,
+	completed []bool,
+	shed []bool,
+	out []reply,
+	ctxErr error,
+) bool {
+	for grpIdx := range groups {
+		if completed[grpIdx] && results[grpIdx].panicVal != nil {
+			panic(results[grpIdx].panicVal) // lookup answers every lookup Unknown
 		}
 	}
 
 	txDenied := false
 
-	for i := range denied {
-		if denied[i].Load() {
-			txDenied = true
+	for grpIdx := range groups {
+		grp := groups[grpIdx]
+		if shed[grpIdx] {
+			fillGroupErr(out, grp.idx, context.DeadlineExceeded)
 
-			break
+			continue
+		}
+
+		if !completed[grpIdx] || !results[grpIdx].ran {
+			fillGroupErr(out, grp.idx, ctxErr)
+
+			continue
+		}
+
+		for n, cmdIdx := range grp.idx {
+			out[cmdIdx] = results[grpIdx].replies[n]
+		}
+
+		if results[grpIdx].txDenied {
+			txDenied = true
 		}
 	}
 
-	return out, len(groups), txDenied
+	return txDenied
+}
+
+func (p *Provider) execClusterGroup(
+	ctx context.Context,
+	cmds []valkey.Completed,
+	grp group,
+	rebuild func() []valkey.Completed,
+	dst *groupResult,
+) {
+	local := make([]reply, len(grp.idx))
+	attemptCmds := cmds
+
+	var (
+		caught any
+		denied bool
+	)
+
+	for retries := 0; ; retries++ {
+		caught, denied = p.runGroupOnce(ctx, attemptCmds, grp, local)
+		if caught != nil || rebuild == nil || retries >= maxJoinedDialRetries || !joinedExpiredDial(ctx, local) {
+			break
+		}
+
+		clear(local)
+
+		attemptCmds = rebuild()
+	}
+
+	dst.panicVal = caught
+	dst.replies = local
+	dst.txDenied = denied
+	dst.ran = true
+}
+
+func (p *Provider) runGroupOnce(
+	ctx context.Context,
+	cmds []valkey.Completed,
+	grp group,
+	local []reply,
+) (any, bool) {
+	var (
+		caught any
+		denied bool
+	)
+
+	func() {
+		defer func() { caught = recover() }()
+
+		if grp.tx {
+			denied = p.transaction(ctx, cmds, grp.idx, local, true)
+
+			return
+		}
+
+		p.plain(ctx, cmds, grp.idx, local, true)
+	}()
+
+	return caught, denied
+}
+
+func (p *Provider) awaitClusterGroups(
+	ctx context.Context,
+	doneCh <-chan int,
+	groups []group,
+	results []groupResult,
+	shed []bool,
+	dispatched int,
+	onGroup func([]int, []reply),
+) []bool {
+	completed := make([]bool, len(groups))
+	remaining := dispatched
+
+	notify := func(grpIdx int) {
+		completed[grpIdx] = true
+		remaining--
+
+		if onGroup != nil && results[grpIdx].ran && results[grpIdx].panicVal == nil {
+			onGroup(groups[grpIdx].idx, results[grpIdx].replies)
+		}
+	}
+
+	for remaining > 0 {
+		select {
+		case grpIdx := <-doneCh:
+			notify(grpIdx)
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				// Return healthy group answers immediately at the call deadline even if another shard is stuck.
+				drainReadyGroups(doneCh, remaining, notify)
+				p.detachUnfinishedGroups(groups, results, completed, shed)
+
+				return completed
+			}
+
+			for remaining > 0 {
+				notify(<-doneCh)
+			}
+
+			return completed
+		}
+	}
+
+	return completed
+}
+
+func (p *Provider) detachUnfinishedGroups(
+	groups []group,
+	results []groupResult,
+	completed []bool,
+	shed []bool,
+) {
+	for grpIdx := range groups {
+		if shed[grpIdx] || completed[grpIdx] {
+			continue
+		}
+
+		p.detached.acquire(groups[grpIdx].shard)
+
+		if !results[grpIdx].settled.CompareAndSwap(false, true) {
+			p.detached.release(groups[grpIdx].shard)
+		}
+	}
+}
+
+func drainReadyGroups(doneCh <-chan int, remaining int, notify func(int)) {
+	for range remaining {
+		select {
+		case grpIdx := <-doneCh:
+			notify(grpIdx)
+		default:
+			return
+		}
+	}
+}
+
+func fillGroupErr(out []reply, idx []int, err error) {
+	for _, cmdIdx := range idx {
+		out[cmdIdx] = reply{err: err}
+	}
 }
 
 func allLone(lone []bool) bool {
@@ -156,7 +582,7 @@ func noneLoneSameSlot(cmds []valkey.Completed, lone []bool) bool {
 // whole, also with replica reads: valkey-go (v1.0.80, cluster.go _pickMulti) sends a batch with MULTI, which has no
 // key slot, to one node and leaves the replica choice to the batches without it.
 // TestTransactionGoesToThePrimaryAsAWhole fails if an upgrade changes that.
-func (*Provider) groupsOf(cmds []valkey.Completed, lone []bool) []group {
+func (p *Provider) groupsOf(cmds []valkey.Completed, lone []bool) []group {
 	var plain, inTx []int
 
 	for i := range cmds {
@@ -167,22 +593,25 @@ func (*Provider) groupsOf(cmds []valkey.Completed, lone []bool) []group {
 		}
 	}
 
-	var groups []group
+	slotGroups := bySlot(cmds, inTx)
+	shardGroups := p.byShard(cmds, plain)
+	groups := make([]group, 0, len(slotGroups)+len(shardGroups))
 
-	for _, idx := range bySlot(cmds, inTx) {
-		groups = append(groups, group{idx: idx, tx: true})
+	for _, idx := range slotGroups {
+		groups = append(groups, group{idx: idx, shard: p.groupShard(cmds, idx), tx: true})
 	}
 
-	if len(plain) > 0 {
-		groups = append(groups, group{idx: plain})
+	for _, idx := range shardGroups {
+		groups = append(groups, group{idx: idx, shard: p.groupShard(cmds, idx)})
 	}
 
 	return groups
 }
 
 // plain sends the commands at idx in one DoMulti, with no transaction, and sets their replies in out. A nil idx is
-// every command, in order: the commands go as they are, with no index and no copy.
-func (p *Provider) plain(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply) {
+// every command, in order: the commands go as they are, with no index and no copy. When compact is true, replies are
+// stored sequentially in out[0:len(idx)].
+func (p *Provider) plain(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply, compact bool) {
 	batch := cmds
 	if idx != nil {
 		batch = make([]valkey.Completed, len(idx))
@@ -193,19 +622,19 @@ func (p *Provider) plain(ctx context.Context, cmds []valkey.Completed, idx []int
 
 	results := p.client.DoMulti(ctx, batch...)
 	if len(results) != len(batch) {
-		p.fillAll(out, idx, ErrProtocol)
+		p.fillAll(out, idx, ErrProtocol, compact)
 
 		return
 	}
 
 	for n := range batch {
-		out[position(idx, n)] = replyOf(results[n])
+		out[outPos(idx, n, compact)] = replyOf(results[n])
 	}
 }
 
 // position is the index in the commands of the n-th command of a group: idx[n], or n for a nil idx (every command).
-func position(idx []int, n int) int {
-	if idx == nil {
+func outPos(idx []int, n int, compact bool) int {
+	if compact || idx == nil {
 		return n
 	}
 
@@ -214,7 +643,9 @@ func position(idx []int, n int) int {
 
 // transaction sends the commands at idx as MULTI, the commands, EXEC, in one DoMulti, and sets their replies in out.
 // It returns true only when MULTI or EXEC itself was refused by the store ACL (never for an inner command reply).
-func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply) bool {
+func (p *Provider) transaction(
+	ctx context.Context, cmds []valkey.Completed, idx []int, out []reply, compact bool,
+) bool {
 	builder := p.client.B()
 
 	size := len(cmds)
@@ -237,14 +668,14 @@ func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx
 	results := p.client.DoMulti(ctx, batch...)
 
 	if len(results) != len(batch) {
-		p.fillAll(out, idx, ErrProtocol)
+		p.fillAll(out, idx, ErrProtocol, compact)
 
 		return false
 	}
 
 	for i := range results {
 		if isMalformed(results[i].Error()) {
-			p.fillAll(out, idx, results[i].Error())
+			p.fillAll(out, idx, results[i].Error(), compact)
 
 			return false
 		}
@@ -252,27 +683,27 @@ func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx
 
 	// a user without MULTI: the commands ran at once and EXEC says nothing of it, so the denial is read at its own reply
 	if isDenied(results[0].Error()) {
-		p.fillAll(out, idx, results[0].Error())
+		p.fillAll(out, idx, results[0].Error(), compact)
 
 		return true
 	}
 
 	exec, err := results[len(results)-1].ToMessage()
 	if err != nil {
-		p.fillAll(out, idx, err) // the transport, or EXECABORT: nothing of the transaction ran
+		p.fillAll(out, idx, err, compact) // the transport, or EXECABORT: nothing of the transaction ran
 
 		return isDenied(err)
 	}
 
 	items, err := exec.ToArray() // a RESP set is read as an array: valkey-go cannot tell them apart
 	if err != nil || len(items) != size {
-		p.fillAll(out, idx, ErrProtocol)
+		p.fillAll(out, idx, ErrProtocol, compact)
 
 		return false
 	}
 
 	for n := range items {
-		out[position(idx, n)] = reply{msg: items[n], err: items[n].Error()}
+		out[outPos(idx, n, compact)] = reply{msg: items[n], err: items[n].Error()}
 	}
 
 	return false
@@ -377,7 +808,7 @@ func (p *Provider) retryTx(ctx context.Context) {
 	defer cancel()
 
 	out := make([]reply, 1)
-	p.transaction(callCtx, cmd, []int{0}, out)
+	p.transaction(callCtx, cmd, []int{0}, out, false)
 
 	// a key of another kind (WRONGTYPE) is an answer of the command: MULTI and EXEC ran, so the permission is back
 	switch {
@@ -400,9 +831,9 @@ func (p *Provider) retryTx(ctx context.Context) {
 		"valkey segments: the user may run MULTI and EXEC again, so the segment lookups run in a transaction again")
 }
 
-// fillAll sets err as the reply of each command at idx (every command for a nil idx).
-func (*Provider) fillAll(out []reply, idx []int, err error) {
-	if idx == nil {
+// fillAll sets err as the reply of each command at idx (every command for a nil idx or compact slice).
+func (*Provider) fillAll(out []reply, idx []int, err error, compact bool) {
+	if compact || idx == nil {
 		for i := range out {
 			out[i] = reply{err: err}
 		}
@@ -413,6 +844,83 @@ func (*Provider) fillAll(out []reply, idx []int, err error) {
 	for _, i := range idx {
 		out[i] = reply{err: err}
 	}
+}
+
+// byShard groups plain command indexes by their cluster shard when the shard table is known, so a hung shard never
+// blocks commands for healthy shards. Unknown tables or slots keep all indexes in one group.
+func (p *Provider) byShard(cmds []valkey.Completed, idx []int) [][]int {
+	if len(idx) == 0 {
+		return nil
+	}
+
+	table := p.shards.Load()
+	if table == nil || len(idx) <= 1 {
+		return [][]int{idx}
+	}
+
+	const linearLimit = 8
+
+	var (
+		groups  [][]int
+		shards  []string
+		shardAt map[string]int
+	)
+
+	for _, cmdIdx := range idx {
+		shard, ok := table.shardOf(cmds[cmdIdx].Slot())
+		if !ok {
+			return [][]int{idx}
+		}
+
+		pos := findShard(shards, shardAt, shard)
+		if pos < 0 {
+			pos = len(groups)
+			groups = append(groups, nil)
+			shards, shardAt = recordShard(shards, shardAt, shard, pos, linearLimit)
+		}
+
+		groups[pos] = append(groups[pos], cmdIdx)
+	}
+
+	return groups
+}
+
+func findShard(shards []string, shardAt map[string]int, shard string) int {
+	if shardAt != nil {
+		if found, ok := shardAt[shard]; ok {
+			return found
+		}
+
+		return -1
+	}
+
+	for pos, seen := range shards {
+		if seen == shard {
+			return pos
+		}
+	}
+
+	return -1
+}
+
+func recordShard(
+	shards []string, shardAt map[string]int, shard string, pos, linearLimit int,
+) ([]string, map[string]int) {
+	switch {
+	case shardAt != nil:
+		shardAt[shard] = pos
+	case len(shards) < linearLimit:
+		return append(shards, shard), nil
+	default:
+		shardAt = make(map[string]int, len(shards)+1)
+		for idx, seen := range shards {
+			shardAt[seen] = idx
+		}
+
+		shardAt[shard] = pos
+	}
+
+	return shards, shardAt
 }
 
 // bySlot groups the indexes idx of the commands by the hash slot of their key, in the order of the first command of
@@ -478,36 +986,6 @@ func recordSlot(
 	}
 
 	return slots, slotAt
-}
-
-// forEachBounded calls visit for each index below count, from at most limit goroutines, and waits for them.
-func forEachBounded(limit, count int, visit func(int)) {
-	if count == 1 {
-		// one item: on the caller's goroutine, with no worker and no WaitGroup; visit guards against a panic itself
-		visit(0)
-
-		return
-	}
-
-	var (
-		wg   sync.WaitGroup
-		next atomic.Int64
-	)
-
-	for range min(limit, count) {
-		wg.Go(func() {
-			for {
-				idx := int(next.Add(1) - 1)
-				if idx >= count {
-					return
-				}
-
-				visit(idx)
-			}
-		})
-	}
-
-	wg.Wait()
 }
 
 // idsInto appends the ids of the lookups at idx into dst, reusing its backing array.
