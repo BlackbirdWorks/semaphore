@@ -51,6 +51,8 @@ type Client interface {
 	DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult
 	// Mode is how the client is deployed: a cluster client sends each set in a transaction of its own.
 	Mode() valkey.ClientMode
+	// Nodes returns one client per known cluster node so shard discovery can bypass a hung node.
+	Nodes() map[string]valkey.Client
 }
 
 type segmentConfig struct {
@@ -93,12 +95,15 @@ type Provider struct {
 	logger *slog.Logger
 	// reconnects counts the reconnects, see reviveAfter.
 	reconnects *ReconnectStats
+	// detached bounds concurrent abandoned workers per cluster shard after a lookup deadline return.
+	detached detachedTracker
 	// shards maps the slots of a cluster to its shards, see holdBack; nil until read.
 	shards atomic.Pointer[shardTable]
 	// revive is the state of the reconnect that follows lookups that cannot open a lost connection, see reviveAfter.
 	revive reconnectState
 
 	txTries   atomic.Uint64
+	shardsAt  atomic.Int64
 	timeout   time.Duration
 	maxID     int
 	closeOnce sync.Once
@@ -112,6 +117,12 @@ type Provider struct {
 	tx atomic.Bool
 	// metaOff is true while the store denies the read of the metadata, see disableMeta.
 	metaOff atomic.Bool
+	// initTried is true once Init has been called, gating background shard table refreshes.
+	initTried atomic.Bool
+	// shardsRefreshing serializes background CLUSTER SLOTS refreshes.
+	shardsRefreshing atomic.Bool
+	// shardsTransportErr records whether the last CLUSTER SLOTS attempt failed with a transport error.
+	shardsTransportErr atomic.Bool
 	// cluster is true when the client is a cluster: a transaction is one slot, so one DoMulti for each slot, see do.
 	cluster bool
 	// txExplicit is true when Atomic was set in the options: Init fails instead of turning tx off.
@@ -398,6 +409,8 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	started := clock.Start()
 	obs := Observation{Lookups: len(lookups)}
 
+	p.refreshShardsIfMissing(ctx)
+
 	err := p.lookupWithReconnect(ctx, lookups, &obs, started)
 
 	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable || obs.Failure == ClassTimeout {
@@ -409,12 +422,25 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	obs.Duration = clock.Since(started)
 
 	p.reviveAfter(ctx, lookups, obs.Failure)
+	p.refreshShardsAfter(ctx, obs.Failure)
 
 	if p.observer != nil {
 		p.observer.Observe(obs)
 	}
 
 	return err
+}
+
+func (p *Provider) refreshShardsIfMissing(ctx context.Context) {
+	if p.cluster && p.shards.Load() == nil {
+		p.maybeRefreshShards(ctx)
+	}
+}
+
+func (p *Provider) refreshShardsAfter(ctx context.Context, failure Class) {
+	if p.cluster && (p.shards.Load() == nil || (failure != ClassNone && failure != ClassCanceled)) {
+		p.maybeRefreshShards(ctx)
+	}
 }
 
 // plan groups the lookups by command: a set segment is one SMISMEMBER (and one EXISTS of its key unless a missing

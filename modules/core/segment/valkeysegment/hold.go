@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"time"
 
@@ -12,6 +13,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -23,6 +27,10 @@ const (
 	slotCount = 16384
 	// wordBits is the number of slots in one word of a slotSet.
 	wordBits = 64
+	// shardRefreshGap rate-limits background CLUSTER SLOTS refreshes on store failures or reply errors.
+	shardRefreshGap = 5 * time.Second
+	// missingShardRefreshGap retries sooner when no shard table is loaded and the last fetch failed on transport.
+	missingShardRefreshGap = reviveGap
 )
 
 const (
@@ -32,6 +40,12 @@ const (
 	heldTimeout
 	// heldStopped: Shutdown began during the wait.
 	heldStopped
+)
+
+const (
+	shardsLoaded loadShardsOutcome = iota
+	shardsFailedTransport
+	shardsFailedReply
 )
 
 // errHeld is the error of a call that waited for a reconnect for its whole timeout: the store did not answer in time.
@@ -58,12 +72,17 @@ type slotSet [slotCount / wordBits]uint64
 // holdEnd tells how the wait of [Provider.holdBack] ended.
 type holdEnd int
 
+// loadShardsOutcome classifies one CLUSTER SLOTS attempt so background refreshes back off appropriately.
+type loadShardsOutcome uint8
+
 // heldSplit divides a lookup call during a cluster reconnect into lookups on healthy shards (readyIdx) and lookups
 // on shards that are opening again (heldIdx, with their commands in heldCmds).
 type heldSplit struct {
-	readyIdx []int
-	heldIdx  []int
-	heldCmds []valkey.Completed
+	readyIdx    []int
+	heldIdx     []int
+	heldCmds    []valkey.Completed
+	readyShards []string
+	heldShards  []string
 }
 
 // shardOf returns the shard of a slot, false when the table does not know the slot.
@@ -144,15 +163,33 @@ func parseShards(msg valkey.ValkeyMessage) (*shardTable, error) {
 // loadShards reads the slots of the cluster, for the calls that wait for a reconnect: a failure keeps the table that
 // was known (a call then waits for any reconnect, as it did before the table).
 func (p *Provider) loadShards(ctx context.Context) {
+	p.loadShardsWith(ctx, false, true)
+}
+
+func (p *Provider) loadShardsWith(ctx context.Context, useCallerCtx, recordTransport bool) loadShardsOutcome {
 	if !p.cluster {
-		return
+		return shardsLoaded
 	}
 
-	//nolint:errcheck // discards recovered panic value in defer
-	defer func() { _ = recover() }() // a client that panics leaves the table as it was
+	outcome := shardsFailedReply
 
-	callCtx, cancel := p.callContext(ctx)
-	defer cancel()
+	defer func() {
+		//nolint:errcheck // discards recovered panic value in defer; a client that panics leaves the table as it was
+		_ = recover()
+
+		if recordTransport || outcome != shardsFailedTransport {
+			p.markShardsAttempt(outcome)
+		}
+	}()
+
+	callCtx := ctx
+
+	if !useCallerCtx {
+		var cancel context.CancelFunc
+
+		callCtx, cancel = p.callContext(ctx)
+		defer cancel()
+	}
 
 	builder := p.client.B()
 
@@ -162,14 +199,177 @@ func (p *Provider) loadShards(ctx context.Context) {
 	for _, res := range results[:min(len(results), 1)] {
 		msg, err := res.ToMessage()
 		if err != nil {
-			return
+			if isTransportErr(err) {
+				outcome = shardsFailedTransport
+			}
+
+			return outcome
 		}
 
 		table, err := parseShards(msg)
 		if err == nil {
 			p.shards.Store(table)
+
+			outcome = shardsLoaded
 		}
 	}
+
+	return outcome
+}
+
+// loadShardsFromNodes queries CLUSTER SLOTS across all known cluster nodes concurrently and stores the first valid
+// shard table so a hung node picked by random InitSlot selection cannot keep the shard table missing or stale.
+func (p *Provider) loadShardsFromNodes(ctx context.Context) loadShardsOutcome {
+	nodes := p.client.Nodes()
+	if len(nodes) == 0 {
+		return shardsFailedTransport
+	}
+
+	nodeCtx, cancel := p.callContext(ctx)
+	defer cancel()
+
+	go func() {
+		select {
+		case <-p.revive.stop:
+			cancel()
+		case <-nodeCtx.Done():
+		}
+	}()
+
+	results := make(chan loadShardsOutcome, len(nodes))
+
+	for _, node := range nodes {
+		p.inflight.Go(func() {
+			results <- p.queryNodeSlots(nodeCtx, node, cancel)
+		})
+	}
+
+	outcome := shardsFailedTransport
+
+	for range len(nodes) {
+		got := <-results
+		if got == shardsLoaded {
+			return shardsLoaded
+		}
+
+		if got == shardsFailedReply {
+			outcome = shardsFailedReply
+		}
+	}
+
+	return outcome
+}
+
+func (p *Provider) queryNodeSlots(
+	ctx context.Context,
+	node valkey.Client,
+	cancel context.CancelFunc,
+) loadShardsOutcome {
+	outcome := shardsFailedReply
+
+	func() {
+		defer func() {
+			//nolint:errcheck // discards recovered panic value in defer; a failing node must not crash refresh
+			_ = recover()
+		}()
+
+		builder := node.B()
+
+		replies := node.DoMulti(ctx, builder.ClusterSlots().Build())
+		if len(replies) == 0 {
+			return
+		}
+
+		msg, err := replies[0].ToMessage()
+		if err != nil {
+			if isTransportErr(err) {
+				outcome = shardsFailedTransport
+			}
+
+			return
+		}
+
+		table, err := parseShards(msg)
+		if err != nil {
+			return
+		}
+
+		p.shards.Store(table)
+		cancel()
+
+		outcome = shardsLoaded
+	}()
+
+	return outcome
+}
+
+func (p *Provider) markShardsAttempt(outcome loadShardsOutcome) {
+	p.shardsAt.Store(int64(p.now().Sub(p.revive.epoch)) + 1)
+	p.shardsTransportErr.Store(outcome == shardsFailedTransport)
+}
+
+func (p *Provider) shardsRefreshDue() bool {
+	last := p.shardsAt.Load()
+	if last == 0 {
+		return p.shards.Load() == nil
+	}
+
+	gap := shardRefreshGap
+	if p.shards.Load() == nil && p.shardsTransportErr.Load() {
+		gap = missingShardRefreshGap
+	}
+
+	return int64(p.now().Sub(p.revive.epoch)) >= last+int64(gap)
+}
+
+// maybeRefreshShards starts a rate-limited background CLUSTER SLOTS refresh once Init has been called, so a cluster
+// that started with a hung node or moved a slot recovers shard isolation without delaying lookups.
+func (p *Provider) maybeRefreshShards(ctx context.Context) {
+	if !p.cluster || !p.initTried.Load() || p.closed.Load() {
+		return
+	}
+
+	if !p.shardsRefreshDue() || !p.shardsRefreshing.CompareAndSwap(false, true) {
+		return
+	}
+
+	if !p.admit() {
+		p.shardsRefreshing.Store(false)
+
+		return
+	}
+
+	own := logctx.With(context.WithoutCancel(ctx), p.logger)
+
+	panicguard.Go(own, "valkey segment shard refresh", func() {
+		defer p.inflight.Done()
+		defer p.shardsRefreshing.Store(false)
+
+		spanName, spanOpts := tracing.Background(tracing.ComponentSegments, "shard refresh")
+
+		spanCtx, span := p.tracing.Tracer().Start(own, spanName, spanOpts...)
+		defer span.End()
+
+		refreshCtx, cancel := p.callContext(spanCtx)
+		defer cancel()
+
+		go func() {
+			select {
+			case <-p.revive.stop:
+				cancel()
+			case <-refreshCtx.Done():
+			}
+		}()
+
+		var outcome loadShardsOutcome
+		if len(p.client.Nodes()) > 0 {
+			outcome = p.loadShardsFromNodes(spanCtx)
+		} else {
+			outcome = p.loadShardsWith(refreshCtx, true, false)
+		}
+
+		p.markShardsAttempt(outcome)
+	})
 }
 
 // shardsOf returns the shards that the commands need; false when a command has no slot or the table does not know it:
@@ -286,9 +486,11 @@ func (p *Provider) splitHeld(
 	held := make([]bool, len(lookups))
 
 	var (
-		heldCmds   []valkey.Completed
-		heldSteps  int
-		readySteps int
+		heldCmds    []valkey.Completed
+		readyShards []string
+		heldShards  []string
+		heldSteps   int
+		readySteps  int
 	)
 
 	for stepIdx := range steps {
@@ -301,12 +503,14 @@ func (p *Provider) splitHeld(
 			heldSteps++
 
 			heldCmds = append(heldCmds, cmds[stepIdx])
+			heldShards = appendUnique(heldShards, shard)
 
 			for pos := range steps[stepIdx].count() {
 				held[steps[stepIdx].lookupIndex(pos)] = true
 			}
 		} else {
 			readySteps++
+			readyShards = appendUnique(readyShards, shard)
 		}
 	}
 
@@ -324,7 +528,18 @@ func (p *Provider) splitHeld(
 		}
 	}
 
-	return heldSplit{readyIdx: readyIdx, heldIdx: heldIdx, heldCmds: heldCmds}, true
+	return heldSplit{
+		readyIdx: readyIdx, heldIdx: heldIdx, heldCmds: heldCmds,
+		readyShards: readyShards, heldShards: heldShards,
+	}, true
+}
+
+func appendUnique(dst []string, val string) []string {
+	if slices.Contains(dst, val) {
+		return dst
+	}
+
+	return append(dst, val)
 }
 
 // heldContext is the context of a store call that sends cmds: [Provider.callContext] after the wait of holdBack, so

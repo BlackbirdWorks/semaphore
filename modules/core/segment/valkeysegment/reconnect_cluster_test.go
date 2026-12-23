@@ -34,20 +34,40 @@ const (
 // singleflight.go sleeps for a random part of it.
 const lazyRefreshMax = time.Second
 
+const (
+	scenarioProbeFails partialClusterScenario = iota
+	scenarioPingFails
+	scenarioMovedSlot
+)
+
 // shardRig is a cluster of three shards (one stub each, no replicas) whose nodes are in memory: a bubble of synctest
 // can run it. The first shard can be made to open its connections slowly.
 type shardRig struct {
-	stubs     [shardCount]*stubServer
-	client    valkey.Client
-	opt       *valkey.ClientOption
-	once      atomic.Pointer[string]
-	addrs     [shardCount]string
-	names     [shardCount]string
-	dials     [shardCount]atomic.Int64
-	handshake time.Duration
-	refuse    atomic.Int64
-	slow      atomic.Bool
+	stubs             [shardCount]*stubServer
+	client            valkey.Client
+	opt               *valkey.ClientOption
+	once              atomic.Pointer[string]
+	releaseShard1     chan struct{}
+	addrs             [shardCount]string
+	names             [shardCount]string
+	dials             [shardCount]atomic.Int64
+	handshake         time.Duration
+	refuse            atomic.Int64
+	releaseShard1Once sync.Once
+	slow              atomic.Bool
+	holdShard1        atomic.Bool
 }
+
+type countingClient struct {
+	valkeysegment.Client
+
+	active   atomic.Int64
+	peak     atomic.Int64
+	totalHit atomic.Int64
+	maxSlot  uint16
+}
+
+type partialClusterScenario uint8
 
 // slotsOfRig is the reply of CLUSTER SLOTS of the shards of the rig, as the array of count entries (the last of them
 // is left for the caller to write).
@@ -69,7 +89,7 @@ func slotsOfRig(count int) string {
 func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
 	tb.Helper()
 
-	rig := &shardRig{handshake: handshake}
+	rig := &shardRig{handshake: handshake, releaseShard1: make(chan struct{})}
 
 	var ranges strings.Builder
 
@@ -115,6 +135,11 @@ func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
 	return rig
 }
 
+func (r *shardRig) unblockShard1() {
+	r.holdShard1.Store(false)
+	r.releaseShard1Once.Do(func() { close(r.releaseShard1) })
+}
+
 // close ends the client with no goroutine of valkey-go left in the bubble, which a bubble cannot outlive (the root
 // function returns and a goroutine that sleeps is a deadlock).
 //
@@ -133,6 +158,7 @@ func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
 // in flight) and one longest sleep (the refresh that it starts) is the end of them all. Then the client is closed,
 // with nothing in flight.
 func (r *shardRig) close() {
+	r.unblockShard1()
 	r.slow.Store(false)
 	r.refuse.Store(0)
 
@@ -157,6 +183,19 @@ func (r *shardRig) dial(ctx context.Context, addr string, handshake time.Duratio
 	}
 
 	r.dials[shard].Add(1)
+
+	if shard == 1 && r.holdShard1.Load() {
+		timeout := time.NewTimer(valkey.DefaultDialTimeout)
+		defer timeout.Stop()
+
+		select {
+		case <-r.releaseShard1:
+		case <-timeout.C:
+			return nil, fmt.Errorf("handshake: %w", context.DeadlineExceeded)
+		case <-ctx.Done():
+			return nil, fmt.Errorf("handshake: %w", ctx.Err())
+		}
+	}
 
 	if shard == 0 && r.slow.Load() {
 		if r.refuse.Add(-1) >= 0 {
@@ -1086,31 +1125,49 @@ func runReconnectNarrowingCase(t *testing.T, bound, connectBound time.Duration) 
 		return []segment.Lookup{lk(rig.names[0], idAlice), lk(rig.names[1], idAlice)}
 	}
 
-	// Warm both shards, then fail both so the reconnect initially covers shard 0 and shard 1.
+	// Warm both shards, then fail both so both connections drop and reconnect initially covers shard 0 and shard 1.
 	require.NoError(t, prov.Contains(t.Context(), both()))
 	rig.stubs[0].Fail()
 	rig.stubs[1].Fail()
-	//nolint:errcheck // test triggers reconnect on both failed shards
+	//nolint:errcheck // test drops both shard connections and sets failure streak to 1
 	_ = prov.Contains(t.Context(), both())
 
 	rig.stubs[0].Heal()
 	rig.stubs[1].Heal()
 	rig.slow.Store(true)
+	rig.holdShard1.Store(true)
 
-	// Two failures in a row start the reconnect covering both shards.
-	//nolint:errcheck // test triggers reconnect on both failed shards
-	_ = prov.Contains(t.Context(), both())
-	//nolint:errcheck // test triggers reconnect on both failed shards
+	// Both shards hang unanswered, raising streak to 2 and starting reconnect with both shard 0 and shard 1 in run.down.
+	//nolint:errcheck // test triggers reconnect covering both shards
 	_ = prov.Contains(t.Context(), both())
 
 	synctest.Wait()
 
 	require.GreaterOrEqual(t, prov.Reconnects().Started, uint64(1))
 
-	// Shard 1 answers while shard 0's reconnect is still blocked; narrowGroup removes shard 1 from run.down.
+	// While shard 1 is still blocked, a shard-1-only lookup must be held and time out.
+	heldCheck := []segment.Lookup{lk(rig.names[1], idAlice)}
+	heldErr := prov.Contains(t.Context(), heldCheck)
+	require.ErrorIs(t, heldErr, valkeysegment.ErrTimeout)
+	assert.Equal(t, segment.Unknown, heldCheck[0].State)
+
+	// Unblock shard 1 only so its group inside reconnectLoop completes and narrowGroup removes shard 1 from run.down.
+	rig.unblockShard1()
+	synctest.Wait()
+
+	startedHealthy := time.Now()
 	healthy := []segment.Lookup{lk(rig.names[1], idAlice)}
 	require.NoError(t, prov.Contains(t.Context(), healthy))
 	assert.Equal(t, segment.Member, healthy[0].State)
+	assert.Less(t, time.Since(startedHealthy), bound)
+
+	startedHung := time.Now()
+	hung := []segment.Lookup{lk(rig.names[0], idAlice)}
+	hungErr := prov.Contains(t.Context(), hung)
+	require.ErrorIs(t, hungErr, valkeysegment.ErrTimeout)
+	assert.Equal(t, segment.Unknown, hung[0].State)
+	assert.GreaterOrEqual(t, time.Since(startedHung), bound)
+	assert.Zero(t, prov.Reconnects().Succeeded)
 
 	require.NoError(t, prov.Shutdown(context.Background()))
 }
@@ -1220,6 +1277,11 @@ func TestProvider_Contains_ReconnectRetriesImmediatelyAfterJoinedDialExpires(t *
 				_ = prov.Contains(t.Context(), []segment.Lookup{lk(rig.names[0], idAlice)})
 				rig.stubs[0].Heal()
 				rig.slow.Store(true)
+
+				if tt.refuseFirst > 0 {
+					rig.refuse.Store(tt.refuseFirst)
+				}
+
 				require.NoError(t, prov.Contains(t.Context(), []segment.Lookup{lk(rig.names[1], idAlice)}))
 				//nolint:errcheck // lookup 1 uses bound timeout (ClassTimeout) to reach streak = 1
 				_ = prov.Contains(t.Context(), []segment.Lookup{lk(rig.names[0], idAlice)})
@@ -1227,7 +1289,7 @@ func TestProvider_Contains_ReconnectRetriesImmediatelyAfterJoinedDialExpires(t *
 				synctest.Wait()
 
 				if tt.refuseFirst > 0 {
-					runRefusedDialCase(t, rig, prov, tt.refuseFirst, tt.wantEarlySuccess, earlyCheckDelay, gapWaitDelay)
+					runRefusedDialCase(t, rig, prov, tt.wantEarlySuccess, earlyCheckDelay, gapWaitDelay)
 
 					return
 				}
@@ -1244,13 +1306,11 @@ func runRefusedDialCase(
 	t *testing.T,
 	rig *shardRig,
 	prov *valkeysegment.Provider,
-	refuseFirst int64,
 	wantEarlySuccess uint64,
 	earlyCheckDelay, gapWaitDelay time.Duration,
 ) {
 	t.Helper()
 
-	rig.refuse.Store(refuseFirst)
 	//nolint:errcheck // triggers ClassUnavailable (streak = 2) and refuses reconnect attempt 1
 	_ = prov.Contains(t.Context(), []segment.Lookup{lk(rig.names[0], idAlice)})
 
@@ -1318,4 +1378,385 @@ func runJoinedDialCase(
 	require.NoError(t, prov.Contains(t.Context(), check))
 	assert.Equal(t, segment.Member, check[0].State)
 	require.NoError(t, prov.Shutdown(context.Background()))
+}
+
+func (c *countingClient) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {
+	hit := false
+
+	for _, cmd := range multi {
+		parts := cmd.Commands()
+		if len(parts) > 0 && (parts[0] == cmdEXISTS || parts[0] == cmdSMISMEMBER) && cmd.Slot() <= c.maxSlot {
+			hit = true
+
+			break
+		}
+	}
+
+	if hit {
+		c.totalHit.Add(1)
+
+		cur := c.active.Add(1)
+		for {
+			prev := c.peak.Load()
+			if cur <= prev || c.peak.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+
+		defer c.active.Add(-1)
+	}
+
+	return c.Client.DoMulti(ctx, multi...)
+}
+
+func TestProvider_Contains_MixedReconnectConcurrentAndDeadlineBounded(t *testing.T) {
+	t.Parallel()
+
+	const (
+		shortBound = 10 * time.Millisecond
+		longBound  = 20 * time.Millisecond
+	)
+
+	type mode uint8
+
+	const (
+		modeHeldStalls mode = iota
+		modeReadyStalls
+		modeCallerDeadline
+	)
+
+	tests := []struct {
+		wantErr     error
+		name        string
+		bound       time.Duration
+		connect     time.Duration
+		handshake   time.Duration
+		callerBound time.Duration
+		wantMaxDur  time.Duration
+		wantShard1  segment.State
+		wantShard0  segment.State
+		mode        mode
+		wantCaller  bool
+	}{
+		{
+			name:       "held shard exiting holdBack into hung dial returns at deadline with healthy answer",
+			bound:      shortBound,
+			connect:    5 * time.Millisecond,
+			handshake:  time.Minute,
+			mode:       modeHeldStalls,
+			wantShard1: segment.Member,
+			wantShard0: segment.Unknown,
+			wantErr:    valkeysegment.ErrTimeout,
+			wantMaxDur: shortBound,
+		},
+		{
+			name:       "ready shard stalling does not starve held shard that reconnects in time",
+			bound:      longBound,
+			connect:    time.Minute,
+			handshake:  5 * time.Millisecond,
+			mode:       modeReadyStalls,
+			wantShard1: segment.Unknown,
+			wantShard0: segment.Member,
+			wantErr:    valkeysegment.ErrTimeout,
+			wantMaxDur: longBound,
+		},
+		{
+			name:        "caller deadline shorter than provider timeout keeps healthy answer as caller cancel",
+			bound:       longBound,
+			connect:     5 * time.Millisecond,
+			handshake:   time.Minute,
+			callerBound: 7 * time.Millisecond,
+			mode:        modeCallerDeadline,
+			wantShard1:  segment.Member,
+			wantShard0:  segment.Unknown,
+			wantErr:     valkeysegment.ErrCallerDeadline,
+			wantMaxDur:  longBound,
+			wantCaller:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				rig := newShardRig(t, tt.handshake)
+				defer rig.close()
+
+				opts := rig.options(tt.bound)
+				opts.ConnectTimeout = tt.connect
+
+				prov, err := valkeysegment.New(rig.client, opts)
+				require.NoError(t, err)
+				require.NoError(t, prov.Init(t.Context()))
+
+				rig.reconnecting(t, prov)
+
+				ctx := t.Context()
+
+				var cancel context.CancelFunc
+
+				switch tt.mode {
+				case modeHeldStalls:
+					// Let reconnectLoop finish its 5ms ConnectTimeout right in the middle of the lookup call.
+				case modeReadyStalls:
+					rig.stubs[1].Fail()
+					//nolint:errcheck // test drops shard 1 so its next dial blocks on holdShard1
+					_ = prov.Contains(t.Context(), []segment.Lookup{lk(rig.names[1], idAlice)})
+					rig.stubs[1].Heal()
+					rig.holdShard1.Store(true)
+				case modeCallerDeadline:
+					ctx, cancel = context.WithTimeout(t.Context(), tt.callerBound)
+					defer cancel()
+				}
+
+				lookups := []segment.Lookup{lk(rig.names[1], idAlice), lk(rig.names[0], idAlice)}
+				started := time.Now()
+				callErr := prov.Contains(ctx, lookups)
+				elapsed := time.Since(started)
+
+				assert.Equal(t, tt.wantShard1, lookups[0].State)
+				assert.Equal(t, tt.wantShard0, lookups[1].State)
+				require.ErrorIs(t, callErr, tt.wantErr)
+				assert.LessOrEqual(t, elapsed, tt.wantMaxDur)
+
+				if tt.wantCaller {
+					require.ErrorIs(t, callErr, valkeysegment.ErrCallerDeadline)
+				}
+
+				require.NoError(t, prov.Shutdown(context.Background()))
+			})
+		})
+	}
+}
+
+func dropShard0(t *testing.T, rig *shardRig) {
+	t.Helper()
+
+	rig.stubs[0].Fail()
+
+	cmd := rig.client.B().Exists().Key("seg:{" + rig.names[0] + "}").Build()
+	//nolint:errcheck // severs shard 0's live connection so subsequent dials hit slow=true
+	_ = rig.client.Do(t.Context(), cmd).Error()
+
+	rig.stubs[0].Heal()
+	rig.slow.Store(true)
+}
+
+func setupPartialClusterScenario(
+	t *testing.T,
+	rig *shardRig,
+	opts *valkeysegment.Options,
+	scenario partialClusterScenario,
+	refreshGap time.Duration,
+) *valkeysegment.Provider {
+	t.Helper()
+
+	if scenario == scenarioProbeFails {
+		first := rig.nameOnFirstShard()
+		opts.Segments[first] = valkeysegment.SegmentOptions{Key: "seg:{" + first + "}"}
+		rig.stubs[0].FailSegment(first)
+	}
+
+	prov, err := valkeysegment.New(rig.client, opts)
+	require.NoError(t, err)
+
+	switch scenario {
+	case scenarioProbeFails:
+		require.ErrorIs(t, prov.Init(t.Context()), valkeysegment.ErrInit)
+		dropShard0(t, rig)
+	case scenarioPingFails:
+		for _, stub := range rig.stubs {
+			stub.Fail()
+		}
+
+		require.ErrorIs(t, prov.Init(t.Context()), valkeysegment.ErrInit)
+
+		rig.stubs[1].Heal()
+		rig.stubs[2].Heal()
+		dropShard0(t, rig)
+
+		// First Contains starts background shard refresh because Init never reached loadShards.
+		//nolint:errcheck // triggers initial background shard refresh
+		_ = prov.Contains(t.Context(), []segment.Lookup{lk(rig.names[1], idAlice)})
+
+		synctest.Wait()
+	case scenarioMovedSlot:
+		// Map all slots to shard 0 initially so a reconnect on shard 0 holds shard 1 until refresh runs.
+		stale := "*1\r\n*3\r\n:0\r\n:16383\r\n*4\r\n$8\r\n10.0.0.1\r\n:6379\r\n$2\r\nid\r\n*0\r\n"
+		rig.once.Store(&stale)
+		require.NoError(t, prov.Init(t.Context()))
+		dropShard0(t, rig)
+
+		// Two shard 0 failures start a reconnect whose run.down covers shard 0 (and, under stale table, shard 1).
+		//nolint:errcheck // triggers shard 0 failure streak = 1
+		_ = prov.Contains(t.Context(), []segment.Lookup{lk(rig.names[0], idAlice)})
+		//nolint:errcheck // triggers shard 0 failure streak = 2 and starts reconnect
+		_ = prov.Contains(t.Context(), []segment.Lookup{lk(rig.names[0], idAlice)})
+
+		synctest.Wait()
+
+		pre := []segment.Lookup{lk(rig.names[1], idAlice), lk(rig.names[0], idAlice)}
+		require.ErrorIs(t, prov.Contains(t.Context(), pre), valkeysegment.ErrTimeout)
+		assert.Equal(t, segment.Unknown, pre[0].State, "stale table groups shard 1 with hung shard 0")
+		assert.Equal(t, segment.Unknown, pre[1].State)
+
+		time.Sleep(refreshGap)
+
+		// Failing lookup triggers rate-limited background CLUSTER SLOTS refresh with updated topology.
+		//nolint:errcheck // triggers background shard refresh after stale failure
+		_ = prov.Contains(t.Context(), []segment.Lookup{lk(rig.names[0], idAlice)})
+
+		synctest.Wait()
+	}
+
+	return prov
+}
+
+func TestProvider_Init_PartialClusterStillPopulatesAndRefreshesShards(t *testing.T) {
+	t.Parallel()
+
+	const (
+		bound      = 10 * time.Millisecond
+		runs       = 20
+		refreshGap = 6 * time.Second
+	)
+
+	tests := []struct {
+		name     string
+		scenario partialClusterScenario
+	}{
+		{
+			name:     "probe fails on paused shard while healthy nodes answer PING and CLUSTER SLOTS",
+			scenario: scenarioProbeFails,
+		},
+		{
+			name:     "PING fails during Init then background refresh loads shards on first Contains",
+			scenario: scenarioPingFails,
+		},
+		{
+			name:     "moved slot refreshes stale shard table after failure gap",
+			scenario: scenarioMovedSlot,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				rig := newShardRig(t, time.Minute)
+				defer rig.close()
+
+				opts := rig.options(bound)
+				opts.ConnectTimeout = 50 * time.Millisecond
+				opts.Now = time.Now
+
+				prov := setupPartialClusterScenario(t, rig, opts, tt.scenario, refreshGap)
+
+				healthyOK, hungUnknown := 0, 0
+
+				for range runs {
+					lookups := []segment.Lookup{lk(rig.names[1], idAlice), lk(rig.names[0], idAlice)}
+					//nolint:errcheck // asserts per-lookup states across healthy and hung shards
+					_ = prov.Contains(t.Context(), lookups)
+
+					if lookups[0].State == segment.Member {
+						healthyOK++
+					}
+
+					if lookups[1].State == segment.Unknown {
+						hungUnknown++
+					}
+				}
+
+				assert.Equal(t, runs, healthyOK)
+				assert.Equal(t, runs, hungUnknown)
+				require.NoError(t, prov.Shutdown(context.Background()))
+			})
+		})
+	}
+}
+
+func TestProvider_Contains_DetachedHungShardWorkersAreBounded(t *testing.T) {
+	t.Parallel()
+
+	const (
+		bound      = 10 * time.Millisecond
+		runs       = 40
+		maxAllowed = 12
+	)
+
+	tests := []struct {
+		name      string
+		useAtomic bool
+	}{
+		{name: "non-atomic cluster sheds single-group hung shard while keeping healthy shard"},
+		{name: "atomic cluster sheds single-slot and multi-slot hung shard groups", useAtomic: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				rig := newShardRig(t, time.Minute)
+				defer rig.close()
+
+				wrapped := &countingClient{
+					Client:  rig.client,
+					maxSlot: clusterSlots/shardCount - 1,
+				}
+
+				opts := rig.options(bound)
+				opts.ConnectTimeout = 50 * time.Millisecond
+				opts.Atomic = new(tt.useAtomic)
+				first := rig.nameOnFirstShard()
+				opts.Segments[first] = valkeysegment.SegmentOptions{Key: "seg:{" + first + "}"}
+
+				prov, err := valkeysegment.New(wrapped, opts)
+				require.NoError(t, err)
+				require.NoError(t, prov.Init(t.Context()))
+
+				rig.reconnecting(t, prov)
+
+				healthyOK := 0
+
+				for range runs {
+					lookups := []segment.Lookup{lk(rig.names[1], idAlice), lk(rig.names[0], idAlice)}
+					//nolint:errcheck // shard 0 is expected to time out or shed
+					_ = prov.Contains(t.Context(), lookups)
+
+					if lookups[0].State == segment.Member {
+						healthyOK++
+					}
+
+					assert.Equal(t, segment.Unknown, lookups[1].State)
+				}
+
+				assert.Equal(t, runs, healthyOK)
+				assert.LessOrEqual(t, wrapped.peak.Load(), int64(maxAllowed))
+
+				// Saturated shard-0-only lookups shed immediately with ErrTimeout (no DoMulti).
+				single := []segment.Lookup{lk(rig.names[0], idAlice)}
+				require.ErrorIs(t, prov.Contains(t.Context(), single), valkeysegment.ErrTimeout)
+				assert.Equal(t, segment.Unknown, single[0].State)
+
+				if tt.useAtomic {
+					bothOnHung := []segment.Lookup{lk(rig.names[0], idAlice), lk(first, idAlice)}
+					require.ErrorIs(t, prov.Contains(t.Context(), bothOnHung), valkeysegment.ErrTimeout)
+					assert.Equal(t, segment.Unknown, bothOnHung[0].State)
+					assert.Equal(t, segment.Unknown, bothOnHung[1].State)
+				}
+
+				// Heal shard 0 and let detached workers unwind; shard 0 must recover and answer normally.
+				rig.slow.Store(false)
+				time.Sleep(valkey.DefaultDialTimeout + lazyRefreshMax)
+				synctest.Wait()
+
+				recovered := []segment.Lookup{lk(rig.names[0], idAlice)}
+				require.NoError(t, prov.Contains(t.Context(), recovered))
+				assert.Equal(t, segment.Member, recovered[0].State)
+
+				require.NoError(t, prov.Shutdown(context.Background()))
+			})
+		})
+	}
 }

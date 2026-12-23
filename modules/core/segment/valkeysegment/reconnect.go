@@ -33,6 +33,9 @@ const reviveAfterFailures = 2
 // whose shorter deadline expired before reconnectCtx did.
 const maxJoinedDialRetries = 2
 
+// mixedSubsetCount is the number of concurrent subsets in lookupMixedReconnect (ready and held).
+const mixedSubsetCount = 2
+
 // reconnectState is what the provider keeps for its reconnect, see reviveAfter.
 type reconnectState struct {
 	// stop is closed when Shutdown begins: a reconnect in flight ends then.
@@ -55,6 +58,15 @@ type revival struct {
 	// down is the shards whose connection the reconnect opens again, nil for every shard (not a cluster, or the shards
 	// are not known): the calls of the other shards do not wait for it.
 	down atomic.Pointer[downShards]
+}
+
+// subsetResult holds the private state of one concurrent subset in lookupMixedReconnect so an early timeout return
+// never races with the detached worker.
+type subsetResult struct {
+	err     error
+	lookups []segment.Lookup
+	obs     Observation
+	settled atomic.Bool
 }
 
 // ReconnectStats counts the background reconnects of the providers that share it. The zero value is ready.
@@ -190,7 +202,7 @@ func (p *Provider) lookupWithReconnect(
 
 	cmds := p.commands(lookups, steps)
 	if split, mixed := p.splitHeld(run, lookups, steps, cmds); mixed {
-		return p.lookupMixedReconnect(ctx, lookups, split, obs, started)
+		return p.lookupMixedReconnect(ctx, lookups, &split, obs, started)
 	}
 
 	left, end := p.holdBack(ctx, cmds)
@@ -204,25 +216,153 @@ func (p *Provider) lookupWithReconnect(
 func (p *Provider) lookupMixedReconnect(
 	ctx context.Context,
 	lookups []segment.Lookup,
-	split heldSplit,
+	split *heldSplit,
 	obs *Observation,
 	started clock.Mark,
 ) error {
-	readyLookups := pickLookups(lookups, split.readyIdx)
+	if ctx.Err() != nil {
+		return p.canceledError(ctx, lookups, obs)
+	}
 
-	var readyObs Observation
+	rem := max(p.timeout-clock.Since(started), time.Nanosecond)
 
-	readyErr := p.lookup(ctx, readyLookups, &readyObs, p.timeout)
-	copyLookups(lookups, split.readyIdx, readyLookups)
+	waitCtx, stop, cancel := p.callContextFor(ctx, rem)
+	defer cancel()
+	defer stop()
 
-	heldLookups := pickLookups(lookups, split.heldIdx)
+	var results [mixedSubsetCount]subsetResult
 
-	var heldObs Observation
+	results[0].lookups = pickLookups(lookups, split.readyIdx)
+	results[1].lookups = pickLookups(lookups, split.heldIdx)
+	subsetShards := [mixedSubsetCount][]string{split.readyShards, split.heldShards}
+	doneCh := make(chan int, mixedSubsetCount)
 
-	heldErr := p.lookupHeldSubset(ctx, heldLookups, split.heldCmds, &heldObs, p.timeout-clock.Since(started))
-	copyLookups(lookups, split.heldIdx, heldLookups)
+	// Pass the caller's ctx (not waitCtx) so a provider timeout is not misclassified as a caller deadline.
+	p.inflight.Go(func() {
+		defer func() {
+			if !results[0].settled.CompareAndSwap(false, true) {
+				p.detached.releaseAll(subsetShards[0])
+			}
+
+			doneCh <- 0
+		}()
+
+		results[0].err = p.lookup(ctx, results[0].lookups, &results[0].obs, rem)
+	})
+
+	p.inflight.Go(func() {
+		defer func() {
+			if !results[1].settled.CompareAndSwap(false, true) {
+				p.detached.releaseAll(subsetShards[1])
+			}
+
+			doneCh <- 1
+		}()
+
+		results[1].err = p.lookupHeldSubset(ctx, results[1].lookups, split.heldCmds, &results[1].obs, rem)
+	})
+
+	completed := p.awaitSplitSubsets(waitCtx, doneCh, &results, subsetShards)
+
+	var (
+		readyObs, heldObs Observation
+		readyErr, heldErr error
+	)
+
+	if completed[0] {
+		copyLookups(lookups, split.readyIdx, results[0].lookups)
+		readyObs = results[0].obs
+		readyErr = results[0].err
+	} else {
+		readyErr = p.unfinishedSubsetError(ctx, waitCtx, len(split.readyIdx), &readyObs)
+	}
+
+	if completed[1] {
+		copyLookups(lookups, split.heldIdx, results[1].lookups)
+		heldObs = results[1].obs
+		heldErr = results[1].err
+	} else {
+		heldErr = p.unfinishedSubsetError(ctx, waitCtx, len(split.heldIdx), &heldObs)
+	}
 
 	return mergeSplitResults(obs, len(lookups), &readyObs, &heldObs, readyErr, heldErr)
+}
+
+func (p *Provider) awaitSplitSubsets(
+	waitCtx context.Context,
+	doneCh <-chan int,
+	results *[mixedSubsetCount]subsetResult,
+	subsetShards [mixedSubsetCount][]string,
+) [mixedSubsetCount]bool {
+	var completed [mixedSubsetCount]bool
+
+	remaining := mixedSubsetCount
+
+	for remaining > 0 {
+		select {
+		case idx := <-doneCh:
+			completed[idx] = true
+			remaining--
+		case <-waitCtx.Done():
+			if errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+				drainReadySubsets(doneCh, remaining, &completed)
+				p.detachUnfinishedSubsets(results, &completed, subsetShards)
+
+				return completed
+			}
+
+			for remaining > 0 {
+				completed[<-doneCh] = true
+				remaining--
+			}
+
+			return completed
+		}
+	}
+
+	return completed
+}
+
+func (p *Provider) detachUnfinishedSubsets(
+	results *[mixedSubsetCount]subsetResult,
+	completed *[mixedSubsetCount]bool,
+	subsetShards [mixedSubsetCount][]string,
+) {
+	for idx := range mixedSubsetCount {
+		if completed[idx] {
+			continue
+		}
+
+		p.detached.acquireAll(subsetShards[idx])
+
+		if !results[idx].settled.CompareAndSwap(false, true) {
+			p.detached.releaseAll(subsetShards[idx])
+		}
+	}
+}
+
+func drainReadySubsets(doneCh <-chan int, remaining int, completed *[mixedSubsetCount]bool) {
+	for range remaining {
+		select {
+		case idx := <-doneCh:
+			completed[idx] = true
+		default:
+			return
+		}
+	}
+}
+
+func (p *Provider) unfinishedSubsetError(
+	ctx, waitCtx context.Context,
+	count int,
+	obs *Observation,
+) error {
+	res := newResult(ctx, waitCtx, p.closed.Load())
+	class := res.classify(ctx, waitCtx, context.DeadlineExceeded)
+	obs.Unknown = count
+	obs.Failure = class
+
+	return &LookupError{Class: class, CallerDeadline: res.callerDeadline(ctx, class), Failed: count, Total: count}
 }
 
 func (p *Provider) lookupHeldSubset(
@@ -345,6 +485,7 @@ func (p *Provider) reconnect(ctx context.Context, run *revival, lookups []segmen
 	}
 
 	p.reconnects.failed.Add(1)
+	p.maybeRefreshShards(ctx)
 	log.LogAttrs(ctx, slog.LevelInfo, "segment store: the connection could not be opened again",
 		slog.Duration("took", clock.Since(started)))
 }
@@ -384,6 +525,8 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 			p.loneFor(steps, inTx),
 			inTx,
 			func(idx []int, reps []reply) { p.narrowGroup(run, cmds, idx, reps) },
+			func() []valkey.Completed { return p.commands(lookups, steps) },
+			false,
 		)
 		if anyClosing(replies) {
 			return false

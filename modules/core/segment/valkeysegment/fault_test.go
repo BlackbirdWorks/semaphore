@@ -53,6 +53,8 @@ func (f *fakeClient) B() valkey.Builder {
 
 func (*fakeClient) Mode() valkey.ClientMode { return valkey.ClientModeStandalone }
 
+func (*fakeClient) Nodes() map[string]valkey.Client { return nil }
+
 func (f *fakeClient) DoMulti(ctx context.Context, cmds ...valkey.Completed) []valkey.ValkeyResult {
 	if f.panics {
 		panic("client bug")
