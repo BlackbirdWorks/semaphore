@@ -88,6 +88,9 @@ content at once, even while the bucket is down. See [flag sets from your buckets
    - `contentChecksum` and `flagSets` object `checksum`, `size`, `checksumHeld` and `checksumListed` exclude API keys.
      During a rolling upgrade across that change, old and new relays show different checksums for keyed flag sets until
      all replicas run the new build.
+   - Matching checksums do not confirm API-key convergence: after an API-key-only rotation, a stale replica and an
+     updated one show the same `contentChecksum` while accepting different keys. Verify authorization on each replica
+     when keys change.
 2. `semaphore_flagsource_pass_failures_total` rising: the store or the network is the problem. The replica serves what
    it has. Check `semaphore_s3_requests_total` by `result`.
 3. Looks are healthy but `semaphore_flagsource_invalid_files` is above 0: a file is invalid. `/info` names it with its

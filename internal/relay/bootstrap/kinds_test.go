@@ -300,6 +300,57 @@ func TestExporterKinds(t *testing.T) {
 	}
 }
 
+func TestExporterKinds_AzureValidation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr  error
+		name     string
+		body     string
+		wantPath string
+		wantCont string
+		wantAcct string
+	}{
+		{
+			name:     "azure reserved container $web",
+			body:     "kind: azureBlobStorage\n    accountName: a\n    container: $web",
+			wantCont: "$web",
+			wantAcct: "a",
+		},
+		{
+			name:     "azure invalid container",
+			body:     "kind: azureBlobStorage\n    accountName: a\n    container: c/../x",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e.container",
+		},
+		{
+			name:     "azure invalid account name",
+			body:     "kind: azureBlobStorage\n    accountName: acct.evil\n    container: c",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e.accountName",
+		},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := kindConns + "exporters:\n  e:\n    " + tcase.body + "\n"
+
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			if tcase.wantErr == nil {
+				require.NoError(t, err)
+				assert.Equal(t, tcase.wantCont, cfg.Exporters["e"].Container)
+				assert.Equal(t, tcase.wantAcct, cfg.Exporters["e"].AccountName)
+
+				return
+			}
+
+			require.NotNil(t, findError(t, err, tcase.wantErr, tcase.wantPath))
+		})
+	}
+}
+
 func TestNotifierKinds(t *testing.T) {
 	t.Parallel()
 

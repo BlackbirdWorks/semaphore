@@ -1,6 +1,8 @@
 package flagdata_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -263,6 +265,170 @@ func TestConsumer_MaxTotalBytesErrorRedactsAPIKeySize(t *testing.T) {
 			if tt.wantSame {
 				assert.Equal(t, shortErr, longErr)
 			}
+		})
+	}
+}
+
+func TestConsumer_Seed_RestoredEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	const (
+		setObjName = "s-app"
+		setObjKey  = "flagsets/app.yaml"
+		setAppName = "app"
+		missingSrc = "f-missing"
+	)
+
+	sampleKey := testsecret.Decode("a2V5LXJvdGF0aW9uLW9uZQ==")
+	altKey := testsecret.Decode("a2V5LXJvdGF0aW9uLXR3bw==")
+
+	buildManifest := func(t *testing.T, body []byte, includeBody bool) *flagdata.Restored {
+		t.Helper()
+
+		obj := flagspec.Object{
+			Name:       setObjName,
+			Kind:       flagspec.KindFlagSets,
+			Connection: connSrc,
+			Key:        setObjKey,
+			Format:     flagspec.FormatYAML,
+			Checksum:   flagspec.ChecksumOf(body),
+			Size:       int64(len(body)),
+		}
+		doc := flagspec.Document{
+			APIVersion: flagspec.APIVersion,
+			Kind:       flagspec.DocumentKindManifest,
+			Channel:    flagdata.Channel,
+			Generation: 1,
+			Objects:    []flagspec.Object{obj},
+		}
+
+		encoded, err := flagspec.Marshal(&doc)
+		require.NoError(t, err)
+
+		var bodies [][]byte
+		if includeBody {
+			bodies = [][]byte{body}
+		}
+
+		return &flagdata.Restored{ETag: "etag-1", Document: encoded, Objects: bodies}
+	}
+
+	keylessManifestSum := func(t *testing.T, apiKey string) (string, string) {
+		t.Helper()
+
+		setDoc := &flagspec.FlagSetFile{
+			FlagSets: []flagspec.FlagSet{{Name: setAppName, Sources: []string{missingSrc}, APIKeys: []string{apiKey}}},
+		}
+		rawBytes, err := flagspec.MarshalFlagSet(setDoc)
+		require.NoError(t, err)
+
+		redacted := &flagspec.FlagSetFile{
+			FlagSets: []flagspec.FlagSet{{Name: setAppName, Sources: []string{missingSrc}}},
+		}
+		redactedBytes, err := flagspec.MarshalFlagSet(redacted)
+		require.NoError(t, err)
+
+		pubManifest := flagspec.Document{
+			APIVersion: flagspec.APIVersion,
+			Kind:       flagspec.DocumentKindManifest,
+			Channel:    flagdata.Channel,
+			Generation: 1,
+			Objects: []flagspec.Object{{
+				Name:       setObjName,
+				Kind:       flagspec.KindFlagSets,
+				Connection: connSrc,
+				Key:        setObjKey,
+				Format:     flagspec.FormatYAML,
+				Checksum:   flagspec.ChecksumOf(redactedBytes),
+				Size:       int64(len(redactedBytes)),
+			}},
+		}
+		rawManifest := pubManifest
+		rawManifest.Objects = []flagspec.Object{{
+			Name:       setObjName,
+			Kind:       flagspec.KindFlagSets,
+			Connection: connSrc,
+			Key:        setObjKey,
+			Format:     flagspec.FormatYAML,
+			Checksum:   flagspec.ChecksumOf(rawBytes),
+			Size:       int64(len(rawBytes)),
+		}}
+
+		pubCanon, err := flagspec.Marshal(&pubManifest)
+		require.NoError(t, err)
+
+		rawCanon, err := flagspec.Marshal(&rawManifest)
+		require.NoError(t, err)
+
+		pubHash := sha256.Sum256(pubCanon)
+		rawHash := sha256.Sum256(rawCanon)
+
+		return hex.EncodeToString(pubHash[:]), hex.EncodeToString(rawHash[:])
+	}
+
+	makeSetBody := func(t *testing.T, apiKey string) []byte {
+		t.Helper()
+
+		raw, err := flagspec.MarshalFlagSet(&flagspec.FlagSetFile{
+			FlagSets: []flagspec.FlagSet{{Name: setAppName, Sources: []string{missingSrc}, APIKeys: []string{apiKey}}},
+		})
+		require.NoError(t, err)
+
+		return raw
+	}
+
+	wantPubSum, rawSum := keylessManifestSum(t, sampleKey)
+	wantAltPubSum, _ := keylessManifestSum(t, altKey)
+	require.Equal(t, wantPubSum, wantAltPubSum)
+	require.NotEqual(t, wantPubSum, rawSum)
+
+	tests := []struct {
+		name        string
+		wantSum     string
+		body        []byte
+		wantGen     uint64
+		includeBody bool
+	}{
+		{
+			name:        "flagSets without rebuilt variant falls back to keyless digest",
+			body:        makeSetBody(t, sampleKey),
+			includeBody: true,
+			wantGen:     1,
+			wantSum:     wantPubSum,
+		},
+		{
+			name:        "flagSets with alternate key yields identical keyless digest",
+			body:        makeSetBody(t, altKey),
+			includeBody: true,
+			wantGen:     1,
+			wantSum:     wantPubSum,
+		},
+		{
+			name:        "corrupt flagSets YAML resets restored state",
+			body:        []byte(":\t[bad"),
+			includeBody: true,
+			wantGen:     0,
+			wantSum:     "",
+		},
+		{
+			name:        "manifest object missing from restored bodies resets state",
+			body:        makeSetBody(t, sampleKey),
+			includeBody: false,
+			wantGen:     0,
+			wantSum:     "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			chain := newChain(t, newChainStore(nil), nil)
+			chain.cons.Seed(buildManifest(t, tt.body, tt.includeBody))
+
+			status := chain.cons.Status()
+			assert.Equal(t, tt.wantGen, status.Generation)
+			assert.Equal(t, tt.wantSum, status.ContentChecksum)
 		})
 	}
 }

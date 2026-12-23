@@ -431,6 +431,11 @@ func TestConvertToFlagStruct_YAMLAnchorsAndLimits(t *testing.T) {
 			body:      buildUnusedAnchorDoc(160),
 			wantFlags: 160,
 		},
+		{
+			name:    "deeply nested non-alias YAML exceeds depth limit",
+			body:    "a:\n  variations:\n    x: " + strings.Repeat("[", 205) + strings.Repeat("]", 205) + "\n",
+			wantErr: dto.ErrYAMLTooComplex,
+		},
 	}
 
 	for _, tt := range tests {

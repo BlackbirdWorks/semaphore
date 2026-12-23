@@ -12,13 +12,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
 func TestCollectEvalData_Handle_AuthErrorsReturnUnauthorized(t *testing.T) {
 	t.Parallel()
 
-	const key = "revoked-eval-key"
+	key := testsecret.Decode("cmV2b2tlZC1ldmFsLWtleQ==")
 
 	tests := []struct {
 		name    string

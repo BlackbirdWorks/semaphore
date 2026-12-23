@@ -397,6 +397,7 @@ func TestCanaryDefaultFlagSetAPIKeys(t *testing.T) {
 		kindYAML:         string(asYAML),
 		logFormatDefault: string(asJSON),
 		"%v":             cfg.Flags.String(),
+		"GoString":       cfg.Flags.GoString(),
 		fmtPlus:          fmt.Sprintf(fmtPlus, *cfg.Flags),
 		fmtGo:            fmt.Sprintf(fmtGo, *cfg.Flags),
 		"log output":     logs.String(),
@@ -413,4 +414,5 @@ func TestCanaryDefaultFlagSetAPIKeys(t *testing.T) {
 	assert.Contains(t, printed.String(), bootstrap.RedactedValue)
 	assert.Contains(t, string(asYAML), bootstrap.RedactedValue)
 	assert.Contains(t, string(asJSON), bootstrap.RedactedValue)
+	assert.Contains(t, cfg.Flags.GoString(), "apiKeys=1")
 }

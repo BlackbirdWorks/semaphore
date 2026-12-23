@@ -206,7 +206,8 @@ func escapePathSegments(raw string, sentinel error) (string, error) {
 }
 
 // escapeOneSegment accepts a literal or single-level percent-encoded path segment, rejects empty segments, traversal
-// ("." or ".."), decoded slashes, and unsafe URL characters, and returns the canonically percent-escaped segment.
+// ("." or ".."), decoded slashes, backslashes, and control bytes, and returns the canonically percent-escaped segment.
+// Percent-encoded punctuation such as %23 and %3F is preserved as path data and re-escaped by [url.PathEscape].
 func escapeOneSegment(part string, sentinel error) (string, error) {
 	if part == "" {
 		return "", sentinel
@@ -219,8 +220,7 @@ func escapeOneSegment(part string, sentinel error) (string, error) {
 		decoded = unescaped
 	}
 
-	if decoded == "" || decoded == "." || decoded == ".." ||
-		strings.ContainsRune(decoded, '/') || hasUnsafeURLChars(decoded) {
+	if decoded == "" || decoded == "." || decoded == ".." || hasUnsafeDecodedChars(decoded) {
 		return "", sentinel
 	}
 
@@ -231,6 +231,17 @@ func hasUnsafeURLChars(s string) bool {
 	for i := range len(s) {
 		b := s[i]
 		if b < asciiControlLimit || b == asciiDEL || b == '?' || b == '#' || b == '\\' {
+			return true
+		}
+	}
+
+	return false
+}
+
+func hasUnsafeDecodedChars(s string) bool {
+	for i := range len(s) {
+		b := s[i]
+		if b < asciiControlLimit || b == asciiDEL || b == '/' || b == '\\' {
 			return true
 		}
 	}

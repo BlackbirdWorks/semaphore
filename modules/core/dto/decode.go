@@ -67,8 +67,7 @@ func ConvertToFlagStruct(
 
 // decodeYAMLFlags unmarshals YAML into a node tree once. checkYAMLNode bounds whole-document nesting depth and alias
 // expansion before decodeYAMLChunks decodes plain duplicate-free top-level mappings in fixed-size chunks to avoid
-// gopkg.in/yaml.v3's quadratic uniqueKeys loop and per-chunk alias-ratio false positives on large shared anchors.
-// Decode errors reuse the parsed tree.
+// gopkg.in/yaml.v3's quadratic uniqueKeys loop. Decode errors reuse the parsed tree.
 func decodeYAMLFlags(data []byte) (map[string]DTO, error) {
 	var root yaml.Node
 
