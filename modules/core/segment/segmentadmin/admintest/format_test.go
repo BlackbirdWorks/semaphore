@@ -68,11 +68,11 @@ func TestStore_FormatRefusalAndVersionOnly(t *testing.T) {
 						keys, err := segmentadmin.ImportKeys("seg:{fmt}", "t1")
 						require.NoError(t, err)
 
-						held, err := store.Lock(t.Context(), keys.Lock, "tok-1", time.Minute)
+						held, err := store.Lock(t.Context(), keys.Lock, token, time.Minute)
 						require.NoError(t, err)
 						require.True(t, held)
 
-						guard := &segmentadmin.Guard{Lock: keys.Lock, Token: "tok-1"}
+						guard := &segmentadmin.Guard{Lock: keys.Lock, Token: token}
 						metaKey := "seg:{fmt}:meta"
 						require.NoError(t, seed.HSet(t.Context(), metaKey, "format", rawFmt,
 							redisproto.MetaFieldVersion, "5").Err())
@@ -106,11 +106,11 @@ func TestStore_FormatRefusalAndVersionOnly(t *testing.T) {
 				keys, err := segmentadmin.ImportKeys("seg:{vo}", "t1")
 				require.NoError(t, err)
 
-				held, err := store.Lock(t.Context(), keys.Lock, "tok-2", time.Minute)
+				held, err := store.Lock(t.Context(), keys.Lock, otherToken, time.Minute)
 				require.NoError(t, err)
 				require.True(t, held)
 
-				guard := &segmentadmin.Guard{Lock: keys.Lock, Token: "tok-2"}
+				guard := &segmentadmin.Guard{Lock: keys.Lock, Token: otherToken}
 				metaKey := "seg:{vo}:meta"
 				require.NoError(t, seed.HSet(t.Context(), metaKey,
 					redisproto.MetaFieldVersion, "3", "updatedAt", "2026-12-09T14:00:00Z", "layout", "set",

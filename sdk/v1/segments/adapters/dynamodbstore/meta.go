@@ -156,7 +156,7 @@ func (s *Store) SetPending(ctx context.Context, lease *store.Lease, key, id stri
 
 	out, err := s.api.UpdateItem(ctx, update)
 	if failedCondition(err) {
-		return "", s.metaConditionErr(ctx, name)
+		return "", s.metaConditionErr(ctx, name, "UpdateItem pending")
 	}
 
 	if err != nil {
@@ -393,7 +393,7 @@ func (s *Store) sendMeta(
 	}
 
 	if err != nil && failedCondition(err) {
-		return 0, s.metaConditionErr(ctx, name)
+		return 0, s.metaConditionErr(ctx, name, "UpdateItem meta")
 	}
 
 	if err != nil {
@@ -413,16 +413,18 @@ func (s *Store) sendMeta(
 	return got, nil
 }
 
-func (s *Store) metaConditionErr(ctx context.Context, name string) error {
+func (s *Store) metaConditionErr(ctx context.Context, name, what string) error {
 	item, err := s.getItem(ctx, metaKeyOf(name))
-	if err == nil {
-		_, decodeErr := decodeMeta(item)
-		if errors.Is(decodeErr, store.ErrUnsupportedFormat) {
-			return fmt.Errorf("UpdateItem meta: %w", decodeErr)
-		}
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
 	}
 
-	return notHeld("UpdateItem meta")
+	_, decodeErr := decodeMeta(item)
+	if errors.Is(decodeErr, store.ErrUnsupportedFormat) {
+		return fmt.Errorf("%s: %w", what, decodeErr)
+	}
+
+	return notHeld(what)
 }
 
 // repairMeta writes the record again when the version attribute is of the wrong kind (a string from a hand edit): the

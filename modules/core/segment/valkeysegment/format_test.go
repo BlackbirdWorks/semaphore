@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
@@ -111,4 +112,115 @@ func TestProvider_MetadataFormat(t *testing.T) {
 			assert.NotEmpty(t, ver)
 		})
 	}
+}
+
+func TestProvider_MetadataFormat_PreservedOnDenied(t *testing.T) {
+	t.Parallel()
+
+	const (
+		segBeta   = "beta"
+		memberAda = "ada"
+	)
+
+	t.Run("preserves unsupported segment and falls back for supported segment", func(t *testing.T) {
+		t.Parallel()
+
+		srv := newStubServer(t)
+		srv.sets[snapSetKey] = map[string]bool{memberAda: true}
+		srv.sets["seg:{beta}"] = map[string]bool{memberAda: true}
+		writeMeta(srv, snapAlpha, 1, "format", "2")
+		writeMeta(srv, segBeta, 1, "format", "1")
+
+		prov := metaProvider(t, srv, snapAlpha, segBeta)
+		ctx, _ := loggedContext(t)
+		require.NoError(t, prov.RefreshMeta(ctx))
+
+		srv.refuse(nameHMGet)
+		require.NoError(t, prov.RefreshMeta(ctx))
+
+		assertUnsupportedRefused(t, prov, srv, snapAlpha, memberAda)
+
+		_, betaFound := prov.MetaOf(segBeta)
+		assert.False(t, betaFound)
+
+		_, err := prov.Version(ctx, segBeta)
+		require.ErrorIs(t, err, segment.ErrNoVersion)
+
+		before := srv.count("smismember")
+		betaLookups := []segment.Lookup{{Segment: segBeta, ID: memberAda}}
+		require.NoError(t, prov.Contains(ctx, betaLookups))
+		assert.Equal(t, segment.Member, betaLookups[0].State)
+		assert.Equal(t, 1, srv.count("smismember")-before)
+	})
+
+	t.Run("late supported reply does not undo preserved unsupported state after denial", func(t *testing.T) {
+		t.Parallel()
+
+		srv := newStubServer(t)
+		srv.sets[snapSetKey] = map[string]bool{memberAda: true}
+		writeMeta(srv, snapAlpha, 1, "format", "2")
+
+		client, err := valkey.NewClient(*srv.clientOption())
+		require.NoError(t, err)
+		t.Cleanup(client.Close)
+
+		late := &lateClient{Client: client, got: make(chan struct{}), release: make(chan struct{})}
+		late.calls.Store(-1) // first refresh completes; second refresh holds until after denial
+
+		prov, err := valkeysegment.New(late, &valkeysegment.Options{
+			Segments: map[string]valkeysegment.SegmentOptions{
+				snapAlpha: {Key: snapSetKey, MetaVersion: true, Snapshot: true},
+			},
+			KeyPrefix: metaPrefix, Timeout: callTimeout,
+		})
+		require.NoError(t, err)
+
+		ctx, _ := loggedContext(t)
+		require.NoError(t, prov.RefreshMeta(ctx))
+
+		writeMeta(srv, snapAlpha, 2, "format", "1")
+
+		done := make(chan error, 1)
+
+		go func() { done <- prov.RefreshMeta(ctx) }()
+
+		<-late.got
+
+		srv.refuse(nameHMGet)
+		require.NoError(t, prov.RefreshMeta(ctx))
+
+		close(late.release)
+		require.NoError(t, <-done)
+
+		assertUnsupportedRefused(t, prov, srv, snapAlpha, memberAda)
+	})
+}
+
+func assertUnsupportedRefused(
+	t *testing.T, prov *valkeysegment.Provider, srv *stubServer, name, member string,
+) {
+	t.Helper()
+
+	meta, found := prov.MetaOf(name)
+	require.True(t, found)
+	assert.True(t, meta.FormatUnsupported)
+
+	before := srv.count("smismember")
+	lookups := []segment.Lookup{{Segment: name, ID: member}}
+	require.NoError(t, prov.Contains(t.Context(), lookups))
+	assert.Equal(t, segment.Unknown, lookups[0].State)
+	assert.Equal(t, 0, srv.count("smismember")-before)
+
+	_, err := prov.Version(t.Context(), name)
+	require.ErrorIs(t, err, valkeysegment.ErrUnsupportedFormat)
+
+	_, err = prov.Size(t.Context(), name)
+	require.ErrorIs(t, err, valkeysegment.ErrUnsupportedFormat)
+
+	var memErr error
+	for _, err = range prov.Members(t.Context(), name) {
+		memErr = err
+	}
+
+	require.ErrorIs(t, memErr, valkeysegment.ErrUnsupportedFormat)
 }

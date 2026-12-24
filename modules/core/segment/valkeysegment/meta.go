@@ -180,19 +180,13 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 			switch {
 			case errors.Is(err, redisproto.ErrUnsupportedFormat):
 				seen[name] = meta
-				p.segs[name].unsupportedFormat.Store(true)
 			case err != nil:
 				bad[name] = true
-				p.segs[name].unsupportedFormat.Store(false)
 			case found:
 				seen[name] = meta
-				p.segs[name].unsupportedFormat.Store(false)
-			default:
-				p.segs[name].unsupportedFormat.Store(false)
 			}
 		case isWrongType(replyErr):
 			bad[name] = true // the key holds another kind of value
-			p.segs[name].unsupportedFormat.Store(false)
 		case isDenied(replyErr):
 			p.disableMeta(ctx)
 
@@ -205,7 +199,6 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 			failure := fmt.Errorf("valkey segment: metadata of %q: %w", name, replyErr)
 			errs = append(errs, failure)
 			failed[name] = failure
-			p.keepMeta(name, seen, bad)
 		}
 	}
 
@@ -218,20 +211,6 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 	return errors.Join(errs...)
 }
 
-// keepMeta carries what was read before for a segment whose read failed into the new state.
-func (p *Provider) keepMeta(name string, seen map[string]segment.SDKMeta, bad map[string]bool) {
-	p.metaMu.Lock()
-	defer p.metaMu.Unlock()
-
-	if meta, ok := p.meta.seen[name]; ok {
-		seen[name] = meta
-	}
-
-	if p.meta.bad[name] {
-		bad[name] = true
-	}
-}
-
 // storeMeta swaps the new state in and returns an error for each segment whose metadata just became unreadable.
 func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]bool, failed map[string]error) []error {
 	p.metaMu.Lock()
@@ -239,6 +218,17 @@ func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]boo
 
 	if p.metaOff.Load() {
 		return nil // the denial came while this read was in flight: nothing of it is kept
+	}
+
+	// carry over what was read before for any segment whose read failed in this pass
+	for name := range failed {
+		if meta, ok := p.meta.seen[name]; ok {
+			seen[name] = meta
+		}
+
+		if p.meta.bad[name] {
+			bad[name] = true
+		}
 	}
 
 	var errs []error
@@ -251,6 +241,10 @@ func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]boo
 	}
 
 	p.meta = metaState{seen: seen, bad: bad, failed: failed}
+
+	for name, cfg := range p.segs {
+		cfg.unsupportedFormat.Store(seen[name].FormatUnsupported)
+	}
 
 	return errs
 }
@@ -316,9 +310,22 @@ func (p *Provider) disableMeta(ctx context.Context) {
 	// the flag is set before the lock is taken: a write under the lock either sees it and is dropped, or is cleared here
 	p.metaMu.Lock()
 
-	p.meta = metaState{}
-	for _, cfg := range p.segs {
-		cfg.unsupportedFormat.Store(false)
+	preserved := make(map[string]segment.SDKMeta)
+
+	for name := range p.meta.seen {
+		if p.meta.seen[name].FormatUnsupported {
+			preserved[name] = p.meta.seen[name]
+		}
+	}
+
+	if len(preserved) > 0 {
+		p.meta = metaState{seen: preserved}
+	} else {
+		p.meta = metaState{}
+	}
+
+	for name, cfg := range p.segs {
+		cfg.unsupportedFormat.Store(preserved[name].FormatUnsupported)
 	}
 
 	p.metaMu.Unlock()

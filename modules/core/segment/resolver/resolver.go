@@ -723,11 +723,18 @@ func (r *Resolver) register(
 	return shared, refusal
 }
 
-// skip handles the lookups that need no call: an answer that the cache has since the first look, a segment found not
-// loaded recently, and too many calls overdue. It is called with the lock of the segment held and releases it when it
-// handled the lookup. It returns what it refused, if anything.
+// skip handles the lookups that need no call: an unsupported format, an answer that the cache has since the first look,
+// a segment found not loaded recently, and too many calls overdue. It is called with the lock of the segment held and
+// releases it when it handled the lookup. It returns what it refused, if anything.
 func (r *Resolver) skip(pnd *pending, now time.Time, obs *CallObservation, acc *segAcc) (bool, error) {
 	sst := pnd.sst
+
+	if sst.unsupported.Load() {
+		sst.mu.Unlock()
+		acc.mark(ReasonUnsupportedFormat)
+
+		return true, nil
+	}
 
 	state, ok := sst.answer(pnd.key, now)
 	if ok {
