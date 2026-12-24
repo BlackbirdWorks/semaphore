@@ -26,10 +26,10 @@ var errOverBounds = errors.New("over the bounds of an event")
 // made once for a request that has any. Those are shared by its events, which are all refused: nothing reads or changes
 // them after that.
 type boundState struct {
-	object map[string]any
 	value  any
-	text   bytes.Buffer
+	object map[string]any
 	dec    jsontext.Decoder
+	text   bytes.Buffer
 }
 
 // collectedMeta is the "meta" member of a request, held to the bounds of the metadata of an event, which it replaces.

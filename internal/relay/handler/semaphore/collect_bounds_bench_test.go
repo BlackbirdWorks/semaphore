@@ -43,7 +43,8 @@ func (*heapSet) AcceptTrackingEventData(*exporter.TrackingEvent) bool { return t
 
 // BenchmarkCollectEvalData_Shapes reports what the worst shapes of a 4 MiB body cost: many empty objects. Over the
 // bounds of an event they are in one list in "value"; within the bounds they are spread over events whose metadata
-// holds 64 lists of 64, or maps of one entry. live-B/body-B is the heap held, per byte of body, once the request is decoded.
+// holds 64 lists of 64, or maps of one entry. live-B/body-B is the heap held, per byte of body, once the request is
+// decoded.
 func BenchmarkCollectEvalData_Shapes(b *testing.B) {
 	const size = 4 << 20
 
@@ -65,7 +66,10 @@ func BenchmarkCollectEvalData_Shapes(b *testing.B) {
 			name: "within_bounds_nested_maps",
 			body: `{"events":[` + strings.Repeat(nestedMaps+",", size/len(nestedMaps)) + nestedMaps + `]}`,
 		},
-		{name: "within_bounds_lists_of_maps", body: `{"events":[` + strings.Repeat(lists+",", size/len(lists)) + lists + `]}`},
+		{
+			name: "within_bounds_lists_of_maps",
+			body: `{"events":[` + strings.Repeat(lists+",", size/len(lists)) + lists + `]}`,
+		},
 	}
 
 	for _, shape := range shapes {

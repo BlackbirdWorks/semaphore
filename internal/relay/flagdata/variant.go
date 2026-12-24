@@ -637,6 +637,15 @@ func slotsOf(event *flagsource.Event) []slot {
 	return slots
 }
 
+// carryGood keeps in good what the unit holds of a file that serves nothing: content that is withheld stays for the
+// flag set to get back behind keys.
+func (u *unit) carryGood(good map[string]heldFile, file *flagsource.File) {
+	key := goodKey(file.Kind, file.Ref)
+	if last, ok := u.good[key]; ok {
+		good[key] = last
+	}
+}
+
 // variantOf builds what the content of a Set event would serve, and validates it as the relay always did. A file that
 // failed to read, or that is not valid, serves its last good content in its place; one that never loaded serves
 // nothing, except a segments file that never loaded, which refuses the flag set (flags that name its segments would
@@ -683,11 +692,7 @@ func (c *Consumer) variantOf(
 		}
 
 		if item == nil {
-			// content that is withheld stays for the flag set to get back behind keys
-			key := goodKey(slt.file.Kind, slt.file.Ref)
-			if last, ok := unt.good[key]; ok {
-				good[key] = last
-			}
+			unt.carryGood(good, slt.file)
 
 			continue
 		}

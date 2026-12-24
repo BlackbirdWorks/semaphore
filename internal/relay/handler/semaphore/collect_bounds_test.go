@@ -27,6 +27,9 @@ type boundedSet struct {
 	handed []string
 }
 
+// panicSet panics when it is handed an event.
+type panicSet struct{ discardSet }
+
 func (s *boundedSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{Events: s}
 }
@@ -48,6 +51,14 @@ func (s *boundedSet) AcceptTrackingEventData(event *exporter.TrackingEvent) bool
 
 	return exporter.WithinClientBounds(event)
 }
+
+func (s panicSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Events: s}
+}
+
+func (panicSet) AcceptEventData(*exporter.FeatureEvent) bool { panic("handover") }
+
+func (panicSet) AcceptTrackingEventData(*exporter.TrackingEvent) bool { return true }
 
 // object is a JSON object of count members with the value.
 func object(count int, value string) string {
@@ -82,6 +93,7 @@ func TestCollectEvalData_Handle_Bounds(t *testing.T) {
 		valueString = exporter.MaxClientValueBytes - 16 - 1
 		handedOne   = "metadata=1"
 		handedNone  = "metadata=0"
+		handedTwo   = "metadata=2"
 	)
 
 	tests := []struct {
@@ -118,7 +130,7 @@ func TestCollectEvalData_Handle_Bounds(t *testing.T) {
 		},
 		{
 			name: "nesting at the depth", event: feature(`"metadata":{"a":{"b":[1]},"c":1}`),
-			wantIngested: 1, wantHanded: []string{"metadata=2"},
+			wantIngested: 1, wantHanded: []string{handedTwo},
 		},
 		{
 			name: "nesting over the depth", event: feature(`"metadata":{"a":{"b":{"c":{}}},"d":1}`),
@@ -191,7 +203,7 @@ func TestCollectEvalData_Handle_Bounds(t *testing.T) {
 		},
 		{
 			name: "meta written again is merged", meta: `{"a":1},"meta":{"b":2,"a":3}`,
-			event: feature(`"metadata":{}`), wantIngested: 1, wantHanded: []string{"metadata=2"},
+			event: feature(`"metadata":{}`), wantIngested: 1, wantHanded: []string{handedTwo},
 		},
 		{
 			name: "meta written again after over the bounds stays over", meta: object(keys+1, "1") + `,"meta":{}`,
@@ -199,10 +211,10 @@ func TestCollectEvalData_Handle_Bounds(t *testing.T) {
 		},
 		{
 			name: "meta null after over the bounds starts again", meta: object(keys+1, "1") + `,"meta":null`,
-			event: feature(`"metadata":{"a":1,"b":2}`), wantIngested: 1, wantHanded: []string{"metadata=2"},
+			event: feature(`"metadata":{"a":1,"b":2}`), wantIngested: 1, wantHanded: []string{handedTwo},
 		},
 		{
-			name: "metadata written again, the last one wins", wantIngested: 1, wantHanded: []string{"metadata=2"},
+			name: "metadata written again, the last one wins", wantIngested: 1, wantHanded: []string{handedTwo},
 			event: feature(`"metadata":{"a":1},"metadata":{"b":1,"c":1}`),
 		},
 		{
@@ -276,8 +288,11 @@ func TestCollectEvalData_Handle_InFlightGivenBack(t *testing.T) {
 				_, err := ctrl.Handle(t.Context(), &controller.CollectEvalDataInput{
 					Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(body),
 				})
+				if err != nil {
+					return fmt.Errorf("handling: %w", err)
+				}
 
-				return err
+				return nil
 			}
 
 			switch {
@@ -293,14 +308,3 @@ func TestCollectEvalData_Handle_InFlightGivenBack(t *testing.T) {
 		})
 	}
 }
-
-// panicSet panics when it is handed an event.
-type panicSet struct{ discardSet }
-
-func (s panicSet) Capabilities() service.FlagSetCapabilities {
-	return service.FlagSetCapabilities{Events: s}
-}
-
-func (panicSet) AcceptEventData(*exporter.FeatureEvent) bool { panic("handover") }
-
-func (panicSet) AcceptTrackingEventData(*exporter.TrackingEvent) bool { return true }

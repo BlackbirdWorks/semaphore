@@ -35,6 +35,7 @@ func (s *holdingSet) Capabilities() service.FlagSetCapabilities {
 func (s *holdingSet) AcceptEventData(event *exporter.FeatureEvent) bool {
 	if event.Key == "held" {
 		s.entered <- struct{}{}
+
 		<-s.release
 	}
 
@@ -139,8 +140,12 @@ func TestSettings_CollectorMaxInFlightBytes(t *testing.T) {
 			name: "a request that does not fit beside another one", limit: 700,
 			wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "1",
 		},
-		{name: "a request let through alone over the limit leaves no room", limit: 100, wantStatus: http.StatusServiceUnavailable,
-			wantRetryAfter: "1"},
+		{
+			name:           "a request let through alone over the limit leaves no room",
+			limit:          100,
+			wantStatus:     http.StatusServiceUnavailable,
+			wantRetryAfter: "1",
+		},
 	}
 
 	for _, tt := range tests {

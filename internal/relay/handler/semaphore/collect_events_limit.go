@@ -65,11 +65,11 @@ type tooManyEventsError struct {
 // over the limit is kept.
 type Events struct {
 	items []collectedEvent
-	// present says that the request had an array of events, empty or not.
-	present bool
-	limit   int
 	// bounds stays when the member is written again, as what it holds is made once for a request.
 	bounds boundState
+	limit  int
+	// present says that the request had an array of events, empty or not.
+	present bool
 }
 
 // collectedEvent is one element of the events of a request, as the collector hands it to the flag set.

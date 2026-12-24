@@ -102,7 +102,10 @@ type unit struct {
 	// claims are what the flag set file claims, known whenever its own bytes were read and decoded far enough, whatever
 	// happens to the files it names; nil when they are not known.
 	claims *setClaims
-	ref    flagsource.Ref
+	// aside is the last good version that was read under API keys, while the flag set has none (see
+	// [unit.lastServable]).
+	aside *variant
+	ref   flagsource.Ref
 	// label is the origin as a message shows it: bounded and with the control characters escaped.
 	label  string
 	origin string
@@ -132,9 +135,6 @@ type unit struct {
 	// withheld tells that content read under API keys was refused to the flag set, which has none now, and that the
 	// log has not said so yet.
 	withheld bool
-	// aside is the last good version that was read under API keys, while the flag set has none (see
-	// [unit.lastServable]).
-	aside *variant
 }
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].

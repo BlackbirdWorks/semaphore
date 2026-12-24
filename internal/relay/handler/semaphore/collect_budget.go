@@ -37,6 +37,7 @@ func (f *inFlight) take(size int) (func(), error) {
 
 	release()
 
+	//nolint:wrapcheck // the framework reads the status and the headers from the error as it is
 	return nil, huma.ErrorWithHeaders(
 		helper.NewHTTPError(http.StatusServiceUnavailable, refusedInFlight),
 		http.Header{"Retry-After": {inFlightRetrySeconds}, "Cache-Control": {"no-store"}})

@@ -124,23 +124,16 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 
 	// the body was read whole, under its limit and deadline: it takes its share from here, where decoding starts to
 	// multiply its size, until the events were handed over
-	release, err := h.bodies.take(len(input.RawBody))
-	if err != nil {
-		return nil, err
+	release, budgetErr := h.bodies.take(len(input.RawBody))
+	if budgetErr != nil {
+		return nil, budgetErr
 	}
 
 	defer release()
 
-	decoded := CollectEvalDataRequest{Events: Events{limit: h.maxEvents}}
-
-	bindErr := helper.BindRawBody(input.ContentType(), input.RawBody, &decoded)
+	decoded, bindErr := h.bind(input)
 	if bindErr != nil {
-		if tooMany, ok := errors.AsType[*tooManyEventsError](bindErr); ok {
-			return nil, fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
-				http.StatusRequestEntityTooLarge, "collectEvalData: "+tooMany.Error()))
-		}
-
-		return nil, bindFailure(bindErr)
+		return nil, bindErr
 	}
 
 	events, meta := decoded.Events.items, decoded.Meta.values
@@ -226,6 +219,23 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	return &CollectEvalDataOutput{Body: model.CollectEvalDataResponse{
 		IngestedContentCount: len(events) - notIngested,
 	}}, nil
+}
+
+// bind decodes the body of a request.
+func (h *CollectEvalData) bind(input *CollectEvalDataInput) (*CollectEvalDataRequest, error) {
+	decoded := &CollectEvalDataRequest{Events: Events{limit: h.maxEvents}}
+
+	bindErr := helper.BindRawBody(input.ContentType(), input.RawBody, decoded)
+	if bindErr == nil {
+		return decoded, nil
+	}
+
+	if tooMany, ok := errors.AsType[*tooManyEventsError](bindErr); ok {
+		return nil, fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
+			http.StatusRequestEntityTooLarge, "collectEvalData: "+tooMany.Error()))
+	}
+
+	return nil, bindFailure(bindErr)
 }
 
 // collectOne hands one event to the flag set and says what became of it. An event that could not be converted is
