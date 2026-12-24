@@ -86,6 +86,9 @@ type Object struct {
 	// flags object that appears under a new name and has the origin of one that ran takes the unchanged flags of that
 	// one over (see [Builder.Build]); zero means unknown, and nothing is taken over.
 	Origin uint64
+	// KeyedOnly tells that every flag set that lists the object has API keys. An object without it takes over nothing
+	// (segment member sets, lookup caches) from what the running runtime built for keyed flag sets only.
+	KeyedOnly bool
 }
 
 func (o *Object) state() ObjectState {

@@ -42,6 +42,20 @@ calls.
 | Flag set file | `apiKeys` | Keys for that flag set. Required unless `public: true` |
 | Flag set file | `public` | Set `true` to serve the flag set without an API key. Cannot be combined with `apiKeys` |
 
+## Removing the API keys of a flag set
+
+A flag set that changes from `apiKeys` to public serves only what it reads after the change.
+
+- Content that was read while the set had keys is never served without a key.
+  - If a file cannot be read then, the set (or that file) is not served until it reads. It does not fall back to the
+    earlier copy.
+  - The relay logs a `warn` line that names the flag set: `flag data: the flag set is public now: ...`.
+  - Dynamic segments of the set are loaded again from their store.
+- A public flag set that gets keys keeps its last good content behind the new keys.
+- After an upgrade from a release without this rule, delete the [cache directory](flag-sources.md#cache-directory) once
+  if a set was ever switched from keys to public while its files could not be read. A copy that was already saved as
+  public cannot be told apart.
+
 ## Limits
 
 - A flag set file with missing, `null`, empty, or invalid `apiKeys` (and without `public: true`) is rejected. It is

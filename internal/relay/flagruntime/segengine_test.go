@@ -148,18 +148,42 @@ func TestCatalogCarriesTheVersionOfADefinition(t *testing.T) {
 }
 
 // A segments object that is read from the place of one that ran, under another name, takes over what the old one held:
-// the set of a snapshot segment stays loaded across the rename. An object with no known place starts empty.
+// the set of a snapshot segment stays loaded across the rename. An object with no known place starts empty, and so does
+// an object that a flag set without API keys lists when the running one was built for keyed flag sets only.
 func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 	t.Parallel()
 
+	type version struct {
+		name      string
+		origin    uint64
+		keyedOnly bool
+	}
+
+	const renamed = "people-b"
+
+	first := version{name: "people-a", origin: 7}
+	keyed := version{name: "people-a", origin: 7, keyedOnly: true}
 	tests := []struct {
-		name       string
-		nextOrigin uint64
-		wantState  segment.State
+		name      string
+		versions  []version
+		wantState segment.State
 	}{
-		{name: "the same place", nextOrigin: 7, wantState: segment.Member},
-		{name: "another place", nextOrigin: 8, wantState: segment.Unknown},
-		{name: "no place", nextOrigin: 0, wantState: segment.Unknown},
+		{name: "the same place", versions: []version{first, {name: renamed, origin: 7}}, wantState: segment.Member},
+		{name: "another place", versions: []version{first, {name: renamed, origin: 8}}, wantState: segment.Unknown},
+		{name: "no place", versions: []version{first, {name: renamed}}, wantState: segment.Unknown},
+		{
+			name:      "keyed stays keyed",
+			versions:  []version{keyed, {name: renamed, origin: 7, keyedOnly: true}},
+			wantState: segment.Member,
+		},
+		{name: "public goes behind keys", versions: []version{first, keyed}, wantState: segment.Member},
+		{
+			name:      "keyed goes public under another name",
+			versions:  []version{keyed, {name: renamed, origin: 7}},
+			wantState: segment.Unknown,
+		},
+		{name: "keyed goes public under the same name", versions: []version{keyed, first}, wantState: segment.Unknown},
+		{name: "public, keyed, public", versions: []version{first, keyed, first}, wantState: segment.Unknown},
 	}
 
 	for _, tt := range tests {
@@ -171,32 +195,37 @@ func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 			builder := viewBuilder(t, &memBinder{source: source})
 
-			named := func(gen uint64, name string, origin uint64) *flagruntime.Content {
-				segments := segObj(doc)
-				segments.Origin = origin
-
-				return content(gen, objs{
-					"f1": obj(flagruntime.KindFlags, []byte(viewFlagsYAML)),
-					name: segments,
-					setsName: setsObj(t, flagspec.FlagSet{
-						Name: "a", Sources: src("f1"), SegmentSources: []string{name}, APIKeys: []string{keyA},
-					}),
-				})
-			}
-
-			first := buildAndCommit(t, builder, named(1, "people-a", 7))
-			require.NoError(
-				t,
-				first.Runtime.FlagSets["a"].Segments.View.RefreshVersions(t.Context(), time.Unix(100, 0)),
+			var (
+				built *flagruntime.Built
+				state segment.State
 			)
 
-			state, _, found := first.Runtime.FlagSets["a"].Segments.Catalog.Answer(audienceSegmentName, memberAlice)
-			require.True(t, found)
-			require.Equal(t, segment.Member, state, "the first generation loaded the set")
+			for idx, ver := range tt.versions {
+				segments := segObj(doc)
+				segments.Origin, segments.KeyedOnly = ver.origin, ver.keyedOnly
 
-			second := buildAndCommit(t, builder, named(2, "people-b", tt.nextOrigin))
+				built = buildAndCommit(t, builder, content(uint64(idx+1), objs{
+					"f1":     obj(flagruntime.KindFlags, []byte(viewFlagsYAML)),
+					ver.name: segments,
+					setsName: setsObj(t, flagspec.FlagSet{
+						Name: "a", Sources: src("f1"), SegmentSources: []string{ver.name}, APIKeys: []string{keyA},
+					}),
+				}))
 
-			state, _, found = second.Runtime.FlagSets["a"].Segments.Catalog.Answer(audienceSegmentName, memberAlice)
+				if idx == 0 {
+					require.NoError(
+						t,
+						built.Runtime.FlagSets["a"].Segments.View.RefreshVersions(t.Context(), time.Unix(100, 0)),
+					)
+
+					catalog := built.Runtime.FlagSets["a"].Segments.Catalog
+					loaded, _, found := catalog.Answer(audienceSegmentName, memberAlice)
+					require.True(t, found)
+					require.Equal(t, segment.Member, loaded, "the first generation loaded the set")
+				}
+			}
+
+			state, _, found := built.Runtime.FlagSets["a"].Segments.Catalog.Answer(audienceSegmentName, memberAlice)
 			require.True(t, found)
 			assert.Equal(t, tt.wantState, state)
 		})

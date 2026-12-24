@@ -186,6 +186,13 @@ Nothing is stored on disk and no memory of the process decides a claim.
   file whose flag set file is not readable now (no current claims) that has a last good version keeps serving it with
   its old claims in phase two, only when nobody owns any of them after phase one; otherwise it is not served and the
   reason names the owner. Public flag keys follow the same two phases.
+- **Content read under keys is never served without one.** Every held or restored file carries whether its flag set had
+  API keys when it was read (`builtObj.underKeys`, `heldFile.underKeys`; a restored version takes it from the saved flag
+  set document).
+  - A keyless definition takes no such content: not the last good version (`serveLastGood`), not a last good file
+    (`serve`), not the member sets or lookup caches of a segments object (`flagruntime.Object.KeyedOnly`).
+  - Why: a removed key list together with a failed read must not publish what only key holders could read.
+  - New holders of flag or segment content must carry the same mark.
 - **The file that has a claim is one that serves it,** or holds it with nothing to serve (a stub). A file that lost a
   claim never blocks another through it, because the files are taken in order.
 - **Names are claims because the engine needs them unique:** it keys the flag sets by name (the runtime table, the change

@@ -25,9 +25,11 @@ type publicSet struct {
 
 // result is what a pass computed.
 type result struct {
-	bodies    map[string][]byte
-	sum       string
-	publicSum string
+	bodies map[string][]byte
+	// publicNames are the names of the objects that a flag set without API keys lists.
+	publicNames map[string]struct{}
+	sum         string
+	publicSum   string
 	// dates is the identity of the modification times of the objects: it differs when the same bytes were written again.
 	dates         string
 	objects       []flagspec.Object
@@ -82,6 +84,12 @@ func (r *result) content() map[string]flagruntime.Object {
 			Bytes:    r.bodies[obj.Name],
 			Modified: modifiedOf(obj),
 			Origin:   flagruntime.OriginOf(obj.Connection, obj.Key),
+		}
+
+		if _, public := r.publicNames[obj.Name]; !public {
+			held := out[obj.Name]
+			held.KeyedOnly = true
+			out[obj.Name] = held
 		}
 	}
 
@@ -163,6 +171,7 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	}
 
 	res.public = got.public
+	res.publicNames = publicNamesOf(selected)
 
 	// a claim moved only when the generation that holds the move was built
 	c.trackClaims(claimants)
@@ -316,6 +325,13 @@ func (c *Consumer) serveLastGood(claim *claimant, owners map[string]*claimant) {
 		return
 	}
 
+	// a flag set without keys never takes a version that holds content read under keys
+	if len(claim.unt.claims.keys) == 0 && claim.keep.readUnderKeys() {
+		claim.keep, claim.unt.withheld = nil, true
+
+		return
+	}
+
 	vari, err := c.rederive(claim.unt, claim.keep)
 	if err != nil {
 		return
@@ -415,6 +431,23 @@ func lostReason(label string, winner, loser *claimant) string {
 	}
 
 	return label + claimedBy + winner.unt.label + ", which comes first by its object key"
+}
+
+// publicNamesOf are the names of the objects that the versions without API keys list.
+func publicNamesOf(versions []*variant) map[string]struct{} {
+	out := map[string]struct{}{}
+
+	for _, vari := range versions {
+		if len(vari.keys) > 0 {
+			continue
+		}
+
+		for i := range vari.objs {
+			out[vari.objs[i].obj.Name] = struct{}{}
+		}
+	}
+
+	return out
 }
 
 // manifestChecksum computes the sha256 of the canonical manifest document for objects with modification times cleared.

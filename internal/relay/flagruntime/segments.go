@@ -34,6 +34,7 @@ type segState struct {
 	unknownCount  int
 	origin        uint64 // where the object was read from, see Object.Origin
 	loaded        bool
+	keyedOnly     bool // see [Object.KeyedOnly]
 }
 
 // SegmentRejection is a segments object that the build met with a problem. It is reported once, for the build that
@@ -51,8 +52,35 @@ type SegmentRejection struct {
 	Definitions int
 }
 
-// segObject computes the state of one segments object; it returns prev itself when nothing changed.
+// segObject computes the state of one segments object; it returns prev itself when nothing changed. An object that a
+// flag set without API keys lists takes over nothing from a state built for keyed flag sets only: not the state, the
+// member sets or the lookup caches.
 func (st *stage) segObject(name string, obj *Object, prev, donor *segState) *segState {
+	if !obj.KeyedOnly {
+		prev, donor = prev.shared(), donor.shared()
+	}
+
+	next := st.segBuild(name, obj, prev, donor)
+	if next.keyedOnly != obj.KeyedOnly {
+		marked := *next
+		marked.keyedOnly = obj.KeyedOnly
+		next = &marked
+	}
+
+	return next
+}
+
+// shared is the state when a flag set without API keys may take it over, nil when it was built for keyed ones only.
+func (s *segState) shared() *segState {
+	if s == nil || s.keyedOnly {
+		return nil
+	}
+
+	return s
+}
+
+// segBuild is [stage.segObject] on the states that the object may take over.
+func (st *stage) segBuild(name string, obj *Object, prev, donor *segState) *segState {
 	state := obj.state()
 	if state == ObjectStale && adoptsStale(obj, prev != nil && prev.loaded) {
 		fresh := *obj
