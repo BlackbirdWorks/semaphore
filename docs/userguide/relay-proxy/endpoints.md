@@ -98,6 +98,8 @@ An in-process provider evaluates the flags itself, with the evaluator of GO Feat
   - A member is spelled as a number (`42`, `42.5`, `1e3`), because the relay and query language read numbers differently.
   - A segment test targets a nested attribute (such as `user.id`), because the query language reads maps only.
   - The rule uses JSON Logic, or the rewritten rule exceeds query-language limits.
+  - A rule with a segment test holds a carriage return inside a quoted value.
+  - A disabled rule with a segment test is not accepted by the query language.
   - The refusal reason says why and never names a member.
 - **32-bit number boundary:** the route refuses integers outside `-2147483648` to `2147483647`.
   - Why: 32-bit in-process builds (including the WebAssembly module) wrap integer variations (`2147483648` becomes `-2147483648`) and can miss comparisons.

@@ -178,6 +178,7 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 		lookup   flagdef.MemberLookup
 		wantErr  error
 		wantMsg  string
+		wantNot  string
 		maxBytes int
 	}{
 		"over the bound of bytes": {
@@ -257,6 +258,30 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 			lookup:  func(string) ([]string, error) { return []string{inlLineFeed}, nil },
 			wantErr: flagdef.ErrNotInlinable,
 		},
+		"a disabled rule that does not parse is refused without its text": {
+			flag: onOffFlag(
+				queryRule("r", `targetingKey in segment("beta")`),
+				disabledRule("off", `targetingKey eq "user-4711" or targetingKey in segment("beta") and`),
+			),
+			lookup:  lookupInline,
+			wantErr: flagdef.ErrNotInlinable,
+			wantMsg: "rule 1 is not accepted by the query language",
+			wantNot: "user-4711",
+		},
+		"a bad segment name is not quoted": {
+			flag:    onOffFlag(disabledRule("off", `targetingKey in segment("user-4711 x")`)),
+			lookup:  lookupInline,
+			wantErr: flagdef.ErrNotInlinable,
+			wantMsg: "rule 0 is not accepted by the query language",
+			wantNot: "user-4711",
+		},
+		"a line end left in a quoted value": {
+			flag:    onOffFlag(queryRule("r", "note eq \"two\rwords\" or targetingKey in segment(\"beta\")")),
+			lookup:  lookupInline,
+			wantErr: flagdef.ErrNotInlinable,
+			wantMsg: "rule 0 holds a line end",
+			wantNot: "words",
+		},
 	}
 
 	for name, tt := range tests {
@@ -272,8 +297,19 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 			require.Error(t, err)
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Contains(t, err.Error(), tt.wantMsg)
+
+			if tt.wantNot != "" {
+				assert.NotContains(t, err.Error(), tt.wantNot)
+			}
 		})
 	}
+}
+
+func disabledRule(name, query string) flagdef.Rule {
+	rule := queryRule(name, query)
+	rule.Disable = new(true)
+
+	return rule
 }
 
 func inlineScheduledFlag(rules ...flagdef.Rule) *flagdef.InternalFlag {
