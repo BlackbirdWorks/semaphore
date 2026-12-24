@@ -2,6 +2,7 @@ package segments
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/segbridge"
@@ -48,6 +49,10 @@ func (a access) MarkPending(ctx context.Context, name, token string) (segbridge.
 	}
 
 	replaced, err := a.w.setPending(ctx, r.lease(), r.seg.metaKey, id)
+	if errors.Is(err, ErrUnsupportedFormat) {
+		return segbridge.Mark{}, fmt.Errorf("segment %s: %w", r.seg.ref.Name, err)
+	}
+
 	if r.refused(err) {
 		return segbridge.Mark{}, fmt.Errorf("%w: %w: %w", ErrLockLost, ErrNotMarked, r.seg.markFailure(err))
 	}

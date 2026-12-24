@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"strconv"
 	"time"
 )
+
+// MetaFormat is the current metadata format version that readers and writers support.
+const MetaFormat = 1
 
 // ErrSegmentMissing is yielded by [SnapshotSource.Members] for a segment that does not exist in the store. A segment
 // that exists and has no member yields nothing: missing and empty are different. What a missing segment means (no
@@ -20,6 +24,13 @@ var ErrNoVersion = errors.New("the segment has no version")
 
 // ErrUnsupportedMode is wrapped by the error of [RequireMode].
 var ErrUnsupportedMode = errors.New("the store does not support the segment mode")
+
+// ErrUnsupportedFormat is returned when a segment metadata record specifies a format other than [MetaFormat] (or a
+// value that is not a canonical positive integer). It satisfies [IsStoreAnswered] so one unsupported segment does not
+// mark the store connection down.
+var ErrUnsupportedFormat error = unsupportedFormatError("the segment metadata format is not supported")
+
+type unsupportedFormatError string
 
 // Versioner tells the current version of a segment. It is the baseline of change detection: a caller polls it off the
 // request path. A token is opaque and only compared for equality; a segment that has no version yet has a fixed token
@@ -97,18 +108,34 @@ type StoreCapabilities struct {
 type SDKMeta struct {
 	// UpdatedAt is the time of the last change, in UTC.
 	UpdatedAt time.Time
+	// Layout is the layout recorded by the writer ("set" or "keys"); empty when absent.
+	Layout string
+	// Mode is the mode recorded by the writer ("snapshot" or "lookup"); empty when absent.
+	Mode string
+	// Normalize is the id normalization recorded by the writer ("none" or "trimLower"); empty when absent.
+	Normalize string
+	// Writer is the writer's SDK version string, for people only; empty when absent.
+	Writer string
 	// Version grows by one for each change that the writer made.
 	Version int64
 	// Members is the number of members after the last change; it counts only when HasMembers is true.
 	Members int64
+	// Format is 0 when absent (or non-integer invalid), 1 when explicitly "1", and >1 for a higher integer format.
+	Format int
+	// MaxIDBytes is the writer's maximum id length in bytes; it counts only when HasMaxIDBytes is true.
+	MaxIDBytes int
 	// HasMembers says that the writer counted the members.
 	HasMembers bool
+	// HasMaxIDBytes says that the writer recorded a valid non-negative integer maxIdBytes hint.
+	HasMaxIDBytes bool
 	// Pending is true while a change is begun and not yet announced: a writer is mid-change, or died before it
 	// announced. Nothing is done about it, the next call of the writer announces.
 	Pending bool
 	// Stale is true while the last read of the metadata failed: the other fields are then the last good read, not the
 	// state of the store.
 	Stale bool
+	// FormatUnsupported is true when format was present and not canonical "1".
+	FormatUnsupported bool
 }
 
 // MetaWatcher reads the metadata of the segments that follow it, all in one round trip, and keeps what it read. A
@@ -135,10 +162,33 @@ type Sizer interface {
 	Size(ctx context.Context, segment string) (int, error)
 }
 
+func (e unsupportedFormatError) Error() string { return string(e) }
+
+func (unsupportedFormatError) StoreAnswered() bool { return true }
+
 // HasVersion reports whether the writer has announced a change: the hash of a segment that is being written for the
 // first time holds only the pending mark, and has no version yet.
-func (m SDKMeta) HasVersion() bool {
+func (m *SDKMeta) HasVersion() bool {
 	return m.Version != 0 || !m.UpdatedAt.IsZero()
+}
+
+// EffectiveFormat returns the format number, treating an absent format as [MetaFormat].
+func (m *SDKMeta) EffectiveFormat() int {
+	if !m.FormatUnsupported && m.Format == 0 {
+		return MetaFormat
+	}
+
+	return m.Format
+}
+
+// FormatLabel returns a safe display label for the format: digits for a positive format, or "invalid".
+// It never echoes arbitrary store text.
+func (m *SDKMeta) FormatLabel() string {
+	if m.FormatUnsupported && m.Format <= 0 {
+		return "invalid"
+	}
+
+	return strconv.Itoa(m.EffectiveFormat())
 }
 
 // Serves reports whether the kind serves any segment at all.

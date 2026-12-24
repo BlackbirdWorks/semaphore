@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -130,7 +131,7 @@ func (r *run) known() count {
 		return count{}
 	}
 
-	return count{n: r.rep.Unchanged + r.stale - r.rep.Removed + r.rep.Added, ok: true}
+	return count{n: r.rep.Unchanged + r.rep.Kept.TooLong + r.stale - r.rep.Removed + r.rep.Added, ok: true}
 }
 
 // memberCount is the number of members after the call for the metadata: a keys layout segment is known from the diff
@@ -164,6 +165,12 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	write := &store.MetaWrite{
 		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: r.seg.mode, ClearPending: clearPending,
 		VersionOnly: r.hold.unproven,
+		Format:      redisproto.MetaFormat,
+	}
+	if !r.kind.force {
+		write.Normalize = string(r.writer.cfg.normalize.effective())
+		write.MaxIDBytes = r.writer.cfg.maxID
+		write.Writer = r.writer.cfg.writer
 	}
 
 	switch {
@@ -188,6 +195,10 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 
 	version, err := r.writer.store.WriteMeta(ctx, r.lease(), r.seg.metaKey, write)
 	if err != nil {
+		if errors.Is(err, store.ErrUnsupportedFormat) {
+			return fmt.Errorf("segment %s: %w", r.seg.ref.Name, err)
+		}
+
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
 	}
 
@@ -207,18 +218,19 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 }
 
 // Bump announces the segment again without a change of members: it writes a new value to the version key, when the
-// definition has one, and counts the metadata up. It is an explicit action: a lookup segment that declares a version
-// key gets the key too (a relay that watches it drops its cached answers), although a change through [Writer.Add],
-// [Writer.Remove] or [Writer.Set] never writes that key of a lookup segment. Use it after a call returned
-// [ErrNotAnnounced], or [ErrMetaNotWritten] for a change that was applied when the list is no longer at hand; a call
-// that could not write its metadata is best repeated with the same list, which also takes over its pending mark.
+// definition has one, and counts the metadata up. Existing normalize, maxIdBytes and writer hints are left untouched.
+// It is an explicit action: a lookup segment that declares a version key gets the key too (a relay that watches it
+// drops its cached answers), although a change through [Writer.Add], [Writer.Remove] or [Writer.Set] never writes that
+// key of a lookup segment. Use it after a call returned [ErrNotAnnounced], or [ErrMetaNotWritten] for a change that
+// was applied when the list is no longer at hand; a call that could not write its metadata is best repeated with the
+// same list, which also takes over its pending mark.
 //
 // A pending mark is a change that was begun and not yet announced, and the writer that set it may still be running.
 // Bump takes the lock of the segment like every other write: when another writer holds it, Bump writes nothing and
 // returns [ErrWriterRunning], so it never clears or races the mark of a writer that may still run.
 //
 // Errors: [ErrUnknownSegment], [ErrReadOnly], [ErrNoPermission], [ErrWriterRunning], [ErrLockLost], [ErrStore],
-// [ErrNotAnnounced], [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType].
+// [ErrNotAnnounced], [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType], [ErrUnsupportedFormat].
 func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
 	rep, _, err := w.announceOnly(ctx, name, func(r *run) { r.kind.force = true })
 

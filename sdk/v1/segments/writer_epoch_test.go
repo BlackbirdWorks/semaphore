@@ -35,7 +35,7 @@ func TestWriter_epoch(t *testing.T) {
 
 			return w.Add(instantCtx(t), segPlain, []string{"x"})
 		}},
-		{name: "Remove", change: func(t *testing.T, w *segments.Writer) (*segments.Report, error) {
+		{name: opRemove, change: func(t *testing.T, w *segments.Writer) (*segments.Report, error) {
 			t.Helper()
 
 			return w.Remove(instantCtx(t), segPlain, []string{firstID})

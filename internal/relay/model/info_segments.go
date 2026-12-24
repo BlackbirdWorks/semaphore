@@ -22,6 +22,8 @@ type DynamicStatesInfo struct {
 	// Snapshots is where the version of each served snapshot segment comes from, sorted by name; left out when the
 	// flag set has none.
 	Snapshots []SegmentVersionInfo `json:"snapshots,omitempty"`
+	// Lookups lists lookup segments that have metadata from the segment writer, sorted by name; omitted otherwise.
+	Lookups []SegmentVersionInfo `json:"lookups,omitempty"`
 	// Valid is the number of dynamic segments that the connections can serve.
 	Valid int `json:"valid"`
 	// Rejected is the number of dynamic definitions that were rejected.

@@ -54,6 +54,8 @@ type SegmentLookupState struct {
 	VersionSource segmentruntime.VersionSource `json:"versionSource,omitempty"`
 	// Breaker is the state of the breaker: closed, open or half-open.
 	Breaker string `json:"breaker"`
+	// SDK is the metadata of the segment writer as the relay last read it.
+	SDK segmentruntime.SDKMetaStatus `json:"sdk,omitzero"`
 	// Entries is the number of cached answers.
 	Entries int `json:"entries"`
 	// MaxEntries and Shards are the settings of the cache as it runs.
@@ -149,6 +151,7 @@ func lookupStates(view *segmentruntime.View) map[string]SegmentLookupState {
 	var out map[string]SegmentLookupState
 
 	sources := view.LookupVersionSources()
+	sdkMetas := view.LookupSDKMeta()
 
 	for name, status := range view.LookupStatus() {
 		if out == nil {
@@ -160,6 +163,7 @@ func lookupStates(view *segmentruntime.View) map[string]SegmentLookupState {
 				status.Version,
 			),
 			VersionSource: sources[name],
+			SDK:           sdkMetas[name],
 			Breaker:       status.Breaker.String(),
 			Entries:       status.Entries,
 			MaxEntries:    status.MaxEntries,

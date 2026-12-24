@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 )
 
@@ -27,6 +28,8 @@ const (
 	// stageLockLost and stageTempGone are the codes of the stage script.
 	stageLockLost = -1
 	stageTempGone = -2
+	// MetaUnsupportedFormat is the code returned by MetaScript when the stored format field is not "1".
+	MetaUnsupportedFormat = -2
 )
 
 const (
@@ -115,6 +118,8 @@ var (
 	// it (NOPERM: the ACL of the writer user lacks a command or a key pattern). The text of the server names the
 	// command. Nothing is repaired by a repeat: change the ACL of the user.
 	ErrNoPermission = errors.New("the user of the store may not run the command")
+	// ErrUnsupportedFormat is returned when a metadata hash carries a format value other than "1".
+	ErrUnsupportedFormat = segment.ErrUnsupportedFormat
 	// ErrStore is the root of the errors of a store command. The command is named, never its arguments.
 	ErrStore = errors.New("segment store")
 )
@@ -175,13 +180,21 @@ type MetaWrite struct {
 	// CountKey is a set whose members the server counts in the same step as the write, for the count: Members and
 	// HasMembers are then not used. The set must lie in the slot of the metadata key. Empty counts nothing.
 	CountKey string
+	// Normalize is the writer's id normalization setting ("none" or "trimLower"). Empty writes nothing.
+	Normalize string
+	// Writer is the writer's SDK version string, for people only. Empty writes nothing.
+	Writer string
 	// Members is the number of members after the change; it counts only when HasMembers is true.
 	Members int64
+	// Format is the metadata format version ([segment.MetaFormat]). Zero writes nothing.
+	Format int
+	// MaxIDBytes is the writer's maximum normalized id length in bytes. Zero writes nothing.
+	MaxIDBytes int
 	// HasMembers says that Members is known. When it is false the field is removed from the hash: a stale count is
 	// worse than none.
 	HasMembers bool
-	// VersionOnly says that the writer lost its lock: only the version and the time are set, and the layout, mode
-	// and count of the holder are left alone.
+	// VersionOnly says that the writer lost its lock: only the version and the time are set, and the layout, mode,
+	// count, format, normalize, maxIdBytes and writer of the holder are left alone.
 	VersionOnly bool
 }
 

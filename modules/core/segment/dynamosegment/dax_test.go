@@ -762,10 +762,11 @@ func TestProvider_AcceleratedRequestProjection(t *testing.T) {
 	t.Parallel()
 
 	wantShape := daxShape{
-		projection: "#pa, #pb, #pc, #pd, #pe, #pf, #pg, #ph, #pi",
+		projection: "#pa, #pb, #pc, #pd, #pe, #pf, #pg, #ph, #pi, #pj, #pk, #pl, #pm",
 		names: map[string]string{
 			"#pa": "pk", "#pb": "sk", "#pc": "ids", "#pd": "version", "#pe": "updatedAt",
 			"#pf": "members", "#pg": "mode", "#ph": "layout", "#pi": "pending",
+			"#pj": "format", "#pk": "normalize", "#pl": "maxIdBytes", "#pm": "writer",
 		},
 	}
 

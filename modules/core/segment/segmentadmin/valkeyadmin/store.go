@@ -616,6 +616,15 @@ func (s *Store) WriteMeta(
 		return 0, fmt.Errorf("write the metadata: %w", err)
 	}
 
+	var formatArg, maxIDArg string
+	if meta.Format > 0 {
+		formatArg = strconv.Itoa(meta.Format)
+	}
+
+	if meta.MaxIDBytes > 0 {
+		maxIDArg = strconv.Itoa(meta.MaxIDBytes)
+	}
+
 	args := []string{
 		token,
 		meta.UpdatedAt,
@@ -626,6 +635,10 @@ func (s *Store) WriteMeta(
 		meta.ClearPending,
 		segmentadmin.ScriptFlag(meta.VersionOnly),
 		meta.Epoch,
+		formatArg,
+		meta.Normalize,
+		maxIDArg,
+		meta.Writer,
 	}
 
 	keys := []string{lock, key}
@@ -636,6 +649,10 @@ func (s *Store) WriteMeta(
 	version, err := s.meta.Exec(ctx, s.client, keys, args).AsInt64()
 	if err != nil {
 		return 0, storeErr("EVAL", err)
+	}
+
+	if version == segmentadmin.MetaUnsupportedFormat {
+		return 0, segmentadmin.ErrUnsupportedFormat
 	}
 
 	if version < 0 {
@@ -664,6 +681,10 @@ func (s *Store) SetPending(ctx context.Context, guard *segmentadmin.Guard, key, 
 	ok, err := reply[0].AsInt64()
 	if err != nil {
 		return "", storeErr("EVAL", err)
+	}
+
+	if ok == segmentadmin.MetaUnsupportedFormat {
+		return "", segmentadmin.ErrUnsupportedFormat
 	}
 
 	if ok != 1 {

@@ -8,10 +8,14 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
 // The names of the attributes of an item.
 const (
+	// MetaFormat is the current metadata format version that readers and writers support.
+	MetaFormat = segment.MetaFormat
 	// AttrPK is the partition key attribute, a string.
 	AttrPK = "pk"
 	// AttrSK is the sort key attribute, a string.
@@ -41,6 +45,14 @@ const (
 	// changes (if_not_exists), so an item that is lost and written again has another one. An item written before the
 	// attribute existed has none; the next write adds it.
 	AttrEpoch = "epoch"
+	// AttrFormat is the metadata format version, a Number (1). Missing means 1.
+	AttrFormat = "format"
+	// AttrNormalize is the writer's id normalization setting ("none" or "trimLower"), a String hint.
+	AttrNormalize = "normalize"
+	// AttrMaxIDBytes is the writer's maximum normalized id length in bytes, a Number hint.
+	AttrMaxIDBytes = "maxIdBytes"
+	// AttrWriter is the writer's SDK version string, a String hint for people only.
+	AttrWriter = "writer"
 	// AttrPending is the mark of a change the writer has begun and not announced, a string (the id of the change).
 	AttrPending = "pending"
 	// AttrLockOwner is the owner of the writer lock, a string.
@@ -115,6 +127,8 @@ var (
 	ErrSetTooLarge = errors.New("dynamoproto: the set of the segment does not fit in one item")
 	// ErrBadMeta is the error for a metadata item that cannot be read: an attribute of the wrong kind or out of range.
 	ErrBadMeta = errors.New("dynamoproto: the segment metadata is malformed")
+	// ErrUnsupportedFormat is returned when a metadata item carries a format attribute other than Number 1.
+	ErrUnsupportedFormat = segment.ErrUnsupportedFormat
 )
 
 // Raw is the attributes of an item as text, by kind: the strings, and the numbers in the form DynamoDB gives them.
@@ -123,6 +137,8 @@ type Raw struct {
 	S map[string]string
 	// N holds the number attributes.
 	N map[string]string
+	// FormatBadType is true when the item carries a format attribute that is neither a string nor a number.
+	FormatBadType bool
 }
 
 // Meta is what the writer recorded in the metadata item of a segment.
@@ -137,15 +153,27 @@ type Meta struct {
 	Pending string
 	// Epoch is the identity of the item (see [AttrEpoch]); empty for an item that has none, or one of the wrong kind.
 	Epoch string
-	// Ignored are the informational attributes (mode, layout, pending) that have the wrong kind and were read as
-	// absent; empty for an item that is well formed.
+	// Normalize is the writer's id normalization setting ("none" or "trimLower"); empty when absent or ignored.
+	Normalize string
+	// Writer is the writer's SDK version string; empty when absent or ignored.
+	Writer string
+	// Ignored are the informational attributes that have the wrong kind and were read as absent; empty for an item
+	// that is well formed.
 	Ignored []string
 	// Version grows by one for each change; 0 for an item that has none.
 	Version int64
 	// Members is the number of members; it counts only when HasMembers is true.
 	Members int64
+	// Format is 0 when absent (or non-integer invalid), 1 when explicitly 1, and >1 for a higher integer format.
+	Format int
+	// MaxIDBytes is the writer's maximum id length in bytes; it counts only when HasMaxIDBytes is true.
+	MaxIDBytes int
 	// HasMembers says that the item has a count.
 	HasMembers bool
+	// HasMaxIDBytes says that the item carried a valid non-negative integer maxIdBytes hint.
+	HasMaxIDBytes bool
+	// FormatUnsupported is true when format was present and not canonical Number 1.
+	FormatUnsupported bool
 }
 
 // CheckID reports why id cannot be the id of a member: it is empty, it is not UTF-8, or it is longer than
@@ -232,6 +260,25 @@ func SetItemBytes(name string, ids []string) int {
 // HasVersion reports whether the writer announced a change: a hand-made item holds neither version nor time.
 func (m *Meta) HasVersion() bool { return m.Version != 0 || !m.UpdatedAt.IsZero() }
 
+// EffectiveFormat returns the format number, treating an absent format as [MetaFormat].
+func (m *Meta) EffectiveFormat() int {
+	if !m.FormatUnsupported && m.Format == 0 {
+		return MetaFormat
+	}
+
+	return m.Format
+}
+
+// FormatLabel returns a safe display label for the format: digits for a positive format, or "invalid".
+// It never echoes arbitrary store text.
+func (m *Meta) FormatLabel() string {
+	if m.FormatUnsupported && m.Format <= 0 {
+		return "invalid"
+	}
+
+	return strconv.Itoa(m.EffectiveFormat())
+}
+
 // Token is the version token of the segment that follows its metadata: the version and the time of the change as one
 // opaque string, so an item that is deleted and written again with the same counter is still a change.
 func (m *Meta) Token() string {
@@ -243,27 +290,65 @@ func (m *Meta) Token() string {
 	return token
 }
 
-// DecodeMeta reads a metadata item. The version, the time of the change and the count decide whether the item is
-// readable: one of them of the wrong kind, a number that is not a whole number, or a negative version or count is
-// [ErrBadMeta]. The informational attributes (mode, layout and pending) never do: one that is a number is ignored, as
-// if it were absent, and its name is in [Meta.Ignored], so that the caller can report it. A pending mark of the wrong
-// kind is therefore not a pending change.
+// DecodeMeta reads a metadata item. The format attribute is checked first: a format other than canonical Number 1
+// returns the partial Meta (Format, FormatUnsupported) and [ErrUnsupportedFormat] even if format-1 fields are missing
+// or malformed. Otherwise version, time and count decide whether the item is readable ([ErrBadMeta]). The
+// informational attributes (mode, layout, pending, normalize, writer, maxIdBytes) never cause [ErrBadMeta]: one of the
+// wrong kind or malformed value is ignored and named in [Meta.Ignored].
 func DecodeMeta(raw Raw) (Meta, error) {
-	var meta Meta
+	meta, err := checkFormat(raw)
+	if err != nil {
+		return meta, err
+	}
 
+	reqErr := decodeRequired(&meta, raw)
+	if reqErr != nil {
+		return Meta{}, reqErr
+	}
+
+	decodeInformational(&meta, raw)
+
+	return meta, nil
+}
+
+func checkFormat(raw Raw) (Meta, error) {
+	if raw.FormatBadType {
+		return Meta{FormatUnsupported: true}, fmt.Errorf("%w: format is not a number", ErrUnsupportedFormat)
+	}
+
+	if _, isString := raw.S[AttrFormat]; isString {
+		return Meta{FormatUnsupported: true}, fmt.Errorf("%w: format is not a number", ErrUnsupportedFormat)
+	}
+
+	text, ok := raw.N[AttrFormat]
+	if !ok {
+		return Meta{}, nil
+	}
+
+	parsed, unsupported := parseFormat(text)
+	if unsupported {
+		meta := Meta{Format: parsed, FormatUnsupported: true}
+
+		return meta, fmt.Errorf("%w: format %s", ErrUnsupportedFormat, meta.FormatLabel())
+	}
+
+	return Meta{Format: parsed}, nil
+}
+
+func decodeRequired(meta *Meta, raw Raw) error {
 	version, err := whole(raw, AttrVersion)
 	if err != nil {
-		return Meta{}, err
+		return err
 	}
 
 	updated, err := whole(raw, AttrUpdatedAt)
 	if err != nil {
-		return Meta{}, err
+		return err
 	}
 
 	members, err := whole(raw, AttrMembers)
 	if err != nil {
-		return Meta{}, err
+		return err
 	}
 
 	meta.Version, meta.Members = version, members
@@ -276,7 +361,11 @@ func DecodeMeta(raw Raw) (Meta, error) {
 		meta.UpdatedAt = time.UnixMilli(updated).UTC()
 	}
 
-	for _, attr := range []string{AttrMode, AttrLayout, AttrPending} {
+	return nil
+}
+
+func decodeInformational(meta *Meta, raw Raw) {
+	for _, attr := range []string{AttrMode, AttrLayout, AttrPending, AttrNormalize, AttrWriter} {
 		if _, isNumber := raw.N[attr]; isNumber {
 			meta.Ignored = append(meta.Ignored, attr)
 		}
@@ -296,7 +385,84 @@ func DecodeMeta(raw Raw) (Meta, error) {
 		meta.Pending = raw.S[AttrPending]
 	}
 
-	return meta, nil
+	if !slices.Contains(meta.Ignored, AttrNormalize) {
+		meta.Normalize = raw.S[AttrNormalize]
+	}
+
+	if !slices.Contains(meta.Ignored, AttrWriter) {
+		meta.Writer = raw.S[AttrWriter]
+	}
+
+	decodeMaxIDBytes(meta, raw)
+}
+
+func decodeMaxIDBytes(meta *Meta, raw Raw) {
+	if _, isString := raw.S[AttrMaxIDBytes]; isString {
+		meta.Ignored = append(meta.Ignored, AttrMaxIDBytes)
+
+		return
+	}
+
+	text, ok := raw.N[AttrMaxIDBytes]
+	if !ok {
+		return
+	}
+
+	parsed, valid := parseNonNegativeCanonical(text)
+	if !valid {
+		meta.Ignored = append(meta.Ignored, AttrMaxIDBytes)
+
+		return
+	}
+
+	meta.MaxIDBytes = parsed
+	meta.HasMaxIDBytes = true
+}
+
+func parseFormat(raw string) (int, bool) {
+	if raw == "" || raw[0] == '0' {
+		return 0, true
+	}
+
+	for i := range len(raw) {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, true
+		}
+	}
+
+	val, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, true
+	}
+
+	if val == MetaFormat {
+		return val, false
+	}
+
+	return val, true
+}
+
+func parseNonNegativeCanonical(raw string) (int, bool) {
+	if raw == "" {
+		return 0, false
+	}
+
+	if len(raw) > 1 && raw[0] == '0' {
+		return 0, false
+	}
+
+	for i := range len(raw) {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, false
+		}
+	}
+
+	val, err := strconv.Atoi(raw)
+	if err != nil || val < 0 {
+		return 0, false
+	}
+
+	return val, true
 }
 
 // whole reads a non-negative whole number attribute: 0 when absent.

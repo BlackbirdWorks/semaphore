@@ -36,6 +36,8 @@ type segmentConfig struct {
 	metaVersion bool
 	// wrongSeen is true while the item of the set is reported as of the wrong type, see reportWrongType.
 	wrongSeen atomic.Bool
+	// unsupportedFormat is true while the last read of the metadata reported an unsupported format.
+	unsupportedFormat atomic.Bool
 }
 
 // Provider is a [segment.Provider] over a DynamoDB table. It is safe for concurrent use.
@@ -247,9 +249,9 @@ func (p *Provider) Health() segment.Health {
 }
 
 // Init implements [segment.Initializer]: one consistent BatchGetItem that checks that the table can be read and warms
-// the client (the connection, the credentials): the metadata items of the segments that follow them, or, when no
-// segment does, a key that cannot exist. A table that cannot be read fails the check with the class of the failure.
-// The relay runs it once for each connection, off the request path and under the request timeout of the connection.
+// the client (the connection, the credentials) by reading the metadata items of all configured segments. A table that
+// cannot be read fails the check with the class of the failure. The relay runs it once for each connection, off the
+// request path and under the request timeout of the connection.
 func (p *Provider) Init(ctx context.Context) error {
 	if !p.admit() {
 		return ErrClosed
@@ -257,9 +259,6 @@ func (p *Provider) Init(ctx context.Context) error {
 	defer p.inflight.Done()
 
 	err := p.readAllMeta(ctx)
-	if err == nil && len(p.followers()) == 0 {
-		err = p.probe(ctx)
-	}
 
 	// DAX is checked apart and never fails the start: a bad endpoint or a missing dax: permission is logged once
 	p.probeAccelerator(ctx)

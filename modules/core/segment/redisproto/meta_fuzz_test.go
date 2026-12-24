@@ -1,6 +1,7 @@
 package redisproto_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -15,9 +16,10 @@ const (
 	fuzzMetaRecord    = "version\x1f3\x1fupdatedAt\x1f2026-01-01T00:00:00Z\x1flayout\x1fset\x1fmode\x1fsnapshot"
 )
 
-// FuzzDecodeMeta holds the decoder of a metadata reply to what a reader relies on: a reply that is not a
-// complete record is redisproto.ErrBadMeta, never a panic and never a half-filled record; a record that decodes has
-// every required field by name and a time in UTC.
+// FuzzDecodeMeta holds the decoder of a metadata reply to what a reader relies on: a reply with an unsupported format
+// returns redisproto.ErrUnsupportedFormat with FormatUnsupported true and a non-empty FormatLabel; a reply that is not
+// a complete record is redisproto.ErrBadMeta, never a panic and never a half-filled record; a record that decodes has
+// every required field by name, a time in UTC, FormatUnsupported false, and EffectiveFormat equal to MetaFormat.
 func FuzzDecodeMeta(f *testing.F) {
 	for _, seed := range []string{
 		"version\x1f3\x1fupdatedAt\x1f2026-01-01T00:00:00Z\x1flayout\x1fset\x1fmode\x1fsnapshot",
@@ -26,6 +28,10 @@ func FuzzDecodeMeta(f *testing.F) {
 		"version\x1f3\x1fupdatedAt\x1f2026-01-01T00:00:00+02:00\x1flayout\x1fset\x1fmode\x1fx\x1fepoch\x1fe1",
 		"version\x1f-1\x1fupdatedAt\x1fnow\x1flayout\x1f\x1fmode\x1f",
 		"version\x1f99999999999999999999\x1fupdatedAt\x1f2026-01-01T00:00:00Z",
+		"format\x1f1",
+		"format\x1f2",
+		"format\x1fbad",
+		"normalize\x1ftrimLower\x1fmaxIdBytes\x1f512\x1fwriter\x1fv1",
 		"version", "", "a\x1fb\x1fc",
 		"members\x1f1\x1fmembers\x1f2\x1fmembers\x1f3\x1fmembers\x1f4\x1fmembers\x1f5",
 		"layout\x1fset\x1flayout\x1fset\x1flayout\x1fset\x1flayout\x1fset",
@@ -48,11 +54,21 @@ func FuzzDecodeMeta(f *testing.F) {
 
 		meta, err := redisproto.DecodeMeta(pairs)
 		if err != nil {
+			if errors.Is(err, redisproto.ErrUnsupportedFormat) {
+				assert.True(t, meta.FormatUnsupported)
+				assert.NotEmpty(t, meta.FormatLabel())
+
+				return
+			}
+
 			require.ErrorIs(t, err, redisproto.ErrBadMeta)
 			assert.Equal(t, redisproto.Meta{}, meta, "a refused reply fills a record")
 
 			return
 		}
+
+		assert.False(t, meta.FormatUnsupported)
+		assert.Equal(t, redisproto.MetaFormat, meta.EffectiveFormat())
 
 		seen := map[string]int{}
 		last := map[string]string{}

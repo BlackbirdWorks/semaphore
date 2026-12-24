@@ -49,6 +49,7 @@ func addSegmentInfo(info *model.ConfigInfo, segments *relaycore.SegmentsStatus) 
 
 		set.Segments.DynamicStates.Healthy, set.Segments.DynamicStates.StoreError = health.Healthy, health.StoreError
 		set.Segments.DynamicStates.Snapshots = snapshotVersions(health.Snapshots)
+		set.Segments.DynamicStates.Lookups = lookupVersions(health.Lookups)
 	}
 }
 
@@ -64,12 +65,59 @@ func snapshotVersions(snapshots map[string]segmentruntime.SnapshotStatus) []mode
 		status := snapshots[name]
 		out = append(out, model.SegmentVersionInfo{
 			Name: name, VersionSource: string(status.VersionSource),
-			SDK: model.SegmentSDKMetaInfo{
-				UpdatedAt: status.SDK.UpdatedAt, Members: status.SDK.Members, Version: status.SDK.Version,
-				Pending: status.SDK.Pending, Stale: status.SDK.Stale,
-			},
+			SDK: sdkMetaInfo(&status.SDK),
 		})
 	}
 
 	return out
+}
+
+func lookupVersions(lookups map[string]relaycore.SegmentLookupState) []model.SegmentVersionInfo {
+	if len(lookups) == 0 {
+		return nil
+	}
+
+	var out []model.SegmentVersionInfo
+
+	for _, name := range slices.Sorted(maps.Keys(lookups)) {
+		state := lookups[name]
+		if !hasSDKMeta(&state.SDK) {
+			continue
+		}
+
+		out = append(out, model.SegmentVersionInfo{
+			Name: name, VersionSource: string(state.VersionSource),
+			SDK: sdkMetaInfo(&state.SDK),
+		})
+	}
+
+	return out
+}
+
+func hasSDKMeta(sdk *segmentruntime.SDKMetaStatus) bool {
+	return sdk.Format != "" || sdk.FormatUnsupported || len(sdk.Mismatches) > 0 ||
+		sdk.Pending || sdk.Stale || sdk.Version != 0 || !sdk.UpdatedAt.IsZero()
+}
+
+func sdkMetaInfo(sdk *segmentruntime.SDKMetaStatus) model.SegmentSDKMetaInfo {
+	info := model.SegmentSDKMetaInfo{
+		UpdatedAt:         sdk.UpdatedAt,
+		Members:           sdk.Members,
+		Version:           sdk.Version,
+		Pending:           sdk.Pending,
+		Stale:             sdk.Stale,
+		Format:            sdk.Format,
+		FormatUnsupported: sdk.FormatUnsupported,
+	}
+
+	if len(sdk.Mismatches) > 0 {
+		info.Mismatches = make([]model.SegmentSettingMismatch, len(sdk.Mismatches))
+		for i, mm := range sdk.Mismatches {
+			info.Mismatches[i] = model.SegmentSettingMismatch{
+				Field: mm.Field, Writer: mm.Writer, Relay: mm.Relay,
+			}
+		}
+	}
+
+	return info
 }

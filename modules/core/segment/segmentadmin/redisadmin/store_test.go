@@ -97,3 +97,33 @@ func TestStore_unsupportedClient(t *testing.T) {
 	err := store.EachKey(t.Context(), "p:", func([]string) error { return nil })
 	require.ErrorIs(t, err, redisadmin.ErrUnsupportedClient)
 }
+
+func TestStore_UnsupportedFormat(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+	store := srv.Subject(maker()(t, srv.Addr()))
+	t.Cleanup(store.Close)
+
+	const (
+		lockKey = "k:{s}:lock"
+		metaKey = "k:{s}:meta"
+		tok     = "tok"
+	)
+
+	held, err := store.Lock(t.Context(), lockKey, tok, 1<<30)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	srv.SeedHash(metaKey, map[string]string{"format": "2"})
+
+	guard := &segmentadmin.Guard{Lock: lockKey, Token: tok}
+
+	_, err = store.WriteMeta(t.Context(), guard, metaKey, &segmentadmin.MetaWrite{
+		UpdatedAt: "2026-12-09T14:00:00Z", Layout: "set", Mode: "snapshot", Format: 1,
+	})
+	require.ErrorIs(t, err, segmentadmin.ErrUnsupportedFormat)
+
+	_, err = store.SetPending(t.Context(), guard, metaKey, "p-1")
+	require.ErrorIs(t, err, segmentadmin.ErrUnsupportedFormat)
+}

@@ -112,7 +112,15 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 
+	if cfg.unsupportedFormat.Load() {
+		return "", fmt.Errorf("valkey segment: %q: %w", name, ErrUnsupportedFormat)
+	}
+
 	if cfg.versionKey == "" {
+		if !cfg.metaVersion {
+			return "", fmt.Errorf("%w: %q", ErrNoVersionKey, name)
+		}
+
 		token, ok, metaErr := p.metaVersion(name)
 		if metaErr != nil {
 			return "", metaErr // the read of the metadata failed in this pass: an outage, as a failed GET of a key
@@ -154,6 +162,10 @@ func (p *Provider) Size(ctx context.Context, name string) (int, error) {
 		return 0, err
 	}
 
+	if cfg.unsupportedFormat.Load() {
+		return 0, fmt.Errorf("valkey segment: %q: %w", name, ErrUnsupportedFormat)
+	}
+
 	if cfg.layout != LayoutSet {
 		return 0, fmt.Errorf("%w: %q", ErrSnapshotLayout, name)
 	}
@@ -189,6 +201,12 @@ func (p *Provider) Members(ctx context.Context, name string) iter.Seq2[string, e
 		cfg, err := p.segmentConfigOf(name)
 		if err != nil {
 			yield("", err)
+
+			return
+		}
+
+		if cfg.unsupportedFormat.Load() {
+			yield("", fmt.Errorf("valkey segment: %q: %w", name, ErrUnsupportedFormat))
 
 			return
 		}

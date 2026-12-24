@@ -94,6 +94,9 @@ type BindingsStatus struct {
 	// Breakers is the number of segments whose circuit breaker is open or half open, for each connection that has
 	// lookup segments, sorted by name.
 	Breakers []ConnectionBreakers `json:"breakers,omitempty"`
+	// UnsupportedFormat counts segments with an unsupported metadata format for each connection that reads metadata,
+	// sorted by name.
+	UnsupportedFormat []ConnectionFormatCount `json:"unsupportedFormat,omitempty"`
 	// Live is the number of bindings that the flag sets of the runtime use: one for each segments object, connection
 	// and reading of a missing key, however many flag sets share it.
 	Live int `json:"live"`
@@ -122,6 +125,14 @@ type ConnectionBreakers struct {
 	// Open and HalfOpen count the segments in that state; the others are closed.
 	Open     int `json:"open"`
 	HalfOpen int `json:"halfOpen"`
+}
+
+// ConnectionFormatCount counts the segments of a connection whose metadata format is unsupported.
+type ConnectionFormatCount struct {
+	// Connection is the name in the bootstrap file.
+	Connection string `json:"connection"`
+	// Unsupported is the number of configured segments with an unsupported metadata format.
+	Unsupported int `json:"unsupported"`
 }
 
 // RandomSpread returns a random duration in [0, limit), zero for a limit that is not positive: the production source of
@@ -156,6 +167,7 @@ func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
 		own := *poll
 		own.Logger = logctx.Component(poll.Logger, tracing.ComponentSegments)
 		poll = &own
+		ctx = logctx.With(ctx, own.Logger)
 	}
 
 	run := &passRunner{
@@ -501,6 +513,48 @@ func breakerCounts(bindings []*segBinding) []ConnectionBreakers {
 	return out
 }
 
+// formatCounts counts distinct configured segments with an unsupported metadata format for each connection that reads
+// metadata, sorted by connection.
+func formatCounts(bindings []*segBinding) []ConnectionFormatCount {
+	byConn := map[string]map[string]struct{}{}
+
+	for _, b := range bindings {
+		if b.meta == nil {
+			continue
+		}
+
+		seen := byConn[b.connection]
+		if seen == nil {
+			seen = map[string]struct{}{}
+			byConn[b.connection] = seen
+		}
+
+		for _, name := range b.snapshots {
+			if meta, ok := b.meta.MetaOf(name); ok && meta.FormatUnsupported {
+				seen[name] = struct{}{}
+			}
+		}
+
+		for _, name := range b.lookups {
+			if meta, ok := b.meta.MetaOf(name); ok && meta.FormatUnsupported {
+				seen[name] = struct{}{}
+			}
+		}
+	}
+
+	if len(byConn) == 0 {
+		return nil
+	}
+
+	out := make([]ConnectionFormatCount, 0, len(byConn))
+
+	for _, name := range slices.Sorted(maps.Keys(byConn)) {
+		out = append(out, ConnectionFormatCount{Connection: name, Unsupported: len(byConn[name])})
+	}
+
+	return out
+}
+
 // Bindings reads the state of the bindings that the views use. It calls no store.
 func Bindings(views []*View) BindingsStatus {
 	bindings := liveBindings(views)
@@ -508,6 +562,7 @@ func Bindings(views []*View) BindingsStatus {
 	byConn := map[string]*ConnectionSnapshots{}
 
 	out.Breakers = breakerCounts(bindings)
+	out.UnsupportedFormat = formatCounts(bindings)
 
 	for _, b := range bindings {
 		if len(b.holders) == 0 {

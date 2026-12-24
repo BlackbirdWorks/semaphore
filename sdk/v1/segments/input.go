@@ -74,6 +74,14 @@ type seqSource struct {
 // String is the name of the normalization, as the relay configuration spells it.
 func (n Normalization) String() string { return string(n) }
 
+func (n Normalization) effective() Normalization {
+	if n == "" {
+		return NormalizeNone
+	}
+
+	return n
+}
+
 func (r *Rejections) add(reason segmentadmin.Reason) {
 	switch reason {
 	case segmentadmin.ReasonEmpty:

@@ -36,56 +36,78 @@ func (p *Provider) applyMeta(names []string, res *fetched, callerDeadline bool) 
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
 
-	var errs []error
+	errs := make([]error, 0, len(names))
 
 	for _, name := range names {
-		key := metaKeyOf(name)
-
-		if _, failed := res.failed[key]; failed {
-			cause := sentinelOf(failureClass(res.class), callerDeadline)
-			failure := fmt.Errorf("dynamodb segment: metadata of %q: %w", name, cause)
-			p.failed[name] = failure
-			errs = append(errs, failure)
-
-			continue
-		}
-
-		delete(p.failed, name)
-
-		old := p.meta[name]
-		entry := metaEntry{}
-
-		if held, ok := res.items[key]; ok {
-			meta, err := dynamoproto.DecodeMeta(held.raw)
-
-			switch {
-			case err != nil || held.bad || len(held.ids) > 0:
-				entry.bad = true
-
-				if !old.bad {
-					errs = append(
-						errs,
-						fmt.Errorf("%w: segment %q: read as a segment with no metadata", ErrBadMeta, name),
-					)
-				}
-			default:
-				entry.found, entry.meta = true, meta
-				entry.ignored = ignoredOf(meta.Ignored, held.ignored)
-
-				if entry.ignored != "" && entry.ignored != old.ignored {
-					errs = append(errs, fmt.Errorf(
-						"%w: segment %q: the attributes %s have the wrong type and are ignored",
-						ErrBadMeta, name, entry.ignored,
-					))
-				}
-			}
-		}
-
-		p.meta[name] = entry
-		p.noteTokenLocked(name, entry.token())
+		errs = append(errs, p.applyMetaItem(name, res, callerDeadline)...)
 	}
 
 	return errs
+}
+
+func (p *Provider) applyMetaItem(name string, res *fetched, callerDeadline bool) []error {
+	key := metaKeyOf(name)
+
+	if _, failed := res.failed[key]; failed {
+		cause := sentinelOf(failureClass(res.class), callerDeadline)
+		failure := fmt.Errorf("dynamodb segment: metadata of %q: %w", name, cause)
+		p.failed[name] = failure
+
+		return []error{failure}
+	}
+
+	delete(p.failed, name)
+
+	old := p.meta[name]
+	held, ok := res.items[key]
+	entry, unsupported, errs := decodeMetaItem(name, &held, ok, &old)
+
+	if cfg := p.segs[name]; cfg != nil {
+		cfg.unsupportedFormat.Store(unsupported)
+
+		p.meta[name] = entry
+
+		if cfg.metaVersion && cfg.versionKey == "" {
+			p.noteTokenLocked(name, entry.token())
+		}
+
+		return errs
+	}
+
+	p.meta[name] = entry
+
+	return errs
+}
+
+func decodeMetaItem(name string, held *item, ok bool, old *metaEntry) (metaEntry, bool, []error) {
+	if !ok {
+		return metaEntry{}, false, nil
+	}
+
+	meta, err := dynamoproto.DecodeMeta(held.raw)
+
+	switch {
+	case errors.Is(err, dynamoproto.ErrUnsupportedFormat):
+		return metaEntry{found: true, meta: meta}, true, nil
+	case err != nil || held.bad || len(held.ids) > 0:
+		if !old.bad {
+			return metaEntry{bad: true}, false, []error{
+				fmt.Errorf("%w: segment %q: read as a segment with no metadata", ErrBadMeta, name),
+			}
+		}
+
+		return metaEntry{bad: true}, false, nil
+	default:
+		entry := metaEntry{found: true, meta: meta, ignored: ignoredOf(meta.Ignored, held.ignored)}
+		if entry.ignored != "" && entry.ignored != old.ignored {
+			return entry, false, []error{fmt.Errorf(
+				"%w: segment %q: the attributes %s have the wrong type and are ignored",
+				ErrBadMeta, name, entry.ignored,
+			)}
+		}
+
+		return entry, false, nil
+	}
 }
 
 // ignoredOf joins the names of the attributes that were ignored, sorted and without repeats.
@@ -169,16 +191,12 @@ func (p *Provider) readMeta(
 	return res, errs
 }
 
-// followers are the names of the segments that follow the metadata of the writer, sorted: the only ones whose metadata
-// is read (a segment with a version item of its own, or with no cache, has nothing to follow, and the status page shows
-// the metadata of the segments that follow it only).
-func (p *Provider) followers() []string {
-	var names []string
-
-	for name, cfg := range p.segs {
-		if cfg.metaVersion && cfg.versionKey == "" {
-			names = append(names, name)
-		}
+// allSegNames returns the names of all configured segments, sorted, so that format and writer settings are read in the
+// background for every segment.
+func (p *Provider) allSegNames() []string {
+	names := make([]string, 0, len(p.segs))
+	for name := range p.segs {
+		names = append(names, name)
 	}
 
 	slices.Sort(names)
@@ -186,10 +204,10 @@ func (p *Provider) followers() []string {
 	return names
 }
 
-// readAllMeta reads the metadata items of the segments that follow it in one call. A connection with no such segment
-// reads nothing.
+// readAllMeta reads the metadata items of every configured segment in one call. A connection with no segment reads
+// nothing.
 func (p *Provider) readAllMeta(ctx context.Context) error {
-	names := p.followers()
+	names := p.allSegNames()
 	if len(names) == 0 {
 		return nil
 	}
@@ -208,39 +226,9 @@ func (p *Provider) readAllMeta(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// probeKey is the key that Init reads when no segment follows the metadata: no segment can have it (a segment name
-// is never empty), so the read answers absent from a table that works. It warms the client (the connection, the
-// credentials) and tells a missing table or a denied read at the start.
+// probeKey is the key that probeAccelerator reads through DAX: no segment can have it (a segment name is never empty),
+// so the read answers absent from a table that works.
 func probeKey() itemKey { return itemKey{pk: dynamoproto.MetaPK(""), sk: "init"} }
-
-// probe reads the table once, with a key that cannot exist, to tell at the start whether the table can be read, and
-// to warm the client. It keeps nothing.
-func (p *Provider) probe(ctx context.Context) error {
-	if len(p.segs) == 0 {
-		return nil
-	}
-
-	err := ctx.Err()
-	if err != nil {
-		return fmt.Errorf("dynamodb segment: probe: %w", err)
-	}
-
-	callCtx, cancel := p.callContext(ctx)
-	defer cancel()
-
-	key := probeKey()
-	res := p.fetchKeys(callCtx, p.classifierFor(ctx, callCtx), []itemKey{key}, true)
-	p.record(res.class)
-
-	if _, failed := res.failed[key]; failed {
-		return fmt.Errorf(
-			"dynamodb segment: %w",
-			sentinelOf(failureClass(res.class), segmentcall.CallerDeadlineOf(ctx)),
-		)
-	}
-
-	return nil
-}
 
 // probeAccelerator reads a key that cannot exist through the DAX client, to tell whether the cluster can be reached and
 // the relay may read through it. The outcome only feeds the state of the accelerator (and its log line for a failure):
@@ -305,8 +293,12 @@ func (p *Provider) MetaOf(name string) (segment.SDKMeta, bool) {
 	}
 
 	return segment.SDKMeta{
-		UpdatedAt: entry.meta.UpdatedAt, Version: entry.meta.Version, Members: entry.meta.Members,
-		HasMembers: entry.meta.HasMembers, Pending: entry.meta.Pending != "", Stale: p.failed[name] != nil,
+		UpdatedAt: entry.meta.UpdatedAt, Layout: entry.meta.Layout, Mode: entry.meta.Mode,
+		Normalize: entry.meta.Normalize, Writer: entry.meta.Writer,
+		Version: entry.meta.Version, Members: entry.meta.Members, HasMembers: entry.meta.HasMembers,
+		Format: entry.meta.Format, MaxIDBytes: entry.meta.MaxIDBytes, HasMaxIDBytes: entry.meta.HasMaxIDBytes,
+		Pending: entry.meta.Pending != "", Stale: p.failed[name] != nil,
+		FormatUnsupported: entry.meta.FormatUnsupported,
 	}, true
 }
 

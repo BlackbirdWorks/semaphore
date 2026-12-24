@@ -75,7 +75,7 @@ func (r *Resolver) HeldWait(now time.Time) (time.Duration, bool) {
 	)
 
 	for _, sst := range *r.states.Load() {
-		if !sst.holds() {
+		if !sst.holds() || sst.unsupported.Load() {
 			continue
 		}
 
@@ -128,7 +128,7 @@ func (r *Resolver) RefreshHeld(
 	names := make([]string, 0, len(states))
 
 	for name, sst := range states {
-		if sst.holds() {
+		if sst.holds() && !sst.unsupported.Load() {
 			names = append(names, name)
 		}
 	}
@@ -166,6 +166,12 @@ func (r *Resolver) refreshHeldOne(
 	ctx context.Context, now time.Time, sst *segState, sizer segment.Sizer, source segment.SnapshotSource,
 ) error {
 	sst.mu.Lock()
+	if sst.unsupported.Load() {
+		sst.mu.Unlock()
+
+		return nil
+	}
+
 	due, epoch := sst.holdDue, sst.epoch.Load()
 	sst.mu.Unlock()
 
@@ -182,8 +188,8 @@ func (r *Resolver) refreshHeldOne(
 	sst.mu.Lock()
 	defer sst.mu.Unlock()
 
-	if sst.epoch.Load() != epoch {
-		return err // a change of the version or an Invalidate ran while the set was read: the next step reads it again
+	if sst.unsupported.Load() || sst.epoch.Load() != epoch {
+		return err // unsupported format, a version change or Invalidate ran while the set was read
 	}
 
 	sst.holdDue = now.Add(sst.opts.holdPeriod())

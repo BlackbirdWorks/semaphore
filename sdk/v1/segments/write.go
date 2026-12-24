@@ -240,7 +240,7 @@ func (r *run) nextRecord(ctx context.Context, src source) (segmentadmin.Record, 
 // applyAll reads the list and applies it in batches, up to the concurrency of the writer at once, without reading the
 // store: at most one batch for each worker (and the one that is being filled) is in memory.
 func (r *run) applyAll(ctx context.Context, src source, remove bool) error {
-	err := r.fan(ctx, r.inputBatches(src), func(ctx context.Context, ids []string) error {
+	err := r.fan(ctx, r.inputBatches(src, remove), func(ctx context.Context, ids []string) error {
 		return r.apply(ctx, ids, remove)
 	})
 	if err != nil {

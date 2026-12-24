@@ -237,6 +237,22 @@ func (m *Memory) Hash(key string) map[string]string {
 		}
 	}
 
+	if meta.Format > 0 {
+		out["format"] = strconv.Itoa(meta.Format)
+	}
+
+	if meta.Normalize != "" {
+		out["normalize"] = meta.Normalize
+	}
+
+	if meta.HasMaxIDBytes {
+		out["maxIdBytes"] = strconv.Itoa(meta.MaxIDBytes)
+	}
+
+	if meta.Writer != "" {
+		out["writer"] = meta.Writer
+	}
+
 	if meta.HasMembers {
 		out["members"] = strconv.FormatInt(meta.Members, 10)
 	}
@@ -246,6 +262,20 @@ func (m *Memory) Hash(key string) map[string]string {
 	}
 
 	return out
+}
+
+// PlantRawMeta stores a metadata record directly without a call or lock (for testing unsupported formats).
+func (m *Memory) PlantRawMeta(key string, meta *store.Meta) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if meta == nil {
+		delete(m.metas, key)
+
+		return
+	}
+
+	m.metas[key] = *meta
 }
 
 // PlantMeta writes a metadata record without a call and without a lock, as the record of an earlier writer: a test sets
@@ -598,6 +628,10 @@ func (m *Memory) WriteMeta(ctx context.Context, lease *store.Lease, key string, 
 		return 0, err
 	}
 
+	if existing := m.metas[key]; existing.FormatUnsupported || (existing.Format != 0 && existing.Format != 1) {
+		return 0, fmt.Errorf("memory store: %w", store.ErrUnsupportedFormat)
+	}
+
 	return m.writeMetaLocked(key, meta), nil
 }
 
@@ -619,6 +653,10 @@ func (m *Memory) SetPending(ctx context.Context, lease *store.Lease, key, id str
 	}
 
 	rec := m.metas[key]
+	if rec.FormatUnsupported || (rec.Format != 0 && rec.Format != 1) {
+		return "", fmt.Errorf("memory store: %w", store.ErrUnsupportedFormat)
+	}
+
 	previous := rec.Pending
 	rec.Pending = id
 	m.metas[key] = rec
@@ -682,6 +720,9 @@ func (m *Memory) Meta(ctx context.Context, key string) (store.Meta, bool, error)
 	}
 
 	meta := m.metas[key]
+	if meta.FormatUnsupported || (meta.Format != 0 && meta.Format != 1) {
+		return meta, true, fmt.Errorf("memory store: %w: format %s", store.ErrUnsupportedFormat, meta.FormatLabel())
+	}
 
 	return meta, meta.Version > 0, nil
 }
@@ -902,6 +943,8 @@ func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
 	rec.UpdatedAt, rec.Layout, rec.Mode = meta.UpdatedAt.UTC(), meta.Layout, meta.Mode
 	rec.Members, rec.HasMembers = 0, meta.HasMembers
 
+	applyMemoryMetaHints(&rec, meta)
+
 	switch {
 	case meta.CountSet != nil: // counted at the write, as the server does in its script
 		rec.Members, rec.HasMembers = int64(len(m.members[meta.CountSet.Key])), true
@@ -916,4 +959,22 @@ func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
 	m.metas[key] = rec
 
 	return rec.Version
+}
+
+func applyMemoryMetaHints(rec *store.Meta, meta *store.MetaWrite) {
+	if meta.Format > 0 {
+		rec.Format = meta.Format
+	}
+
+	if meta.Normalize != "" {
+		rec.Normalize = meta.Normalize
+	}
+
+	if meta.MaxIDBytes > 0 {
+		rec.MaxIDBytes, rec.HasMaxIDBytes = meta.MaxIDBytes, true
+	}
+
+	if meta.Writer != "" {
+		rec.Writer = meta.Writer
+	}
 }

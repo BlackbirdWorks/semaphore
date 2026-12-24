@@ -10,9 +10,10 @@ import (
 
 // member states of the map that a diff builds.
 const (
-	stateStale uint8 = iota // in the store, not in the list: to remove
-	stateKept               // in the store and in the list
-	stateNew                // in the list, not in the store: to add
+	stateStale     uint8 = iota // in the store, not in the list: to remove
+	stateKept                   // in the store and in the list
+	stateNew                    // in the list, not in the store: to add
+	stateProtected              // in the store, longer than this writer's maxID: left untouched
 )
 
 // source gives the members of a call one at a time, and [io.EOF] at the end.

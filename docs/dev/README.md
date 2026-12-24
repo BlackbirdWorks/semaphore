@@ -14,6 +14,7 @@ For people who work on Semaphore itself. Users of the relay or of the Go module 
 - [Scale test](scale.md) (thousands of flag sets reloaded in place: how to run the full size)
 - [Performance](performance.md) (the soak harness, the benchmarks of the hot paths and how to run them, the figures, object and array value encoding)
 - [Segment stores: internals](segment-stores.md) (cache, coalescing, breaker, lifecycle, library retries, cluster notes, how to add a store kind)
+- [Segment data contract](segment-data-contract.md) (format `1` keys, types, ID normalization, limits, metadata fields, usage keys, evolution rules, replay vectors)
 - [Segments: engine internals](segments-engine.md) (how a rule is evaluated against a provider, the provider contract, static segments in the relay)
 - [Documents and engine statistics](documents-and-engine.md) (wire rules of the `flagspec` document package, conformance vectors, query cache statistics)
 - [Relay internals](relay-internals.md) (details removed from user pages: event accounting, OFREP answer memory, stream revocation, percentage buckets, the WebSocket broadcast)

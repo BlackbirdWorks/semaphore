@@ -52,6 +52,14 @@ const versionOnlyArg = 7
 // epochArg is the place of the epoch among the arguments of the metadata script.
 const epochArg = 8
 
+// formatArg..writerArg are the places of the format and writer hints among the arguments of the metadata script.
+const (
+	formatArg     = 9
+	normalizeArg  = 10
+	maxIDBytesArg = 11
+	writerArg     = 12
+)
+
 // Stub is a loopback server that speaks the RESP of the commands that the write side sends, over a small
 // keyspace. Its listener is open from the start. It lets the two client implementations run without a container.
 type Stub struct {
@@ -421,7 +429,7 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.pttl(args[1])
 	case "SCAN":
 		return s.scan(args)
-	case cmdSScan, "SMISMEMBER", "EXISTS", "HGETALL":
+	case cmdSScan, "SMISMEMBER", "EXISTS", "HGETALL", "HMGET":
 		return s.runRead(name, args)
 	}
 
@@ -516,9 +524,30 @@ func (s *Stub) runRead(name string, args []string) string {
 		return s.smismember(args[1], args[2:])
 	case "EXISTS":
 		return s.existsCount(args[1:])
+	case "HMGET":
+		return s.hmget(args[1], args[2:])
 	}
 
 	return s.hgetall(args[1])
+}
+
+// hmget answers the requested fields of a hash, with nil bulk strings for missing fields.
+func (s *Stub) hmget(key string, fields []string) string {
+	hash := s.hashes[key]
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("*" + strconv.Itoa(len(fields)) + "\r\n")
+
+	for _, field := range fields {
+		if val, ok := hash[field]; ok {
+			_, _ = out.WriteString(bulk(val))
+		} else {
+			_, _ = out.WriteString("$-1\r\n")
+		}
+	}
+
+	return out.String()
 }
 
 // smismember answers, for each member, whether it is in the set.
@@ -891,6 +920,10 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 	}
 
 	hash := s.hashes[meta]
+	if fmtVal, hasFmt := hash["format"]; hasFmt && fmtVal != "1" {
+		return integer(segmentadmin.MetaUnsupportedFormat)
+	}
+
 	if hash == nil {
 		hash = map[string]string{}
 		s.hashes[meta] = hash
@@ -907,6 +940,18 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 	versionOnly := len(argv) > versionOnlyArg && argv[versionOnlyArg] == "1" // the writer cannot prove its lock
 
 	setLayoutAndMode(hash, argv[2], argv[3], versionOnly)
+	s.applyStubMetaFields(hash, rest, argv, versionOnly)
+
+	return integer(version)
+}
+
+func (s *Stub) applyStubMetaFields(hash map[string]string, rest, argv []string, versionOnly bool) {
+	if !versionOnly {
+		setStubHint(hash, "format", argv, formatArg)
+		setStubHint(hash, "normalize", argv, normalizeArg)
+		setStubHint(hash, "maxIdBytes", argv, maxIDBytesArg)
+		setStubHint(hash, "writer", argv, writerArg)
+	}
 
 	switch {
 	case versionOnly:
@@ -921,8 +966,12 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 	if len(argv) > 6 && argv[6] != "" && hash["pending"] == argv[6] {
 		delete(hash, "pending")
 	}
+}
 
-	return integer(version)
+func setStubHint(hash map[string]string, field string, argv []string, idx int) {
+	if len(argv) > idx && argv[idx] != "" {
+		hash[field] = argv[idx]
+	}
 }
 
 // evalRecord runs the scripts of the metadata record and of the pending mark, told apart by their first line.
@@ -951,10 +1000,18 @@ func (s *Stub) hset(args []string) string {
 		s.hashes[args[1]] = map[string]string{}
 	}
 
-	_, had := s.hashes[args[1]][args[2]]
-	s.hashes[args[1]][args[2]] = args[3]
+	var added int
 
-	return integer(1 - btoi(had))
+	for i := 2; i+1 < len(args); i += 2 {
+		_, had := s.hashes[args[1]][args[i]]
+		s.hashes[args[1]][args[i]] = args[i+1]
+
+		if !had {
+			added++
+		}
+	}
+
+	return integer(added)
 }
 
 // evalSetPending sets the pending field of a hash and answers {1, the id that it replaced}, or {0, ""} when the lock
@@ -966,6 +1023,10 @@ func (s *Stub) evalSetPending(keys, argv []string) string {
 
 	if s.isString(keys[1]) {
 		return errWrongType
+	}
+
+	if fmtVal, hasFmt := s.hashes[keys[1]]["format"]; hasFmt && fmtVal != "1" {
+		return "*2\r\n" + integer(segmentadmin.MetaUnsupportedFormat) + bulk("")
 	}
 
 	if s.hashes[keys[1]] == nil {

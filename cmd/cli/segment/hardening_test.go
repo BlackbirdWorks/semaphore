@@ -24,10 +24,11 @@ import (
 )
 
 const (
-	idsXY       = "x\ny\n"
-	opWriteMeta = "WRITEMETA"
-	opApply     = "APPLY"
-	opPut       = "PUT"
+	idsXY              = "x\ny\n"
+	opWriteMeta        = "WRITEMETA"
+	opApply            = "APPLY"
+	opPut              = "PUT"
+	normalizeTrimLower = "trimLower"
 )
 
 //go:embed testdata/fixtures
@@ -221,23 +222,41 @@ func TestRun_bumpOfALookupSegmentWithoutAVersionKey(t *testing.T) {
 			},
 			wantNotOut: []string{"version: v", "\nversion:"},
 			wantMeta: store.Meta{
-				Version:    2,
-				Layout:     store.LayoutKeys,
-				Mode:       modeLookup,
-				Members:    2,
-				HasMembers: true,
+				Version:       2,
+				Layout:        store.LayoutKeys,
+				Mode:          modeLookup,
+				Members:       2,
+				HasMembers:    true,
+				Format:        1,
+				Normalize:     normalizeTrimLower,
+				MaxIDBytes:    40,
+				HasMaxIDBytes: true,
+				Writer:        "localdev",
 			},
 		},
 		{
-			name:     "no record yet is written",
-			wantOut:  []string{"segment: flags\nmeta version: 1\n"},
-			wantMeta: store.Meta{Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, HasMembers: true},
+			name:    "no record yet is written",
+			wantOut: []string{"segment: flags\nmeta version: 1\n"},
+			wantMeta: store.Meta{
+				Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, HasMembers: true, Format: 1,
+			},
 		},
 		{
-			name:     "a complete record is not touched",
-			steps:    []step{{stdin: "a\n", args: cmdArgs(cmdImport, segFlags, flagFrom, "-")}},
-			wantErr:  segment.ErrLookupBump,
-			wantMeta: store.Meta{Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, Members: 1, HasMembers: true},
+			name:    "a complete record is not touched",
+			steps:   []step{{stdin: "a\n", args: cmdArgs(cmdImport, segFlags, flagFrom, "-")}},
+			wantErr: segment.ErrLookupBump,
+			wantMeta: store.Meta{
+				Version:       1,
+				Layout:        store.LayoutKeys,
+				Mode:          modeLookup,
+				Members:       1,
+				HasMembers:    true,
+				Format:        1,
+				Normalize:     normalizeTrimLower,
+				MaxIDBytes:    40,
+				HasMaxIDBytes: true,
+				Writer:        "localdev",
+			},
 		},
 	}
 

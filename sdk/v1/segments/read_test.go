@@ -1,6 +1,7 @@
 package segments_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -36,16 +37,23 @@ func TestWriter_Contains(t *testing.T) {
 		},
 		{
 			name: "ids are normalised as the relay does", segment: segVIP, seed: []string{"a"},
-			ids: []string{spacedA, tooLong, "\xff", "", newlineID}, opts: []segments.Option{
+			ids: []string{spacedA, "\xff", "", newlineID}, opts: []segments.Option{
 				segments.WithNormalize(segments.NormalizeTrimLower), segments.WithMaxIDBytes(4),
 			},
-			want: []bool{true, false, false, false, false}, wantLookup: []string{containsVIP},
+			want: []bool{true, false, false, false}, wantLookup: []string{containsVIP},
 		},
 		{name: "no id asks nothing", segment: segVIP, want: []bool{}},
 		{
-			name: "only ids that cannot be members asks nothing", segment: segVIP, ids: []string{"\xff", tooLong},
+			name: "only ids that cannot be members asks nothing", segment: segVIP, ids: []string{"\xff"},
 			opts: []segments.Option{segments.WithNormalize(segments.NormalizeTrimLower), segments.WithMaxIDBytes(4)},
-			want: []bool{false, false},
+			want: []bool{false},
+		},
+		{
+			name:    "over-limit id returns ErrIDTooLong without calling store",
+			segment: segVIP,
+			ids:     []string{tooLong},
+			opts:    []segments.Option{segments.WithNormalize(segments.NormalizeTrimLower), segments.WithMaxIDBytes(4)},
+			wantErr: segments.ErrIDTooLong,
 		},
 		{
 			name: "an id that the relay looks up is found even when a write would reject it", segment: segVIP,
@@ -79,6 +87,11 @@ func TestWriter_Contains(t *testing.T) {
 			got, err := newWriter(t, mem, tt.opts...).Contains(instantCtx(t), tt.segment, tt.ids...)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
+
+				if errors.Is(tt.wantErr, segments.ErrIDTooLong) {
+					assert.Contains(t, err.Error(), "WithMaxIDBytes")
+					assert.NotContains(t, err.Error(), tooLong)
+				}
 			} else {
 				require.NoError(t, err)
 				assert.Equal(t, tt.want, got)
