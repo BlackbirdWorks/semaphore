@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // The bounds of an event (see [exporter.WithinClientBounds]) are applied while the request is decoded: an object or a
@@ -22,20 +21,25 @@ const valueEntryBytes = 16
 // errOverBounds stops the walk of a value at the first part that is over a bound.
 var errOverBounds = errors.New("over the bounds of an event")
 
-// overBounds are the values that stand for the members over a bound, made once for a request that has any. They are
-// shared by its events, which are all refused: nothing reads or changes them after that.
-type overBounds struct {
+// boundState is what applying the bounds keeps for one request, so that a name written again and again costs nothing
+// each time: the decoder that reads the text of a value again, and the values that stand for the members over a bound,
+// made once for a request that has any. Those are shared by its events, which are all refused: nothing reads or changes
+// them after that.
+type boundState struct {
 	object map[string]any
 	value  any
+	text   bytes.Buffer
+	dec    jsontext.Decoder
 }
 
 // collectedMeta is the "meta" member of a request, held to the bounds of the metadata of an event, which it replaces.
 type collectedMeta struct {
 	values exporter.FeatureEventMetadata
+	state  boundState
 	over   bool
 }
 
-func (o *overBounds) objectMark() map[string]any {
+func (o *boundState) objectMark() map[string]any {
 	if o.object == nil {
 		o.object = map[string]any{strings.Repeat("x", exporter.MaxEventStringBytes+1): nil}
 	}
@@ -43,7 +47,7 @@ func (o *overBounds) objectMark() map[string]any {
 	return o.object
 }
 
-func (o *overBounds) valueMark() any {
+func (o *boundState) valueMark() any {
 	if o.value == nil {
 		o.value = strings.Repeat("x", exporter.MaxClientValueBytes+1)
 	}
@@ -56,21 +60,7 @@ func (o *overBounds) valueMark() any {
 func (m *collectedMeta) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	switch byte(dec.PeekKind()) {
 	case '{':
-		raw, within, err := readBounded(dec, objectWithin)
-		if err != nil {
-			return err
-		}
-
-		if within && !m.over {
-			err = jsonkit.Unmarshal(raw, &m.values)
-			if err != nil {
-				return decodeFailure(err)
-			}
-		}
-
-		if !within || len(m.values) > exporter.MaxEventMapKeys {
-			m.over = true
-		}
+		return m.readObject(dec)
 	case 'n':
 		m.over, m.values = false, nil
 
@@ -79,11 +69,28 @@ func (m *collectedMeta) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		// not an object: the decoder words the refusal
 		return decodeFailure(json.UnmarshalDecode(dec, &m.values))
 	}
+}
 
+// readObject reads a "meta" member that is an object. Once over its bound, a later one is only read over.
+func (m *collectedMeta) readObject(dec *jsontext.Decoder) error {
 	if m.over {
-		var marks overBounds
+		return skipChecked(dec)
+	}
 
-		m.values = marks.objectMark()
+	raw, within, err := m.state.readBounded(dec, objectWithin)
+	if err != nil {
+		return err
+	}
+
+	if within {
+		err = m.state.decode(raw, &m.values)
+		if err != nil {
+			return err
+		}
+	}
+
+	if !within || len(m.values) > exporter.MaxEventMapKeys {
+		m.over, m.values = true, m.state.objectMark()
 	}
 
 	return nil
@@ -92,28 +99,37 @@ func (m *collectedMeta) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // readBounded reads the next value as its text, which the decoder has checked, and says whether it is within bounds.
 // A value that is not is not built by the caller; its numbers are still held to the range of a float64, which
 // refuses the request. The text is valid until the next read of the decoder.
-func readBounded(dec *jsontext.Decoder, within func(*jsontext.Decoder) error) (jsontext.Value, bool, error) {
+func (o *boundState) readBounded(
+	dec *jsontext.Decoder, within func(*jsontext.Decoder) error,
+) (jsontext.Value, bool, error) {
 	raw, err := dec.ReadValue()
 	if err != nil {
 		return nil, false, decodeFailure(err)
 	}
 
-	err = within(textDecoder(raw))
+	err = within(o.textDecoder(raw))
 
 	switch {
 	case err == nil:
 		return raw, true, nil
 	case errors.Is(err, errOverBounds):
-		return nil, false, skipChecked(textDecoder(raw))
+		return nil, false, skipChecked(o.textDecoder(raw))
 	default:
 		return nil, false, decodeFailure(err)
 	}
 }
 
-func textDecoder(raw jsontext.Value) *jsontext.Decoder {
-	return jsontext.NewDecoder(
-		bytes.NewBuffer(raw), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true),
-	)
+// decode decodes the text of a value into out; an object is merged into a map that out has already.
+func (o *boundState) decode(raw jsontext.Value, out any) error {
+	return decodeFailure(json.UnmarshalDecode(o.textDecoder(raw), out))
+}
+
+// textDecoder is the decoder of the request, set to read raw from its start.
+func (o *boundState) textDecoder(raw jsontext.Value) *jsontext.Decoder {
+	o.text = *bytes.NewBuffer(raw)
+	o.dec.Reset(&o.text, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+
+	return &o.dec
 }
 
 // objectWithin walks an object that becomes the metadata, the evaluation context or the tracking details of an event,
@@ -236,16 +252,19 @@ func members(dec *jsontext.Decoder, each func(entry, name int) error) error {
 	return decodeFailure(err)
 }
 
-// textLength is the length of the string that the quoted text stands for. A text of up to the longest string of an
-// event is taken at its own length, so that nothing is built for it. That is less than the string only for bytes that
-// are not UTF-8, and the queue, which measures what was built, refuses such a string when it is over its bound.
+// textLength is the length of the string that the quoted text stands for, the length the queue measures. A text
+// without an escape is taken at its own length, so that nothing is built for it. That is less than the string only for
+// bytes that are not UTF-8, and the queue, which measures what was built, refuses such a string when it is over its
+// bound.
 func textLength(raw jsontext.Value) int {
 	length := len(raw) - len(`""`)
-	if length <= exporter.MaxEventStringBytes {
+	if bytes.IndexByte(raw, '\\') < 0 {
 		return length
 	}
 
-	out, err := jsontext.AppendUnquote(nil, raw)
+	var short [exporter.MaxEventStringBytes]byte
+
+	out, err := jsontext.AppendUnquote(short[:0], raw)
 	if err != nil {
 		return length
 	}

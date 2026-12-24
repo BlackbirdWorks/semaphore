@@ -18,7 +18,8 @@ import (
 // flushes at 10000 pending events and keeps at most twice that after a failed flush: 20000 events of about 800 bytes.
 const DefaultCollectorMaxBodyBytes int64 = 16 << 20
 
-// DefaultCollectorMaxInFlightBytes is the default most bytes of data collector bodies handled at one time (32 MiB):
+// DefaultCollectorMaxInFlightBytes is the default most bytes of data collector bodies decoded and handled at one time
+// (32 MiB):
 // two bodies of the default limit, or many of the usual size.
 const DefaultCollectorMaxInFlightBytes int64 = 32 << 20
 

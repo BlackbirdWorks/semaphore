@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // DefaultCollectorMaxEvents is the default largest number of events in one request of the data collector. An official
@@ -69,6 +68,8 @@ type Events struct {
 	// present says that the request had an array of events, empty or not.
 	present bool
 	limit   int
+	// bounds stays when the member is written again, as what it holds is made once for a request.
+	bounds boundState
 }
 
 // collectedEvent is one element of the events of a request, as the collector hands it to the flag set.
@@ -104,8 +105,8 @@ type eventObject struct{}
 type eventFields struct {
 	metadata, evaluationContext, tracking map[string]any
 	value                                 any
-	// over stands for the members over their bounds; it is one for the whole request.
-	over                            *overBounds
+	// bounds is what applying the bounds keeps; it is one for the whole request.
+	bounds                          *boundState
 	kind, contextKind, userKey, key string
 	variation, version, source      string
 	creationDate                    float64
@@ -158,8 +159,7 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 	var (
 		items  []collectedEvent
-		marks  overBounds
-		fields = eventFields{over: &marks}
+		fields = eventFields{bounds: &b.bounds}
 	)
 
 	for dec.PeekKind() != ']' {
@@ -212,10 +212,11 @@ func decodeCause(err error) error {
 	return err
 }
 
-// decodeFailure returns the decode error of err, or nil when err is nil.
+// decodeFailure returns the decode error of err, or nil when err is nil. The end of a walk at a bound is no fault of
+// the text and stays as it is.
 func decodeFailure(err error) error {
-	if err == nil {
-		return nil
+	if err == nil || errors.Is(err, errOverBounds) {
+		return err
 	}
 
 	return &decodeError{cause: err}
@@ -237,7 +238,7 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 			return event, decodeFailure(err)
 		}
 
-		*fields = eventFields{over: fields.over}
+		*fields = eventFields{bounds: fields.bounds}
 
 		return fields.build(), nil
 	}
@@ -254,7 +255,7 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 	}
 
 	// the fields are one value for the whole request: each element starts from the empty ones
-	*fields = eventFields{over: fields.over}
+	*fields = eventFields{bounds: fields.bounds}
 
 	_, err := dec.ReadToken()
 	if err != nil {
@@ -574,7 +575,7 @@ func (f *eventFields) readMap(dec *jsontext.Decoder, bit uint32) (map[string]any
 		return nil, readOther(dec, kind, &f.wrong, bit, func() {})
 	}
 
-	raw, within, err := readBounded(dec, objectWithin)
+	raw, within, err := f.bounds.readBounded(dec, objectWithin)
 	if err != nil {
 		return nil, err
 	}
@@ -582,14 +583,14 @@ func (f *eventFields) readMap(dec *jsontext.Decoder, bit uint32) (map[string]any
 	f.wrong &^= bit
 
 	if !within {
-		return f.over.objectMark(), nil
+		return f.bounds.objectMark(), nil
 	}
 
 	var object map[string]any
 
-	err = jsonkit.Unmarshal(raw, &object)
+	err = f.bounds.decode(raw, &object)
 	if err != nil {
-		return nil, decodeFailure(err)
+		return nil, err
 	}
 
 	return object, nil
@@ -675,16 +676,16 @@ func (f *eventFields) readValue(dec *jsontext.Decoder) (any, error) {
 
 		return nil, decodeFailure(err)
 	case '{', '[':
-		raw, within, err := readBounded(dec, valueWithin)
+		raw, within, err := f.bounds.readBounded(dec, valueWithin)
 		if err != nil || !within {
-			return f.over.valueMark(), err
+			return f.bounds.valueMark(), err
 		}
 
 		var value any
 
-		err = jsonkit.Unmarshal(raw, &value)
+		err = f.bounds.decode(raw, &value)
 
-		return value, decodeFailure(err)
+		return value, err
 	}
 
 	var value any

@@ -52,7 +52,7 @@ Set in the [bootstrap file](../relay-proxy/bootstrap-config.md) under `server.co
 |---|---|---|
 | `maxBodySize` | `16MiB` | the largest request body; a larger one gets `413` and nothing is queued |
 | `maxEvents` | `20000` | the most events in one request; more gets `413` and nothing is queued; `0` means the default |
-| `maxInFlightSize` | `32MiB` | the most bytes of request bodies handled at one time; a request that does not fit gets `503` with `Retry-After` |
+| `maxInFlightSize` | `32MiB` | the most bytes of request bodies decoded and handled at one time (a body still being sent does not count); a request that does not fit gets `503` with `Retry-After` |
 
 One event has its own limits. An event over them is not kept and is not counted in `ingestedContentCount`; the rest of
 the request is:

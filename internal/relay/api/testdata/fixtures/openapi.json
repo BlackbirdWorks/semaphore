@@ -3680,7 +3680,7 @@
     },
     "/v1/data/collector": {
       "post": {
-        "description": "This endpoint is receiving the events of your flags usage to send them in the data collector.\n\nIt is used by the different Open Feature providers to send in bulk all the cached events to avoid\nto lose track of what happen when a cached flag is used.\n\nThe bytes of the request bodies handled at one time are bounded (`server.collector.maxInFlightSize`): a request that does not fit gets 503 with a `Retry-After` header.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "description": "This endpoint is receiving the events of your flags usage to send them in the data collector.\n\nIt is used by the different Open Feature providers to send in bulk all the cached events to avoid\nto lose track of what happen when a cached flag is used.\n\nThe bytes of the request bodies decoded and handled at one time are bounded (`server.collector.maxInFlightSize`): a request that does not fit gets 503 with a `Retry-After` header.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
         "operationId": "collectEvalData",
         "requestBody": {
           "content": {

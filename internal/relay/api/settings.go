@@ -85,7 +85,7 @@ type Settings struct {
 	// CollectorMaxBodyBytes is the largest request body of the data collector; zero is
 	// [semaphore.DefaultCollectorMaxBodyBytes].
 	CollectorMaxBodyBytes int64
-	// CollectorMaxInFlightBytes is the most bytes of data collector bodies handled at one time; zero is
+	// CollectorMaxInFlightBytes is the most bytes of data collector bodies decoded and handled at one time; zero is
 	// [semaphore.DefaultCollectorMaxInFlightBytes].
 	CollectorMaxInFlightBytes int64
 	// ConfigSyncMinInterval is the shortest time between two flag source checks that requests start; zero is

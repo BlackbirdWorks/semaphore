@@ -610,8 +610,8 @@ func operationCollector() *huma.Operation {
 		Description: "This endpoint is receiving the events of your flags usage to send them in the data collector.\n\n" +
 			"It is used by the different Open Feature providers to send in bulk all the cached events to avoid\n" +
 			"to lose track of what happen when a cached flag is used.\n\n" +
-			"The bytes of the request bodies handled at one time are bounded (`server.collector.maxInFlightSize`): a " +
-			"request that does not fit gets 503 with a `Retry-After` header.",
+			"The bytes of the request bodies decoded and handled at one time are bounded " +
+			"(`server.collector.maxInFlightSize`): a request that does not fit gets 503 with a `Retry-After` header.",
 		Errors: []int{
 			http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusInternalServerError,
 			http.StatusServiceUnavailable,

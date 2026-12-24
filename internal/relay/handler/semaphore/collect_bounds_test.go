@@ -59,6 +59,11 @@ func object(count int, value string) string {
 	return "{" + strings.Join(out, ",") + "}"
 }
 
+// listOf is a JSON list of count times the value.
+func listOf(count int, value string) string {
+	return "[" + strings.Repeat(value+",", count-1) + value + "]"
+}
+
 func quoted(length int) string { return `"` + strings.Repeat("x", length) + `"` }
 
 func feature(members string) string { return `{"kind":"feature","key":"f",` + members + `}` }
@@ -137,6 +142,22 @@ func TestCollectEvalData_Handle_Bounds(t *testing.T) {
 			wantIngested: 1, wantHanded: []string{"metadata=0 value=1"},
 		},
 		{
+			name: "multilingual value", wantIngested: 1, wantHanded: []string{handedNone},
+			event: feature(`"value":` + listOf(80, `"`+strings.Repeat("\u6f22", 170)+`"`)),
+		},
+		{
+			name: "multilingual value escaped", wantIngested: 1, wantHanded: []string{handedNone},
+			event: feature(`"value":` + listOf(80, `"`+strings.Repeat(`\u6f22`, 170)+`"`)),
+		},
+		{
+			name: "escaped value at the size", wantIngested: 1, wantHanded: []string{"metadata=0 value=1"},
+			event: feature(`"value":{"\u006b":"` + strings.Repeat(`\u0041`, valueString) + `"}`),
+		},
+		{
+			name: "escaped value over the size", wantHanded: []string{handedNone},
+			event: feature(`"value":{"k":"` + strings.Repeat(`\u0041`, valueString+1) + `"}`),
+		},
+		{
 			name: "value over the size", event: feature(`"value":{"k":` + quoted(valueString+1) + `}`),
 			wantHanded: []string{handedNone},
 		},
@@ -167,6 +188,26 @@ func TestCollectEvalData_Handle_Bounds(t *testing.T) {
 		{
 			name: "a later member replaces one over the bounds", wantIngested: 1, wantHanded: []string{handedNone},
 			event: feature(`"metadata":` + object(keys+1, "1") + `,"metadata":{}`),
+		},
+		{
+			name: "meta written again is merged", meta: `{"a":1},"meta":{"b":2,"a":3}`,
+			event: feature(`"metadata":{}`), wantIngested: 1, wantHanded: []string{"metadata=2"},
+		},
+		{
+			name: "meta written again after over the bounds stays over", meta: object(keys+1, "1") + `,"meta":{}`,
+			event: feature(`"metadata":{}`), wantHanded: []string{handedOne},
+		},
+		{
+			name: "meta null after over the bounds starts again", meta: object(keys+1, "1") + `,"meta":null`,
+			event: feature(`"metadata":{"a":1,"b":2}`), wantIngested: 1, wantHanded: []string{"metadata=2"},
+		},
+		{
+			name: "metadata written again, the last one wins", wantIngested: 1, wantHanded: []string{"metadata=2"},
+			event: feature(`"metadata":{"a":1},"metadata":{"b":1,"c":1}`),
+		},
+		{
+			name: "a number out of range in a meta after one over the bounds", wantCode: http.StatusBadRequest,
+			meta: object(keys+1, "1") + `,"meta":{"a":1e999}`, event: feature(`"metadata":{}`),
 		},
 		{
 			name: "a number out of range in a member over the bounds", wantCode: http.StatusBadRequest,
@@ -205,3 +246,61 @@ func TestCollectEvalData_Handle_Bounds(t *testing.T) {
 		})
 	}
 }
+
+// A request gives its share of the bytes in flight back however it ends: with a bound that no second request fits in,
+// the next one is still served.
+func TestCollectEvalData_Handle_InFlightGivenBack(t *testing.T) {
+	t.Parallel()
+
+	const invalidData = "collectEvalData: invalid input data"
+
+	tests := []struct {
+		name      string
+		body      string
+		wantErr   string
+		wantPanic bool
+	}{
+		{name: "served", body: `{"events":[]}`},
+		{name: "refused body", body: `{"events":[`, wantErr: invalidData},
+		{name: "no events", body: `{}`, wantErr: invalidData},
+		{name: "panic in the handover", body: `{"events":[{"kind":"feature","key":"panic"}]}`, wantPanic: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl := controller.NewCollectEvalData(publicResolver{set: panicSet{}}, &metric.Metrics{}, 1).
+				WithMaxInFlightBytes(1)
+			handle := func(body string) error {
+				_, err := ctrl.Handle(t.Context(), &controller.CollectEvalDataInput{
+					Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(body),
+				})
+
+				return err
+			}
+
+			switch {
+			case tt.wantPanic:
+				require.Panics(t, func() { require.NoError(t, handle(tt.body)) })
+			case tt.wantErr != "":
+				require.ErrorContains(t, handle(tt.body), tt.wantErr)
+			default:
+				require.NoError(t, handle(tt.body))
+			}
+
+			require.NoError(t, handle(`{"events":[]}`))
+		})
+	}
+}
+
+// panicSet panics when it is handed an event.
+type panicSet struct{ discardSet }
+
+func (s panicSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Events: s}
+}
+
+func (panicSet) AcceptEventData(*exporter.FeatureEvent) bool { panic("handover") }
+
+func (panicSet) AcceptTrackingEventData(*exporter.TrackingEvent) bool { return true }
