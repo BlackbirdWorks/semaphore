@@ -9,9 +9,23 @@ type SegmentCountsInfo struct {
 	// UnresolvedNames are the first segment names (sorted, bounded) that flags of the flag set use and no segments
 	// object of the flag set defines; Unresolved is how many there are. Names only.
 	UnresolvedNames []string `json:"unresolvedNames,omitempty"`
-	Static          int      `json:"static"`
-	Dynamic         int      `json:"dynamic"`
-	Unresolved      int      `json:"unresolved,omitzero"`
+	// Conflicts are the first (by name, at most 20) definitions that are not loaded because an earlier one holds the
+	// name in the flag set; ConflictCount is how many there are. Names and files only.
+	Conflicts     []SegmentConflictInfo `json:"conflicts,omitempty"`
+	Static        int                   `json:"static"`
+	Dynamic       int                   `json:"dynamic"`
+	Unresolved    int                   `json:"unresolved,omitzero"`
+	ConflictCount int                   `json:"conflictCount,omitzero"`
+}
+
+// SegmentConflictInfo is a later definition of a segment name, which is not loaded.
+type SegmentConflictInfo struct {
+	// Name is the name of the segment.
+	Name string `json:"name"`
+	// Kept is the file, as connection/key, whose definition stands.
+	Kept string `json:"kept"`
+	// Skipped is the file whose definition is not loaded: Kept itself for a name that one file defines twice.
+	Skipped string `json:"skipped"`
 }
 
 // DynamicStatesInfo is the dynamic segments of a flag set by state. A rejected definition is one that the connections

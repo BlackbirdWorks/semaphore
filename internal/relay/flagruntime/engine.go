@@ -105,7 +105,9 @@ type Engine struct {
 	announced map[string]struct{}
 	// toldRejections is the checksum of each segments object whose rejection the log told (owned by the loop).
 	toldRejections map[string]string
-	content        chan *Content
+	// toldConflicts are the skipped segment definitions of each flag set that the log told (owned by the loop).
+	toldConflicts map[string][]SegmentConflict
+	content       chan *Content
 	// resnap wakes the loop when a snapshot segment holds another member set (see [Engine.SnapshotChanged]).
 	resnap chan struct{}
 	// lastContent is the content of the last applied round: what the flag sets are built again from when only the
@@ -709,6 +711,7 @@ func (e *Engine) planContent(ctx context.Context, content *Content) contentPlan 
 	}
 
 	e.noteRejections(ctx, content, built.SegmentRejections)
+	e.noteConflicts(ctx, built.next.sets)
 
 	return contentPlan{built: built, running: describe(content)}
 }

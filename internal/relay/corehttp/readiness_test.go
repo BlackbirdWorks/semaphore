@@ -98,6 +98,11 @@ type storeRig struct {
 	src     *fakeStatus
 }
 
+// discardApplier takes generations and builds nothing.
+type discardApplier struct{}
+
+func (discardApplier) Submit(*flagruntime.Content) {}
+
 func (f *fakeStatus) Status() relaycore.Status { return *f.st.Load() }
 
 func (f *fakeStatus) set(status *relaycore.Status) { f.st.Store(status) }
@@ -573,11 +578,6 @@ func TestReadiness_StartTimeoutEndsTheWaitForStores(t *testing.T) {
 		})
 	}
 }
-
-// discardApplier takes generations and builds nothing.
-type discardApplier struct{}
-
-func (discardApplier) Submit(*flagruntime.Content) {}
 
 // The pass of the read that the start deadline cut, handled before the timer of the bound, ends the wait for the
 // segment stores as the timer itself does.

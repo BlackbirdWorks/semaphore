@@ -259,7 +259,8 @@ func restoreObjects(
 
 		publicObjects[i] = pubObj
 		objects[obj.Name] = flagruntime.Object{
-			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: body,
+			Place: obj.Connection + "/" + obj.Key,
+			Kind:  obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: body,
 			Origin: flagruntime.OriginOf(obj.Connection, obj.Key), Modified: modifiedOf(obj),
 		}
 

@@ -41,10 +41,28 @@ the next look at the bucket.
   members. The evaluation still reports `HEALTHY`; `/info` shows the object as `invalid` or `stale`.
 - A change of members is reported as an update of the flags that use the segment (change streams, `/v1/flag/change`).
   A segment that no flag uses changes nothing.
-- A flag set can list several files in `segments`: a later source wins on a repeated segment name.
+- A flag set can list several files in `segments`. A segment name belongs to the flag set: see
+  [a name defined twice](#a-name-defined-twice).
 - Two public flag sets can define a segment of the same name with different members: a flag always uses the members of
   its own flag set.
 - `/info` shows how many static and dynamic segments each flag set has.
+
+## A name defined twice
+
+Inside one flag set, the first definition of a segment name stands and a later one is not loaded. First means the order
+of the `segments` list (with a prefix entry, the order of the keys), then the order inside the file. The flag set stays
+`ready` and keeps serving.
+
+- The relay writes one `WARN` line when the conflict appears or changes: `a segment name is defined twice: the first
+  definition stands, the later one is not loaded`, with `flagSet`, `segment`, `kept` and `skipped` (files, as
+  `connection/key`). Members are never logged.
+- `/info` lists it under `config.flagSets[].segments`: `conflicts` (`name`, `kept`, `skipped`, at most 20) and
+  `conflictCount`. Both are left out without a conflict.
+- List order decides at every change. If a file listed earlier starts to define a name that a later file serves, the
+  earlier file takes over.
+- A file that defines a name twice is loaded, with its first definition. Any other problem still refuses the file.
+  Tools that validate a file outside the relay still report the repeated name as an error.
+- Two flag sets have their own names: each can define `beta` with other members.
 
 ## Use it in the Go module
 

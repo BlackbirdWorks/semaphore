@@ -1,9 +1,12 @@
 package flagruntime
 
 import (
+	"cmp"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -16,6 +19,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// MaxSegmentConflicts bounds the skipped definitions that /info and the log list for one flag set.
+const MaxSegmentConflicts = 20
+
+// msgDefinedTwice is the log line of a skipped definition of a segment name.
+const msgDefinedTwice = "a segment name is defined twice: the first definition stands, the later one is not loaded"
+
 // MaxUnresolvedNames bounds the unresolved names that /info and the log list.
 const MaxUnresolvedNames = 5
 
@@ -26,6 +35,28 @@ const snapshotNotLoaded = "the segment is not loaded yet"
 // API key: the members of a segment go only to the holders of the key of the flag set, and a public flag set has none.
 const PublicSetRefusal = "the flag uses segments and is in a public flag set (a flag set without an API key): the " +
 	"segment members are never written into its rules; evaluate it on the relay"
+
+// SegmentConflict is a later definition of a segment name of a flag set, which is not loaded. It names the segment and
+// the files (as connection/key), nothing of their content.
+type SegmentConflict struct {
+	// Name is the name of the segment.
+	Name string `json:"name"`
+	// Kept is the file whose definition stands.
+	Kept string `json:"kept"`
+	// Skipped is the file whose definition is not loaded: Kept itself for a name that one file defines twice.
+	Skipped string `json:"skipped"`
+}
+
+// definitions are the segment definitions of the sources of a flag set, by name: what is loaded of them, and what is
+// skipped.
+type definitions struct {
+	defs      map[string]*flagspec.SegmentDefinition
+	sets      map[string]*segment.MemberSet
+	owner     map[string]*segState
+	hashes    map[string]uint64
+	rejected  map[string]struct{}
+	conflicts []SegmentConflict
+}
 
 // SetSegments is what the rules of a flag set can use as segments: the catalog of the generation, with the members
 // of the static segments in memory. It is built when the flag set is built and never changed; an unchanged flag set
@@ -52,6 +83,8 @@ type SetSegments struct {
 	// hashes is the content hash of each segment of the catalog, members included: what a flag that uses the segment
 	// depends on, see [FlagSet.flagSigs].
 	hashes map[string]uint64
+	// conflicts are the definitions of the sources that are not loaded, sorted, each once.
+	conflicts []SegmentConflict
 	// Static and Dynamic are the numbers of segments of each kind.
 	Static, Dynamic int
 	// snapMaxID is the longest id that the relay looks up in a snapshot segment: a member over it is never matched by
@@ -66,6 +99,11 @@ type SetSegments struct {
 type SegmentCounts struct {
 	// UnresolvedNames is the first of the unresolved names, sorted, at most [MaxUnresolvedNames]. Names only.
 	UnresolvedNames []string `json:"unresolvedNames,omitempty"`
+	// Conflicts is the first of the definitions that are not loaded, because an earlier one holds their name, at most
+	// [MaxSegmentConflicts].
+	Conflicts []SegmentConflict `json:"conflicts,omitempty"`
+	// ConflictCount is the number of them.
+	ConflictCount int `json:"conflictCount,omitzero"`
 	// Static is the number of static segments (members in the document).
 	Static int `json:"static"`
 	// Dynamic is the number of dynamic segments (members in a store), the rejected ones included.
@@ -168,7 +206,50 @@ func (s *SetSegments) counts() *SegmentCounts {
 		return nil
 	}
 
-	return &SegmentCounts{Static: s.Static, Dynamic: s.Dynamic, RejectedDefinitions: s.RejectedDefinitions}
+	return &SegmentCounts{
+		Static: s.Static, Dynamic: s.Dynamic, RejectedDefinitions: s.RejectedDefinitions,
+		Conflicts:     s.conflicts[:min(len(s.conflicts), MaxSegmentConflicts)],
+		ConflictCount: len(s.conflicts),
+	}
+}
+
+// sortedConflicts is the list of the skipped definitions, each once, in one order.
+func sortedConflicts(list []SegmentConflict) []SegmentConflict {
+	slices.SortFunc(list, func(a, b SegmentConflict) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Kept, b.Kept), cmp.Compare(a.Skipped, b.Skipped))
+	})
+
+	return slices.Compact(list)
+}
+
+// noteConflicts logs each skipped definition once for each flag set: the same one that a later build finds again is not
+// told again, and one that is gone is forgotten, so that a conflict that returns is told.
+func (e *Engine) noteConflicts(ctx context.Context, sets map[string]*setState) {
+	told := e.toldConflicts
+	e.toldConflicts = nil
+
+	for _, name := range slices.Sorted(maps.Keys(sets)) {
+		segments := sets[name].fs.Segments
+		if segments == nil || len(segments.conflicts) == 0 {
+			continue
+		}
+
+		if e.toldConflicts == nil {
+			e.toldConflicts = map[string][]SegmentConflict{}
+		}
+
+		e.toldConflicts[name] = segments.conflicts
+
+		for _, conflict := range segments.conflicts[:min(len(segments.conflicts), MaxSegmentConflicts)] {
+			if slices.Contains(told[name], conflict) {
+				continue
+			}
+
+			e.logger.LogAttrs(ctx, slog.LevelWarn, msgDefinedTwice,
+				slog.String("flagSet", name), slog.String("segment", conflict.Name),
+				slog.String("kept", conflict.Kept), slog.String("skipped", conflict.Skipped))
+		}
+	}
 }
 
 // memberSets builds the member sets of the static segments of a document, once for the checksum of the object.
@@ -191,9 +272,44 @@ func memberSets(doc *flagspec.SegmentsDocument) map[string]*segment.MemberSet {
 	return sets
 }
 
+// add takes the definitions of one segments object, of the names that no earlier one holds.
+func (d *definitions) add(held *segState) {
+	for _, name := range held.repeated {
+		if _, taken := d.owner[name]; !taken {
+			d.conflicts = append(d.conflicts, SegmentConflict{Name: name, Kept: held.place, Skipped: held.place})
+		}
+	}
+
+	for i := range held.doc.Segments {
+		def := &held.doc.Segments[i]
+		if first, taken := d.owner[def.Name]; taken {
+			// a source that is listed twice is one file
+			if first != held {
+				d.conflicts = append(d.conflicts,
+					SegmentConflict{Name: def.Name, Kept: first.place, Skipped: held.place})
+			}
+
+			continue
+		}
+
+		d.defs[def.Name] = def
+		d.owner[def.Name] = held
+		d.hashes[def.Name] = held.hashes[def.Name]
+
+		if _, bad := held.rejected[def.Name]; bad {
+			d.rejected[def.Name] = struct{}{}
+		}
+
+		if set, ok := held.sets[def.Name]; ok {
+			d.sets[def.Name] = set
+		}
+	}
+}
+
 // setSegments resolves the segment sources of a flag set against the segments objects of the stage and builds its
-// catalog. A source that is not a loaded segments object is a problem; the other sources still count. A name that
-// two sources define is defined by the later one, as for flags.
+// catalog. A source that is not a loaded segments object is a problem; the other sources still count. A name that is
+// defined twice is defined by the first definition, in the order of the sources: unlike a flag, a later one is not
+// loaded and is listed as a conflict.
 func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Problem) {
 	if len(spec.segSources) == 0 {
 		return nil, nil, nil
@@ -201,13 +317,14 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 
 	var (
 		problems []Problem
-		defs     = map[string]*flagspec.SegmentDefinition{}
-		sets     = map[string]*segment.MemberSet{}
-		owner    = map[string]*segState{}
-		hashes   = map[string]uint64{}
 		inputs   = make([]*segState, len(spec.segSources))
-
-		rejected = map[string]struct{}{}
+		merged   = definitions{
+			defs:     map[string]*flagspec.SegmentDefinition{},
+			sets:     map[string]*segment.MemberSet{},
+			owner:    map[string]*segState{},
+			hashes:   map[string]uint64{},
+			rejected: map[string]struct{}{},
+		}
 	)
 
 	for idx, source := range spec.segSources {
@@ -223,26 +340,16 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 			continue
 		}
 
-		for i := range held.doc.Segments {
-			def := &held.doc.Segments[i]
-			defs[def.Name] = def
-			delete(sets, def.Name)
-			delete(rejected, def.Name)
-			owner[def.Name] = held
-
-			if _, bad := held.rejected[def.Name]; bad {
-				rejected[def.Name] = struct{}{}
-			}
-
-			hashes[def.Name] = held.hashes[def.Name]
-
-			if set, ok := held.sets[def.Name]; ok {
-				sets[def.Name] = set
-			}
-		}
+		merged.add(held)
 	}
 
-	out := &SetSegments{hashes: make(map[string]uint64, len(defs)), RejectedDefinitions: len(rejected)}
+	defs, sets, owner, rejected := merged.defs, merged.sets, merged.owner, merged.rejected
+	hashes := merged.hashes
+
+	out := &SetSegments{
+		hashes: make(map[string]uint64, len(defs)), RejectedDefinitions: len(rejected),
+		conflicts: sortedConflicts(merged.conflicts),
+	}
 	list := make([]segment.Definition, 0, len(defs))
 
 	for _, name := range sortedNames(defs) {
@@ -587,6 +694,7 @@ func (st *stage) placeholderCounts(spec *setSpec) *SegmentCounts {
 	}
 
 	counts := &SegmentCounts{}
+	seen := map[string]struct{}{}
 
 	for _, source := range spec.segSources {
 		held := st.segs[source]
@@ -595,14 +703,23 @@ func (st *stage) placeholderCounts(spec *setSpec) *SegmentCounts {
 		}
 
 		for i := range held.doc.Segments {
-			if held.doc.Segments[i].Connection == "" {
+			def := &held.doc.Segments[i]
+			if _, taken := seen[def.Name]; taken {
+				continue
+			}
+
+			seen[def.Name] = struct{}{}
+
+			if def.Connection == "" {
 				counts.Static++
 			} else {
 				counts.Dynamic++
 			}
-		}
 
-		counts.RejectedDefinitions += len(held.rejected)
+			if _, bad := held.rejected[def.Name]; bad {
+				counts.RejectedDefinitions++
+			}
+		}
 	}
 
 	return counts

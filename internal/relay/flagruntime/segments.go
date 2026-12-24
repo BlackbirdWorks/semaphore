@@ -25,6 +25,8 @@ type segState struct {
 	rejected      map[string]struct{}           // the dynamic definitions that the connections cannot serve
 	binds         *segmentruntime.Cache         // the bindings of the object, built once and shared by flag sets
 	name          string
+	place         string   // see [Object.Place]
+	repeated      []string // the names that the object defines again: the first definition of each is loaded
 	checksum      string
 	attempted     string
 	reason        string
@@ -50,6 +52,14 @@ type SegmentRejection struct {
 	// that were rejected alone: the object and its other definitions are applied. Zero means that the whole object was
 	// rejected and keeps its last good content.
 	Definitions int
+}
+
+// parsedSegments is an accepted segments document: it holds the first definition of each name.
+type parsedSegments struct {
+	*flagspec.SegmentsDocument
+
+	// repeated are the names that the object defines again.
+	repeated []string
 }
 
 // segObject computes the state of one segments object; it returns prev itself when nothing changed. An object that a
@@ -126,17 +136,19 @@ func (st *stage) segBuild(name string, obj *Object, prev, donor *segState) *segS
 		return next
 	}
 
-	check := st.noteDynamic(name, sum, doc)
+	check := st.noteDynamic(name, sum, doc.SegmentsDocument)
 
 	next := &segState{
 		name: name, checksum: sum, state: ObjectOK, loaded: true, segments: len(doc.Segments),
 		unknownFields: CapUnknownFieldPaths(info.UnknownFields), unknownCount: len(info.UnknownFields),
-		doc: doc, sets: memberSets(doc), hashes: definitionHashes(doc), rejected: nameSet(check.Names),
-		origin: obj.Origin,
+		doc: doc.SegmentsDocument, sets: memberSets(doc.SegmentsDocument),
+		hashes: definitionHashes(doc.SegmentsDocument), rejected: nameSet(check.Names),
+		origin: obj.Origin, place: cmp.Or(obj.Place, name), repeated: doc.repeated,
 	}
 	// the bindings of the object that this one replaces (a source that names its objects by content gives a changed
 	// file a new name): what an unchanged definition built is taken over, so its held set stays
-	next.binds = segmentruntime.NewCache(st.b.opts.Segments, doc, next.rejected, prevBinds(cmp.Or(prev, donor)))
+	next.binds = segmentruntime.NewCache(
+		st.b.opts.Segments, doc.SegmentsDocument, next.rejected, prevBinds(cmp.Or(prev, donor)))
 	next.status = segStatus(next)
 
 	return next
@@ -158,18 +170,18 @@ func (st *stage) noteDynamic(name, sum string, doc *flagspec.SegmentsDocument) s
 }
 
 // parseSegments decodes and validates a segments document and returns the error message as a status reason.
-func parseSegments(body []byte) (*flagspec.SegmentsDocument, flagspec.DecodeInfo, string) {
+func parseSegments(body []byte) (parsedSegments, flagspec.DecodeInfo, string) {
 	doc, info, err := flagspec.UnmarshalSegments(body)
 	if err != nil {
-		return nil, info, err.Error()
+		return parsedSegments{}, info, err.Error()
 	}
 
-	err = flagspec.ValidateSegments(doc)
+	doc, repeated, err := flagspec.ValidateSegmentsFirstWins(doc)
 	if err != nil {
-		return nil, info, err.Error()
+		return parsedSegments{}, info, err.Error()
 	}
 
-	return doc, info, ""
+	return parsedSegments{SegmentsDocument: doc, repeated: repeated}, info, ""
 }
 
 func keepSeg(name string, prev *segState) *segState {
@@ -179,7 +191,7 @@ func keepSeg(name string, prev *segState) *segState {
 		next.checksum, next.segments, next.loaded = prev.checksum, prev.segments, true
 		next.unknownFields, next.unknownCount = prev.unknownFields, prev.unknownCount
 		next.doc, next.sets, next.hashes, next.rejected = prev.doc, prev.sets, prev.hashes, prev.rejected
-		next.binds = prev.binds
+		next.binds, next.place, next.repeated = prev.binds, prev.place, prev.repeated
 	}
 
 	return next

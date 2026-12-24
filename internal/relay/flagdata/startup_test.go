@@ -199,8 +199,8 @@ func startUp(
 	return startExpecting(t, stores, specs, expected, restored...)
 }
 
-// startHung runs the source and the consumer over one place whose store never answers. Without expectSource the consumer
-// waits for no place, as with a flags block alone.
+// startHung runs the source and the consumer over one place whose store never answers. Without expectSource the
+// consumer waits for no place, as with a flags block alone.
 func startHung(t *testing.T, store *heldStore, expectSource bool, restored []*flagdata.Restored) *startRig {
 	t.Helper()
 

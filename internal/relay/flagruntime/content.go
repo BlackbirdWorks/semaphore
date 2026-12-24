@@ -61,6 +61,9 @@ type Object struct {
 	Modified time.Time
 	// Kind is [KindFlags], [KindFlagSets] or [KindSegments].
 	Kind string
+	// Place is where the object is read from, as connection/key, for the messages that name a file. Empty when the
+	// source does not know: the object name stands in.
+	Place string
 	// Format is "yaml", "json" or (flags only) "toml".
 	Format string
 	// Checksum identifies the bytes (the document value). When empty, the checksum is computed from Bytes.

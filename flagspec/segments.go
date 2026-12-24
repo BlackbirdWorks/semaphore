@@ -2,6 +2,7 @@ package flagspec
 
 import (
 	"cmp"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -110,6 +111,42 @@ func UnmarshalSegments(data []byte) (*SegmentsDocument, DecodeInfo, error) {
 // caller can keep the good segments. Of two segments with one name the first keeps it. It mirrors the validation of
 // the engine's segment definition; the parity test of the flagcheck package keeps the two together.
 func ValidateSegments(doc *SegmentsDocument) error {
+	return checkSegments(doc, nil)
+}
+
+// ValidateSegmentsFirstWins is [ValidateSegments] for a reader that loads a name once, as the relay does: a name that
+// is defined again is not a problem. It returns a document with the first definition of each name (doc itself when no
+// name repeats) and the names that were defined again, sorted. Every definition is validated, the later ones too, so
+// any other problem refuses the document.
+func ValidateSegmentsFirstWins(doc *SegmentsDocument) (*SegmentsDocument, []string, error) {
+	var repeated []string
+
+	err := checkSegments(doc, func(name string) { repeated = append(repeated, name) })
+	if err != nil || len(repeated) == 0 {
+		return doc, nil, err
+	}
+
+	first := *doc
+	first.Segments = make([]SegmentDefinition, 0, len(doc.Segments))
+	seen := make(map[string]struct{}, len(doc.Segments))
+
+	for i := range doc.Segments {
+		if _, dup := seen[doc.Segments[i].Name]; dup {
+			continue
+		}
+
+		seen[doc.Segments[i].Name] = struct{}{}
+		first.Segments = append(first.Segments, doc.Segments[i])
+	}
+
+	slices.Sort(repeated)
+
+	return &first, slices.Compact(repeated), nil
+}
+
+// checkSegments is the check of a segments document. A name that is defined again goes to onRepeat, and is a
+// problem when there is none.
+func checkSegments(doc *SegmentsDocument, onRepeat func(name string)) error {
 	if doc == nil {
 		return ErrNilDocument
 	}
@@ -134,10 +171,13 @@ func ValidateSegments(doc *SegmentsDocument) error {
 				"%q is not 1 to 64 characters of a-z, 0-9, _ and -", seg.Name)
 		}
 
-		if first, dup := seen[seg.Name]; dup {
-			probs.addf(owner, CodeDuplicateName, path+".name", "duplicate name %q, first used at %s", seg.Name, first)
-		} else {
+		switch first, dup := seen[seg.Name]; {
+		case !dup:
 			seen[seg.Name] = path + ".name"
+		case onRepeat != nil:
+			onRepeat(seg.Name)
+		default:
+			probs.addf(owner, CodeDuplicateName, path+".name", "duplicate name %q, first used at %s", seg.Name, first)
 		}
 
 		validateSegment(&probs, owner, path, seg)
