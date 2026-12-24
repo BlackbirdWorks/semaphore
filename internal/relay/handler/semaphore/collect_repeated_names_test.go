@@ -36,9 +36,9 @@ func (s *keepingSet) AcceptEventData(event *exporter.FeatureEvent) bool {
 
 func (*keepingSet) AcceptTrackingEventData(*exporter.TrackingEvent) bool { return true }
 
-// A name written again in an object keeps the last value, except that two objects under it are merged, and an object
-// and a number under it refuse the request; a whole member of an event is replaced, and a "meta" written again is
-// merged.
+// A name written again in an object keeps the last value, except that two objects under it are merged, and two
+// different JSON types under it (null aside) refuse the request; a whole member of an event is replaced, a "meta" object
+// written again is merged, and a "meta" of null clears the earlier one.
 func TestCollectEvalData_Handle_RepeatedNames(t *testing.T) {
 	t.Parallel()
 
@@ -65,6 +65,24 @@ func TestCollectEvalData_Handle_RepeatedNames(t *testing.T) {
 		{name: "an object then null", members: `"value":{"a":{"k1":1},"a":null}`, want: "map[] map[a:<nil>]"},
 		{name: "an object then a number", members: `"value":{"a":{"k1":1},"a":2}`, wantCode: http.StatusBadRequest},
 		{name: "a number then an object", members: `"value":{"a":1,"a":{"k2":2}}`, wantCode: http.StatusBadRequest},
+		{name: "strings", members: `"value":{"a":"x","a":"y"}`, want: "map[] map[a:y]"},
+		{name: "null then an object", members: `"value":{"a":null,"a":{"k1":1}}`, want: "map[] map[a:map[k1:1]]"},
+		{name: "an object then a string", members: `"value":{"a":{"k":1},"a":"x"}`, wantCode: http.StatusBadRequest},
+		{name: "a string then an object", members: `"value":{"a":"x","a":{"k":1}}`, wantCode: http.StatusBadRequest},
+		{name: "an object then a list", members: `"value":{"a":{"k":1},"a":[1]}`, wantCode: http.StatusBadRequest},
+		{name: "a list then an object", members: `"value":{"a":[1],"a":{"k":1}}`, wantCode: http.StatusBadRequest},
+		{name: "a list then a number", members: `"value":{"a":[1],"a":2}`, wantCode: http.StatusBadRequest},
+		{name: "a string then a number", members: `"value":{"a":"x","a":2}`, wantCode: http.StatusBadRequest},
+		{name: "two types inside merged objects", members: `"value":{"a":{"k":1},"a":{"k":"x"}}`, wantCode: http.StatusBadRequest},
+		{
+			name: "meta written again with two types", meta: `{"a":1},"meta":{"a":"x"}`, members: `"value":1`,
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name: "meta an object then null", meta: `{"a":1},"meta":null`, members: `"metadata":{"own":1},"value":1`,
+			want: "map[own:1] 1",
+		},
+		{name: "meta null then an object", meta: `null,"meta":{"a":1}`, members: `"value":1`, want: "map[a:1] 1"},
 		{name: "a whole member of the event", members: `"metadata":{"a":1},"metadata":{"b":2}`, want: "map[b:2] <nil>"},
 	}
 
