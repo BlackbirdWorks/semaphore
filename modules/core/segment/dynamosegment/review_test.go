@@ -352,7 +352,8 @@ func TestProvider_ConsistentWindow_AlwaysConsistent(t *testing.T) {
 	assert.Zero(t, counters.Snapshot().ConsistentWindow)
 }
 
-// The metadata is read for the segments that follow it only, and a connection that follows none reads none.
+// Metadata is read in the background for every configured segment (for format and writer-setting hints), while a
+// connection with no segments reads nothing.
 func TestProvider_RefreshMeta_ReadsFollowersOnly(t *testing.T) {
 	t.Parallel()
 
@@ -364,16 +365,16 @@ func TestProvider_RefreshMeta_ReadsFollowersOnly(t *testing.T) {
 	})
 
 	require.NoError(t, prov.RefreshMeta(t.Context()))
-	assert.Equal(t, []int{1}, fake.batches, "one key: the segment that follows")
+	assert.Equal(t, []int{3}, fake.batches, "all three configured segments are read for format and hints")
 
 	none, _ := newProvider(t, fake, &dynamosegment.Options{Segments: keysOnly("plain")})
 	before := fake.calls()
 
 	require.NoError(t, none.RefreshMeta(t.Context()))
-	assert.Equal(t, before, fake.calls(), "no periodic read")
+	assert.Equal(t, before+1, fake.calls(), "periodic read checks format for non-follower segments")
 
 	require.NoError(t, none.Init(t.Context()))
-	assert.Equal(t, before+1, fake.calls(), "Init checks the table once")
+	assert.Equal(t, before+2, fake.calls(), "Init reads metadata to check the table once")
 
 	fake.Fail()
 	require.ErrorIs(t, none.Init(t.Context()), dynamosegment.ErrUnavailable)

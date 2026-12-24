@@ -59,12 +59,15 @@ type segmentConfig struct {
 	key        string
 	versionKey string
 	layout     Layout
-	// metaKey is the key of the metadata of the segment when the version of the segment is the one of the metadata
-	// (see SegmentOptions.MetaVersion), empty for a segment with a version key or none.
+	// metaKey is the key of the metadata hash of the segment (read for every configured segment).
 	metaKey string
 	// missing is what a missing key of the set means for this segment, never empty.
-	missing  MissingKey
-	snapshot bool
+	missing MissingKey
+	// metaVersion is true when Version() follows the metadata version (MetaVersion set and no explicit VersionKey).
+	metaVersion bool
+	snapshot    bool
+	// unsupportedFormat is true while the last read of the metadata reported an unsupported format.
+	unsupportedFormat atomic.Bool
 }
 
 // Provider is a [segment.Provider] over Valkey (or Redis) through valkey-go. It is safe for concurrent use.
@@ -232,8 +235,9 @@ func New(client Client, opts *Options) (*Provider, error) {
 func newSegmentConfig(prefix, name string, segOpt *SegmentOptions, fallback MissingKey) *segmentConfig {
 	cfg := &segmentConfig{
 		layout: segOpt.Layout, key: segOpt.Key, versionKey: segOpt.VersionKey, snapshot: segOpt.Snapshot,
-		metaKey: metaKeyOf(prefix, name, segOpt),
-		missing: MissingKey(cmp(string(segOpt.MissingKey), cmp(string(fallback), string(MissingNotMember)))),
+		metaKey:     metaKeyOf(prefix, name),
+		metaVersion: segOpt.MetaVersion && segOpt.VersionKey == "",
+		missing:     MissingKey(cmp(string(segOpt.MissingKey), cmp(string(fallback), string(MissingNotMember)))),
 	}
 	if cfg.layout == "" {
 		cfg.layout = LayoutSet
@@ -451,7 +455,7 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 
 	for i := range lookups {
 		cfg := p.segs[lookups[i].Segment]
-		if cfg == nil {
+		if cfg == nil || cfg.unsupportedFormat.Load() {
 			continue
 		}
 

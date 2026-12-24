@@ -82,9 +82,17 @@ Use the same definitions as in your segments file. `segments.NewFromDocument(sto
 `*flagspec.SegmentsDocument` and takes the dynamic segments of the connection `main`, the one your `store` is a client
 of. Segments of other connections are not known to this writer (`ErrUnknownSegment`): make one writer for each
 connection. The name may be empty when the document uses one connection only; with several, the error names them.
-If the relay's connection has a `keyPrefix`, pass
-`segments.WithKeyPrefix`; if its resolver normalizes ids, pass `segments.WithNormalize(segments.NormalizeTrimLower)` and `segments.WithMaxIDBytes`
-with the same values, because the relay looks an id up as it normalizes it.
+If the relay's connection has a `keyPrefix`, pass `segments.WithKeyPrefix`; if its resolver normalizes ids, pass
+`segments.WithNormalize(segments.NormalizeTrimLower)` and `segments.WithMaxIDBytes` with the same values, because the
+relay looks an id up as it normalizes it.
+
+- `WithMaxIDBytes` now defaults to `512` bytes (matching the relay default).
+  - An explicit `WithMaxIDBytes(0)` also selects `512` bytes (previously `0` meant unlimited), so existing writers can reject ids longer than `512` bytes after upgrading.
+  - If a relay configures `segments.resolver.maxIdBytes` above `512`, pass that same positive value to `WithMaxIDBytes`.
+- Stored members longer than the writer's limit are protected:
+  - `Set`, `SetFrom`, and `Diff.Apply` keep them in place (`Report.Kept.TooLong`) instead of removing them.
+  - `SetStream` (on `set` layout), `Remove`, `RemoveFrom`, `RemoveStream`, and `Contains` return `ErrIDTooLong` for over-limit ids.
+- The writer records `maxIdBytes` in metadata; the relay logs a warning and reports a mismatch when it differs.
 
 ## What a change does
 
@@ -351,6 +359,7 @@ report with its error, holding what was done until then (after `ErrPartial`, the
 |---|---|
 | `Read`, `Accepted`, `Added`, `Removed`, `Unchanged`, `Duplicates` | Counts of the input and of the change |
 | `Rejected` | The lines that were not an id, by reason (see above) |
+| `Kept` | Stored members left untouched by `Set`, `SetFrom`, or `Apply` (`Kept.TooLong` for members longer than `WithMaxIDBytes`) |
 | `Swapped`, `DryRun` | The set was replaced whole; nothing was written |
 | `Announced` | The value written to the version key. Empty when the call wrote none |
 | `MetaWritten` | The metadata version that the call wrote. Zero when it wrote none |
@@ -370,6 +379,8 @@ Check them with `errors.Is`.
 | `ErrReadOnly` | The endpoint is a replica. Nothing was written. Not retried | Point the writer at the primary |
 | `ErrWriterRunning` | Another writer holds the lock | Call again when it ended |
 | `ErrEmptyInput` | The list has no valid id | Pass `segments.WithAllowEmpty()` if you mean it |
+| `ErrIDTooLong` | `SetStream` (`set` layout), `Remove`, `RemoveFrom`, `RemoveStream`, or `Contains` received an id longer than `WithMaxIDBytes` | Pass a positive `WithMaxIDBytes` matching the relay's `segments.resolver.maxIdBytes` |
+| `ErrUnsupportedFormat` | The segment metadata specifies an unsupported format (a valid newer format version or an invalid value such as `0` or non-integer text) | Inspect with `semaphore-cli segment stat`: upgrade the writer for a valid newer format, or fix the stored `format` field if it is invalid |
 
 The other errors (`ErrLockLost`, `ErrNotAnnounced`, `ErrMetaNotWritten` and so on) are described under [Safety](#safety).
 
@@ -418,10 +429,16 @@ metadata is in the slot of the default key of a set.
 | `layout` | `set` or `keys` |
 | `mode` | `snapshot` or `lookup` |
 | `epoch` | A random id that the first write of the record sets (in the same step, so two writers that create it at once end with one) and no later write changes. A record that is lost and written again has another one. A record written before the field existed has none, and its next write sets it. The relay ignores it |
+| `format` | Metadata format version (`1`). Missing means `1`. A writer refuses any segment whose format is higher or invalid (`ErrUnsupportedFormat`) |
+| `normalize` | The writer's id normalization setting (`none` or `trimLower`). Hint only; the relay warns and shows it in `/info` if it differs |
+| `maxIdBytes` | The writer's maximum normalized id length in bytes (default `512`, matching the relay). Hint only |
+| `writer` | The SDK version string, for people only |
 
 - A call that changes nothing does not touch it, unless the record is missing or says another count than the store
   holds (for example after a writer died): then the call records it and announces it once.
-- The relay reads it for a `snapshot` segment with no `version` on a Valkey connection (see
+- A writer that cannot prove its lock leaves `format`, `normalize`, `maxIdBytes` and `writer` alone (while still
+  refusing an unsupported `format`).
+- The relay reads it in the background for every segment on Valkey and DynamoDB connections (see
   [dynamic segments](segments-dynamic.md)). That path is tested on a single node, not on Valkey Cluster.
 
 ## Safety

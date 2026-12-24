@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -40,18 +41,22 @@ type setCase struct {
 
 func metaOf(members, layout, mode string) map[string]string {
 	return map[string]string{
-		versionID: "1", "members": members, "layout": layout, "mode": mode,
-		"updatedAt": clock.Now().UTC().Format(time.RFC3339Nano),
+		versionID: "1", "members": members, redisproto.MetaFieldLayout: layout, redisproto.MetaFieldMode: mode,
+		redisproto.MetaFieldUpdatedAt:  clock.Now().UTC().Format(time.RFC3339Nano),
+		redisproto.MetaFieldFormat:     "1",
+		redisproto.MetaFieldNormalize:  "none",
+		redisproto.MetaFieldMaxIDBytes: "512",
+		redisproto.MetaFieldWriter:     "localdev",
 	}
 }
 
 // metaLost is the record that a writer that lost the lock leaves on a segment that had no record: the version moved,
-// the layout and mode are the writer's (the record must decode), and no count is set.
+// the layout and mode are the writer's (the record must decode), and no count, format or writer hints are set.
 func metaLost() map[string]string {
-	meta := metaOf("", layoutSet, "snapshot")
-	delete(meta, "members")
-
-	return meta
+	return map[string]string{
+		versionID: "1", "layout": layoutSet, "mode": "snapshot",
+		"updatedAt": clock.Now().UTC().Format(time.RFC3339Nano),
+	}
 }
 
 func inPlace() []segments.Option { return []segments.Option{segments.WithSwapShare(0)} }
@@ -100,7 +105,11 @@ func setCases1() []setCase {
 			wantWrites: []string{announceVIP, metaVIP}, wantAnnounced: true,
 			wantMeta: map[string]string{
 				versionID: "2", "members": "2", "layout": layoutSet, "mode": modeSnapshot,
-				"updatedAt": clock.Now().UTC().Format(time.RFC3339Nano),
+				"updatedAt":  clock.Now().UTC().Format(time.RFC3339Nano),
+				"format":     "1",
+				"normalize":  "none",
+				"maxIdBytes": "512",
+				"writer":     "localdev",
 			},
 			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaWritten: 2, MetaSeen: 1},
 		},

@@ -6,7 +6,7 @@ import (
 )
 
 // ReasonCount is the number of values of [Reason].
-const ReasonCount = int(ReasonTimeout) + 1
+const ReasonCount = int(ReasonUnsupportedFormat) + 1
 
 // DurationBucketCount is the number of buckets of the duration of a call: one for each of [DurationBounds] and one for
 // the calls above the last bound.

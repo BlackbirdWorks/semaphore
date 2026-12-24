@@ -296,3 +296,12 @@ func TestSegmentCollector_BreakerState(t *testing.T) {
 		"audiences/open": 2, "audiences/half_open": 1, "staff/open": 0, "staff/half_open": 0,
 	}, got)
 }
+
+func TestSegmentMetricNames(t *testing.T) {
+	t.Parallel()
+
+	got := corehttp.SegmentMetricNames()
+	assert.Contains(t, got, "semaphore_segment_unsupported_format")
+	assert.Contains(t, got, "semaphore_segment_breaker_state")
+	assert.Len(t, got, 10)
+}

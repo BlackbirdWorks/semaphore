@@ -70,7 +70,7 @@ func (r *run) compare(ctx context.Context, src source) (int64, int64, error) {
 		return 0, 0, ErrEmptyInput
 	}
 
-	stale, fresh := r.tally()
+	stale, fresh, protected := r.tally()
 
 	err = r.checkFit(ctx, stale, fresh)
 	if err != nil {
@@ -82,7 +82,8 @@ func (r *run) compare(ctx context.Context, src source) (int64, int64, error) {
 		return 0, 0, err
 	}
 
-	r.rep.Unchanged = int64(len(r.members)) - stale - fresh
+	r.rep.Kept.TooLong = protected
+	r.rep.Unchanged = int64(len(r.members)) - stale - fresh - protected
 	r.stale, r.out.diffed = stale, true
 
 	return stale, fresh, nil
@@ -184,9 +185,9 @@ func (r *run) checkFit(ctx context.Context, stale, fresh int64) error {
 	return nil
 }
 
-// tally counts the members to remove and to add.
-func (r *run) tally() (int64, int64) {
-	var stale, fresh int64
+// tally counts the members to remove, to add, and kept untouched because they exceed maxID.
+func (r *run) tally() (int64, int64, int64) {
+	var stale, fresh, protected int64
 
 	for _, state := range r.members {
 		switch state {
@@ -194,10 +195,12 @@ func (r *run) tally() (int64, int64) {
 			stale++
 		case stateNew:
 			fresh++
+		case stateProtected:
+			protected++
 		}
 	}
 
-	return stale, fresh
+	return stale, fresh, protected
 }
 
 // reconcile is the end of a call that found nothing to change. When an earlier call (of this writer or of one that
@@ -210,7 +213,7 @@ func (r *run) reconcile(ctx context.Context) error {
 		return r.seg.unreadable("check the record", err)
 	}
 
-	if meta.Pending == "" && found && meta.HasMembers && meta.Members == r.rep.Unchanged {
+	if meta.Pending == "" && found && meta.HasMembers && meta.Members == r.rep.Unchanged+r.rep.Kept.TooLong {
 		return nil // nothing to do: no write, no signal
 	}
 
@@ -227,11 +230,15 @@ func (r *run) swapWanted(stale, fresh int64) bool {
 		float64(stale+fresh) >= share*float64(len(r.members))
 }
 
-// readStore puts every member of the store in the map, as one that the list has not named yet.
+// readStore puts every member of the store in the map, as stale unless longer than this writer's maxID limit.
 func (r *run) readStore(ctx context.Context) error {
 	err := r.writer.store.Scan(ctx, &r.seg.ref, func(ids []string) error {
 		for _, id := range ids {
-			r.members[id] = stateStale
+			if r.writer.cfg.maxID > 0 && len(id) > r.writer.cfg.maxID {
+				r.members[id] = stateProtected
+			} else {
+				r.members[id] = stateStale
+			}
 		}
 
 		err := r.keepLock(ctx)

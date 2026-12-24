@@ -9,8 +9,12 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"strconv"
 	"time"
 )
+
+// MetaFormat is the current metadata format version that readers and writers support.
+const MetaFormat = 1
 
 const (
 	// ModeSnapshot is a segment that the relay pulls whole into memory.
@@ -60,6 +64,10 @@ var ErrBadReply = errors.New("segments: the store gave an unexpected reply")
 // ErrBadMeta is returned by a store for a metadata record that cannot be read: a missing or malformed field. The error
 // also matches the cause of the adapter. [segments.ErrBadMeta] is the same value.
 var ErrBadMeta = errors.New("segments: the segment metadata is malformed")
+
+// ErrUnsupportedFormat is returned by a store when a metadata record carries a format value other than [MetaFormat].
+// [segments.ErrUnsupportedFormat] is the same value.
+var ErrUnsupportedFormat = errors.New("segments: the segment metadata format is not supported")
 
 // Mode is how the relay reads a segment, and so what a change must do: see [segments.Mode].
 type Mode string
@@ -126,14 +134,23 @@ type MetaWrite struct {
 	// the write and only when the record has no epoch, so that writers that create the record at once end with one, and
 	// a record that has one keeps it for as long as it lives. Empty sets nothing.
 	Epoch string
+	// Normalize is the writer's id normalization setting ("none" or "trimLower"). Empty writes nothing.
+	Normalize string
+	// Writer is the writer's SDK version string, for people only. Empty writes nothing.
+	Writer string
 	// Members is the number of members after the change; it counts only when HasMembers is true.
 	Members int64
+	// Format is the metadata format version ([MetaFormat]). Zero writes nothing.
+	Format int
+	// MaxIDBytes is the writer's maximum normalized id length in bytes. Zero writes nothing.
+	MaxIDBytes int
 	// HasMembers says that Members is known. When it is false the store forgets the old count: a stale count is worse
 	// than none.
 	HasMembers bool
 	// VersionOnly says that the writer no longer holds the lock (it was lost mid-call): the store raises the version
-	// (so that relays read again) and sets nothing else of the record, because the new holder's layout, mode and count
-	// win. A store that cannot do that may ignore it. The pending mark is still ended by [MetaWrite.ClearPending].
+	// (so that relays read again) and sets nothing else of the record, because the new holder's layout, mode, count,
+	// format, normalize, maxIdBytes and writer win. A store that cannot do that may ignore it. The pending mark is
+	// still ended by [MetaWrite.ClearPending].
 	VersionOnly bool
 }
 
@@ -151,12 +168,24 @@ type Meta struct {
 	// record that was lost and created again. Empty for a record written before the field existed (the next write sets
 	// it).
 	Epoch string
+	// Normalize is the writer's id normalization setting ("none" or "trimLower"); empty when absent.
+	Normalize string
+	// Writer is the writer's SDK version string; empty when absent.
+	Writer string
 	// Version grows by one for each recorded change.
 	Version int64
 	// Members is the number of members after the last change; it counts only when HasMembers is true.
 	Members int64
+	// Format is 0 when absent (or non-integer invalid), 1 when explicitly 1, and >1 for a higher integer format.
+	Format int
+	// MaxIDBytes is the writer's maximum normalized id length in bytes; it counts only when HasMaxIDBytes is true.
+	MaxIDBytes int
 	// HasMembers says that Members is known.
 	HasMembers bool
+	// HasMaxIDBytes says that MaxIDBytes is present and valid.
+	HasMaxIDBytes bool
+	// FormatUnsupported is true when format was present and not canonical 1.
+	FormatUnsupported bool
 }
 
 // Locker is the lock that lets one writer of a segment at a time work.
@@ -258,4 +287,22 @@ type Store interface {
 	Locker
 	Reader
 	Writer
+}
+
+// EffectiveFormat returns the format number, treating an absent format as [MetaFormat].
+func (m *Meta) EffectiveFormat() int {
+	if !m.FormatUnsupported && m.Format == 0 {
+		return MetaFormat
+	}
+
+	return m.Format
+}
+
+// FormatLabel returns a safe display label for the format: digits for a positive format, or "invalid".
+func (m *Meta) FormatLabel() string {
+	if m.FormatUnsupported && m.Format <= 0 {
+		return "invalid"
+	}
+
+	return strconv.Itoa(m.EffectiveFormat())
 }

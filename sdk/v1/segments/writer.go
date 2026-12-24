@@ -14,7 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -28,11 +30,16 @@ const (
 	DefaultPipeline = 16
 	// DefaultSwapShare is the share of changed ids from which a snapshot set is replaced whole: half.
 	DefaultSwapShare = 0.5
+	// DefaultMaxIDBytes is the longest normalized id accepted when [WithMaxIDBytes] is not set or is 0: 512 bytes,
+	// matching the relay default.
+	DefaultMaxIDBytes = resolver.DefaultMaxIDBytes
 	// DefaultLockTTL is the life of the lock of a writer: one minute. A keeper renews it every third of its life
 	// while a call works, whatever blocks (a slow input, a long scan), so the life only bounds how long a writer that
 	// died holds the segment.
 	DefaultLockTTL = segmentadmin.DefaultLockTTL
 )
+
+const modulePath = "github.com/blackbirdworks/semaphore"
 
 const (
 	// maxBatchSize is the most members of one command (the bound of [WithBatchSize]).
@@ -119,7 +126,18 @@ var (
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.
 	ErrBadOptions = segmentadmin.ErrBadOptions
+	// ErrIDTooLong is returned by [Writer.SetStream] (on the set layout), [Writer.Remove], [Writer.RemoveFrom],
+	// [Writer.RemoveStream] and [Writer.Contains] when given an id whose normalized length exceeds the writer's
+	// [WithMaxIDBytes] limit.
+	ErrIDTooLong = errors.New("segments: id exceeds the WithMaxIDBytes limit")
 )
+
+// Kept counts stored members that the writer left untouched without comparing them against the input.
+type Kept struct {
+	// TooLong counts stored members longer than the writer's [WithMaxIDBytes] limit, which [Writer.Set] leaves in
+	// place rather than removing as stale.
+	TooLong int64
+}
 
 // Report is what a call did. It holds counts only, never a member. A call that is refused before it touched the store
 // (an unknown segment, a bad option) returns a nil Report; every other call returns its Report with its error, with
@@ -136,6 +154,7 @@ type Report struct {
 	// Path is the way that a streamed call wrote; empty for the other calls.
 	Path       Path
 	Rejected   Rejections
+	Kept       Kept
 	Read       int64
 	Accepted   int64
 	Added      int64
@@ -169,6 +188,7 @@ type Path string
 type config struct {
 	prefix      string
 	normalize   Normalization
+	writer      string
 	maxID       int
 	batch       int
 	pipeline    int
@@ -223,8 +243,8 @@ func WithKeyPrefix(prefix string) Option { return func(c *config) { c.prefix = p
 // relay, because the relay looks an id up as it normalises it. The default is none.
 func WithNormalize(norm Normalization) Option { return func(c *config) { c.normalize = norm } }
 
-// WithMaxIDBytes sets the longest id: a longer one is rejected, as the relay would not look it up. Zero means no
-// bound.
+// WithMaxIDBytes sets the longest normalized id: a longer one is rejected, as the relay would not look it up. Zero
+// uses [DefaultMaxIDBytes] (512 bytes, matching the relay default).
 func WithMaxIDBytes(limit int) Option { return func(c *config) { c.maxID = limit } }
 
 // WithBatchSize sets the members of one command, 1 to 100000 (default [DefaultBatchSize]).
@@ -262,9 +282,14 @@ func WithDryRun() CallOption { return func(c *callConfig) { c.dryRun = true } }
 // wait to report.
 func WithOnBatch(fn func(BatchResult)) CallOption { return func(c *callConfig) { c.onBatch = fn } }
 
-// unreadable is the error of a read of the metadata that failed: [ErrMetaKeyType] when the key holds a value that is
-// not a hash (it names the key, which is configuration and no secret), else [ErrMetaUnreadable] with the cause kept.
+// unreadable is the error of a read of the metadata that failed: [ErrUnsupportedFormat] when the record carries a
+// format this writer does not support, [ErrMetaKeyType] when the key holds a value that is not a hash (it names the
+// key, which is configuration and no secret), else [ErrMetaUnreadable] with the cause kept.
 func (seg *segment) unreadable(what string, err error) error {
+	if errors.Is(err, ErrUnsupportedFormat) {
+		return fmt.Errorf("segment %s: %w", seg.ref.Name, err)
+	}
+
 	if errors.Is(err, segmentadmin.ErrWrongType) {
 		return fmt.Errorf(
 			"%w: %s: nothing was written: remove the key by hand (check what it holds first), then call Bump: %w",
@@ -293,13 +318,18 @@ func (seg *segment) markFailure(err error) error {
 func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 	cfg := config{
 		swapShare: DefaultSwapShare, batch: DefaultBatchSize, pipeline: DefaultPipeline,
-		concurrency: unsetConcurrency, lockTTL: DefaultLockTTL,
+		concurrency: unsetConcurrency, lockTTL: DefaultLockTTL, maxID: DefaultMaxIDBytes,
+		writer: sdkVersion(),
 	}
 
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&cfg)
 		}
+	}
+
+	if cfg.maxID == 0 {
+		cfg.maxID = DefaultMaxIDBytes
 	}
 
 	if cfg.concurrency == unsetConcurrency {
@@ -499,10 +529,39 @@ func newToken(size int) (string, error) {
 }
 
 // answered tells that the error is an answer, not a lost reply, so that sending the step again changes nothing: a
-// refusal by the lock, by a read-only endpoint (which does not become writable in a moment), or by the ACL of the
-// user.
+// refusal by the lock, by a read-only endpoint (which does not become writable in a moment), by the ACL of the
+// user, or by an unsupported metadata format.
 func answered(err error) bool {
-	return errors.Is(err, store.ErrLockNotHeld) || errors.Is(err, ErrReadOnly) || errors.Is(err, ErrNoPermission)
+	return errors.Is(err, store.ErrLockNotHeld) || errors.Is(err, ErrReadOnly) ||
+		errors.Is(err, ErrNoPermission) || errors.Is(err, ErrUnsupportedFormat)
+}
+
+func sdkVersion() string {
+	info := buildinfo.Read()
+	if info == nil {
+		return buildinfo.DevVersion
+	}
+
+	if info.Main.Path == modulePath && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+
+	for _, dep := range info.Deps {
+		if dep.Path != modulePath {
+			continue
+		}
+
+		mod := dep
+		if dep.Replace != nil {
+			mod = dep.Replace
+		}
+
+		if mod.Version != "" && mod.Version != "(devel)" {
+			return mod.Version
+		}
+	}
+
+	return buildinfo.DevVersion
 }
 
 // retry runs a step whose reply may be lost up to three times, with a pause between the tries.

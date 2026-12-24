@@ -52,6 +52,10 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 
+	if cfg.unsupportedFormat.Load() {
+		return "", fmt.Errorf("dynamodb segment: %q: %w", name, ErrUnsupportedFormat)
+	}
+
 	if cfg.versionKey == "" {
 		if !cfg.metaVersion {
 			return "", fmt.Errorf("%w: %q", ErrNoVersionKey, name)
@@ -121,6 +125,12 @@ func (p *Provider) Members(ctx context.Context, name string) iter.Seq2[string, e
 		cfg, err := p.segmentConfigOf(name)
 		if err != nil {
 			yield("", err)
+
+			return
+		}
+
+		if cfg.unsupportedFormat.Load() {
+			yield("", fmt.Errorf("dynamodb segment: %q: %w", name, ErrUnsupportedFormat))
 
 			return
 		}
@@ -211,6 +221,10 @@ func (p *Provider) Size(ctx context.Context, name string) (int, error) {
 	cfg, err := p.segmentConfigOf(name)
 	if err != nil {
 		return 0, err
+	}
+
+	if cfg.unsupportedFormat.Load() {
+		return 0, fmt.Errorf("dynamodb segment: %q: %w", name, ErrUnsupportedFormat)
 	}
 
 	if cfg.layout != LayoutSet {

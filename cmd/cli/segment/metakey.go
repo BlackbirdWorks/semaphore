@@ -14,7 +14,7 @@ func metaKey(prefix, name string) string { return redisproto.MetaKey(prefix, nam
 func readMeta(ctx context.Context, backend segments.Store, key string) (segments.Meta, bool, error) {
 	meta, ok, err := backend.Meta(ctx, key)
 	if err != nil {
-		return segments.Meta{}, ok, wrapPlainStoreErr("record at "+key, err)
+		return meta, ok, wrapPlainStoreErr("record at "+key, err)
 	}
 
 	return meta, ok, nil

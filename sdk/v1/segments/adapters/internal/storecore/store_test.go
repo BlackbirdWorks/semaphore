@@ -60,6 +60,10 @@ type script struct {
 	short     bool
 }
 
+type formatErrBackend struct {
+	*backend
+}
+
 // env is what one row of a table runs against.
 type env struct {
 	core  *storecore.Store
@@ -518,4 +522,55 @@ func TestStore_applyWithoutMembersChecksTheLock(t *testing.T) {
 	_, held, err = core.Apply(t.Context(), ref, &store.Change{Token: "other", TTL: time.Minute})
 	require.NoError(t, err)
 	assert.False(t, held)
+}
+
+func (*formatErrBackend) WriteMeta(
+	context.Context, *segmentadmin.Guard, string, *segmentadmin.MetaWrite,
+) (int64, error) {
+	return 0, segmentadmin.ErrUnsupportedFormat
+}
+
+func (*formatErrBackend) SetPending(context.Context, *segmentadmin.Guard, string, string) (string, error) {
+	return "", segmentadmin.ErrUnsupportedFormat
+}
+
+func TestStore_UnsupportedFormatAndBadMeta(t *testing.T) {
+	t.Parallel()
+
+	ref := &store.Ref{Name: "s", Key: segKey, Layout: store.LayoutSet}
+	lease := &store.Lease{Ref: ref, Token: lockToken, TTL: time.Minute}
+	back := &formatErrBackend{backend: newBackend()}
+	core := storecore.New(back)
+
+	held, err := core.Lock(t.Context(), ref, lockToken, time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	_, err = core.WriteMeta(t.Context(), lease, "m", &store.MetaWrite{
+		UpdatedAt: time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC),
+		Layout:    store.LayoutSet, Mode: store.ModeSnapshot, Format: 1,
+	})
+	require.ErrorIs(t, err, store.ErrUnsupportedFormat)
+
+	_, err = core.SetPending(t.Context(), lease, "m", "p-1")
+	require.ErrorIs(t, err, store.ErrUnsupportedFormat)
+
+	back.LinkMeta(func(string) map[string]string {
+		return map[string]string{"format": "2", "pending": "p-1"}
+	})
+
+	meta, found, err := core.Meta(t.Context(), "m")
+	require.ErrorIs(t, err, store.ErrUnsupportedFormat)
+	assert.True(t, found)
+	assert.Equal(t, 2, meta.Format)
+	assert.True(t, meta.FormatUnsupported)
+	assert.Equal(t, "p-1", meta.Pending)
+
+	back.LinkMeta(func(string) map[string]string {
+		return map[string]string{"version": "not-a-number"}
+	})
+
+	_, found, err = core.Meta(t.Context(), "m")
+	require.ErrorIs(t, err, store.ErrBadMeta)
+	assert.True(t, found)
 }

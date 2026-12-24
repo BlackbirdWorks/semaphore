@@ -35,10 +35,11 @@ type Stats struct {
 
 // Contains tells for each id whether it is a member of the segment, in one round trip to the store, for both layouts.
 // The ids are normalised as the relay does before a lookup, with the same function, and an id that the relay would not
-// look up (not valid UTF-8 under a normalising segment, too long) is not a member. Rules that only refuse a write
-// (a control character) do not apply: a member that exists is found. The answers are in the order of the ids.
+// look up (not valid UTF-8 under a normalising segment) is not a member. An id whose normalized length exceeds
+// [WithMaxIDBytes] returns [ErrIDTooLong]. Rules that only refuse a write (a control character) do not apply: a member
+// that exists is found. The answers are in the order of the ids.
 //
-// Errors: [ErrUnknownSegment], [ErrStore], [ErrBadReply].
+// Errors: [ErrUnknownSegment], [ErrIDTooLong], [ErrStore], [ErrBadReply].
 func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bool, error) {
 	seg, err := w.segment(name)
 	if err != nil {
@@ -50,7 +51,11 @@ func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bo
 	slot := make([]int, 0, len(ids))
 
 	for i, id := range ids {
-		key, ok := w.lookupKey(seg, id)
+		key, ok, tooLong := w.lookupKey(seg, id)
+		if tooLong {
+			return nil, fmt.Errorf("contains: %w (%d bytes)", ErrIDTooLong, w.cfg.maxID)
+		}
+
 		if !ok {
 			continue
 		}
@@ -79,21 +84,23 @@ func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bo
 	return out, nil
 }
 
-// lookupKey is the id that the relay would ask the store for, and whether it asks: the same normalisation, the same
-// bound on the length, and no lookup of the bare prefix of a keys layout segment. It does not apply the rules that
-// refuse an id on a write (a control character, say), so a member that exists is found. The keys that the writer keeps
-// next to the members of a keys layout segment are never members.
-func (w *Writer) lookupKey(seg *segment, id string) (string, bool) {
+// lookupKey is the id that the relay would ask the store for, whether it asks, and whether it exceeded the writer's
+// maxID bound: the same normalisation, the same bound on the length, and no lookup of the bare prefix of a keys layout
+// segment. It does not apply the rules that refuse an id on a write (a control character, say), so a member that
+// exists is found. The keys that the writer keeps next to the members of a keys layout segment are never members.
+func (w *Writer) lookupKey(seg *segment, id string) (string, bool, bool) {
 	key, ok, tooLong := resolver.KeyWithin(w.cfg.normalize.resolver(), id, w.cfg.maxID)
 
 	switch {
-	case !ok, tooLong:
-		return "", false
+	case tooLong:
+		return "", false, true
+	case !ok:
+		return "", false, false
 	case key == "" && seg.ref.Layout == LayoutKeys, seg.reservedMember(key):
-		return "", false
+		return "", false, false
 	}
 
-	return key, true
+	return key, true, false
 }
 
 // Members iterates over the member ids of the segment with a cursor (SSCAN for a set, SCAN for member keys: never
@@ -151,6 +158,12 @@ func (w *Writer) Stat(ctx context.Context, name string) (*Stats, error) {
 
 	meta, found, err := w.store.Meta(ctx, seg.metaKey)
 	if err != nil {
+		if errors.Is(err, ErrUnsupportedFormat) {
+			out.Meta, out.HasMeta = meta, found
+
+			return out, fmt.Errorf("stat: %w", err)
+		}
+
 		if errors.Is(err, segmentadmin.ErrWrongType) {
 			return nil, seg.unreadable("stat", err)
 		}

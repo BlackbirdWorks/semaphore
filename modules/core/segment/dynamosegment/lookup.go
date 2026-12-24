@@ -50,8 +50,8 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []slot {
 
 	for i := range lookups {
 		cfg, ok := p.segs[lookups[i].Segment]
-		if !ok {
-			continue // not configured: Unknown, counted at the end
+		if !ok || cfg.unsupportedFormat.Load() {
+			continue // not configured or unsupported format: Unknown, counted at the end
 		}
 
 		err := dynamoproto.CheckID(lookups[i].ID)

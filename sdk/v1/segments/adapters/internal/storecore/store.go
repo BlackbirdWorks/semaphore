@@ -303,10 +303,14 @@ func (s *Store) Announce(ctx context.Context, lease *store.Lease, key, value str
 	return nil
 }
 
-// lockErr maps the refusal of a guarded script to the port's [store.ErrLockNotHeld].
+// lockErr maps the refusal of a guarded script to the port's [store.ErrLockNotHeld] or [store.ErrUnsupportedFormat].
 func lockErr(err error) error {
 	if errors.Is(err, segmentadmin.ErrNotHeld) {
 		return fmt.Errorf("%w: %w", store.ErrLockNotHeld, err)
+	}
+
+	if errors.Is(err, segmentadmin.ErrUnsupportedFormat) {
+		return fmt.Errorf("%w: %w", store.ErrUnsupportedFormat, err)
 	}
 
 	return err
@@ -333,6 +337,7 @@ func (s *Store) WriteMeta(ctx context.Context, lease *store.Lease, key string, m
 		UpdatedAt: meta.UpdatedAt.UTC().Format(time.RFC3339Nano), Layout: string(meta.Layout), Mode: string(meta.Mode),
 		Members: meta.Members, HasMembers: meta.HasMembers, ClearPending: meta.ClearPending,
 		VersionOnly: meta.VersionOnly, Epoch: meta.Epoch,
+		Format: meta.Format, Normalize: meta.Normalize, MaxIDBytes: meta.MaxIDBytes, Writer: meta.Writer,
 	}
 	if meta.CountSet != nil {
 		write.CountKey = meta.CountSet.Key
@@ -415,13 +420,21 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 
 	decoded, err := redisproto.DecodeMeta(pairs)
 	if err != nil {
+		if errors.Is(err, redisproto.ErrUnsupportedFormat) {
+			return store.Meta{
+				Pending: pending, Format: decoded.Format, FormatUnsupported: decoded.FormatUnsupported,
+			}, true, fmt.Errorf("read the metadata: %w: %w", store.ErrUnsupportedFormat, err)
+		}
+
 		return store.Meta{}, true, fmt.Errorf("read the metadata: %w: %w", store.ErrBadMeta, err)
 	}
 
 	return store.Meta{
 		UpdatedAt: decoded.UpdatedAt, Layout: store.Layout(decoded.Layout), Mode: store.Mode(decoded.Mode),
 		Version: decoded.Version, Members: decoded.Members, HasMembers: decoded.HasMembers, Epoch: decoded.Epoch,
-		Pending: pending,
+		Pending: pending, Format: decoded.Format, FormatUnsupported: decoded.FormatUnsupported,
+		Normalize: decoded.Normalize, MaxIDBytes: decoded.MaxIDBytes, HasMaxIDBytes: decoded.HasMaxIDBytes,
+		Writer: decoded.Writer,
 	}, true, nil
 }
 

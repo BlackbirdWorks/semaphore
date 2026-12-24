@@ -47,6 +47,8 @@ const (
 	applyVIP     = "APPLY vip"
 	announceVIP  = "ANNOUNCE " + vipVersion
 	metaVIP      = "WRITEMETA " + vipMeta
+	opRemove     = "Remove"
+	opBump       = "bump"
 )
 
 // pulling is an input that is read one record at a time, and ends with [io.EOF].

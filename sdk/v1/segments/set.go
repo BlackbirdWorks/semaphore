@@ -6,6 +6,7 @@ import (
 	"iter"
 	"maps"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
@@ -81,15 +82,28 @@ func (w *Writer) AddFrom(
 }
 
 // Remove takes members out of the segment and leaves the others as they are. The Report is as for [Writer.Set].
+// An id whose normalized length exceeds [WithMaxIDBytes] returns [ErrIDTooLong] without modifying the store.
 //
-// Errors: as [Writer.Set].
+// Errors: as [Writer.Set], and [ErrIDTooLong].
 func (w *Writer) Remove(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
+	_, err := w.segment(name)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, id := range members {
+		_, _, tooLong := resolver.KeyWithin(w.cfg.normalize.resolver(), id, w.cfg.maxID)
+		if tooLong {
+			return nil, fmt.Errorf("remove: %w (%d bytes)", ErrIDTooLong, w.cfg.maxID)
+		}
+	}
+
 	return w.change(ctx, name, segmentadmin.NewSliceSource(members), true, opts, nil)
 }
 
 // RemoveFrom is [Writer.Remove] for an input that streams the members (see [Writer.SetFrom]).
 //
-// Errors: as [Writer.SetFrom].
+// Errors: as [Writer.SetFrom], and [ErrIDTooLong].
 func (w *Writer) RemoveFrom(
 	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
 ) (*Report, error) {

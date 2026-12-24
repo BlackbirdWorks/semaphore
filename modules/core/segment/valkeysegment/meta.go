@@ -29,13 +29,9 @@ type metaState struct {
 	failed map[string]error
 }
 
-// metaKeyOf is the key of the metadata of a segment that follows it, and empty for one that does not: a version key of
-// the definition wins.
-func metaKeyOf(prefix, name string, opt *SegmentOptions) string {
-	if !opt.MetaVersion || opt.VersionKey != "" {
-		return ""
-	}
-
+// metaKeyOf is the key of the metadata hash of the segment, computed for every configured segment so that format and
+// writer settings are checked in the background even when VersionKey is declared.
+func metaKeyOf(prefix, name string) string {
 	return redisproto.MetaKey(prefix, name)
 }
 
@@ -171,6 +167,8 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 	seen := make(map[string]segment.SDKMeta, len(results))
 	bad := map[string]bool{}
 	failed := map[string]error{}
+	keepPrior := map[string]bool{}
+	denied := false
 
 	var errs []error
 
@@ -182,6 +180,8 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 			meta, found, err := decodeMeta(&results[i])
 
 			switch {
+			case errors.Is(err, redisproto.ErrUnsupportedFormat):
+				seen[name] = meta
 			case err != nil:
 				bad[name] = true
 			case found:
@@ -190,9 +190,8 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 		case isWrongType(replyErr):
 			bad[name] = true // the key holds another kind of value
 		case isDenied(replyErr):
-			p.disableMeta(ctx)
-
-			return nil
+			denied = true
+			keepPrior[name] = true
 		default:
 			// the store failed for this one: what was read before stays for the status, and the failure is the version
 			res := newResult(ctx, callCtx, p.closed.Load())
@@ -201,8 +200,14 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 			failure := fmt.Errorf("valkey segment: metadata of %q: %w", name, replyErr)
 			errs = append(errs, failure)
 			failed[name] = failure
-			p.keepMeta(name, seen, bad)
+			keepPrior[name] = true
 		}
+	}
+
+	if denied {
+		p.disableMeta(ctx, seen, keepPrior)
+
+		return nil
 	}
 
 	if len(errs) == 0 {
@@ -214,20 +219,6 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 	return errors.Join(errs...)
 }
 
-// keepMeta carries what was read before for a segment whose read failed into the new state.
-func (p *Provider) keepMeta(name string, seen map[string]segment.SDKMeta, bad map[string]bool) {
-	p.metaMu.Lock()
-	defer p.metaMu.Unlock()
-
-	if meta, ok := p.meta.seen[name]; ok {
-		seen[name] = meta
-	}
-
-	if p.meta.bad[name] {
-		bad[name] = true
-	}
-}
-
 // storeMeta swaps the new state in and returns an error for each segment whose metadata just became unreadable.
 func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]bool, failed map[string]error) []error {
 	p.metaMu.Lock()
@@ -235,6 +226,17 @@ func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]boo
 
 	if p.metaOff.Load() {
 		return nil // the denial came while this read was in flight: nothing of it is kept
+	}
+
+	// carry over what was read before for any segment whose read failed in this pass
+	for name := range failed {
+		if meta, ok := p.meta.seen[name]; ok {
+			seen[name] = meta
+		}
+
+		if p.meta.bad[name] {
+			bad[name] = true
+		}
 	}
 
 	var errs []error
@@ -248,11 +250,16 @@ func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]boo
 
 	p.meta = metaState{seen: seen, bad: bad, failed: failed}
 
+	for name, cfg := range p.segs {
+		cfg.unsupportedFormat.Store(seen[name].FormatUnsupported)
+	}
+
 	return errs
 }
 
-// decodeMeta decodes one HMGET reply that is not an error. A reply that is not the list of fields, or a hash that
-// cannot be decoded, is [redisproto.ErrBadMeta].
+// decodeMeta decodes one HMGET reply that is not an error. An unsupported format returns the partial [segment.SDKMeta]
+// and [redisproto.ErrUnsupportedFormat]. A reply that is not the list of fields, or a hash that cannot be decoded, is
+// [redisproto.ErrBadMeta].
 func decodeMeta(res *valkey.ValkeyResult) (segment.SDKMeta, bool, error) {
 	msgs, err := res.ToArray()
 	if err != nil {
@@ -276,6 +283,12 @@ func decodeMeta(res *valkey.ValkeyResult) (segment.SDKMeta, bool, error) {
 
 	reply, found, err := redisproto.DecodeMetaReply(values, present)
 	if err != nil {
+		if errors.Is(err, redisproto.ErrUnsupportedFormat) {
+			return segment.SDKMeta{
+				Format: reply.Meta.Format, FormatUnsupported: reply.Meta.FormatUnsupported, Pending: reply.Pending,
+			}, true, fmt.Errorf("decode the metadata: %w", err)
+		}
+
 		return segment.SDKMeta{}, false, fmt.Errorf("decode the metadata: %w", err)
 	}
 
@@ -286,22 +299,51 @@ func decodeMeta(res *valkey.ValkeyResult) (segment.SDKMeta, bool, error) {
 	meta := reply.Meta
 
 	return segment.SDKMeta{
-		UpdatedAt: meta.UpdatedAt, Version: meta.Version, Members: meta.Members, HasMembers: meta.HasMembers,
-		Pending: reply.Pending,
+		UpdatedAt: meta.UpdatedAt, Layout: meta.Layout, Mode: meta.Mode,
+		Normalize: meta.Normalize, Writer: meta.Writer,
+		Version: meta.Version, Members: meta.Members, HasMembers: meta.HasMembers,
+		Format: meta.Format, MaxIDBytes: meta.MaxIDBytes, HasMaxIDBytes: meta.HasMaxIDBytes,
+		Pending: reply.Pending, FormatUnsupported: meta.FormatUnsupported,
 	}, true, nil
 }
 
 // disableMeta turns the following of the metadata off for this provider, with one warning: the user has no HMGET
 // permission, and the segments are followed as they were before the feature (a set with no version is read in full at
 // every refresh). The following is tried again on the schedule of [recheck], see retryMeta.
-func (p *Provider) disableMeta(ctx context.Context) {
+func (p *Provider) disableMeta(
+	ctx context.Context, seen map[string]segment.SDKMeta, keepPrior map[string]bool,
+) {
 	if !p.metaOff.CompareAndSwap(false, true) {
 		return
 	}
 
 	// the flag is set before the lock is taken: a write under the lock either sees it and is dropped, or is cleared here
 	p.metaMu.Lock()
-	p.meta = metaState{}
+
+	preserved := make(map[string]segment.SDKMeta)
+
+	for name := range p.meta.seen {
+		if p.meta.seen[name].FormatUnsupported && (seen == nil || keepPrior[name]) {
+			preserved[name] = p.meta.seen[name]
+		}
+	}
+
+	for name := range seen {
+		if seen[name].FormatUnsupported {
+			preserved[name] = seen[name]
+		}
+	}
+
+	if len(preserved) > 0 {
+		p.meta = metaState{seen: preserved}
+	} else {
+		p.meta = metaState{}
+	}
+
+	for name, cfg := range p.segs {
+		cfg.unsupportedFormat.Store(preserved[name].FormatUnsupported)
+	}
+
 	p.metaMu.Unlock()
 
 	p.metaCheck.arm(p.now())
@@ -396,7 +438,7 @@ func (p *Provider) probeMeta(ctx, callCtx context.Context, res *result) error {
 	case err == nil, isWrongType(err):
 		return nil // a key of another kind is read as absent by RefreshMeta
 	case isDenied(err):
-		p.disableMeta(ctx)
+		p.disableMeta(ctx, nil, nil)
 
 		return nil
 	}

@@ -434,7 +434,7 @@ func TestWriter_BumpRecord_lockHeld(t *testing.T) {
 		call markedCall
 		name string
 	}{
-		{name: "bump", call: func(ctx context.Context, w *segments.Writer, _ segmentpending.Mark) callResult {
+		{name: opBump, call: func(ctx context.Context, w *segments.Writer, _ segmentpending.Mark) callResult {
 			return call(w.Bump(ctx, segVIP))
 		}},
 		{name: "record", call: func(ctx context.Context, w *segments.Writer, mark segmentpending.Mark) callResult {

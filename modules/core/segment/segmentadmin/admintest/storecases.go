@@ -146,6 +146,11 @@ func StoreCases() []StoreCase {
 			Name: "the metadata counts a set at the write", Want: "members=3 known=true", Run: caseMetaCount,
 		},
 		{
+			Name: "the metadata records format and writer hints and VersionOnly leaves them alone",
+			Want: "format=1 norm=trimLower max=512 writer=v1.0.0 after=1/trimLower/512/v1.0.0",
+			Run:  caseMetaFormat,
+		},
+		{
 			Name: "the pending mark is cleared only by its own id",
 			Want: "set=one other=one wrong=one right=none late=none", Run: casePending,
 		},
@@ -808,6 +813,51 @@ func caseMeta(ctx context.Context, tb testing.TB, store *Subject) string {
 
 	return fmt.Sprintf("%d %d %d members=%s then=%t layout=%s mode=%s missing=%t",
 		one, two, three, atTwo, hasMembers, got["layout"], got["mode"], ok)
+}
+
+func caseMetaFormat(ctx context.Context, tb testing.TB, store *Subject) string {
+	tb.Helper()
+
+	const (
+		key            = liveKey + ":meta-format"
+		metaMaxIDFirst = 512
+		metaMaxIDOther = 128
+	)
+
+	_, err := store.WriteMeta(ctx, Unguarded(), key, &segmentadmin.MetaWrite{
+		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup,
+		Format: 1, Normalize: "trimLower", MaxIDBytes: metaMaxIDFirst, Writer: "v1.0.0",
+	})
+	require.NoError(tb, err)
+
+	first := fieldsMap(ctx, tb, store, key)
+
+	_, err = store.WriteMeta(ctx, Unguarded(), key, &segmentadmin.MetaWrite{
+		UpdatedAt: metaStamp, Layout: "keys", Mode: "snapshot", VersionOnly: true,
+		Format: 1, Normalize: "none", MaxIDBytes: metaMaxIDOther, Writer: "v9.9.9",
+	})
+	require.NoError(tb, err)
+
+	second := fieldsMap(ctx, tb, store, key)
+
+	return fmt.Sprintf("format=%s norm=%s max=%s writer=%s after=%s/%s/%s/%s",
+		first["format"], first["normalize"], first["maxIdBytes"], first["writer"],
+		second["format"], second["normalize"], second["maxIdBytes"], second["writer"])
+}
+
+func fieldsMap(ctx context.Context, tb testing.TB, store *Subject, key string) map[string]string {
+	tb.Helper()
+
+	fields, found, err := store.Fields(ctx, key)
+	require.NoError(tb, err)
+	require.True(tb, found)
+
+	got := make(map[string]string, len(fields))
+	for _, field := range fields {
+		got[field.Name] = field.Value
+	}
+
+	return got
 }
 
 func pendingOf(ctx context.Context, tb testing.TB, store *Subject) string {

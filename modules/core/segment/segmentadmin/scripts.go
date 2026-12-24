@@ -132,12 +132,14 @@ return changed
 	// MetaScript: KEYS lock, meta, and optionally set (a set in the slot of the metadata). ARGV token, updatedAt,
 	// layout, mode, members, known ("1" when members is the count; else the field is removed), clear (a pending id, or
 	// empty), versionOnly ("1" when the writer cannot prove its lock: only the version and the time are set; the
-	// layout, the mode and the count are left as the holder wrote them, except that a layout and a mode that are
-	// missing are set, so the record always decodes), epoch (the identity of the record: set only when the record has
-	// none, by an HGET and then an HSET in this step, so that the writer needs no command outside its ACL, and writers
-	// that create it at once end with one; empty sets nothing). The step begins with the lock: a lock key that does
-	// not hold the token returns -1 and writes nothing (an empty token skips the check: the adapter has renewed the
-	// lock before, for a lock key that lies in another slot than the metadata). Grows the version by one, sets the
+	// layout, mode, count, format, normalize, maxIdBytes and writer are left as the holder wrote them, except that a
+	// layout and a mode that are missing are set, so the record always decodes), epoch (the identity of the record: set
+	// only when the record has none, by an HGET and then an HSET in this step, so that the writer needs no command
+	// outside its ACL, and writers that create it at once end with one; empty sets nothing), format ("1"), normalize,
+	// maxIdBytes, writer (each written when non-empty and versionOnly is not "1"). The step begins with the lock: a
+	// lock key that does not hold the token returns -1 and writes nothing (an empty token skips the check: the adapter
+	// has renewed the lock before, for a lock key that lies in another slot than the metadata). Next it checks any
+	// existing format field: a value other than "1" returns -2 and writes nothing. Grows the version by one, sets the
 	// fields, removes the pending field when it holds the clear id, and returns the version. A version field that is
 	// not a plain non-negative integer of at most 15 digits (a damaged record; a longer number is not exact in a Lua
 	// double) counts as zero and is overwritten, so one write leaves a valid record. A key of another type than a hash
@@ -145,6 +147,8 @@ return changed
 	// step and the given count is not used.
 	MetaScript = `-- meta
 if ARGV[1] ~= '' and redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
+local fmt = redis.call('HGET', KEYS[2], 'format')
+if fmt and fmt ~= '1' then return -2 end
 local raw = redis.call('HGET', KEYS[2], 'version')
 local version = 1
 if raw and string.match(raw, '^%d+$') and #raw <= 15 then version = tonumber(raw) + 1 end
@@ -154,12 +158,18 @@ if ARGV[9] ~= nil and ARGV[9] ~= '' and not redis.call('HGET', KEYS[2], 'epoch')
 end
 local only = ARGV[8] == '1'
 if only then
-  -- the writer cannot prove its lock: the layout, mode and count of the holder stay; a record that has no layout and
-  -- mode yet (a first write, or one that holds only a pending mark) gets the writer's, so that it always decodes
+  -- the writer cannot prove its lock: the layout, mode, count, format and writer hints of the holder stay; a record
+  -- that has no layout and mode yet (a first write, or one that holds only a pending mark) gets the writer's, so that
+  -- it always decodes
   if not redis.call('HGET', KEYS[2], 'layout') then redis.call('HSET', KEYS[2], 'layout', ARGV[3]) end
   if not redis.call('HGET', KEYS[2], 'mode') then redis.call('HSET', KEYS[2], 'mode', ARGV[4]) end
 else
   redis.call('HSET', KEYS[2], 'layout', ARGV[3], 'mode', ARGV[4])
+  if ARGV[10] ~= nil and ARGV[10] ~= '' then redis.call('HSET', KEYS[2], 'format', ARGV[10]) end
+  if ARGV[11] ~= nil and ARGV[11] ~= '' then redis.call('HSET', KEYS[2], 'normalize', ARGV[11]) end
+  if ARGV[12] ~= nil and ARGV[12] ~= '' then redis.call('HSET', KEYS[2], 'maxIdBytes', ARGV[12]) end
+  if ARGV[13] ~= nil and ARGV[13] ~= '' then redis.call('HSET', KEYS[2], 'writer', ARGV[13]) end
+  -- done updating hints
 end
 if only then
   -- the count of the holder stays
@@ -178,9 +188,12 @@ return version
 
 	// SetPendingScript: KEYS lock, meta. ARGV token, id. Sets the pending field in one step with the check of the lock,
 	// and returns {1, the value that it replaced (empty when there was none)}: no other writer's mark can fall between
-	// the read and the write. A lock that does not hold the token returns {0, ''} and writes nothing.
+	// the read and the write. A lock that does not hold the token returns {0, ''} and writes nothing. An existing
+	// format field other than "1" returns {-2, ''} and writes nothing.
 	SetPendingScript = `-- set pending
 if ARGV[1] ~= '' and redis.call('GET', KEYS[1]) ~= ARGV[1] then return {0, ''} end
+local fmt = redis.call('HGET', KEYS[2], 'format')
+if fmt and fmt ~= '1' then return {-2, ''} end
 local old = redis.call('HGET', KEYS[2], 'pending')
 redis.call('HSET', KEYS[2], 'pending', ARGV[2])
 if old then return {1, old} end
