@@ -434,3 +434,23 @@ func TestWriter_OverLimitStoredMembers(t *testing.T) {
 		assert.ElementsMatch(t, []string{"a", longID}, mem.Members(refOf(segVIP)))
 	})
 }
+
+func TestWriter_RemoveUnknownAndMarkPendingUnheld(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	writer := newWriter(t, mem)
+
+	_, err := writer.Remove(instantCtx(t), "unknown-seg", []string{"a"})
+	require.ErrorIs(t, err, segments.ErrUnknownSegment)
+
+	var markErr error
+
+	writer.Bridge(segbridge.Func[segments.Report, segments.CallOption](
+		func(access segbridge.Access[segments.Report, segments.CallOption]) {
+			_, markErr = access.MarkPending(instantCtx(t), segVIP, "not-held")
+		},
+	))
+	require.ErrorIs(t, markErr, segments.ErrLockLost)
+	require.ErrorIs(t, markErr, segments.ErrNotMarked)
+}

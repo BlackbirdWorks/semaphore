@@ -145,6 +145,45 @@ func TestDecodeMetaReply(t *testing.T) {
 			wantUnsupported: true,
 		},
 		{
+			name:            "format overflow is unsupported",
+			values:          []string{"", "", "", "", "", "", "99999999999999999999999999", "", "", ""},
+			present:         []bool{false, false, false, false, false, false, true, false, false, false},
+			wantMeta:        redisproto.Meta{FormatUnsupported: true},
+			wantFormatLabel: labelInvalid,
+			wantFound:       true,
+			wantUnsupported: true,
+		},
+		{
+			name:    "empty maxIdBytes is ignored",
+			values:  []string{"3", metaTime, "", metaSet, metaSnapshot, "", "1", "", "", ""},
+			present: []bool{true, true, false, true, true, false, true, false, true, false},
+			wantMeta: redisproto.Meta{
+				Version: 3, UpdatedAt: updated, Layout: metaSet, Mode: metaSnapshot, Format: 1,
+			},
+			wantFormatLabel: "1",
+			wantFound:       true,
+		},
+		{
+			name:    "non-digit maxIdBytes is ignored",
+			values:  []string{"3", metaTime, "", metaSet, metaSnapshot, "", "1", "", "12a", ""},
+			present: []bool{true, true, false, true, true, false, true, false, true, false},
+			wantMeta: redisproto.Meta{
+				Version: 3, UpdatedAt: updated, Layout: metaSet, Mode: metaSnapshot, Format: 1,
+			},
+			wantFormatLabel: "1",
+			wantFound:       true,
+		},
+		{
+			name:    "overflowing maxIdBytes is ignored",
+			values:  []string{"3", metaTime, "", metaSet, metaSnapshot, "", "1", "", "99999999999999999999999999", ""},
+			present: []bool{true, true, false, true, true, false, true, false, true, false},
+			wantMeta: redisproto.Meta{
+				Version: 3, UpdatedAt: updated, Layout: metaSet, Mode: metaSnapshot, Format: 1,
+			},
+			wantFormatLabel: "1",
+			wantFound:       true,
+		},
+		{
 			name:    "a version that is not an integer",
 			values:  []string{"x", metaTime, "", metaSet, metaSnapshot, "", "", "", "", ""},
 			present: []bool{true, true, false, true, true, false, false, false, false, false},

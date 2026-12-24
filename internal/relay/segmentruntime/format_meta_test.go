@@ -33,6 +33,7 @@ type countingMetaSource struct {
 type metaSourceBinder struct {
 	source *countingMetaSource
 	base   *metaBinder
+	noMeta bool
 }
 
 func (b *syncBuf) Write(p []byte) (int, error) {
@@ -378,7 +379,12 @@ func (b *metaSourceBinder) Bind(
 	binding.Provider = b.source
 	binding.Versioner = b.source
 	binding.Source = b.source
-	binding.Meta = b.source
+
+	if b.noMeta {
+		binding.Meta = nil
+	} else {
+		binding.Meta = b.source
+	}
 
 	return binding, nil
 }
@@ -391,4 +397,29 @@ func metaViewFromSource(
 	builder := viewBuilderWith(t, lifeEnv(&metaSourceBinder{source: src, base: base}))
 
 	return buildAndCommit(t, builder, viewContent(t, segHeader+doc)).Runtime.FlagSets["a"].Segments.View
+}
+
+func TestView_MetadataStatusEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	var nilView *segmentruntime.View
+	assert.Nil(t, nilView.LookupSDKMeta())
+
+	source := newMetaSource()
+	lookupDoc := "  - name: " + metaLookup + "\n    connection: audiences\n    mode: lookup\n"
+
+	builder := viewBuilderWith(t, lifeEnv(&metaSourceBinder{
+		source: &countingMetaSource{metaSource: source},
+		base:   &metaBinder{source: source},
+		noMeta: true,
+	}))
+	bareView := buildAndCommit(t, builder, viewContent(t, segHeader+snapDef("    version: {key: ver}\n")+lookupDoc)).
+		Runtime.FlagSets["a"].Segments.View
+
+	assert.Equal(t, segmentruntime.VersionFromKey, bareView.SnapshotStatus()[metaSnap].VersionSource)
+	assert.Nil(t, bareView.LookupSDKMeta())
+
+	// Lookup view with Meta != nil before any metadata exists returns nil.
+	emptyLookupView := metaView(t, newMetaSource(), lookupDoc)
+	assert.Nil(t, emptyLookupView.LookupSDKMeta())
 }

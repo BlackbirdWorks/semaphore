@@ -180,3 +180,10 @@ func TestProvider_ExplicitVersionKey_DoesNotOpenDAXWindowOnMetaChange(t *testing
 	require.NoError(t, prov.Contains(t.Context(), blocked))
 	assert.Equal(t, segment.Unknown, blocked[0].State)
 }
+
+func TestProvider_RefreshMeta_NoSegments(t *testing.T) {
+	t.Parallel()
+
+	prov, _ := newProvider(t, newFake(), &dynamosegment.Options{})
+	require.NoError(t, prov.RefreshMeta(t.Context()))
+}

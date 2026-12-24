@@ -58,6 +58,11 @@ func TestStore_FormatGuardsAndVersionOnly(t *testing.T) {
 			})
 			require.ErrorIs(t, err, store.ErrUnsupportedFormat)
 
+			gotMeta, found, err := env.store.Meta(instantCtx(t), metaKey)
+			require.ErrorIs(t, err, store.ErrUnsupportedFormat)
+			assert.True(t, found)
+			assert.True(t, gotMeta.FormatUnsupported)
+
 			got := env.fake.get(dynamoproto.MetaPK(segSet), dynamoproto.SKMeta)
 			assert.Equal(t, tt.val, got[dynamoproto.AttrFormat])
 			assert.Equal(t, &types.AttributeValueMemberN{Value: "7"}, got[dynamoproto.AttrVersion])

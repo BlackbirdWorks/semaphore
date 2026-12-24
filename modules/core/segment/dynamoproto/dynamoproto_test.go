@@ -250,6 +250,30 @@ func TestDecodeMeta(t *testing.T) {
 			want:    dynamoproto.Meta{Version: 3, Ignored: []string{dynamoproto.AttrMaxIDBytes}},
 			wantVer: metaVerM3,
 		},
+		{
+			name: "empty maxIdBytes is ignored",
+			raw: dynamoproto.Raw{
+				N: map[string]string{keyVersion: "3", dynamoproto.AttrMaxIDBytes: ""},
+			},
+			want:    dynamoproto.Meta{Version: 3, Ignored: []string{dynamoproto.AttrMaxIDBytes}},
+			wantVer: metaVerM3,
+		},
+		{
+			name: "non-digit maxIdBytes is ignored",
+			raw: dynamoproto.Raw{
+				N: map[string]string{keyVersion: "3", dynamoproto.AttrMaxIDBytes: "12a"},
+			},
+			want:    dynamoproto.Meta{Version: 3, Ignored: []string{dynamoproto.AttrMaxIDBytes}},
+			wantVer: metaVerM3,
+		},
+		{
+			name: "overflowing maxIdBytes is ignored",
+			raw: dynamoproto.Raw{
+				N: map[string]string{keyVersion: "3", dynamoproto.AttrMaxIDBytes: "99999999999999999999999999"},
+			},
+			want:    dynamoproto.Meta{Version: 3, Ignored: []string{dynamoproto.AttrMaxIDBytes}},
+			wantVer: metaVerM3,
+		},
 	}
 
 	for _, tt := range tests {
@@ -267,6 +291,8 @@ func TestDecodeMeta(t *testing.T) {
 
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, tt.want.Version != 0 || !tt.want.UpdatedAt.IsZero(), got.HasVersion())
+			assert.Equal(t, dynamoproto.MetaFormat, got.EffectiveFormat())
+			assert.Equal(t, "1", got.FormatLabel())
 
 			if tt.wantVer != "" {
 				assert.Equal(t, tt.wantVer, got.Token())
@@ -324,6 +350,12 @@ func TestDecodeMeta_UnsupportedFormat(t *testing.T) {
 		{
 			name:      "format leading zero is unsupported",
 			raw:       dynamoproto.Raw{N: map[string]string{dynamoproto.AttrFormat: "01"}},
+			wantMeta:  dynamoproto.Meta{FormatUnsupported: true},
+			wantLabel: labelInvalid,
+		},
+		{
+			name:      "format overflow is unsupported",
+			raw:       dynamoproto.Raw{N: map[string]string{dynamoproto.AttrFormat: "99999999999999999999999999"}},
 			wantMeta:  dynamoproto.Meta{FormatUnsupported: true},
 			wantLabel: labelInvalid,
 		},

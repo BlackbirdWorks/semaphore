@@ -299,3 +299,16 @@ func assertUnsupportedRefused(t *testing.T, prov *valkeysegment.Provider, srv *s
 
 	require.ErrorIs(t, memErr, valkeysegment.ErrUnsupportedFormat)
 }
+
+func TestProvider_RefreshMeta_NoSegments(t *testing.T) {
+	t.Parallel()
+
+	srv := newStubServer(t)
+	client, err := valkey.NewClient(*srv.clientOption())
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	prov, err := valkeysegment.New(client, &valkeysegment.Options{Timeout: callTimeout})
+	require.NoError(t, err)
+	require.NoError(t, prov.RefreshMeta(t.Context()))
+}
