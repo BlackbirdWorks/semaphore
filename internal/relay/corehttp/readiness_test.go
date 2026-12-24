@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -28,6 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
@@ -568,6 +570,54 @@ func TestReadiness_StartTimeoutEndsTheWaitForStores(t *testing.T) {
 
 			code, _ := corehttp.NewReadiness(src).Ready()
 			assert.Equal(t, tt.wantCode, code)
+		})
+	}
+}
+
+// discardApplier takes generations and builds nothing.
+type discardApplier struct{}
+
+func (discardApplier) Submit(*flagruntime.Content) {}
+
+// The pass of the read that the start deadline cut, handled before the timer of the bound, ends the wait for the
+// segment stores as the timer itself does.
+func TestReadiness_CutReadFirstEndsTheWaitForStores(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		bound    time.Duration // from now to the start deadline when the pass is handled
+		wantCode int
+	}{
+		{name: "a first pull before the deadline: the dial is waited for", bound: time.Minute,
+			wantCode: http.StatusServiceUnavailable},
+		{name: "a first pull that the deadline cut: it is not", wantCode: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				cons := flagdata.New(&flagdata.Config{
+					Applier: discardApplier{}, StartDeadline: time.Now().Add(tt.bound),
+				})
+
+				// Handle is the pass alone, before any timer of the bound
+				cons.Handle(t.Context(), &flagsource.Event{Kind: flagsource.KindPass})
+
+				data := cons.Status()
+				data.Generation = 1
+
+				status := withData(runtimeStatus(1, 1, serving(), nil), &data)
+				status.Segments.Stores = []segmentstore.ConnectionState{{Name: "cache", FirstDialPending: true}}
+
+				src := &fakeStatus{}
+				src.set(status)
+
+				code, _ := corehttp.NewReadiness(src).Ready()
+				assert.Equal(t, tt.wantCode, code)
+			})
 		})
 	}
 }

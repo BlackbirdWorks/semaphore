@@ -191,6 +191,36 @@ func startUp(
 ) *startRig {
 	t.Helper()
 
+	expected := make([]flagsource.Scope, 0, len(specs))
+	for _, spec := range specs {
+		expected = append(expected, scopeOfPlace(spec))
+	}
+
+	return startExpecting(t, stores, specs, expected, restored...)
+}
+
+// startHung runs the source and the consumer over one place whose store never answers. Without expectSource the consumer
+// waits for no place, as with a flags block alone.
+func startHung(t *testing.T, store *heldStore, expectSource bool, restored []*flagdata.Restored) *startRig {
+	t.Helper()
+
+	spec := placeOf(connA, dirSets)
+
+	var expected []flagsource.Scope
+	if expectSource {
+		expected = []flagsource.Scope{scopeOfPlace(spec)}
+	}
+
+	return startExpecting(t, map[string]*heldStore{connA: store}, []polling.SourceSpec{spec}, expected, restored...)
+}
+
+// startExpecting is [startUp] with the places that the consumer waits for given.
+func startExpecting(
+	t *testing.T, stores map[string]*heldStore, specs []polling.SourceSpec, expected []flagsource.Scope,
+	restored ...*flagdata.Restored,
+) *startRig {
+	t.Helper()
+
 	// the one start deadline of the relay: the consumer and the first pass of every source share it
 	deadline := time.Now().Add(startBound)
 
@@ -208,11 +238,6 @@ func startUp(
 		StartDeadline: deadline,
 	})
 	require.NoError(t, err)
-
-	expected := make([]flagsource.Scope, 0, len(specs))
-	for _, spec := range specs {
-		expected = append(expected, scopeOfPlace(spec))
-	}
 
 	logs := &syncLogs{}
 	rec := &recorder{}
