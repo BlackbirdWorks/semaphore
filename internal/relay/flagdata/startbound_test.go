@@ -22,11 +22,13 @@ func TestConsumer_Run_StartTimedOutInBothOrders(t *testing.T) {
 	tests := []struct {
 		name              string
 		passFirst         bool
+		stopped           bool // the pass is handled by a run that was stopped
 		wantReady         bool
 		wantStartTimedOut bool
 	}{
 		{name: "the timer of the bound first", wantReady: true, wantStartTimedOut: true},
 		{name: "the pass of the cut read first", passFirst: true, wantReady: true, wantStartTimedOut: true},
+		{name: "a stopped run records no start timeout", stopped: true, wantReady: true},
 	}
 
 	for _, tt := range tests {
@@ -40,6 +42,22 @@ func TestConsumer_Run_StartTimedOutInBothOrders(t *testing.T) {
 					StartDeadline: time.Now().Add(startBound),
 				})
 				events := make(chan flagsource.Event, 1)
+
+				if tt.stopped {
+					time.Sleep(startBound)
+
+					ctx, cancel := context.WithCancel(t.Context())
+					cancel()
+
+					event := pass()
+					cons.Handle(ctx, &event)
+
+					status := cons.Status()
+					assert.Equal(t, tt.wantReady, status.Ready)
+					assert.Equal(t, tt.wantStartTimedOut, status.StartTimedOut)
+
+					return
+				}
 
 				if tt.passFirst {
 					events <- pass()

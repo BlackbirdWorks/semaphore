@@ -240,10 +240,19 @@ func (e *Engine) noteConflicts(ctx context.Context, sets map[string]*setState) {
 
 		e.toldConflicts[name] = segments.conflicts
 
-		for _, conflict := range segments.conflicts[:min(len(segments.conflicts), MaxSegmentConflicts)] {
+		// the bound of one build is on the new ones: a conflict that was told before takes no place
+		logged := 0
+
+		for _, conflict := range segments.conflicts {
+			if logged == MaxSegmentConflicts {
+				break
+			}
+
 			if slices.Contains(told[name], conflict) {
 				continue
 			}
+
+			logged++
 
 			e.logger.LogAttrs(ctx, slog.LevelWarn, msgDefinedTwice,
 				slog.String("flagSet", name), slog.String("segment", conflict.Name),

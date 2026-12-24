@@ -1,6 +1,7 @@
 package flagruntime_test
 
 import (
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -114,6 +115,48 @@ func TestBuilder_Build_SegmentNameDefinedTwice(t *testing.T) {
 			assert.Equal(t, tt.wantStatic, status.Segments.Static)
 			assert.Equal(t, tt.wantDynamic, status.Segments.Dynamic)
 			assert.Empty(t, built.Runtime.Status.FlagSets["b"].Segments.Conflicts, "a flag set has its own names")
+		})
+	}
+}
+
+// The bound on the lines of one build counts the new conflicts only: one more than the bound is still told.
+func TestEngine_SegmentNameConflictAfterTheBoundIsTold(t *testing.T) {
+	t.Parallel()
+
+	doc := func(count int) string {
+		var out strings.Builder
+
+		_, _ = out.WriteString(segHeader)
+
+		for i := range count {
+			fmt.Fprintf(&out, "  - name: s%02d\n    members: [alice]\n", i)
+		}
+
+		return out.String()
+	}
+
+	tests := []struct {
+		name      string
+		counts    []int // the names that both files define, round by round
+		wantLines int
+	}{
+		{name: "one more than the bound at once", counts: []int{21}, wantLines: 20},
+		{name: "one more after the bound was told", counts: []int{20, 21}, wantLines: 21},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logs := &lockedLog{}
+			harness := newRigLogger(t, slog.New(slog.NewJSONHandler(logs, nil)), flagruntime.Hooks{})
+			harness.start()
+
+			for gen, count := range tt.counts {
+				harness.feed(content(uint64(gen)+1, conflictObjects(t, doc(count), doc(count), segObject, segTwo)))
+			}
+
+			assert.Equal(t, tt.wantLines, strings.Count(logs.String(), msgDefinedTwice))
 		})
 	}
 }

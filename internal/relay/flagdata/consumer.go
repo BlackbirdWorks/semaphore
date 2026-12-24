@@ -620,8 +620,8 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 
 	if len(c.waiting) == 0 && len(c.neverRead) == 0 {
 		// the read that the deadline cut can end its pass before the timer of the bound: the bound ended the wait all the
-		// same, so the status says so whichever of the two came first
-		if c.boundIsOver() {
+		// same, so the status says so whichever of the two came first. A run that was stopped records no start timeout.
+		if ctx.Err() == nil && c.boundIsOver() {
 			c.timedOut = true
 		}
 
