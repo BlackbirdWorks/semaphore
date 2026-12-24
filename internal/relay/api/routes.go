@@ -290,7 +290,9 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 
 	collector := optionalKey(userAuth, operationCollector())
 	semaphore.BodyOpts(collector, s.readTimeout, collectorLimit(s.settings.CollectorMaxBodyBytes))
-	register(routes, collector, cEvalDataCollector.Handle, userAuth.HumaKeyOnly())
+	register(routes, collector, cEvalDataCollector.Handle, userAuth.HumaKeyOnly(),
+		middleware.BodyBudget(collectorInFlightLimit(s.settings.CollectorMaxInFlightBytes),
+			collectorLimit(s.settings.CollectorMaxBodyBytes), s.readTimeout))
 	setRequestBody(api, collector.OperationID, jsonBody(api,
 		"List of flag evaluation that be passed to the data exporter", true, model.CollectEvalDataRequest{}))
 
@@ -548,6 +550,16 @@ func documentedSettings() Settings {
 func collectorLimit(configured int64) int64 {
 	if configured <= 0 {
 		return semaphore.DefaultCollectorMaxBodyBytes
+	}
+
+	return configured
+}
+
+// collectorInFlightLimit is the most bytes of data collector bodies in flight: the setting, or the default when it is
+// not set.
+func collectorInFlightLimit(configured int64) int64 {
+	if configured <= 0 {
+		return semaphore.DefaultCollectorMaxInFlightBytes
 	}
 
 	return configured

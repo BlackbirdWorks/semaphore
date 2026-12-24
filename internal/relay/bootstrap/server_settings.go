@@ -79,6 +79,9 @@ type ValidateFlags struct {
 type Collector struct {
 	// MaxBodySize is the largest request body. Default 16MiB, applied by the endpoint when unset or zero.
 	MaxBodySize *ByteSize `json:"maxBodySize,omitempty" jsonschema_description:"Largest request body of the data collector. Default 16MiB, applied by the endpoint when unset or zero." validate:"-" yaml:"maxBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// MaxInFlightSize is the most bytes of request bodies handled at one time. Default 32MiB, applied by the endpoint
+	// when unset or zero.
+	MaxInFlightSize *ByteSize `json:"maxInFlightSize,omitempty" jsonschema_description:"Most bytes of data collector request bodies handled at one time; a request that does not fit gets a 503. Default 32MiB, applied by the endpoint when unset or zero." validate:"-" yaml:"maxInFlightSize,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxEvents is the largest number of events in one request. Default 20000, applied by the endpoint when unset or
 	// zero; a negative value is refused.
 	MaxEvents *EventLimit `json:"maxEvents,omitempty" validate:"-" yaml:"maxEvents,omitempty"`

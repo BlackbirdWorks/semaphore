@@ -39,6 +39,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// overBoundsDump stands for a member over the bounds of an event: the event is refused by the queue whatever it
+// holds there, and the collector does not build it.
+const overBoundsDump = "over the bounds"
+
 const (
 	collectEvalDataValid = "/collect_eval_data/valid_response.json"
 	invalidExportedData  = "Invalid exported data"
@@ -705,9 +709,18 @@ func dumpFeatureEvent(event *exporter.FeatureEvent) string {
 
 	fmt.Fprintf(&out, "feature{kind=%q contextKind=%q userKey=%q creationDate=%d key=%q variation=%q value=",
 		event.Kind, event.ContextKind, event.UserKey, event.CreationDate, event.Key, event.Variation)
-	dumpValue(&out, event.Value)
+
+	var probe exporter.FeatureEvent
+
+	probe.Value = event.Value
+	if exporter.WithinClientBounds(&probe) {
+		dumpValue(&out, event.Value)
+	} else {
+		_, _ = out.WriteString(overBoundsDump)
+	}
+
 	fmt.Fprintf(&out, " default=%t version=%q source=%q metadata=", event.Default, event.Version, event.Source)
-	dumpMap(&out, event.Metadata)
+	dumpBounded(&out, event.Metadata)
 	_, _ = out.WriteString("}")
 
 	return out.String()
@@ -718,12 +731,26 @@ func dumpTrackingEvent(event *exporter.TrackingEvent) string {
 
 	fmt.Fprintf(&out, "tracking{kind=%q contextKind=%q userKey=%q creationDate=%d key=%q context=",
 		event.Kind, event.ContextKind, event.UserKey, event.CreationDate, event.Key)
-	dumpMap(&out, event.EvaluationContext)
+	dumpBounded(&out, event.EvaluationContext)
 	_, _ = out.WriteString(" details=")
-	dumpMap(&out, event.TrackingDetails)
+	dumpBounded(&out, event.TrackingDetails)
 	_, _ = out.WriteString("}")
 
 	return out.String()
+}
+
+// dumpBounded is [dumpMap] for a member that the bounds of an event apply to.
+func dumpBounded(out *strings.Builder, entries map[string]any) {
+	var probe exporter.FeatureEvent
+
+	probe.Metadata = entries
+	if !exporter.WithinBounds(&probe) {
+		_, _ = out.WriteString(overBoundsDump)
+
+		return
+	}
+
+	dumpMap(out, entries)
 }
 
 // dumpMap writes a map with its keys in order, nil apart from empty.

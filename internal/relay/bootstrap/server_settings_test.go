@@ -44,6 +44,7 @@ const (
 // serverSettingsRow is one row of the tables of TestServerSettings and TestServerSettings_Streams.
 type serverSettingsRow struct {
 	wantEvents     *bootstrap.EventLimit
+	wantInFlight   *bootstrap.ByteSize
 	name           string
 	doc            string
 	wantErr        string
@@ -81,6 +82,12 @@ func TestServerSettings(t *testing.T) {
 			doc:           settingsBase + "server:\n  collector: {maxBodySize: 32MiB}\n",
 			wantCollector: 32 << 20,
 			wantMax:       bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+		},
+		{
+			name:         "the collector limit in flight is read",
+			doc:          settingsBase + "server:\n  collector: {maxInFlightSize: 64MiB}\n",
+			wantInFlight: new(bootstrap.ByteSize(64 << 20)),
+			wantMax:      bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
 		},
 		{
 			name: "the collector event limit is read",
@@ -356,6 +363,7 @@ func runServerSettings(t *testing.T, tests []serverSettingsRow) {
 			assert.Equal(t, tt.wantCollector, sizeOf(cfg.Server.Collector.MaxBodySize))
 			assert.Equal(t, tt.wantEvaluation, sizeOf(cfg.Server.Evaluation.MaxBodySize))
 			assert.Equal(t, tt.wantEvents, cfg.Server.Collector.MaxEvents)
+			assert.Equal(t, tt.wantInFlight, cfg.Server.Collector.MaxInFlightSize)
 		})
 	}
 }

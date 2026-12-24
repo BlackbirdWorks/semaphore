@@ -37,21 +37,22 @@ func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
 // reads them.
 func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstrap.LoadOptions) (api.Settings, error) {
 	settings := api.Settings{
-		Version:                  version,
-		Mode:                     api.ServerModeHTTP,
-		ExposeLegacyMetrics:      cfg.Observability.Metrics.LegacyNames,
-		DisableSemaphoreMetadata: cfg.Evaluation.DisableSemaphoreMetadata,
-		Pprof:                    cfg.Server.Ops.Pprof.Enabled,
-		ValidateFlags:            validateFlagsLimits(&cfg.Server.ValidateFlags),
-		EvaluationMaxBodyBytes:   evaluationMaxBodyBytes(&cfg.Server.Evaluation),
-		CollectorMaxBodyBytes:    collectorMaxBodyBytes(&cfg.Server.Collector),
-		CollectorMaxEvents:       collectorMaxEvents(&cfg.Server.Collector),
-		InProcessEvaluation:      cfg.Server.InProcessEvaluation.Enabled,
-		AllowContextDateTime:     cfg.Server.AllowContextDateTimeOn(),
-		DisableVersionHeader:     !cfg.Server.VersionHeaderOn(),
-		DisableSSE:               !cfg.Server.Streams.SSEOn(),
-		DisableWebsocket:         !cfg.Server.Streams.WebsocketOn(),
-		WebsocketAllowedOrigins:  cfg.Server.Streams.AllowedOrigins,
+		Version:                   version,
+		Mode:                      api.ServerModeHTTP,
+		ExposeLegacyMetrics:       cfg.Observability.Metrics.LegacyNames,
+		DisableSemaphoreMetadata:  cfg.Evaluation.DisableSemaphoreMetadata,
+		Pprof:                     cfg.Server.Ops.Pprof.Enabled,
+		ValidateFlags:             validateFlagsLimits(&cfg.Server.ValidateFlags),
+		EvaluationMaxBodyBytes:    evaluationMaxBodyBytes(&cfg.Server.Evaluation),
+		CollectorMaxBodyBytes:     collectorMaxBodyBytes(&cfg.Server.Collector),
+		CollectorMaxEvents:        collectorMaxEvents(&cfg.Server.Collector),
+		CollectorMaxInFlightBytes: collectorMaxInFlightBytes(&cfg.Server.Collector),
+		InProcessEvaluation:       cfg.Server.InProcessEvaluation.Enabled,
+		AllowContextDateTime:      cfg.Server.AllowContextDateTimeOn(),
+		DisableVersionHeader:      !cfg.Server.VersionHeaderOn(),
+		DisableSSE:                !cfg.Server.Streams.SSEOn(),
+		DisableWebsocket:          !cfg.Server.Streams.WebsocketOn(),
+		WebsocketAllowedOrigins:   cfg.Server.Streams.AllowedOrigins,
 		Telemetry: opentelemetry.Settings{
 			Version:       version,
 			OTLPEndpoint:  cfg.Observability.Tracing.OTLPEndpoint,
@@ -311,6 +312,16 @@ func collectorMaxBodyBytes(file *bootstrap.Collector) int64 {
 	}
 
 	return int64(*file.MaxBodySize)
+}
+
+// collectorMaxInFlightBytes returns the limit of collector bodies in flight; zero when the file does not set it, which
+// the collector reads as its default.
+func collectorMaxInFlightBytes(file *bootstrap.Collector) int64 {
+	if file.MaxInFlightSize == nil {
+		return 0
+	}
+
+	return int64(*file.MaxInFlightSize)
 }
 
 // collectorMaxEvents returns the limit of events in one request of the data collector; zero when the file does not set

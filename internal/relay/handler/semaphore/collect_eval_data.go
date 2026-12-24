@@ -121,7 +121,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 		return nil, bindFailure(bindErr)
 	}
 
-	events, meta := decoded.Events.items, decoded.Meta
+	events, meta := decoded.Events.items, decoded.Meta.values
 
 	if !decoded.Events.present {
 		return nil, fmt.Errorf(

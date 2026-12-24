@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // DefaultCollectorMaxEvents is the default largest number of events in one request of the data collector. An official
@@ -103,10 +104,12 @@ type eventObject struct{}
 type eventFields struct {
 	metadata, evaluationContext, tracking map[string]any
 	value                                 any
-	kind, contextKind, userKey, key       string
-	variation, version, source            string
-	creationDate                          float64
-	isDefault                             bool
+	// over stands for the members over their bounds; it is one for the whole request.
+	over                            *overBounds
+	kind, contextKind, userKey, key string
+	variation, version, source      string
+	creationDate                    float64
+	isDefault                       bool
 	// wrong has a bit for each member whose last value is of the wrong type.
 	wrong uint32
 }
@@ -114,8 +117,8 @@ type eventFields struct {
 // CollectEvalDataRequest is the body of a request of the data collector, decoded with a limit on its events. Its name
 // is the one of the model: the decoder puts it in the text of an error, and a client may read it.
 type CollectEvalDataRequest struct {
-	Meta   exporter.FeatureEventMetadata `json:"meta"`
-	Events Events                        `json:"events"`
+	Meta   collectedMeta `json:"meta"`
+	Events Events        `json:"events"`
 }
 
 func (e *tooManyEventsError) Error() string {
@@ -155,7 +158,8 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 	var (
 		items  []collectedEvent
-		fields eventFields
+		marks  overBounds
+		fields = eventFields{over: &marks}
 	)
 
 	for dec.PeekKind() != ']' {
@@ -233,7 +237,7 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 			return event, decodeFailure(err)
 		}
 
-		*fields = eventFields{}
+		*fields = eventFields{over: fields.over}
 
 		return fields.build(), nil
 	}
@@ -250,7 +254,7 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 	}
 
 	// the fields are one value for the whole request: each element starts from the empty ones
-	*fields = eventFields{}
+	*fields = eventFields{over: fields.over}
 
 	_, err := dec.ReadToken()
 	if err != nil {
@@ -334,9 +338,9 @@ func (f *eventFields) readFeature(dec *jsontext.Decoder, name string) (bool, err
 	case "default":
 		err = readBool(dec, &f.isDefault, &f.wrong, bitDefault)
 	case "metadata":
-		f.metadata, err = readMap(dec, &f.wrong, bitMetadata)
+		f.metadata, err = f.readMap(dec, bitMetadata)
 	case "value":
-		f.value, err = readValue(dec)
+		f.value, err = f.readValue(dec)
 	default:
 		return false, nil
 	}
@@ -350,9 +354,9 @@ func (f *eventFields) readTracking(dec *jsontext.Decoder, name string) (bool, er
 
 	switch name {
 	case "evaluationContext":
-		f.evaluationContext, err = readMap(dec, &f.wrong, bitEvaluationContext)
+		f.evaluationContext, err = f.readMap(dec, bitEvaluationContext)
 	case "trackingEventDetails":
-		f.tracking, err = readMap(dec, &f.wrong, bitTrackingDetails)
+		f.tracking, err = f.readMap(dec, bitTrackingDetails)
 	default:
 		return false, nil
 	}
@@ -561,24 +565,34 @@ func readNumber(dec *jsontext.Decoder, dst *float64, wrong *uint32, bit uint32) 
 	return readOther(dec, kind, wrong, bit, func() { *dst = 0 })
 }
 
-// readMap reads an object member into a map; null is no map. A repeated member replaces the earlier one.
-func readMap(dec *jsontext.Decoder, wrong *uint32, bit uint32) (map[string]any, error) {
+// readMap reads an object member into a map; null is no map. A repeated member replaces the earlier one. An object
+// over the bounds of an event is not built.
+func (f *eventFields) readMap(dec *jsontext.Decoder, bit uint32) (map[string]any, error) {
 	kind := dec.PeekKind()
 
-	if kind == '{' {
-		var object map[string]any
-
-		err := json.UnmarshalDecode(dec, &object)
-		if err != nil {
-			return nil, decodeFailure(err)
-		}
-
-		*wrong &^= bit
-
-		return object, nil
+	if kind != '{' {
+		return nil, readOther(dec, kind, &f.wrong, bit, func() {})
 	}
 
-	return nil, readOther(dec, kind, wrong, bit, func() {})
+	raw, within, err := readBounded(dec, objectWithin)
+	if err != nil {
+		return nil, err
+	}
+
+	f.wrong &^= bit
+
+	if !within {
+		return f.over.objectMark(), nil
+	}
+
+	var object map[string]any
+
+	err = jsonkit.Unmarshal(raw, &object)
+	if err != nil {
+		return nil, decodeFailure(err)
+	}
+
+	return object, nil
 }
 
 // readNull reads a null.
@@ -637,10 +651,10 @@ func wholeDate(number float64) (int64, bool) {
 	return date, float64(date) == number
 }
 
-// readValue reads the value of a feature event. A string, a boolean and null are read as tokens; a number, an object
-// and a list go through the default decoding, whose rules for them (the range of a number, the repeated names of an
-// object) are not repeated here.
-func readValue(dec *jsontext.Decoder) (any, error) {
+// readValue reads the value of a feature event. A string, a boolean and null are read as tokens; a number goes
+// through the default decoding, whose rules for it are not repeated here, and so does an object or a list that is
+// within the bounds of a value; one that is not is not built.
+func (f *eventFields) readValue(dec *jsontext.Decoder) (any, error) {
 	switch byte(dec.PeekKind()) {
 	case '"':
 		token, err := dec.ReadToken()
@@ -660,6 +674,17 @@ func readValue(dec *jsontext.Decoder) (any, error) {
 		_, err := dec.ReadToken()
 
 		return nil, decodeFailure(err)
+	case '{', '[':
+		raw, within, err := readBounded(dec, valueWithin)
+		if err != nil || !within {
+			return f.over.valueMark(), err
+		}
+
+		var value any
+
+		err = jsonkit.Unmarshal(raw, &value)
+
+		return value, decodeFailure(err)
 	}
 
 	var value any

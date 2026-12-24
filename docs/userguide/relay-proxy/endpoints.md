@@ -132,7 +132,7 @@ its flag is one of the flags of the flag set of the caller (the flag set of its 
 sends none). It drops the other evaluation events, counts them in `semaphore_events_dropped_total{reason="not_public"}`,
 and does not count them in `ingestedContentCount` of the answer. The answer is the same whether the flag exists in
 another flag set or not. A tracking event has no flag key and is kept. The limits `server.collector.maxBodySize` and
-`server.collector.maxEvents` apply, see [bootstrap settings](bootstrap-config.md).
+`server.collector.maxEvents` apply, and `server.collector.maxInFlightSize` bounds the requests in flight (`503`), see [bootstrap settings](bootstrap-config.md).
 
 ## Change streams
 
