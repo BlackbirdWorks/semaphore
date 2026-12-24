@@ -178,6 +178,10 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 
 	// the files of a version that the generation serves are its last good content now
 	for _, claim := range claimants {
+		if claim.unt.claims != nil && len(claim.unt.claims.keys) > 0 {
+			claim.unt.aside = nil
+		}
+
 		if claim.chosen != nil && claim.chosen == claim.unt.cur && claim.unt.pending != nil {
 			claim.unt.good, claim.unt.pending = claim.unt.pending, nil
 		}
@@ -210,11 +214,10 @@ func (u *unit) lastServable(last *variant) *variant {
 			return nil
 		}
 	case u.aside != nil && sameKeySet(u.aside.keys, u.claims.keys):
+		// it stays set aside until a generation with the keys is served (see [Consumer.choose])
 		if last == nil || !sameKeySet(last.keys, u.claims.keys) {
 			last = u.aside
 		}
-
-		u.aside = nil
 	}
 
 	return last

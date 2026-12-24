@@ -96,3 +96,27 @@ func TestConsumer_KeyedOnly(t *testing.T) {
 		})
 	}
 }
+
+// A definition without keys whose generation is over the limit, and so is not served, loses nothing of what the keyed
+// flag set holds.
+func TestConsumer_Handle_KeysRemovedInARejectedGeneration(t *testing.T) {
+	t.Parallel()
+
+	const names = "flags:\n  - {key: " + fileA + "}\n  - {key: " + fileB + "}\n  - {key: c}\n  - {key: d}\n"
+
+	rec := &recorder{}
+	cons := flagdata.New(&flagdata.Config{Applier: rec, Now: newFakeClock().Now, MaxObjects: 3})
+	events := []flagsource.Event{
+		twoFiles(keyedBody(namedTwo)),
+		pass(setOne),
+		failedFile(publicBody(names), map[string]string{fileB: flagFile(2), "c": flagFile(3), "d": flagFile(4)}),
+		failedFile(keyedBody(namedTwo), map[string]string{fileB: flagFile(5)}),
+		pass(setOne),
+	}
+
+	for _, event := range events {
+		cons.Handle(t.Context(), &event)
+	}
+
+	assert.ElementsMatch(t, []string{flagFile(1), flagFile(5)}, servedContent(rec))
+}

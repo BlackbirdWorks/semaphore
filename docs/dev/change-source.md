@@ -189,7 +189,7 @@ Nothing is stored on disk and no memory of the process decides a claim.
 - **Content read under keys is never served without one.** Every held or restored file carries whether its flag set had
   API keys when it was read (`builtObj.underKeys`, `heldFile.underKeys`; a restored version takes it from the saved flag
   set document).
-  - A keyless definition takes no such content: not the last good version (`serveLastGood`), not a last good file
+  - A keyless definition takes no such content: not the last good version (`unit.lastServable` sets it aside until the same keys are back), not a last good file
     (`serve`), not the member sets or lookup caches of a segments object (`flagruntime.Object.KeyedOnly`).
   - Why: a removed key list together with a failed read must not publish what only key holders could read.
   - New holders of flag or segment content must carry the same mark.
