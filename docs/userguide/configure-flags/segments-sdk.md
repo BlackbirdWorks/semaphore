@@ -86,10 +86,12 @@ If the relay's connection has a `keyPrefix`, pass `segments.WithKeyPrefix`; if i
 `segments.WithNormalize(segments.NormalizeTrimLower)` and `segments.WithMaxIDBytes` with the same values, because the
 relay looks an id up as it normalizes it.
 
-- `WithMaxIDBytes` now defaults to `512` bytes (changed from unlimited), matching the relay default.
-- If a relay configures `segments.resolver.maxIdBytes` above `512`, pass that same value to `WithMaxIDBytes`.
-- `Set` leaves stored members longer than the writer's limit in place (`Report.Kept.TooLong`) instead of removing them.
-  `Remove`, `RemoveFrom`, `RemoveStream`, and `Contains` return `ErrIDTooLong` for over-limit ids.
+- `WithMaxIDBytes` now defaults to `512` bytes (matching the relay default).
+  - An explicit `WithMaxIDBytes(0)` also selects `512` bytes (previously `0` meant unlimited), so existing writers can reject ids longer than `512` bytes after upgrading.
+  - If a relay configures `segments.resolver.maxIdBytes` above `512`, pass that same positive value to `WithMaxIDBytes`.
+- Stored members longer than the writer's limit are protected:
+  - `Set`, `SetFrom`, and `Diff.Apply` keep them in place (`Report.Kept.TooLong`) instead of removing them.
+  - `SetStream` (on `set` layout), `Remove`, `RemoveFrom`, `RemoveStream`, and `Contains` return `ErrIDTooLong` for over-limit ids.
 - The writer records `maxIdBytes` in metadata; the relay logs a warning and reports a mismatch when it differs.
 
 ## What a change does
@@ -357,6 +359,7 @@ report with its error, holding what was done until then (after `ErrPartial`, the
 |---|---|
 | `Read`, `Accepted`, `Added`, `Removed`, `Unchanged`, `Duplicates` | Counts of the input and of the change |
 | `Rejected` | The lines that were not an id, by reason (see above) |
+| `Kept` | Stored members left untouched by `Set`, `SetFrom`, or `Apply` (`Kept.TooLong` for members longer than `WithMaxIDBytes`) |
 | `Swapped`, `DryRun` | The set was replaced whole; nothing was written |
 | `Announced` | The value written to the version key. Empty when the call wrote none |
 | `MetaWritten` | The metadata version that the call wrote. Zero when it wrote none |
@@ -376,7 +379,8 @@ Check them with `errors.Is`.
 | `ErrReadOnly` | The endpoint is a replica. Nothing was written. Not retried | Point the writer at the primary |
 | `ErrWriterRunning` | Another writer holds the lock | Call again when it ended |
 | `ErrEmptyInput` | The list has no valid id | Pass `segments.WithAllowEmpty()` if you mean it |
-| `ErrUnsupportedFormat` | The segment metadata specifies a format this writer does not support | Upgrade the writer; it refuses to overwrite newer formats |
+| `ErrIDTooLong` | `SetStream` (`set` layout), `Remove`, `RemoveFrom`, `RemoveStream`, or `Contains` received an id longer than `WithMaxIDBytes` | Pass a positive `WithMaxIDBytes` matching the relay's `segments.resolver.maxIdBytes` |
+| `ErrUnsupportedFormat` | The segment metadata specifies an unsupported format (a valid newer format version or an invalid value such as `0` or non-integer text) | Inspect with `semaphore-cli segment stat`: upgrade the writer for a valid newer format, or fix the stored `format` field if it is invalid |
 
 The other errors (`ErrLockLost`, `ErrNotAnnounced`, `ErrMetaNotWritten` and so on) are described under [Safety](#safety).
 

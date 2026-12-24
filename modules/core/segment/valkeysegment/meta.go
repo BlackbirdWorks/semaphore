@@ -167,6 +167,8 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 	seen := make(map[string]segment.SDKMeta, len(results))
 	bad := map[string]bool{}
 	failed := map[string]error{}
+	keepPrior := map[string]bool{}
+	denied := false
 
 	var errs []error
 
@@ -188,9 +190,8 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 		case isWrongType(replyErr):
 			bad[name] = true // the key holds another kind of value
 		case isDenied(replyErr):
-			p.disableMeta(ctx)
-
-			return nil
+			denied = true
+			keepPrior[name] = true
 		default:
 			// the store failed for this one: what was read before stays for the status, and the failure is the version
 			res := newResult(ctx, callCtx, p.closed.Load())
@@ -199,7 +200,14 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 			failure := fmt.Errorf("valkey segment: metadata of %q: %w", name, replyErr)
 			errs = append(errs, failure)
 			failed[name] = failure
+			keepPrior[name] = true
 		}
+	}
+
+	if denied {
+		p.disableMeta(ctx, seen, keepPrior)
+
+		return nil
 	}
 
 	if len(errs) == 0 {
@@ -302,7 +310,9 @@ func decodeMeta(res *valkey.ValkeyResult) (segment.SDKMeta, bool, error) {
 // disableMeta turns the following of the metadata off for this provider, with one warning: the user has no HMGET
 // permission, and the segments are followed as they were before the feature (a set with no version is read in full at
 // every refresh). The following is tried again on the schedule of [recheck], see retryMeta.
-func (p *Provider) disableMeta(ctx context.Context) {
+func (p *Provider) disableMeta(
+	ctx context.Context, seen map[string]segment.SDKMeta, keepPrior map[string]bool,
+) {
 	if !p.metaOff.CompareAndSwap(false, true) {
 		return
 	}
@@ -313,8 +323,14 @@ func (p *Provider) disableMeta(ctx context.Context) {
 	preserved := make(map[string]segment.SDKMeta)
 
 	for name := range p.meta.seen {
-		if p.meta.seen[name].FormatUnsupported {
+		if p.meta.seen[name].FormatUnsupported && (seen == nil || keepPrior[name]) {
 			preserved[name] = p.meta.seen[name]
+		}
+	}
+
+	for name := range seen {
+		if seen[name].FormatUnsupported {
+			preserved[name] = seen[name]
 		}
 	}
 
@@ -422,7 +438,7 @@ func (p *Provider) probeMeta(ctx, callCtx context.Context, res *result) error {
 	case err == nil, isWrongType(err):
 		return nil // a key of another kind is read as absent by RefreshMeta
 	case isDenied(err):
-		p.disableMeta(ctx)
+		p.disableMeta(ctx, nil, nil)
 
 		return nil
 	}

@@ -359,7 +359,51 @@ func TestWriter_OverLimitStoredMembers(t *testing.T) {
 		}
 	})
 
-	t.Run("WithMaxIDBytes 1024 lets Contains, Remove, and Set act on 600-byte id", func(t *testing.T) {
+	t.Run("default 512 refuses SetStream on set layout with over-limit id before swap", func(t *testing.T) {
+		t.Parallel()
+
+		for _, dry := range []bool{false, true} {
+			name := "real swap"
+			opts := []segments.CallOption{}
+
+			if dry {
+				name = "dry run"
+
+				opts = append(opts, segments.WithDryRun())
+			}
+
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				mem := segmentstest.NewMemory()
+				mem.Seed(refOf(segVIP), "a", longID)
+
+				writer := newWriter(t, mem, segments.WithBatchSize(1))
+				_, err := writer.SetStream(instantCtx(t), segVIP, slicesSeq("a", longID), opts...)
+				require.ErrorIs(t, err, segments.ErrIDTooLong)
+				assert.Contains(t, err.Error(), "WithMaxIDBytes")
+				assert.NotContains(t, err.Error(), longID)
+				assert.ElementsMatch(t, []string{"a", longID}, mem.Members(refOf(segVIP)))
+				assert.Empty(t, mem.Hash(vipMeta)["pending"])
+				assert.Zero(t, announces(mem))
+			})
+		}
+
+		t.Run("keys layout stays add-only and keeps existing over-limit id", func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			mem.Seed(refOf(segCats), longID)
+
+			rep, err := newWriter(t, mem).SetStream(instantCtx(t), segCats, slicesSeq("a", longID))
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), rep.Rejected.TooLong)
+			assert.Equal(t, int64(1), rep.Added)
+			assert.ElementsMatch(t, []string{"a", longID}, mem.Members(refOf(segCats)))
+		})
+	})
+
+	t.Run("WithMaxIDBytes 1024 lets Contains, Remove, Set, and SetStream act on 600-byte id", func(t *testing.T) {
 		t.Parallel()
 
 		mem := segmentstest.NewMemory()
@@ -383,5 +427,10 @@ func TestWriter_OverLimitStoredMembers(t *testing.T) {
 		assert.Equal(t, int64(1), setRep.Removed)
 		assert.Equal(t, int64(0), setRep.Kept.TooLong)
 		assert.Equal(t, []string{"a"}, mem.Members(refOf(segVIP)))
+
+		streamRep, err := writer.SetStream(instantCtx(t), segVIP, slicesSeq("a", longID))
+		require.NoError(t, err)
+		assert.Equal(t, int64(0), streamRep.Rejected.TooLong)
+		assert.ElementsMatch(t, []string{"a", longID}, mem.Members(refOf(segVIP)))
 	})
 }

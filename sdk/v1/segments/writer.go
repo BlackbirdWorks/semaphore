@@ -126,8 +126,9 @@ var (
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.
 	ErrBadOptions = segmentadmin.ErrBadOptions
-	// ErrIDTooLong is returned by [Writer.Remove], [Writer.RemoveFrom], [Writer.RemoveStream] and [Writer.Contains]
-	// when given an id whose normalized length exceeds the writer's [WithMaxIDBytes] limit.
+	// ErrIDTooLong is returned by [Writer.SetStream] (on the set layout), [Writer.Remove], [Writer.RemoveFrom],
+	// [Writer.RemoveStream] and [Writer.Contains] when given an id whose normalized length exceeds the writer's
+	// [WithMaxIDBytes] limit.
 	ErrIDTooLong = errors.New("segments: id exceeds the WithMaxIDBytes limit")
 )
 

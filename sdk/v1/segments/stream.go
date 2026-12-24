@@ -535,7 +535,8 @@ func (r *run) fan(
 // are missing and does NOT remove the members that the list does not name. Remove those with [Writer.RemoveStream]
 // from a list of the ids that you know are gone. Report.Removed is 0.
 //
-// Errors: as [Writer.Set] for the set layout, as [Writer.AddStream] for the keys layout.
+// Errors: as [Writer.Set] for the set layout (plus [ErrIDTooLong] when an input id exceeds [WithMaxIDBytes]), as
+// [Writer.AddStream] for the keys layout.
 func (w *Writer) SetStream(
 	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
 ) (*Report, error) {
@@ -790,6 +791,14 @@ func (r *run) acceptedIDs(
 
 			id, reason := r.writer.accept(r.seg, &rec)
 			if reason != "" {
+				if reason == segmentadmin.ReasonTooLong && rec.Reason == "" {
+					failed.err = fmt.Errorf("set stream: %w (%d bytes)", ErrIDTooLong, r.writer.cfg.maxID)
+
+					stop()
+
+					return
+				}
+
 				r.rep.Rejected.add(reason)
 
 				continue
