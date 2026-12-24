@@ -49,10 +49,11 @@ A flag set that changes from `apiKeys` to public serves only what it reads after
 - Content that was read while the set had keys is never served without a key.
   - If a file cannot be read then, the set (or that file) is not served until it reads. It does not fall back to the
     earlier copy.
-  - The earlier copy is kept in memory: if the set gets the same keys back while the file still cannot be read, it is
-    served behind them again. A restart loses it.
+  - The earlier copy is deleted. If the keys come back while the file still cannot be read, the set (or that file) is
+    not served until it reads.
   - The relay logs a `warn` line that names the flag set: `flag data: the flag set is public now: ...`.
-  - Dynamic segments of the set are loaded again from their store.
+  - Dynamic segments of the set are loaded again from their store. A segments file that another set with keys still
+    lists keeps what it loaded.
 - A public flag set that gets keys keeps its last good content behind the new keys.
 - After an upgrade from a release without this rule, delete the [cache directory](bootstrap-config.md#other-keys) once
   if a set was ever switched from keys to public while its files could not be read. A copy that was already saved as

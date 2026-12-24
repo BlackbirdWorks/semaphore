@@ -11,8 +11,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
-// The answer of a slow read is applied only under the flag set file it was read for: when that file changed meanwhile,
-// here from API keys to public, the bytes read before the change are not sent with the new definition.
+// The answer of a slow read that started for a flag set with API keys is not sent with a definition without them. Any
+// other change of the flag set file keeps the answer, so a file that changes often cannot keep an object from loading.
 func TestSource_Run_ASlowReadIsNotAppliedToAChangedDefinition(t *testing.T) {
 	t.Parallel()
 
@@ -33,6 +33,15 @@ func TestSource_Run_ASlowReadIsNotAppliedToAChangedDefinition(t *testing.T) {
 	}{
 		{name: "keys removed while the read runs", before: keyed, after: public, wantVersions: []string{"30"}},
 		{name: "the flag set file is unchanged", before: public, after: public, wantVersions: []string{"20", "30"}},
+		{
+			name: "a public flag set file is rewritten", before: public, after: public + "# edited\n",
+			wantVersions: []string{"20", "30"},
+		},
+		{
+			name: "a keyed flag set file is rewritten", before: keyed, after: keyed + "# edited\n",
+			wantVersions: []string{"20", "30"},
+		},
+		{name: "keys added while the read runs", before: public, after: keyed, wantVersions: []string{"20", "30"}},
 	}
 
 	for _, tt := range tests {

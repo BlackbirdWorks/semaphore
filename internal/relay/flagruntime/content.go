@@ -89,6 +89,9 @@ type Object struct {
 	// KeyedOnly tells that every flag set that lists the object has API keys. An object without it takes over nothing
 	// (segment member sets, lookup caches) from what the running runtime built for keyed flag sets only.
 	KeyedOnly bool
+	// KeyedToo tells that a flag set with API keys lists the object besides one without: the two share what the running
+	// runtime built for it, so the keyed flag set keeps its loaded segments.
+	KeyedToo bool
 }
 
 func (o *Object) state() ObjectState {

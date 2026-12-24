@@ -157,12 +157,17 @@ func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 		name      string
 		origin    uint64
 		keyedOnly bool
+		// shared adds a flag set without keys that lists the object too
+		shared bool
 	}
 
-	const renamed = "people-b"
+	const (
+		named   = "people-a"
+		renamed = "people-b"
+	)
 
-	first := version{name: "people-a", origin: 7}
-	keyed := version{name: "people-a", origin: 7, keyedOnly: true}
+	first := version{name: named, origin: 7}
+	keyed := version{name: named, origin: 7, keyedOnly: true}
 	tests := []struct {
 		name      string
 		versions  []version
@@ -183,6 +188,16 @@ func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 			wantState: segment.Unknown,
 		},
 		{name: "keyed goes public under the same name", versions: []version{keyed, first}, wantState: segment.Unknown},
+		{
+			name:      "a public flag set lists the file of a keyed one",
+			versions:  []version{keyed, {name: named, origin: 7, shared: true}},
+			wantState: segment.Member,
+		},
+		{
+			name:      "a public flag set lists it under another name",
+			versions:  []version{keyed, {name: renamed, origin: 7, shared: true}},
+			wantState: segment.Member,
+		},
 		{name: "public, keyed, public", versions: []version{first, keyed, first}, wantState: segment.Unknown},
 	}
 
@@ -202,14 +217,21 @@ func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 
 			for idx, ver := range tt.versions {
 				segments := segObj(doc)
-				segments.Origin, segments.KeyedOnly = ver.origin, ver.keyedOnly
+				segments.Origin, segments.KeyedOnly, segments.KeyedToo = ver.origin, ver.keyedOnly, ver.shared
+				sets := []flagspec.FlagSet{{
+					Name: "a", Sources: src("f1"), SegmentSources: []string{ver.name}, APIKeys: []string{keyA},
+				}}
+
+				if ver.shared {
+					sets = append(sets, flagspec.FlagSet{
+						Name: "b", Sources: src("f1"), SegmentSources: []string{ver.name},
+					})
+				}
 
 				built = buildAndCommit(t, builder, content(uint64(idx+1), objs{
 					"f1":     obj(flagruntime.KindFlags, []byte(viewFlagsYAML)),
 					ver.name: segments,
-					setsName: setsObj(t, flagspec.FlagSet{
-						Name: "a", Sources: src("f1"), SegmentSources: []string{ver.name}, APIKeys: []string{keyA},
-					}),
+					setsName: setsObj(t, sets...),
 				}))
 
 				if idx == 0 {

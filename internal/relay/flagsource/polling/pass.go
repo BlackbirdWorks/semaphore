@@ -916,7 +916,7 @@ func (s *lane) resolvePrefix(
 func (s *lane) fileWants(units []*unit) []want {
 	var wants []want
 
-	namedBy := namersOf(units)
+	keyedOnly := keyedOnlyOf(units)
 
 	for _, unt := range units {
 		if unt.problem != nil {
@@ -928,7 +928,7 @@ func (s *lane) fileWants(units []*unit) []want {
 				kind: string(loc.kind), ref: loc.ref, marker: loc.marker, modified: loc.modified, size: loc.size,
 				limit: s.cfg.MaxObjectBytes, absent: loc.absent, probed: loc.probed, scope: unt.scope,
 			}
-			wnt.namedBy = namedBy[wnt.cacheKey()]
+			wnt.keyedOnly = keyedOnly[wnt.cacheKey()]
 
 			if prev, ok := s.misses[wnt.cacheKey()]; ok && loc.explicit && unt.marker != "" &&
 				prev.marker == unt.marker && s.roundNo < prev.retryAt {
@@ -942,30 +942,26 @@ func (s *lane) fileWants(units []*unit) []want {
 	return wants
 }
 
-// namersOf is, for each object that a unit names, the content of the flag set files that name it (see [want.namedBy]).
-// The order of the units does not change it.
-func namersOf(units []*unit) map[string]string {
-	all := map[string][]string{}
+// keyedOnlyOf tells, for each object that a unit names, whether every flag set file that names it has API keys.
+func keyedOnlyOf(units []*unit) map[string]bool {
+	out := map[string]bool{}
 
 	for _, unt := range units {
 		if unt.problem != nil {
 			continue
 		}
 
-		ident := unt.ent.ident(unt.marker)
+		set, err := unt.ent.setFile()
+		keyed := err == nil && len(set.APIKeys) > 0
 
 		for _, loc := range unt.files {
 			wnt := want{kind: string(loc.kind), ref: loc.ref}
 			key := wnt.cacheKey()
-			all[key] = append(all[key], ident)
+
+			if was, named := out[key]; !named || was {
+				out[key] = keyed
+			}
 		}
-	}
-
-	out := make(map[string]string, len(all))
-
-	for key, idents := range all {
-		slices.Sort(idents)
-		out[key] = strings.Join(slices.Compact(idents), " ")
 	}
 
 	return out

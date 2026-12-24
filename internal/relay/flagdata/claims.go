@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,8 +27,10 @@ type publicSet struct {
 // result is what a pass computed.
 type result struct {
 	bodies map[string][]byte
-	// publicNames are the names of the objects that a flag set without API keys lists.
+	// publicNames are the names of the objects that a flag set without API keys lists, keyedNames those that one with
+	// keys lists.
 	publicNames map[string]struct{}
+	keyedNames  map[string]struct{}
 	sum         string
 	publicSum   string
 	// dates is the identity of the modification times of the objects: it differs when the same bytes were written again.
@@ -86,11 +89,11 @@ func (r *result) content() map[string]flagruntime.Object {
 			Origin:   flagruntime.OriginOf(obj.Connection, obj.Key),
 		}
 
-		if _, public := r.publicNames[obj.Name]; !public {
-			held := out[obj.Name]
-			held.KeyedOnly = true
-			out[obj.Name] = held
-		}
+		held := out[obj.Name]
+		_, public := r.publicNames[obj.Name]
+		_, keyed := r.keyedNames[obj.Name]
+		held.KeyedOnly, held.KeyedToo = !public, public && keyed
+		out[obj.Name] = held
 	}
 
 	return out
@@ -146,7 +149,7 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	claimants := make([]*claimant, 0, len(units))
 
 	for _, unt := range units {
-		claim := &claimant{unt: unt, keep: unt.lastServable(c.lastGood[unt.id])}
+		claim := &claimant{unt: unt, keep: unt.servable(c.lastGood[unt.id])}
 
 		if unt.err != nil {
 			claim.reason, claim.kind = unt.err.Error(), unt.kind
@@ -171,15 +174,15 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	}
 
 	res.public = got.public
-	res.publicNames = publicNamesOf(selected)
+	res.publicNames, res.keyedNames = publicNamesOf(selected), namesListed(selected, true)
 
 	// a claim moved only when the generation that holds the move was built
 	c.trackClaims(claimants)
 
 	// the files of a version that the generation serves are its last good content now
 	for _, claim := range claimants {
-		if claim.unt.claims != nil && len(claim.unt.claims.keys) > 0 {
-			claim.unt.aside = nil
+		if claim.unt.public() {
+			claim.unt.forgetKeyed(c.lastGood[claim.unt.id])
 		}
 
 		if claim.chosen != nil && claim.chosen == claim.unt.cur && claim.unt.pending != nil {
@@ -201,26 +204,28 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	return res, invalid, nil
 }
 
-// lastServable is the last good version that the file may fall back to now. A version that holds content read under
-// keys is set aside while the flag set has none, and is the fallback again when it has the same keys back.
-func (u *unit) lastServable(last *variant) *variant {
-	switch {
-	case u.claims == nil:
-		return last
-	case len(u.claims.keys) == 0:
-		if last != nil && last.readUnderKeys() {
-			u.aside, u.withheld = last, true
+// public tells that the flag set file is known to claim no API key now.
+func (u *unit) public() bool { return u.claims != nil && len(u.claims.keys) == 0 }
 
-			return nil
-		}
-	case u.aside != nil && sameKeySet(u.aside.keys, u.claims.keys):
-		// it stays set aside until a generation with the keys is served (see [Consumer.choose])
-		if last == nil || !sameKeySet(last.keys, u.claims.keys) {
-			last = u.aside
-		}
+// servable is the last good version that the file may fall back to: a flag set without keys never takes one that
+// holds content read under keys.
+func (u *unit) servable(last *variant) *variant {
+	if last != nil && u.public() && last.readUnderKeys() {
+		return nil
 	}
 
 	return last
+}
+
+// forgetKeyed drops the content that was read under keys, once a generation is built with the flag set public: it
+// never serves again, not even when the flag set gets keys back.
+func (u *unit) forgetKeyed(last *variant) {
+	held := len(u.good)
+	maps.DeleteFunc(u.good, func(_ string, file heldFile) bool { return file.underKeys })
+
+	if len(u.good) < held || (last != nil && last.readUnderKeys()) {
+		u.withheld = true
+	}
 }
 
 // claimOrder sorts the files in the order that decides every claim: the earlier source first, then the smaller object
@@ -453,11 +458,14 @@ func lostReason(label string, winner, loser *claimant) string {
 }
 
 // publicNamesOf are the names of the objects that the versions without API keys list.
-func publicNamesOf(versions []*variant) map[string]struct{} {
+func publicNamesOf(versions []*variant) map[string]struct{} { return namesListed(versions, false) }
+
+// namesListed are the names of the objects that the versions with API keys, or those without, list.
+func namesListed(versions []*variant, keyed bool) map[string]struct{} {
 	out := map[string]struct{}{}
 
 	for _, vari := range versions {
-		if len(vari.keys) > 0 {
+		if (len(vari.keys) > 0) != keyed {
 			continue
 		}
 

@@ -32,6 +32,11 @@ func keyedBody(files string) string {
 
 func publicBody(files string) string { return "name: " + setName + "\npublic: true\n" + files }
 
+// otherKeyedBody is the flag set file with another API key than [keyedBody].
+func otherKeyedBody(files string) string {
+	return "name: " + setName + "\napiKeys: [" + testsecret.Decode("a2V5LWI=") + "]\n" + files
+}
+
 func bootstrap(source *flagsource.Event) flagsource.Event {
 	event := *source
 	event.Set = flagsource.BootstrapRef()
@@ -182,7 +187,7 @@ func TestConsumer_Handle_KeysRemoved(t *testing.T) {
 				failedFile(publicBody(namedTwo), map[string]string{fileB: flagFile(3)}),
 				failedFile(keyedBody(namedTwo), map[string]string{fileB: flagFile(3)}),
 			},
-			wantSets: keyed, wantContent: []string{flagFile(1), flagFile(3)}, wantWarns: 1,
+			wantSets: keyed, wantContent: []string{flagFile(3)}, wantWarns: 1,
 		},
 		{
 			name: "keys removed and restored, files missing throughout",
@@ -190,7 +195,35 @@ func TestConsumer_Handle_KeysRemoved(t *testing.T) {
 				oneFile(keyedBody(namedFiles)), noFiles(publicBody(namedFiles), missing),
 				noFiles(keyedBody(namedFiles), missing),
 			},
-			wantSets: keyed, wantContent: []string{flagFile(1)}, wantWarns: 1,
+			wantSets: none, wantWarns: 1,
+		},
+		{
+			name: "newer public content, keys back with the file missing",
+			events: []flagsource.Event{
+				oneFile(keyedBody(namedFiles)),
+				setEvent(setOne, publicBody(namedFiles), map[string]string{fileA: flagFile(2)}),
+				noFiles(keyedBody(namedFiles), missing),
+			},
+			wantSets: keyed, wantContent: []string{flagFile(2)}, wantWarns: 1,
+		},
+		{
+			name: "a file left while public, keys back with the other missing",
+			events: []flagsource.Event{
+				twoFiles(keyedBody(namedTwo)),
+				setEvent(setOne, publicBody(namedFiles), map[string]string{fileA: flagFile(3)}),
+				noFiles(keyedBody(namedFiles), missing),
+			},
+			wantSets: keyed, wantContent: []string{flagFile(3)}, wantWarns: 1,
+		},
+		{
+			name: "keys removed, another key with the file still broken",
+			events: []flagsource.Event{
+				twoFiles(keyedBody(namedTwo)),
+				failedFile(publicBody(namedTwo), map[string]string{fileB: flagFile(2)}),
+				failedFile(otherKeyedBody(namedTwo), map[string]string{fileB: flagFile(2)}),
+			},
+			wantSets:    map[string][]string{setName: {testsecret.Decode("a2V5LWI=")}},
+			wantContent: []string{flagFile(2)}, wantWarns: 1,
 		},
 		{
 			name:     "public goes behind keys, files missing",

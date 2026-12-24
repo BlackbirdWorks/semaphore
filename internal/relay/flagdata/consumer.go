@@ -102,10 +102,7 @@ type unit struct {
 	// claims are what the flag set file claims, known whenever its own bytes were read and decoded far enough, whatever
 	// happens to the files it names; nil when they are not known.
 	claims *setClaims
-	// aside is the last good version that was read under API keys, while the flag set has none (see
-	// [unit.lastServable]).
-	aside *variant
-	ref   flagsource.Ref
+	ref    flagsource.Ref
 	// label is the origin as a message shows it: bounded and with the control characters escaped.
 	label  string
 	origin string

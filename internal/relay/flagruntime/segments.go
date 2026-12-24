@@ -54,9 +54,9 @@ type SegmentRejection struct {
 
 // segObject computes the state of one segments object; it returns prev itself when nothing changed. An object that a
 // flag set without API keys lists takes over nothing from a state built for keyed flag sets only: not the state, the
-// member sets or the lookup caches.
+// member sets or the lookup caches. A keyed flag set that still lists the object keeps them.
 func (st *stage) segObject(name string, obj *Object, prev, donor *segState) *segState {
-	if !obj.KeyedOnly {
+	if !obj.KeyedOnly && !obj.KeyedToo {
 		prev, donor = prev.shared(), donor.shared()
 	}
 

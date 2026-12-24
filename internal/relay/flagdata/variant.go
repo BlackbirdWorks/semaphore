@@ -48,8 +48,6 @@ type builtObj struct {
 type heldFile struct {
 	file      flagsource.File
 	underKeys bool
-	// told tells that the file was withheld from a flag set without keys already: the log says it once.
-	told bool
 }
 
 // typedProblemError pairs a problem error with a specific [ProblemKind].
@@ -637,15 +635,6 @@ func slotsOf(event *flagsource.Event) []slot {
 	return slots
 }
 
-// carryGood keeps in good what the unit holds of a file that serves nothing: content that is withheld stays for the
-// flag set to get back behind keys.
-func (u *unit) carryGood(good map[string]heldFile, file *flagsource.File) {
-	key := goodKey(file.Kind, file.Ref)
-	if last, ok := u.good[key]; ok {
-		good[key] = last
-	}
-}
-
 // variantOf builds what the content of a Set event would serve, and validates it as the relay always did. A file that
 // failed to read, or that is not valid, serves its last good content in its place; one that never loaded serves
 // nothing, except a segments file that never loaded, which refuses the flag set (flags that name its segments would
@@ -692,8 +681,6 @@ func (c *Consumer) variantOf(
 		}
 
 		if item == nil {
-			unt.carryGood(good, slt.file)
-
 			continue
 		}
 
@@ -757,7 +744,8 @@ func firstReason(slt *slot, prob *Problem) string {
 
 // serve picks the content to serve for one place: the fresh file when it reads and validates, else the last good
 // content of the file, else nothing. The problem says what is wrong with the fresh file. keyed says that the flag set
-// has API keys now: without them, content that was read under keys is forgotten, not served.
+// has API keys now: without them, content that was read under keys is not served. It is forgotten when the generation
+// is built (see [unit.forgetKeyed]).
 func (c *Consumer) serve(unt *unit, slt *slot, keyed bool) (servedFile, *Problem) {
 	file := slt.file
 	held := goodKey(file.Kind, file.Ref)
@@ -765,13 +753,7 @@ func (c *Consumer) serve(unt *unit, slt *slot, keyed bool) (servedFile, *Problem
 
 	fallback := func(reason string, kind ProblemKind) (servedFile, *Problem) {
 		if hadGood && last.underKeys && !keyed {
-			// kept, not served: the flag set serves it again behind keys
 			hadGood = false
-
-			if !last.told {
-				last.told, unt.withheld = true, true
-				unt.good[held] = last
-			}
 		}
 
 		prob := fileProblem(unt, file.Kind, file.Ref, reason, kind, hadGood)

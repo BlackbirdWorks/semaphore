@@ -13,7 +13,7 @@ import (
 
 // keyedOnly is, for the body of each flags and segments object of the last generation, whether it is marked as listed
 // by flag sets with API keys only.
-func keyedOnly(t *testing.T, rec *recorder) map[string]bool {
+func keyedOnly(t *testing.T, rec *recorder) (map[string]bool, []string) {
 	t.Helper()
 
 	all := rec.all()
@@ -21,14 +21,20 @@ func keyedOnly(t *testing.T, rec *recorder) map[string]bool {
 
 	out := map[string]bool{}
 
+	var shared []string
+
 	objects := all[len(all)-1].Objects
 	for name := range objects {
 		if obj := objects[name]; obj.Kind != flagspec.KindFlagSets {
 			out[string(obj.Bytes)] = obj.KeyedOnly
+
+			if obj.KeyedToo {
+				shared = append(shared, string(obj.Bytes))
+			}
 		}
 	}
 
-	return out
+	return out, shared
 }
 
 // The objects that the engine gets are marked as keyed only when no public flag set lists them, in a live pass and in
@@ -51,6 +57,8 @@ func TestConsumer_KeyedOnly(t *testing.T) {
 		want   map[string]bool
 		name   string
 		events []flagsource.Event
+		// wantShared are the objects that keyed and public flag sets both list
+		wantShared []string
 	}{
 		{
 			name: "keyed", events: []flagsource.Event{keyed},
@@ -62,7 +70,8 @@ func TestConsumer_KeyedOnly(t *testing.T) {
 		},
 		{
 			name: "an object that a public flag set shares", events: []flagsource.Event{keyed, sharing},
-			want: map[string]bool{flagFile(1): true, flagFile(2): false, segKeyed: false},
+			want:       map[string]bool{flagFile(1): true, flagFile(2): false, segKeyed: false},
+			wantShared: []string{segKeyed},
 		},
 		{
 			name: "a public flag set beside the keyed one", events: []flagsource.Event{keyed, apart},
@@ -86,13 +95,16 @@ func TestConsumer_KeyedOnly(t *testing.T) {
 				cons.Handle(t.Context(), &event)
 			}
 
-			assert.Equal(t, tt.want, keyedOnly(t, live), "live")
+			marks, shared := keyedOnly(t, live)
+			assert.Equal(t, tt.want, marks, "live")
+			assert.Equal(t, tt.wantShared, shared)
 			require.NotNil(t, gen)
 
 			restored := &recorder{}
 			flagdata.New(&flagdata.Config{Applier: restored, Now: newFakeClock().Now}).Seed(restoredOf(gen))
 
-			assert.Equal(t, tt.want, keyedOnly(t, restored), "restored")
+			marks, _ = keyedOnly(t, restored)
+			assert.Equal(t, tt.want, marks, "restored")
 		})
 	}
 }

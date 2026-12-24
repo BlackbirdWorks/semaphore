@@ -111,13 +111,11 @@ func TestSettings_CollectorMaxInFlightBytes_StalledBodies(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, send(strings.NewReader(collectorBody("k"))).Code)
 
+	// one at a time: released together they would be decoded together, and the limit would rightly refuse some
 	for _, writer := range writers {
 		//nolint:errcheck // as above
 		_, _ = io.WriteString(writer, `{"events":[]}`)
 		require.NoError(t, writer.Close())
-	}
-
-	for range writers {
 		assert.Equal(t, http.StatusOK, <-codes, "a stalled request that finished")
 	}
 }

@@ -70,6 +70,11 @@ func object(count int, value string) string {
 	return "{" + strings.Join(out, ",") + "}"
 }
 
+// sameMember is count times the same member.
+func sameMember(count int, member string) string {
+	return strings.Repeat(member+",", count-1) + member
+}
+
 // listOf is a JSON list of count times the value.
 func listOf(count int, value string) string {
 	return "[" + strings.Repeat(value+",", count-1) + value + "]"
@@ -216,6 +221,22 @@ func TestCollectEvalData_Handle_Bounds(t *testing.T) {
 		{
 			name: "metadata written again, the last one wins", wantIngested: 1, wantHanded: []string{handedTwo},
 			event: feature(`"metadata":{"a":1},"metadata":{"b":1,"c":1}`),
+		},
+		{
+			name:  "a name repeated in metadata counts each time",
+			event: feature(`"metadata":{` + sameMember(keys+1, `"a":1`) + `}`), wantHanded: []string{handedOne},
+		},
+		{
+			name:  "a name repeated in a value is sized each time",
+			event: feature(`"value":{` + sameMember(5000, `"a":1`) + `}`), wantHanded: []string{handedNone},
+		},
+		{
+			name: "a name repeated in meta counts each time", meta: "{" + sameMember(keys+1, `"a":1`) + "}",
+			event: feature(`"metadata":{}`), wantHanded: []string{handedOne},
+		},
+		{
+			name: "meta over the bounds stays over though written again shorter", meta: `{"a":` + quoted(text+1) +
+				`},"meta":{"a":1}`, event: feature(`"metadata":{}`), wantHanded: []string{handedOne},
 		},
 		{
 			name: "a number out of range in a meta after one over the bounds", wantCode: http.StatusBadRequest,

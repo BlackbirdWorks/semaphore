@@ -68,9 +68,6 @@ type want struct {
 	scope  flagsource.Scope
 	kind   string
 	marker string
-	// namedBy identifies the flag set files that name the object, as they were when the pass asked for it; empty for
-	// a flag set file itself. The answer of a slow read is applied only under the same ones (see [lane.admit]).
-	namedBy string
 	// modified is the modification time that the listing gave.
 	modified time.Time
 	// preset is the content of an object that no store holds: the flag set of the bootstrap file.
@@ -86,6 +83,9 @@ type want struct {
 	skipMiss bool
 	// named tells that a source names this flag set file by its key, so that a missing object is a gone flag set file.
 	named bool
+	// keyedOnly tells that every flag set file that names the object had API keys when the pass asked for it; false for
+	// a flag set file itself (see [lane.admit]).
+	keyedOnly bool
 }
 
 // miss is a flag file that was not there: it is not asked for again until pass retryAt, if the flag set file that names
