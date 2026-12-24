@@ -43,12 +43,17 @@ func (*heapSet) AcceptTrackingEventData(*exporter.TrackingEvent) bool { return t
 
 // BenchmarkCollectEvalData_Shapes reports what the worst shapes of a 4 MiB body cost: many empty objects. Over the
 // bounds of an event they are in one list in "value"; within the bounds they are spread over events whose metadata
-// holds 64 lists of 64. live-B/body-B is the heap held, per byte of body, once the request is decoded.
+// holds 64 lists of 64, or maps of one entry. live-B/body-B is the heap held, per byte of body, once the request is decoded.
 func BenchmarkCollectEvalData_Shapes(b *testing.B) {
 	const size = 4 << 20
 
 	list := "[" + strings.Repeat("{},", exporter.MaxEventMapKeys-1) + "{}]"
 	within := `{"kind":"feature","key":"f","metadata":` + object(exporter.MaxEventMapKeys, list) + `}`
+
+	// maps of one entry, as deep as an event may hold them: the most maps per byte of body
+	maps := "[" + strings.Repeat(`{"":1},`, exporter.MaxEventMapKeys-1) + `{"":1}]`
+	nestedMaps := `{"kind":"feature","key":"f","metadata":` + object(exporter.MaxEventMapKeys, `{"":{}}`) + `}`
+	lists := `{"kind":"feature","key":"f","metadata":` + object(exporter.MaxEventMapKeys, maps) + `}`
 
 	shapes := []struct{ name, body string }{
 		{
@@ -56,6 +61,11 @@ func BenchmarkCollectEvalData_Shapes(b *testing.B) {
 			body: `{"events":[{"kind":"feature","key":"f","value":[` + strings.Repeat("{},", size/3) + `{}]}]}`,
 		},
 		{name: "within_bounds", body: `{"events":[` + strings.Repeat(within+",", size/len(within)) + within + `]}`},
+		{
+			name: "within_bounds_nested_maps",
+			body: `{"events":[` + strings.Repeat(nestedMaps+",", size/len(nestedMaps)) + nestedMaps + `]}`,
+		},
+		{name: "within_bounds_lists_of_maps", body: `{"events":[` + strings.Repeat(lists+",", size/len(lists)) + lists + `]}`},
 	}
 
 	for _, shape := range shapes {
