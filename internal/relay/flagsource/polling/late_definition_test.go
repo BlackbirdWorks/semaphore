@@ -1,6 +1,7 @@
 package polling_test
 
 import (
+	"path"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -8,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
@@ -87,6 +90,154 @@ func TestSource_Run_ASlowReadIsNotAppliedToAChangedDefinition(t *testing.T) {
 
 				run.stop(t)
 			})
+		})
+	}
+}
+
+// Bytes that were read while only flag sets with API keys named a file are not sent with a definition without them,
+// although the listing says that the file did not change: the file is read again. Every other change of the flag set
+// file keeps them.
+func TestSource_Poll_KeyedBytesAreReadAgainForAPublicSet(t *testing.T) {
+	t.Parallel()
+
+	const (
+		setKey = setsPrefix + "a.yaml"
+		files  = "flags:\n  - {key: " + fileA + "}\n"
+		public = "public: true\n" + files
+	)
+
+	keyed := "apiKeys: [" + testsecret.Decode("a2V5LWE=") + "]\n" + files
+	refused := &objectstore.FetchError{Err: errDown, Reason: objectstore.ReasonDenied}
+
+	tests := []struct {
+		// wantErr is the error of the last pass: it fails when the connection answered no read at all
+		wantErr error
+		// change changes the store after the first pass
+		change func(store *memStore)
+		name   string
+		// the flag set file of the first pass, and of the last one
+		before, after string
+		// wantBody is the content of the file as the last pass sends it, empty when it is not sent
+		wantBody string
+		wantGets int
+	}{
+		{name: "keys removed", before: keyed, after: public, wantBody: flagFile(1), wantGets: 2},
+		{
+			name: "keys removed, the file may no longer be read", before: keyed, after: public,
+			change: func(store *memStore) { store.denied[fileA] = true }, wantGets: 2,
+		},
+		{
+			name: "keys removed, the read fails", before: keyed, after: public,
+			change: func(store *memStore) { store.flaky[fileA] = true }, wantGets: 2,
+			wantErr: polling.ErrPass,
+		},
+		{
+			name: "keys removed, a write that the listing does not show", before: keyed, after: public,
+			change: func(store *memStore) {
+				store.listedAs[fileA] = store.markerOf(fileA, store.objects[fileA])
+				store.objects[fileA] = []byte(flagFile(2))
+			},
+			wantBody: flagFile(2), wantGets: 2,
+		},
+		{
+			name: "keys removed, the folder of the file cannot be listed", before: keyed, after: public,
+			change: func(store *memStore) {
+				store.unlisted, store.failErr = path.Dir(fileA)+"/", refused
+				store.denied[fileA] = true
+			},
+			wantGets: 2,
+		},
+		{name: "keys kept", before: keyed, after: keyed + "# edited\n", wantBody: flagFile(1), wantGets: 1},
+		{
+			name:     "a public set stays public",
+			before:   public,
+			after:    public + "# edited\n",
+			wantBody: flagFile(1),
+			wantGets: 1,
+		},
+		{name: "keys added", before: public, after: keyed, wantBody: flagFile(1), wantGets: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{setKey: tt.before, fileA: flagFile(1)})
+			src := newSource(t, store, nil)
+
+			_, err := pass(t, src)
+			require.NoError(t, err)
+
+			store.put(setKey, tt.after)
+
+			if tt.change != nil {
+				store.mu.Lock()
+				tt.change(store)
+				store.mu.Unlock()
+			}
+
+			events, err := pass(t, src)
+			require.ErrorIs(t, err, tt.wantErr)
+
+			event := setOf(events, "a.yaml")
+			require.NotNil(t, event)
+			assert.Equal(t, tt.wantBody, filesOf(event)[fileA])
+			assert.Equal(t, tt.wantGets, store.getsOf(fileA))
+		})
+	}
+}
+
+// The bytes of a keyed flag set do not come back after passes that could list nothing, when the set is public by then.
+func TestSource_Poll_KeyedBytesAfterAFailedListing(t *testing.T) {
+	t.Parallel()
+
+	const (
+		setKey = setsPrefix + "a.yaml"
+		files  = "flags:\n  - {key: " + fileA + "}\n"
+		public = "public: true\n" + files
+	)
+
+	keyed := "apiKeys: [" + testsecret.Decode("a2V5LWE=") + "]\n" + files
+
+	tests := []struct {
+		name     string
+		wantBody string
+		denied   bool
+	}{
+		{name: "the file is read again", wantBody: flagFile(1)},
+		{name: "the file may no longer be read", denied: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{setKey: keyed, fileA: flagFile(1)})
+			src := newSource(t, store, nil)
+
+			_, err := pass(t, src)
+			require.NoError(t, err)
+
+			store.put(setKey, public)
+
+			store.mu.Lock()
+			store.failList, store.failErr = true, errDown
+			store.denied[fileA] = tt.denied
+			store.mu.Unlock()
+
+			_, err = pass(t, src)
+			require.ErrorIs(t, err, polling.ErrPass)
+
+			store.mu.Lock()
+			store.failList = false
+			store.mu.Unlock()
+
+			events, err := pass(t, src)
+			require.NoError(t, err)
+
+			event := setOf(events, "a.yaml")
+			require.NotNil(t, event)
+			assert.Equal(t, tt.wantBody, filesOf(event)[fileA])
 		})
 	}
 }

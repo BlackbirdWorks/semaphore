@@ -70,8 +70,6 @@ type admission int
 type lateEntry struct {
 	ent  *entry
 	pass uint64
-	// keyedOnly is [want.keyedOnly] of the read.
-	keyedOnly bool
 }
 
 // readBound is how long the pass waits for the read of one object, and for a reader to start it: the poll interval, at
@@ -99,16 +97,9 @@ func (s *lane) admit(w *want, key string) (want, *entry, admission) {
 	defer s.mu.Unlock()
 
 	snap := *w
-	snap.old, snap.floor = s.cache[key], s.floors[key]
+	snap.old, snap.floor = reusable(s.cache[key], w), s.floors[key]
 
-	// An answer read while only flag sets with API keys named the object is dropped when a flag set without keys names
-	// it now, and the object is read again: the bytes may have been written for the keys. No other change drops it, so a
-	// flag set file that changes faster than a read never keeps the object from loading.
-	var late *entry
-	if got := s.late[key]; !got.keyedOnly || w.keyedOnly {
-		late = got.ent
-	}
-
+	late := reusable(s.late[key].ent, w)
 	delete(s.late, key)
 
 	if late != nil {
@@ -138,6 +129,19 @@ func (s *lane) admit(w *want, key string) (want, *entry, admission) {
 	s.reading[key] = struct{}{}
 
 	return snap, nil, admitRead
+}
+
+// reusable is the entry that was read before, when the want may be answered from it: bytes that were read while only
+// flag sets with API keys named the object are not, once a flag set without keys names it. They may have been written
+// for the keys, and a listing that did not change does not show that the flag set may read them: the object is read
+// again. No other change drops an entry, so a flag set file that changes faster than a read never keeps an object from
+// loading.
+func reusable(ent *entry, w *want) *entry {
+	if ent == nil || (ent.keyedOnly && !w.keyedOnly) {
+		return nil
+	}
+
+	return ent
 }
 
 // asks tells that the read of the object makes a request to its store (see [lane.load]).
@@ -273,7 +277,7 @@ func (s *lane) startRead(ctx context.Context, key string, snap *want, wait time.
 		defer read.mu.Unlock()
 
 		if read.abandoned {
-			s.settle(key, snap.keyedOnly, readResult{ent: ent, err: err})
+			s.settle(key, readResult{ent: ent, err: err})
 
 			return
 		}
@@ -335,7 +339,7 @@ func (s *lane) abandon(read *flight) (readResult, bool) {
 // objects not started (a reader is free for them now). A lane that stopped needs no check here: a stopped lane runs
 // no pass, so what it keeps is never read, and the lane (with its answers) goes with its place; a read that ends after
 // the stop with an error (the store honours the cancellation) keeps nothing.
-func (s *lane) settle(key string, keyedOnly bool, res readResult) {
+func (s *lane) settle(key string, res readResult) {
 	s.mu.Lock()
 	delete(s.reading, key)
 	s.slowRunning--
@@ -347,7 +351,7 @@ func (s *lane) settle(key string, keyedOnly bool, res readResult) {
 			s.late = map[string]lateEntry{}
 		}
 
-		s.late[key] = lateEntry{ent: res.ent, keyedOnly: keyedOnly, pass: s.started}
+		s.late[key] = lateEntry{ent: res.ent, pass: s.started}
 	}
 
 	s.mu.Unlock()

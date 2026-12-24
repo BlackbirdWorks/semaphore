@@ -60,8 +60,14 @@ the request is:
 - `metadata`, `evaluationContext`, `trackingEventDetails` and the `meta` of the request: 64 entries per object or list,
   strings and names of 1024 bytes, two levels of objects or lists below the field.
 - `value`: 64KiB and 64 levels.
-- A name written more than once in one object counts each time, although only its last value is kept. A string over its
-  bound is refused even when a later member of the same name replaces it inside one `meta` or event field.
+- A name written more than once in one object counts each time towards these bounds.
+  - Two objects under it are merged: `{"a":{"k1":1},"a":{"k2":2}}` keeps `k1` and `k2`.
+  - Otherwise the last value is kept: a later list or string replaces the earlier one.
+  - An object and a number under it get `400`, as a body that cannot be read.
+- A field of an event written again (`metadata`, `value` and the others) replaces the earlier one; a `meta` written
+  again is merged.
+- A string over its bound is refused even when a later member of the same name replaces it inside one `meta` or event
+  field.
 
 A change to these keys applies after a restart. A request with a body that is not valid JSON gets `400`.
 

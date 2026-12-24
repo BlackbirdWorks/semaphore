@@ -1,6 +1,7 @@
 package flagdata_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -114,21 +115,58 @@ func TestConsumer_KeyedOnly(t *testing.T) {
 func TestConsumer_Handle_KeysRemovedInARejectedGeneration(t *testing.T) {
 	t.Parallel()
 
-	const names = "flags:\n  - {key: " + fileA + "}\n  - {key: " + fileB + "}\n  - {key: c}\n  - {key: d}\n"
+	const (
+		names  = "flags:\n  - {key: " + fileA + "}\n  - {key: " + fileB + "}\n  - {key: c.yaml}\n  - {key: d.yaml}\n"
+		refuse = "4 objects, the limit is 3"
+	)
 
-	rec := &recorder{}
-	cons := flagdata.New(&flagdata.Config{Applier: rec, Now: newFakeClock().Now, MaxObjects: 3})
-	events := []flagsource.Event{
-		twoFiles(keyedBody(namedTwo)),
+	keyed := []flagsource.Event{twoFiles(keyedBody(namedTwo)), pass(setOne)}
+	public := []flagsource.Event{
+		failedFile(publicBody(names), map[string]string{
+			fileB: flagFile(2), "c.yaml": flagFile(3), "d.yaml": flagFile(4),
+		}),
 		pass(setOne),
-		failedFile(publicBody(names), map[string]string{fileB: flagFile(2), "c": flagFile(3), "d": flagFile(4)}),
+	}
+	keyedAgain := []flagsource.Event{
 		failedFile(keyedBody(namedTwo), map[string]string{fileB: flagFile(5)}),
 		pass(setOne),
 	}
 
-	for _, event := range events {
-		cons.Handle(t.Context(), &event)
+	tests := []struct {
+		name string
+		// wantError is a part of the reason the last generation was refused, empty when it was built
+		wantError string
+		events    []flagsource.Event
+		want      []string
+	}{
+		{
+			name: "the public generation is refused", events: slices.Concat(keyed, public),
+			want: []string{flagFile(1), flagFile(2)}, wantError: refuse,
+		},
+		{
+			name: "the keys come back", events: slices.Concat(keyed, public, keyedAgain),
+			want: []string{flagFile(1), flagFile(5)},
+		},
 	}
 
-	assert.ElementsMatch(t, []string{flagFile(1), flagFile(5)}, servedContent(rec))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := &recorder{}
+			cons := flagdata.New(&flagdata.Config{Applier: rec, Now: newFakeClock().Now, MaxObjects: 3})
+
+			for _, event := range tt.events {
+				cons.Handle(t.Context(), &event)
+			}
+
+			assert.ElementsMatch(t, tt.want, servedContent(rec))
+
+			if tt.wantError == "" {
+				assert.Empty(t, cons.Status().LastError)
+			} else {
+				assert.Contains(t, cons.Status().LastError, tt.wantError)
+			}
+		})
+	}
 }

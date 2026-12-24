@@ -47,6 +47,7 @@ calls.
 A flag set that changes from `apiKeys` to public serves only what it reads after the change.
 
 - Content that was read while the set had keys is never served without a key.
+  - A file that only sets with keys listed is read again, also when it did not change.
   - If a file cannot be read then, the set (or that file) is not served until it reads. It does not fall back to the
     earlier copy.
   - The earlier copy is deleted. If the keys come back while the file still cannot be read, the set (or that file) is

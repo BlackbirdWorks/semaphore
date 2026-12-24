@@ -191,6 +191,9 @@ Nothing is stored on disk and no memory of the process decides a claim.
   set document).
   - A keyless definition takes no such content: not the last good version (`unit.servable`), not a last good file
     (`serve`), not the member sets or lookup caches of a segments object (`flagruntime.Object.KeyedOnly`).
+  - The polling source keeps the same mark on the bytes it read (`want.keyedOnly`). Bytes read while only keyed flag
+    sets listed a file, held or from a slow read, are not handed to a keyless one: the file is read again, also when
+    the listing did not change (`reusable`). Why: a listing does not show that the file can still be read.
   - Intended exception (the owner's decision: segments are a singleton): when the generation has both a keyed and a
     public flag set that list the same content of a segments file (`flagruntime.Object.KeyedToo`), they share what the
     running object holds, also what was loaded while keyed flag sets alone listed the file. It does not matter which of

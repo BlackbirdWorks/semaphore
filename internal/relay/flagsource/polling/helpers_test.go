@@ -39,14 +39,18 @@ var (
 type memStore struct {
 	objectstore.NoLifecycle
 
-	failErr       error
-	objects       map[string][]byte
-	denied        map[string]bool
-	flaky         map[string]bool
-	loading       map[string]bool
-	changing      map[string]bool
-	ghost         map[string]bool
-	modified      map[string]time.Time
+	failErr  error
+	objects  map[string][]byte
+	denied   map[string]bool
+	flaky    map[string]bool
+	loading  map[string]bool
+	changing map[string]bool
+	ghost    map[string]bool
+	modified map[string]time.Time
+	// listedAs is the marker that a listing and a HEAD give for a key, whatever its bytes: a store whose marker does not
+	// move with a write. unlisted is a prefix whose listings and HEADs fail with failErr.
+	listedAs      map[string]string
+	unlisted      string
 	getsByKey     map[string]int
 	headsByKey    map[string]int
 	prefixes      map[string]int
@@ -80,6 +84,7 @@ func newMemStore(files map[string]string) *memStore {
 		changing:   map[string]bool{},
 		ghost:      map[string]bool{},
 		modified:   map[string]time.Time{},
+		listedAs:   map[string]string{},
 	}
 	for key, body := range files {
 		store.objects[key] = []byte(body)
@@ -160,7 +165,7 @@ func (m *memStore) List(_ context.Context, req objectstore.ListRequest) (objects
 		}
 	}
 
-	if m.failList || (m.failListAfter > 0 && len(m.tokens) > m.failListAfter) {
+	if m.listFails(req.Prefix) {
 		return objectstore.ListPage{}, m.failErr
 	}
 
@@ -170,7 +175,7 @@ func (m *memStore) List(_ context.Context, req objectstore.ListRequest) (objects
 		below := req.Delimiter == "/" && strings.Contains(strings.TrimPrefix(key, req.Prefix), "/")
 		if strings.HasPrefix(key, req.Prefix) && key > req.Token && !below {
 			entries = append(entries, objectstore.ListEntry{
-				Key: key, Marker: etagOf(body) + "/" + strconv.Itoa(len(body)), Size: int64(len(body)),
+				Key: key, Marker: m.markerOf(key, body), Size: int64(len(body)),
 				Modified: m.modified[key],
 			})
 		}
@@ -210,7 +215,7 @@ func (m *memStore) Head(_ context.Context, key string) (objectstore.ListEntry, e
 	body, ok := m.objects[key]
 
 	switch {
-	case m.failHead:
+	case m.failHead || m.isUnlisted(key):
 		return objectstore.ListEntry{}, m.failErr
 	case !ok:
 		return objectstore.ListEntry{}, objectstore.ErrNotFound
@@ -218,10 +223,29 @@ func (m *memStore) Head(_ context.Context, key string) (objectstore.ListEntry, e
 
 	return objectstore.ListEntry{
 		Key:      key,
-		Marker:   etagOf(body) + "/" + strconv.Itoa(len(body)),
+		Marker:   m.markerOf(key, body),
 		Size:     int64(len(body)),
 		Modified: m.modified[key],
 	}, nil
+}
+
+// listFails tells that a listing of the prefix fails now; the caller holds the lock.
+func (m *memStore) listFails(prefix string) bool {
+	return m.failList || m.isUnlisted(prefix) || (m.failListAfter > 0 && len(m.tokens) > m.failListAfter)
+}
+
+// isUnlisted tells that the name is below the prefix that cannot be listed; the caller holds the lock.
+func (m *memStore) isUnlisted(name string) bool {
+	return m.unlisted != "" && strings.HasPrefix(name, m.unlisted)
+}
+
+// markerOf is the marker of a listing; the caller holds the lock.
+func (m *memStore) markerOf(key string, body []byte) string {
+	if marker, ok := m.listedAs[key]; ok {
+		return marker
+	}
+
+	return etagOf(body) + "/" + strconv.Itoa(len(body))
 }
 
 func (m *memStore) put(key, body string) {
