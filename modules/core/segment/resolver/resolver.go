@@ -103,6 +103,7 @@ type segState struct {
 	existsBusy     bool          // an existence check of the segment is in flight (under mu)
 	absent         bool          // the last answer of the store was "the segment does not exist" (under mu)
 	followed       bool          // a version was installed for the segment and has not been forgotten (under mu)
+	unsupported    atomic.Bool   // true while metadata format is unsupported: lookups answer Unknown without store call
 	oversize       OversizeLog   // the line about an id over the limit
 }
 
@@ -564,6 +565,40 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 	}
 }
 
+// SetUnsupportedFormat marks whether a segment's metadata specifies an unsupported format. When turned on, cached
+// answers and any held set are dropped, in-flight calls are detached, and lookups answer Unknown with
+// [ReasonUnsupportedFormat] without calling the store or tripping the breaker.
+func (r *Resolver) SetUnsupportedFormat(name string, unsupported bool) {
+	sst := (*r.states.Load())[name]
+	if sst == nil {
+		return
+	}
+
+	sst.mu.Lock()
+	defer sst.mu.Unlock()
+
+	prev := sst.unsupported.Swap(unsupported)
+	if unsupported {
+		if sst.cache != nil {
+			sst.cache.Clear()
+		}
+
+		sst.dropHeld()
+
+		if !prev {
+			sst.epoch.Add(1)
+			sst.flights = make(map[string]*flight)
+			sst.notLoadedUntil = time.Time{}
+		}
+
+		return
+	}
+
+	if prev {
+		sst.holdDue = time.Time{}
+	}
+}
+
 func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
 	if len(lookups) == 0 {
 		return nil
@@ -876,7 +911,7 @@ func (r *Resolver) refuseOversized(
 	return refuse(obs, acc, ReasonOversized)
 }
 
-// prepare answers what the cache has, and sends the rest to the store: it joins the flights that exist, opens the
+// prepare answers every lookup the cache knows, drops the oversized ones, registers the misses with the flights and the
 // ones that the breaker allows and starts the shared call. It runs under the admission lock, so a call that is
 // started is waited for by Shutdown.
 func (r *Resolver) prepare(
@@ -886,33 +921,8 @@ func (r *Resolver) prepare(
 	var pend []pending
 
 	for i := range lookups {
-		sst := r.state(lookups[i].Segment)
-		acc := accs.of(lookups[i].Segment)
-		acc.lookups++
-
-		// the answer of this call only: a Lookup that is reused starts with nothing from the call before
-		lookups[i].State = segment.Unknown
-		lookups[i].Absent = false
-
-		key, reason, tooLong := sst.normalize(lookups[i].ID, r.maxID)
-		if tooLong {
-			lookups[i].State = r.refuseOversized(ctx, sst, obs, acc, len(lookups[i].ID))
-
-			continue
-		}
-
-		if reason != ReasonNone {
-			lookups[i].State = refuse(obs, acc, reason)
-
-			continue
-		}
-
-		state, answered := sst.answer(key, now)
-		if answered {
-			lookups[i].State = state
-			obs.Hits++
-			acc.hits++
-
+		sst, key, miss := r.prepareLookup(ctx, &lookups[i], now, obs, accs)
+		if !miss {
 			continue
 		}
 
@@ -987,4 +997,46 @@ func (r *Resolver) enter() (func(), error) {
 	r.wg.Add()
 
 	return r.wg.Done, nil
+}
+
+func (r *Resolver) prepareLookup(
+	ctx context.Context, lookup *segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
+) (*segState, string, bool) {
+	sst := r.state(lookup.Segment)
+	acc := accs.of(lookup.Segment)
+	acc.lookups++
+
+	// the answer of this call only: a Lookup that is reused starts with nothing from the call before
+	lookup.State = segment.Unknown
+	lookup.Absent = false
+
+	if sst.unsupported.Load() {
+		acc.mark(ReasonUnsupportedFormat)
+
+		return nil, "", false
+	}
+
+	key, reason, tooLong := sst.normalize(lookup.ID, r.maxID)
+	if tooLong {
+		lookup.State = r.refuseOversized(ctx, sst, obs, acc, len(lookup.ID))
+
+		return nil, "", false
+	}
+
+	if reason != ReasonNone {
+		lookup.State = refuse(obs, acc, reason)
+
+		return nil, "", false
+	}
+
+	state, answered := sst.answer(key, now)
+	if answered {
+		lookup.State = state
+		obs.Hits++
+		acc.hits++
+
+		return nil, "", false
+	}
+
+	return sst, key, true
 }

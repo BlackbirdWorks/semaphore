@@ -649,7 +649,8 @@ func (v *View) Health() (int, int) {
 			failing := res.Health().Failure != ""
 
 			for _, name := range group.lookups {
-				if failing || status.Segments[name].Breaker == resolver.BreakerOpen {
+				seg := status.Segments[name]
+				if failing || seg.Breaker == resolver.BreakerOpen || seg.UnsupportedFormat {
 					storeError++
 				} else {
 					healthy++

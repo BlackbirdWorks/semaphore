@@ -2,6 +2,7 @@ package dynamodbstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"strconv"
@@ -45,6 +46,12 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 
 	meta, err := decodeMeta(item)
 	if err != nil {
+		if errors.Is(err, store.ErrUnsupportedFormat) {
+			return store.Meta{
+				Format: meta.Format, FormatUnsupported: meta.FormatUnsupported, Pending: meta.Pending,
+			}, true, err
+		}
+
 		return store.Meta{}, false, err
 	}
 
@@ -52,6 +59,9 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 		UpdatedAt: meta.UpdatedAt, Layout: store.Layout(meta.Layout), Mode: store.Mode(meta.Mode),
 		Pending: meta.Pending, Epoch: meta.Epoch,
 		Version: meta.Version, Members: meta.Members, HasMembers: meta.HasMembers,
+		Format: meta.Format, FormatUnsupported: meta.FormatUnsupported,
+		Normalize: meta.Normalize, MaxIDBytes: meta.MaxIDBytes, HasMaxIDBytes: meta.HasMaxIDBytes,
+		Writer: meta.Writer,
 	}, meta.HasVersion(), nil
 }
 
@@ -133,17 +143,20 @@ func (s *Store) SetPending(ctx context.Context, lease *store.Lease, key, id stri
 	}
 
 	update := &dynamodb.UpdateItemInput{
-		TableName: aws.String(s.table), Key: metaKeyOf(name),
-		UpdateExpression:          aws.String("SET #p = :id"),
-		ExpressionAttributeNames:  map[string]string{"#p": dynamoproto.AttrPending},
-		ExpressionAttributeValues: map[string]types.AttributeValue{":id": str(id)},
-		ReturnValues:              types.ReturnValueUpdatedOld,
+		TableName:                aws.String(s.table),
+		Key:                      metaKeyOf(name),
+		UpdateExpression:         aws.String("SET #p = :id"),
+		ExpressionAttributeNames: map[string]string{"#p": dynamoproto.AttrPending, "#f": dynamoproto.AttrFormat},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":id": str(id), ":f1": num(dynamoproto.MetaFormat),
+		},
+		ReturnValues: types.ReturnValueUpdatedOld,
 	}
-	withLock(update, lease, "")
+	withLock(update, lease, "(attribute_not_exists(#f) OR #f = :f1)")
 
 	out, err := s.api.UpdateItem(ctx, update)
 	if failedCondition(err) {
-		return "", notHeld("UpdateItem pending")
+		return "", s.metaConditionErr(ctx, name)
 	}
 
 	if err != nil {
@@ -252,11 +265,15 @@ func (s *Store) membersOf(ctx context.Context, meta *store.MetaWrite) (int64, bo
 }
 
 // metaUpdate builds the update of a record. next is the version to set, or zero to add one. A writer that lost the
-// lock (meta.VersionOnly) raises the version and sets the time; the layout, mode and count are the new holder's, and a
-// layout and mode that are missing are set (if_not_exists), so that the record always decodes.
+// lock (meta.VersionOnly) raises the version and sets the time; the layout, mode, count, format and writer hints are
+// the new holder's, and a layout and mode that are missing are set (if_not_exists), so that the record always decodes.
 func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *dynamodb.UpdateItemInput {
-	names := map[string]string{"#v": dynamoproto.AttrVersion, "#u": dynamoproto.AttrUpdatedAt}
-	values := map[string]types.AttributeValue{":u": num(meta.UpdatedAt.UTC().UnixMilli())}
+	names := map[string]string{
+		"#v": dynamoproto.AttrVersion, "#u": dynamoproto.AttrUpdatedAt, "#f": dynamoproto.AttrFormat,
+	}
+	values := map[string]types.AttributeValue{
+		":u": num(meta.UpdatedAt.UTC().UnixMilli()), ":f1": num(dynamoproto.MetaFormat),
+	}
 	sets := []string{"#u = :u"}
 	removes := []string{}
 	add := ""
@@ -287,6 +304,7 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 		names["#n"] = dynamoproto.AttrMembers
 
 		sets = append(sets, "#l = :l", "#m = :m")
+		sets = addWriterHints(sets, names, values, meta)
 
 		if known {
 			values[":n"] = num(members)
@@ -318,15 +336,48 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 	return update
 }
 
+func addWriterHints(
+	sets []string, names map[string]string, values map[string]types.AttributeValue, meta *store.MetaWrite,
+) []string {
+	if meta.Format > 0 {
+		values[":f"] = num(int64(meta.Format))
+
+		sets = append(sets, "#f = :f")
+	}
+
+	if meta.Normalize != "" {
+		names["#nm"] = dynamoproto.AttrNormalize
+		values[":nm"] = str(meta.Normalize)
+
+		sets = append(sets, "#nm = :nm")
+	}
+
+	if meta.MaxIDBytes > 0 {
+		names["#mx"] = dynamoproto.AttrMaxIDBytes
+		values[":mx"] = num(int64(meta.MaxIDBytes))
+
+		sets = append(sets, "#mx = :mx")
+	}
+
+	if meta.Writer != "" {
+		names["#w"] = dynamoproto.AttrWriter
+		values[":w"] = str(meta.Writer)
+
+		sets = append(sets, "#w = :w")
+	}
+
+	return sets
+}
+
 func (s *Store) sendMeta(
 	ctx context.Context, lease *store.Lease, name string, meta *store.MetaWrite, members int64, known bool, next int64,
 ) (int64, error) {
 	update := metaUpdate(meta, members, known, next)
 	update.TableName, update.Key = aws.String(s.table), metaKeyOf(name)
 
-	cond := ""
+	cond := "(attribute_not_exists(#f) OR #f = :f1)"
 	if meta.ClearPending != "" {
-		cond = "#p = :cp"
+		cond += " AND #p = :cp"
 	}
 
 	withLock(update, lease, cond)
@@ -334,7 +385,7 @@ func (s *Store) sendMeta(
 	out, err := s.api.UpdateItem(ctx, update)
 	if err != nil && failedCondition(err) && meta.ClearPending != "" {
 		// the mark is not the one that this write ends (a newer one stays): write again without ending it, still under
-		// the condition of the lock, which then decides
+		// the condition of the lock and format, which then decides
 		again := *meta
 		again.ClearPending = ""
 
@@ -342,7 +393,7 @@ func (s *Store) sendMeta(
 	}
 
 	if err != nil && failedCondition(err) {
-		return 0, notHeld("UpdateItem meta")
+		return 0, s.metaConditionErr(ctx, name)
 	}
 
 	if err != nil {
@@ -360,6 +411,18 @@ func (s *Store) sendMeta(
 	}
 
 	return got, nil
+}
+
+func (s *Store) metaConditionErr(ctx context.Context, name string) error {
+	item, err := s.getItem(ctx, metaKeyOf(name))
+	if err == nil {
+		_, decodeErr := decodeMeta(item)
+		if errors.Is(decodeErr, store.ErrUnsupportedFormat) {
+			return fmt.Errorf("UpdateItem meta: %w", decodeErr)
+		}
+	}
+
+	return notHeld("UpdateItem meta")
 }
 
 // repairMeta writes the record again when the version attribute is of the wrong kind (a string from a hand edit): the

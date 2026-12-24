@@ -100,6 +100,10 @@ func (m *metaSource) Version(_ context.Context, name string) (string, error) {
 		return "", fmt.Errorf("version of %q: %w", name, errStoreDown)
 	}
 
+	if meta, ok := m.seen[name]; ok && meta.FormatUnsupported {
+		return "", fmt.Errorf("meta source: %q: %w", name, segment.ErrUnsupportedFormat)
+	}
+
 	if token, ok := m.keyed[name]; ok {
 		return "v:" + token, nil
 	}
@@ -144,11 +148,11 @@ func (m *metaSource) write(name string, version int64, ids ...string) {
 	}
 }
 
-func (m *metaSource) setMeta(name string, meta segment.SDKMeta) {
+func (m *metaSource) setMeta(name string, meta *segment.SDKMeta) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.stored[name] = meta
+	m.stored[name] = *meta
 }
 
 func (m *metaSource) dropMeta(name string) {
@@ -315,7 +319,9 @@ func TestView_SnapshotStatus(t *testing.T) {
 			meta: &segment.SDKMeta{Version: 4, UpdatedAt: updated, Members: 2, HasMembers: true},
 			wantStatus: segmentruntime.SnapshotStatus{
 				VersionSource: segmentruntime.VersionFromSDK,
-				SDK:           segmentruntime.SDKMetaStatus{Version: 4, UpdatedAt: updated.UTC(), Members: &members},
+				SDK: segmentruntime.SDKMetaStatus{
+					Version: 4, UpdatedAt: updated.UTC(), Members: &members, Format: "1",
+				},
 			},
 			wantRefresh: 1,
 		},
@@ -324,26 +330,35 @@ func TestView_SnapshotStatus(t *testing.T) {
 			meta: &segment.SDKMeta{Version: 5, UpdatedAt: updated, Pending: true},
 			wantStatus: segmentruntime.SnapshotStatus{
 				VersionSource: segmentruntime.VersionFromSDK,
-				SDK:           segmentruntime.SDKMetaStatus{Version: 5, UpdatedAt: updated.UTC(), Pending: true},
+				SDK: segmentruntime.SDKMetaStatus{
+					Version: 5, UpdatedAt: updated.UTC(), Pending: true, Format: "1",
+				},
 			},
 			wantRefresh: 1,
 		},
 		{name: "no metadata", wantStatus: segmentruntime.SnapshotStatus{}, wantRefresh: 1},
 		{
 			name: "a declared key wins", extra: metaKeyLine,
-			meta:       &segment.SDKMeta{Version: 4, UpdatedAt: updated},
-			wantStatus: segmentruntime.SnapshotStatus{VersionSource: segmentruntime.VersionFromKey},
+			meta: &segment.SDKMeta{Version: 4, UpdatedAt: updated},
+			wantStatus: segmentruntime.SnapshotStatus{
+				VersionSource: segmentruntime.VersionFromKey,
+				SDK:           segmentruntime.SDKMetaStatus{Version: 4, UpdatedAt: updated.UTC(), Format: "1"},
+			},
+			wantRefresh: 1,
 		},
 		{
 			name: "a declared value wins", extra: "    version: {value: v1}\n",
-			meta:       &segment.SDKMeta{Version: 4, UpdatedAt: updated},
-			wantStatus: segmentruntime.SnapshotStatus{},
+			meta: &segment.SDKMeta{Version: 4, UpdatedAt: updated},
+			wantStatus: segmentruntime.SnapshotStatus{
+				SDK: segmentruntime.SDKMetaStatus{Version: 4, UpdatedAt: updated.UTC(), Format: "1"},
+			},
+			wantRefresh: 1,
 		},
 		{
 			name: "written for the first time: only the pending mark, pulled at every refresh",
 			meta: &segment.SDKMeta{Pending: true},
 			wantStatus: segmentruntime.SnapshotStatus{
-				SDK: segmentruntime.SDKMetaStatus{Pending: true},
+				SDK: segmentruntime.SDKMetaStatus{Pending: true, Format: "1"},
 			},
 			wantRefresh: 1,
 		},
@@ -355,7 +370,7 @@ func TestView_SnapshotStatus(t *testing.T) {
 
 			source := newMetaSource()
 			if tt.meta != nil {
-				source.setMeta(metaSnap, *tt.meta)
+				source.setMeta(metaSnap, tt.meta)
 			}
 
 			view := metaView(t, source, snapDef(tt.extra))
@@ -473,7 +488,7 @@ func TestView_LookupSegmentsFollowTheMetadata(t *testing.T) {
 		},
 		{
 			name:      "a declared key wins: the metadata is ignored",
-			act:       func() { source.setMeta(metaKeyed, segment.SDKMeta{Version: 9, UpdatedAt: start}) },
+			act:       func() { source.setMeta(metaKeyed, &segment.SDKMeta{Version: 9, UpdatedAt: start}) },
 			segment:   metaKeyed,
 			id:        memberBob,
 			want:      segment.NotMember,
@@ -534,7 +549,8 @@ func TestView_HeldSetIsReadAgainAfterAMetadataChange(t *testing.T) {
 	assert.Zero(t, source.Calls(segmenttest.OpContains), "answered from the held set")
 }
 
-// A connection with lookup segments that have no cache reads no metadata.
+// A connection with lookup segments that have no cache still reads metadata in the background for format and hint
+// checks, without following it as a version source.
 func TestView_LookupWithoutCacheReadsNoMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -543,12 +559,13 @@ func TestView_LookupWithoutCacheReadsNoMetadata(t *testing.T) {
 	view := metaView(t, source, lookup)
 
 	require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(1_000, 0)))
-	assert.Zero(t, source.refreshCount(), "no entry to drop: nothing is read")
+	assert.Equal(t, 1, source.refreshCount(), "metadata is read in the background for format checks")
+	assert.Empty(t, view.LookupVersionSources()[metaLookup], "no cache entry to drop: not used as a version source")
 }
 
 // A store with a cache of its own (DAX) asks for the metadata of the lookup segments with no cache of the relay too:
-// its changes open the window in which that cache is bypassed. The definitions tell the store which segments declare no
-// version.
+// its changes open the window in which that cache is bypassed. Metadata is still read in the background for every
+// segment for format checks, while MetaVersion and NoVersion reflect version-following intent.
 func TestView_LookupWithoutCacheFollowsTheMetadataOfAStoreCache(t *testing.T) {
 	t.Parallel()
 
@@ -557,39 +574,37 @@ func TestView_LookupWithoutCacheFollowsTheMetadataOfAStoreCache(t *testing.T) {
 	keyed := lookup + "    version: {key: ver}\n"
 
 	tests := []struct {
-		name          string
-		doc           string
-		uncached      bool
-		wantRefreshed bool
-		wantNoVersion bool
+		name              string
+		doc               string
+		wantVersionSource segmentruntime.VersionSource
+		uncached          bool
+		wantNoVersion     bool
 	}{
 		{
-			name:          "a store with a cache reads the metadata",
-			doc:           lookup,
-			uncached:      true,
-			wantRefreshed: true,
-			wantNoVersion: true,
+			name:              "a store with a cache follows the metadata",
+			doc:               lookup,
+			uncached:          true,
+			wantVersionSource: segmentruntime.VersionFromSDK,
+			wantNoVersion:     true,
 		},
 		{
-			name:          "a store without one reads none",
+			name:          "a store without one does not follow it for versions",
 			doc:           lookup,
 			uncached:      false,
-			wantRefreshed: false,
 			wantNoVersion: true,
 		},
 		{
 			name:          "a declared value is not followed",
 			doc:           pinned,
 			uncached:      true,
-			wantRefreshed: false,
 			wantNoVersion: false,
 		},
 		{
-			name:          "a declared key is read, not the metadata",
-			doc:           keyed,
-			uncached:      true,
-			wantRefreshed: false,
-			wantNoVersion: false,
+			name:              "a declared key is read, not the metadata",
+			doc:               keyed,
+			uncached:          true,
+			wantVersionSource: segmentruntime.VersionFromKey,
+			wantNoVersion:     false,
 		},
 	}
 
@@ -602,7 +617,8 @@ func TestView_LookupWithoutCacheFollowsTheMetadataOfAStoreCache(t *testing.T) {
 			view := metaViewBound(t, binder, tt.doc)
 
 			require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(1_000, 0)))
-			assert.Equal(t, tt.wantRefreshed, source.refreshCount() > 0)
+			assert.Equal(t, 1, source.refreshCount(), "metadata is always read for format checks")
+			assert.Equal(t, tt.wantVersionSource, view.LookupVersionSources()[metaLookup])
 
 			binder.mu.Lock()
 			defer binder.mu.Unlock()
@@ -767,7 +783,7 @@ func TestView_AHandEditIsPulledAfterABump(t *testing.T) {
 		},
 		{
 			name: "a bump: the hand edit is pulled", act: func() {
-				source.setMeta(metaSnap, segment.SDKMeta{
+				source.setMeta(metaSnap, &segment.SDKMeta{
 					Version: 2, UpdatedAt: time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC),
 				})
 			},

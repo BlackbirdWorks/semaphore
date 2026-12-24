@@ -278,6 +278,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "lookups": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentVersionInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "rejected": {
             "format": "int64",
             "type": "integer"
@@ -1817,9 +1826,24 @@
       "SegmentSDKMetaInfo": {
         "additionalProperties": false,
         "properties": {
+          "format": {
+            "type": "string"
+          },
+          "formatUnsupported": {
+            "type": "boolean"
+          },
           "members": {
             "format": "int64",
             "type": "integer"
+          },
+          "mismatches": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentSettingMismatch"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "pending": {
             "type": "boolean"
@@ -1838,6 +1862,26 @@
         },
         "required": [
           "version"
+        ],
+        "type": "object"
+      },
+      "SegmentSettingMismatch": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "relay": {
+            "type": "string"
+          },
+          "writer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "writer",
+          "relay"
         ],
         "type": "object"
       },

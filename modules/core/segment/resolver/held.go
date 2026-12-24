@@ -75,7 +75,7 @@ func (r *Resolver) HeldWait(now time.Time) (time.Duration, bool) {
 	)
 
 	for _, sst := range *r.states.Load() {
-		if !sst.holds() {
+		if !sst.holds() || sst.unsupported.Load() {
 			continue
 		}
 
@@ -128,7 +128,7 @@ func (r *Resolver) RefreshHeld(
 	names := make([]string, 0, len(states))
 
 	for name, sst := range states {
-		if sst.holds() {
+		if sst.holds() && !sst.unsupported.Load() {
 			names = append(names, name)
 		}
 	}

@@ -35,6 +35,8 @@ type SegmentStatus struct {
 	// Held is true while the segment holds its whole set in memory and answers every lookup from it, with no call to
 	// the store. Entries is zero then.
 	Held bool
+	// UnsupportedFormat is true while the segment's metadata specifies a format that the relay does not support.
+	UnsupportedFormat bool
 }
 
 // Status is a snapshot of the resolver.
@@ -63,7 +65,10 @@ func (r *Resolver) Status() Status {
 	r.admit.RUnlock()
 
 	for name, sst := range states {
-		seg := SegmentStatus{Joined: sst.joined.Load(), NotLoaded: sst.notLoadedSkips.Load()}
+		seg := SegmentStatus{
+			Joined: sst.joined.Load(), NotLoaded: sst.notLoadedSkips.Load(),
+			UnsupportedFormat: sst.unsupported.Load(),
+		}
 
 		if sst.brk != nil {
 			seg.Breaker, seg.Failures = sst.brk.Snapshot()

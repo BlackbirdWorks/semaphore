@@ -155,34 +155,47 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 
 		r.versionCursor.Store(&name)
 
-		var gen uint64
-		if sst.cache != nil {
-			gen = sst.cache.Generation()
+		err = r.refreshSegmentVersion(ctx, versioner, sst, name)
+		if err != nil {
+			errs = append(errs, err)
 		}
-
-		// each read is bound by the call timeout of the resolver, as a lookup of the same store is: the pass above bounds
-		// the whole step, and one slow read does not use up the budget of the next
-		readCtx, cancel := segment.WithBudget(ctx, r.timeout)
-		token, readErr := versioner.Version(readCtx, name)
-
-		cancel()
-
-		if errors.Is(readErr, segment.ErrNoVersion) {
-			// nothing tells a change for this segment (a hand-managed one): the time-to-live bounds it. A version that
-			// was followed and is now gone is a change: forgetOn drops the answers once.
-			forgetOn(sst, gen)
-
-			continue
-		}
-
-		if readErr != nil {
-			errs = append(errs, fmt.Errorf("segment %q version: %w", name, readErr))
-
-			continue
-		}
-
-		installOn(sst, token, &gen)
 	}
 
 	return errors.Join(errs...)
+}
+
+func (r *Resolver) refreshSegmentVersion(
+	ctx context.Context, versioner segment.Versioner, sst *segState, name string,
+) error {
+	var gen uint64
+	if sst.cache != nil {
+		gen = sst.cache.Generation()
+	}
+
+	// each read is bound by the call timeout of the resolver, as a lookup of the same store is: the pass above bounds
+	// the whole step, and one slow read does not use up the budget of the next
+	readCtx, cancel := segment.WithBudget(ctx, r.timeout)
+	token, readErr := versioner.Version(readCtx, name)
+
+	cancel()
+
+	if errors.Is(readErr, segment.ErrNoVersion) {
+		// nothing tells a change for this segment (a hand-managed one): the time-to-live bounds it. A version that
+		// was followed and is now gone is a change: forgetOn drops the answers once.
+		forgetOn(sst, gen)
+
+		return nil
+	}
+
+	if errors.Is(readErr, segment.ErrUnsupportedFormat) {
+		return nil
+	}
+
+	if readErr != nil {
+		return fmt.Errorf("segment %q version: %w", name, readErr)
+	}
+
+	installOn(sst, token, &gen)
+
+	return nil
 }

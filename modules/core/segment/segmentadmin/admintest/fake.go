@@ -770,6 +770,10 @@ func (f *Fake) WriteMeta(
 	}
 
 	hash := f.hashes[key]
+	if fmtVal, hasFmt := hash["format"]; hasFmt && fmtVal != "1" {
+		return 0, segmentadmin.ErrUnsupportedFormat
+	}
+
 	if hash == nil {
 		hash = map[string]string{}
 		f.hashes[key] = hash
@@ -781,18 +785,7 @@ func (f *Fake) WriteMeta(
 
 	setIfAbsent(hash, "epoch", meta.Epoch)
 
-	if !meta.VersionOnly { // a writer that lost its lock leaves the layout, mode and count of the holder
-		hash["layout"], hash["mode"] = meta.Layout, meta.Mode
-	} else {
-		// but a record without them gets the writer's, so that it decodes (HGET, then HSET)
-		if _, has := hash["layout"]; !has {
-			hash["layout"] = meta.Layout
-		}
-
-		if _, has := hash["mode"]; !has {
-			hash["mode"] = meta.Mode
-		}
-	}
+	applyFakeMetaFields(hash, meta)
 
 	switch {
 	case meta.VersionOnly:
@@ -811,6 +804,35 @@ func (f *Fake) WriteMeta(
 	return version, nil
 }
 
+func applyFakeMetaFields(hash map[string]string, meta *segmentadmin.MetaWrite) {
+	if meta.VersionOnly {
+		// a writer that lost its lock leaves layout, mode, count, format and writer hints;
+		// a record without layout/mode gets the writer's so that it decodes (HGET, then HSET).
+		setIfAbsent(hash, "layout", meta.Layout)
+		setIfAbsent(hash, "mode", meta.Mode)
+
+		return
+	}
+
+	hash["layout"], hash["mode"] = meta.Layout, meta.Mode
+
+	if meta.Format > 0 {
+		hash["format"] = strconv.Itoa(meta.Format)
+	}
+
+	if meta.Normalize != "" {
+		hash["normalize"] = meta.Normalize
+	}
+
+	if meta.MaxIDBytes > 0 {
+		hash["maxIdBytes"] = strconv.Itoa(meta.MaxIDBytes)
+	}
+
+	if meta.Writer != "" {
+		hash["writer"] = meta.Writer
+	}
+}
+
 // SetPending implements [segmentadmin.Store].
 func (f *Fake) SetPending(ctx context.Context, guard *segmentadmin.Guard, key, id string) (string, error) {
 	f.mu.Lock()
@@ -824,6 +846,10 @@ func (f *Fake) SetPending(ctx context.Context, guard *segmentadmin.Guard, key, i
 	err = f.checkGuard(guard)
 	if err != nil {
 		return "", err
+	}
+
+	if fmtVal, hasFmt := f.hashes[key]["format"]; hasFmt && fmtVal != "1" {
+		return "", segmentadmin.ErrUnsupportedFormat
 	}
 
 	if f.hashes[key] == nil {

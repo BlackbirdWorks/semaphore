@@ -41,7 +41,7 @@ func TestView_SnapshotKeepsThePreviousSetUntilTheChangeIsAnnounced(t *testing.T)
 			name: "members written, change begun and not announced: v1 stays",
 			act: func() {
 				source.Set(metaSnap, []string{memberBob})
-				source.setMeta(metaSnap, segment.SDKMeta{
+				source.setMeta(metaSnap, &segment.SDKMeta{
 					Version: 1, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 1, 0, time.UTC), Members: 1, HasMembers: true,
 					Pending: true,
 				})

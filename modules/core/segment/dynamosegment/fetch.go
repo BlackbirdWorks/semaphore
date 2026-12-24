@@ -69,7 +69,8 @@ func projectedAttrs() []string {
 	return []string{
 		dynamoproto.AttrPK, dynamoproto.AttrSK, dynamoproto.AttrIDs, dynamoproto.AttrVersion,
 		dynamoproto.AttrUpdatedAt, dynamoproto.AttrMembers, dynamoproto.AttrMode, dynamoproto.AttrLayout,
-		dynamoproto.AttrPending,
+		dynamoproto.AttrPending, dynamoproto.AttrFormat, dynamoproto.AttrNormalize, dynamoproto.AttrMaxIDBytes,
+		dynamoproto.AttrWriter,
 	}
 }
 
@@ -115,7 +116,8 @@ func keyOf(attrs map[string]types.AttributeValue) (itemKey, bool) {
 
 // isInformational reports whether an attribute of a metadata item never decides whether the item is readable.
 func isInformational(name string) bool {
-	return name == dynamoproto.AttrMode || name == dynamoproto.AttrLayout || name == dynamoproto.AttrPending
+	return name == dynamoproto.AttrMode || name == dynamoproto.AttrLayout || name == dynamoproto.AttrPending ||
+		name == dynamoproto.AttrNormalize || name == dynamoproto.AttrMaxIDBytes || name == dynamoproto.AttrWriter
 }
 
 // itemOf reads an item of a response: the ids of its set, and its string and number attributes.
@@ -167,9 +169,12 @@ func (it *item) takeAttr(name string, val types.AttributeValue) {
 
 		it.raw.N[name] = typed.Value
 	default:
-		if isInformational(name) {
+		switch {
+		case name == dynamoproto.AttrFormat:
+			it.raw.FormatBadType = true
+		case isInformational(name):
 			it.ignored = append(it.ignored, name)
-		} else {
+		default:
 			it.bad = true
 		}
 	}

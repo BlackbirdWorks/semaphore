@@ -109,7 +109,10 @@ func TestProvider_RefreshMeta_Version(t *testing.T) {
 		{name: "before any read", act: func() { writeMeta(srv, snapAlpha, 3) }},
 		{
 			name: "read", act: func() {}, wantVersion: "m:3:2026-12-01T10:00:00Z", wantFound: true,
-			wantMeta: segment.SDKMeta{Version: 3, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+			wantMeta: segment.SDKMeta{
+				Version: 3, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC),
+				Layout: string(segment.LayoutSet), Mode: string(segment.ModeSnapshot),
+			},
 		},
 		{
 			name: "the writer changed it, with a count and a mark", act: func() {
@@ -117,26 +120,36 @@ func TestProvider_RefreshMeta_Version(t *testing.T) {
 			},
 			wantVersion: "m:4:2026-12-01T10:00:00Z", wantFound: true,
 			wantMeta: segment.SDKMeta{
-				Version: 4, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Members: 12, HasMembers: true,
-				Pending: true,
+				Version: 4, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC),
+				Layout: string(segment.LayoutSet), Mode: string(segment.ModeSnapshot),
+				Members: 12, HasMembers: true, Pending: true,
 			},
 		},
 		{
 			name: "a version that goes back is another token", act: func() { writeMeta(srv, snapAlpha, 2) },
 			wantVersion: "m:2:2026-12-01T10:00:00Z", wantFound: true,
-			wantMeta: segment.SDKMeta{Version: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+			wantMeta: segment.SDKMeta{
+				Version: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC),
+				Layout: string(segment.LayoutSet), Mode: string(segment.ModeSnapshot),
+			},
 		},
 		{
 			name: "the same pair read again is the same token", act: func() { writeMeta(srv, snapAlpha, 2) },
 			wantVersion: "m:2:2026-12-01T10:00:00Z", wantFound: true,
-			wantMeta: segment.SDKMeta{Version: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+			wantMeta: segment.SDKMeta{
+				Version: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC),
+				Layout: string(segment.LayoutSet), Mode: string(segment.ModeSnapshot),
+			},
 		},
 		{
 			name: "the same version at another time is another token", act: func() {
 				writeMeta(srv, snapAlpha, 2, "updatedAt", "2026-12-01T10:00:07.5Z")
 			},
 			wantVersion: "m:2:2026-12-01T10:00:07.5Z", wantFound: true,
-			wantMeta: segment.SDKMeta{Version: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 7, 500000000, time.UTC)},
+			wantMeta: segment.SDKMeta{
+				Version: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 7, 500000000, time.UTC),
+				Layout: "set", Mode: "snapshot",
+			},
 		},
 		{name: "the metadata is gone", act: func() { srv.removeHash(metaKeyOf(snapAlpha)) }},
 	}
@@ -263,8 +276,8 @@ func TestProvider_RefreshMeta_BadMetadata(t *testing.T) {
 	}
 }
 
-// A definition that declares a version key keeps it: the metadata is not read and not used for it, and a segment of
-// another kind (a lookup segment, with no MetaVersion) is left out.
+// A definition that declares a version key keeps it for Version(), while metadata is still read in the background for
+// format and writer-setting hints.
 func TestProvider_RefreshMeta_DeclaredVersionWins(t *testing.T) {
 	t.Parallel()
 
@@ -290,10 +303,11 @@ func TestProvider_RefreshMeta_DeclaredVersionWins(t *testing.T) {
 	version, err := prov.Version(t.Context(), snapAlpha)
 	require.NoError(t, err)
 	assert.Equal(t, "v:declared", version)
-	assert.Zero(t, srv.count("hmget"), "no segment follows the metadata: nothing is read, Init probes nothing")
+	assert.Equal(t, 3, srv.count("hmget"), "reads metadata for all segments (2 in RefreshMeta + 1 probe in Init)")
 
-	_, found := prov.MetaOf(snapAlpha)
-	assert.False(t, found)
+	meta, found := prov.MetaOf(snapAlpha)
+	assert.True(t, found)
+	assert.Equal(t, int64(9), meta.Version)
 }
 
 // A user that is denied HMGET keeps the segments as they were before the feature, with one warning that names the
@@ -436,7 +450,8 @@ func TestProvider_RefreshMeta_StoreFailure(t *testing.T) {
 	require.ErrorIs(t, prov.RefreshMeta(t.Context()), redisproto.ErrBadMeta, "a reply that is not a list")
 }
 
-// A provider with no segment that follows the metadata, and one that is closed, read nothing.
+// A provider with no configured segments, and one that is closed, read nothing. A configured segment without
+// MetaVersion still reads metadata for format checks.
 func TestProvider_RefreshMeta_NothingToRead(t *testing.T) {
 	t.Parallel()
 
@@ -448,7 +463,7 @@ func TestProvider_RefreshMeta_NothingToRead(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, prov.RefreshMeta(t.Context()))
-	assert.Zero(t, srv.count("hmget"))
+	assert.Equal(t, 1, srv.count("hmget"), "configured segment reads metadata for format checks")
 	require.NoError(t, prov.Shutdown(t.Context()))
 
 	closed := metaProvider(t, newStubServer(t), snapAlpha)

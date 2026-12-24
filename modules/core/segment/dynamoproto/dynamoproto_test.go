@@ -18,6 +18,7 @@ const (
 	keyLayout  = "layout"
 	keyMode    = "mode"
 	keyPending = "pending"
+	metaVerM3  = "m:3"
 )
 
 const (
@@ -218,6 +219,37 @@ func TestDecodeMeta(t *testing.T) {
 			wantVer: "m:7",
 		},
 		{name: "time as string", raw: dynamoproto.Raw{S: map[string]string{"updatedAt": "x"}}, wantErr: true},
+		{
+			name: "format 1 with hints",
+			raw: dynamoproto.Raw{
+				N: map[string]string{keyVersion: "3", dynamoproto.AttrFormat: "1", dynamoproto.AttrMaxIDBytes: "512"},
+				S: map[string]string{dynamoproto.AttrNormalize: "trimLower", dynamoproto.AttrWriter: "v1.0.0"},
+			},
+			want: dynamoproto.Meta{
+				Version: 3, Format: 1, MaxIDBytes: 512, HasMaxIDBytes: true, Normalize: "trimLower", Writer: "v1.0.0",
+			},
+			wantVer: metaVerM3,
+		},
+		{
+			name: "wrong typed hints are ignored",
+			raw: dynamoproto.Raw{
+				N: map[string]string{keyVersion: "3", dynamoproto.AttrNormalize: "1", dynamoproto.AttrWriter: "2"},
+				S: map[string]string{dynamoproto.AttrMaxIDBytes: "512"},
+			},
+			want: dynamoproto.Meta{
+				Version: 3,
+				Ignored: []string{dynamoproto.AttrNormalize, dynamoproto.AttrWriter, dynamoproto.AttrMaxIDBytes},
+			},
+			wantVer: metaVerM3,
+		},
+		{
+			name: "non-canonical maxIdBytes is ignored",
+			raw: dynamoproto.Raw{
+				N: map[string]string{keyVersion: "3", dynamoproto.AttrMaxIDBytes: "0512"},
+			},
+			want:    dynamoproto.Meta{Version: 3, Ignored: []string{dynamoproto.AttrMaxIDBytes}},
+			wantVer: metaVerM3,
+		},
 	}
 
 	for _, tt := range tests {
@@ -239,6 +271,72 @@ func TestDecodeMeta(t *testing.T) {
 			if tt.wantVer != "" {
 				assert.Equal(t, tt.wantVer, got.Token())
 			}
+		})
+	}
+}
+
+func TestDecodeMeta_UnsupportedFormat(t *testing.T) {
+	t.Parallel()
+
+	const labelInvalid = "invalid"
+
+	tests := []struct {
+		name      string
+		wantLabel string
+		raw       dynamoproto.Raw
+		wantMeta  dynamoproto.Meta
+	}{
+		{
+			name: "format 2 without format 1 fields",
+			raw: dynamoproto.Raw{
+				N: map[string]string{dynamoproto.AttrFormat: "2"},
+				S: map[string]string{keyVersion: "bad"},
+			},
+			wantMeta:  dynamoproto.Meta{Format: 2, FormatUnsupported: true},
+			wantLabel: "2",
+		},
+		{
+			name: "format as string 1 is unsupported",
+			raw: dynamoproto.Raw{
+				S: map[string]string{dynamoproto.AttrFormat: "1"},
+			},
+			wantMeta:  dynamoproto.Meta{FormatUnsupported: true},
+			wantLabel: labelInvalid,
+		},
+		{
+			name:      "format bad type is unsupported",
+			raw:       dynamoproto.Raw{FormatBadType: true},
+			wantMeta:  dynamoproto.Meta{FormatUnsupported: true},
+			wantLabel: labelInvalid,
+		},
+		{
+			name:      "format zero is unsupported",
+			raw:       dynamoproto.Raw{N: map[string]string{dynamoproto.AttrFormat: "0"}},
+			wantMeta:  dynamoproto.Meta{FormatUnsupported: true},
+			wantLabel: labelInvalid,
+		},
+		{
+			name:      "format fraction is unsupported",
+			raw:       dynamoproto.Raw{N: map[string]string{dynamoproto.AttrFormat: "1.5"}},
+			wantMeta:  dynamoproto.Meta{FormatUnsupported: true},
+			wantLabel: labelInvalid,
+		},
+		{
+			name:      "format leading zero is unsupported",
+			raw:       dynamoproto.Raw{N: map[string]string{dynamoproto.AttrFormat: "01"}},
+			wantMeta:  dynamoproto.Meta{FormatUnsupported: true},
+			wantLabel: labelInvalid,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := dynamoproto.DecodeMeta(tt.raw)
+			require.ErrorIs(t, err, dynamoproto.ErrUnsupportedFormat)
+			assert.Equal(t, tt.wantMeta, got)
+			assert.Equal(t, tt.wantLabel, got.FormatLabel())
 		})
 	}
 }

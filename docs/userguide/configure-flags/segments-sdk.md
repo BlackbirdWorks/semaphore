@@ -370,6 +370,7 @@ Check them with `errors.Is`.
 | `ErrReadOnly` | The endpoint is a replica. Nothing was written. Not retried | Point the writer at the primary |
 | `ErrWriterRunning` | Another writer holds the lock | Call again when it ended |
 | `ErrEmptyInput` | The list has no valid id | Pass `segments.WithAllowEmpty()` if you mean it |
+| `ErrUnsupportedFormat` | The segment metadata specifies a format this writer does not support | Upgrade the writer; it refuses to overwrite newer formats |
 
 The other errors (`ErrLockLost`, `ErrNotAnnounced`, `ErrMetaNotWritten` and so on) are described under [Safety](#safety).
 
@@ -418,10 +419,16 @@ metadata is in the slot of the default key of a set.
 | `layout` | `set` or `keys` |
 | `mode` | `snapshot` or `lookup` |
 | `epoch` | A random id that the first write of the record sets (in the same step, so two writers that create it at once end with one) and no later write changes. A record that is lost and written again has another one. A record written before the field existed has none, and its next write sets it. The relay ignores it |
+| `format` | Metadata format version (`1`). Missing means `1`. A writer refuses any segment whose format is higher or invalid (`ErrUnsupportedFormat`) |
+| `normalize` | The writer's id normalization setting (`none` or `trimLower`). Hint only; the relay warns and shows it in `/info` if it differs |
+| `maxIdBytes` | The writer's maximum normalized id length in bytes (default `512`, matching the relay). Hint only |
+| `writer` | The SDK version string, for people only |
 
 - A call that changes nothing does not touch it, unless the record is missing or says another count than the store
   holds (for example after a writer died): then the call records it and announces it once.
-- The relay reads it for a `snapshot` segment with no `version` on a Valkey connection (see
+- A writer that cannot prove its lock leaves `format`, `normalize`, `maxIdBytes` and `writer` alone (while still
+  refusing an unsupported `format`).
+- The relay reads it in the background for every segment on Valkey and DynamoDB connections (see
   [dynamic segments](segments-dynamic.md)). That path is tested on a single node, not on Valkey Cluster.
 
 ## Safety

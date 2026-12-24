@@ -29,13 +29,9 @@ type metaState struct {
 	failed map[string]error
 }
 
-// metaKeyOf is the key of the metadata of a segment that follows it, and empty for one that does not: a version key of
-// the definition wins.
-func metaKeyOf(prefix, name string, opt *SegmentOptions) string {
-	if !opt.MetaVersion || opt.VersionKey != "" {
-		return ""
-	}
-
+// metaKeyOf is the key of the metadata hash of the segment, computed for every configured segment so that format and
+// writer settings are checked in the background even when VersionKey is declared.
+func metaKeyOf(prefix, name string) string {
 	return redisproto.MetaKey(prefix, name)
 }
 
@@ -182,13 +178,21 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 			meta, found, err := decodeMeta(&results[i])
 
 			switch {
+			case errors.Is(err, redisproto.ErrUnsupportedFormat):
+				seen[name] = meta
+				p.segs[name].unsupportedFormat.Store(true)
 			case err != nil:
 				bad[name] = true
+				p.segs[name].unsupportedFormat.Store(false)
 			case found:
 				seen[name] = meta
+				p.segs[name].unsupportedFormat.Store(false)
+			default:
+				p.segs[name].unsupportedFormat.Store(false)
 			}
 		case isWrongType(replyErr):
 			bad[name] = true // the key holds another kind of value
+			p.segs[name].unsupportedFormat.Store(false)
 		case isDenied(replyErr):
 			p.disableMeta(ctx)
 
@@ -251,8 +255,9 @@ func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]boo
 	return errs
 }
 
-// decodeMeta decodes one HMGET reply that is not an error. A reply that is not the list of fields, or a hash that
-// cannot be decoded, is [redisproto.ErrBadMeta].
+// decodeMeta decodes one HMGET reply that is not an error. An unsupported format returns the partial [segment.SDKMeta]
+// and [redisproto.ErrUnsupportedFormat]. A reply that is not the list of fields, or a hash that cannot be decoded, is
+// [redisproto.ErrBadMeta].
 func decodeMeta(res *valkey.ValkeyResult) (segment.SDKMeta, bool, error) {
 	msgs, err := res.ToArray()
 	if err != nil {
@@ -276,6 +281,12 @@ func decodeMeta(res *valkey.ValkeyResult) (segment.SDKMeta, bool, error) {
 
 	reply, found, err := redisproto.DecodeMetaReply(values, present)
 	if err != nil {
+		if errors.Is(err, redisproto.ErrUnsupportedFormat) {
+			return segment.SDKMeta{
+				Format: reply.Meta.Format, FormatUnsupported: reply.Meta.FormatUnsupported, Pending: reply.Pending,
+			}, true, fmt.Errorf("decode the metadata: %w", err)
+		}
+
 		return segment.SDKMeta{}, false, fmt.Errorf("decode the metadata: %w", err)
 	}
 
@@ -286,8 +297,11 @@ func decodeMeta(res *valkey.ValkeyResult) (segment.SDKMeta, bool, error) {
 	meta := reply.Meta
 
 	return segment.SDKMeta{
-		UpdatedAt: meta.UpdatedAt, Version: meta.Version, Members: meta.Members, HasMembers: meta.HasMembers,
-		Pending: reply.Pending,
+		UpdatedAt: meta.UpdatedAt, Layout: meta.Layout, Mode: meta.Mode,
+		Normalize: meta.Normalize, Writer: meta.Writer,
+		Version: meta.Version, Members: meta.Members, HasMembers: meta.HasMembers,
+		Format: meta.Format, MaxIDBytes: meta.MaxIDBytes, HasMaxIDBytes: meta.HasMaxIDBytes,
+		Pending: reply.Pending, FormatUnsupported: meta.FormatUnsupported,
 	}, true, nil
 }
 
@@ -301,7 +315,12 @@ func (p *Provider) disableMeta(ctx context.Context) {
 
 	// the flag is set before the lock is taken: a write under the lock either sees it and is dropped, or is cleared here
 	p.metaMu.Lock()
+
 	p.meta = metaState{}
+	for _, cfg := range p.segs {
+		cfg.unsupportedFormat.Store(false)
+	}
+
 	p.metaMu.Unlock()
 
 	p.metaCheck.arm(p.now())

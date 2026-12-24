@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -597,11 +598,24 @@ func (s *Store) WriteMeta(
 		keys = append(keys, meta.CountKey)
 	}
 
+	var formatArg, maxIDArg string
+	if meta.Format > 0 {
+		formatArg = strconv.Itoa(meta.Format)
+	}
+
+	if meta.MaxIDBytes > 0 {
+		maxIDArg = strconv.Itoa(meta.MaxIDBytes)
+	}
+
 	version, err := s.meta.Run(ctx, s.client, keys, token, meta.UpdatedAt, meta.Layout, meta.Mode, meta.Members,
 		segmentadmin.ScriptFlag(meta.HasMembers), meta.ClearPending, segmentadmin.ScriptFlag(meta.VersionOnly),
-		meta.Epoch).Int64()
+		meta.Epoch, formatArg, meta.Normalize, maxIDArg, meta.Writer).Int64()
 	if err != nil {
 		return 0, storeErr("EVAL", err)
+	}
+
+	if version == segmentadmin.MetaUnsupportedFormat {
+		return 0, segmentadmin.ErrUnsupportedFormat
 	}
 
 	if version < 0 {
@@ -632,6 +646,10 @@ func (s *Store) SetPending(ctx context.Context, guard *segmentadmin.Guard, key, 
 
 	if !isInt || !isText {
 		return "", storeErr("EVAL", errBadReply)
+	}
+
+	if ok == segmentadmin.MetaUnsupportedFormat {
+		return "", segmentadmin.ErrUnsupportedFormat
 	}
 
 	if ok != 1 {

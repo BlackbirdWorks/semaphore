@@ -559,30 +559,108 @@ func stageUpdate(staged map[string]attrs, items []types.TransactWriteItem, i int
 	return nil
 }
 
-// holds evaluates a condition (empty is true) against an item.
+// holds evaluates a condition (empty is true) against an item, supporting parentheses, AND, and OR.
 func holds(expr string, names map[string]string, values, item attrs) (bool, error) {
-	if strings.TrimSpace(expr) == "" {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
 		return true, nil
 	}
 
-	for either := range strings.SplitSeq(expr, " OR ") {
-		all := true
+	if orParts := splitTopLevel(expr, " OR "); len(orParts) > 1 {
+		return evalParts(orParts, true, names, values, item)
+	}
 
-		for atom := range strings.SplitSeq(either, " AND ") {
-			ok, err := atomHolds(strings.TrimSpace(atom), names, values, item)
-			if err != nil {
-				return false, err
-			}
+	if andParts := splitTopLevel(expr, " AND "); len(andParts) > 1 {
+		return evalParts(andParts, false, names, values, item)
+	}
 
-			all = all && ok
+	if wrappedInParens(expr) {
+		return holds(expr[1:len(expr)-1], names, values, item)
+	}
+
+	return atomHolds(expr, names, values, item)
+}
+
+func evalParts(parts []string, anyMatch bool, names map[string]string, values, item attrs) (bool, error) {
+	for _, part := range parts {
+		ok, err := holds(part, names, values, item)
+		if err != nil {
+			return false, err
 		}
 
-		if all {
-			return true, nil
+		if ok == anyMatch {
+			return anyMatch, nil
 		}
 	}
 
-	return false, nil
+	return !anyMatch, nil
+}
+
+func splitTopLevel(expr, sep string) []string {
+	var parts []string
+
+	depth := 0
+	start := 0
+
+	for i := 0; i < len(expr); i++ {
+		switch expr[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		default:
+			if depth == 0 && strings.HasPrefix(expr[i:], sep) {
+				parts = append(parts, strings.TrimSpace(expr[start:i]))
+				start = i + len(sep)
+				i += len(sep) - 1
+			}
+		}
+	}
+
+	parts = append(parts, strings.TrimSpace(expr[start:]))
+
+	return parts
+}
+
+func wrappedInParens(expr string) bool {
+	if len(expr) < 2 || expr[0] != '(' || expr[len(expr)-1] != ')' {
+		return false
+	}
+
+	depth := 0
+
+	for i := range len(expr) - 1 {
+		switch expr[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return false
+			}
+		}
+	}
+
+	return depth == 1
+}
+
+func sameAttrValue(a, b types.AttributeValue) bool {
+	switch left := a.(type) {
+	case *types.AttributeValueMemberS:
+		right, ok := b.(*types.AttributeValueMemberS)
+
+		return ok && left.Value == right.Value
+	case *types.AttributeValueMemberN:
+		right, ok := b.(*types.AttributeValueMemberN)
+
+		return ok && left.Value == right.Value
+	case *types.AttributeValueMemberBOOL:
+		right, ok := b.(*types.AttributeValueMemberBOOL)
+
+		return ok && left.Value == right.Value
+	default:
+		return false
+	}
 }
 
 func atomHolds(atom string, names map[string]string, values, item attrs) (bool, error) {
@@ -605,7 +683,7 @@ func atomHolds(atom string, names map[string]string, values, item attrs) (bool, 
 	}
 
 	if parts[1] == "=" {
-		return text(have) == text(want), nil
+		return sameAttrValue(have, want), nil
 	}
 
 	left, err := strconv.ParseInt(text(have), 10, 64)

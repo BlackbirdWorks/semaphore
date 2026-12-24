@@ -47,6 +47,8 @@ var (
 	ErrSnapshotLayout = errors.New("dynamodb segment: the snapshot mode needs the set layout")
 	// ErrBadMeta is the cause of a metadata item that cannot be read; it names the segment, never an item.
 	ErrBadMeta = errors.New("dynamodb segment: the segment metadata is malformed")
+	// ErrUnsupportedFormat is returned when a segment metadata item specifies an unsupported format.
+	ErrUnsupportedFormat = segment.ErrUnsupportedFormat
 )
 
 // The answered errors: the store works, it refused (see [segment.IsStoreAnswered]).

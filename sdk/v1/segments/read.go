@@ -151,6 +151,12 @@ func (w *Writer) Stat(ctx context.Context, name string) (*Stats, error) {
 
 	meta, found, err := w.store.Meta(ctx, seg.metaKey)
 	if err != nil {
+		if errors.Is(err, ErrUnsupportedFormat) {
+			out.Meta, out.HasMeta = meta, found
+
+			return out, fmt.Errorf("stat: %w", err)
+		}
+
 		if errors.Is(err, segmentadmin.ErrWrongType) {
 			return nil, seg.unreadable("stat", err)
 		}

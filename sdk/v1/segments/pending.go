@@ -29,6 +29,10 @@ func (r *run) markPending(ctx context.Context) error {
 	}
 
 	replaced, err := r.writer.setPending(ctx, r.lease(), r.seg.metaKey, id)
+	if errors.Is(err, ErrUnsupportedFormat) {
+		return fmt.Errorf("segment %s: %w", r.seg.ref.Name, err)
+	}
+
 	if r.refused(err) { // the first write of the call is refused by the store: nothing at all was changed
 		return fmt.Errorf("%w: %w: %w", ErrLockLost, ErrNotMarked, r.seg.markFailure(err))
 	}

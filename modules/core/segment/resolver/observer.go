@@ -27,6 +27,8 @@ const (
 	// ReasonTimeout means the store did not answer in time: the shared call passed its timeout, or the store returned
 	// its own deadline error. An operator alerts on it apart from ReasonStore (the store answered with an error).
 	ReasonTimeout
+	// ReasonUnsupportedFormat means the segment's metadata specifies an unsupported format, so lookups are not sent.
+	ReasonUnsupportedFormat
 )
 
 // MaxObservedSegments is the number of segments of one call that are reported one by one.
@@ -147,6 +149,8 @@ func (r Reason) String() string {
 		return "unanswered"
 	case ReasonTimeout:
 		return "timeout"
+	case ReasonUnsupportedFormat:
+		return "unsupported_format"
 	}
 
 	return "invalid_reason"

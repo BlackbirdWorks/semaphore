@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -164,6 +165,10 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	write := &store.MetaWrite{
 		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: r.seg.mode, ClearPending: clearPending,
 		VersionOnly: r.hold.unproven,
+		Format:      redisproto.MetaFormat,
+		Normalize:   string(r.writer.cfg.normalize.effective()),
+		MaxIDBytes:  r.writer.cfg.maxID,
+		Writer:      r.writer.cfg.writer,
 	}
 
 	switch {
@@ -188,6 +193,10 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 
 	version, err := r.writer.store.WriteMeta(ctx, r.lease(), r.seg.metaKey, write)
 	if err != nil {
+		if errors.Is(err, store.ErrUnsupportedFormat) {
+			return fmt.Errorf("segment %s: %w", r.seg.ref.Name, err)
+		}
+
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
 	}
 

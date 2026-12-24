@@ -29,8 +29,9 @@ const (
 )
 
 // condBare is the condition of the delete of a metadata item that holds nothing: no owner (a new owner has not taken
-// the lock since it was released), no version and no pending mark.
-const condBare = "attribute_not_exists(#o) AND attribute_not_exists(#v) AND attribute_not_exists(#p)"
+// the lock since it was released), no version, no pending mark and no format marker.
+const condBare = "attribute_not_exists(#o) AND attribute_not_exists(#v) AND attribute_not_exists(#p) AND " +
+	"attribute_not_exists(#f)"
 
 func lockNames() map[string]string {
 	return map[string]string{"#o": dynamoproto.AttrLockOwner, "#e": dynamoproto.AttrLockExp}
@@ -121,6 +122,7 @@ func (s *Store) Unlock(ctx context.Context, ref *store.Ref, token string) error 
 		TableName: aws.String(s.table), Key: metaKeyOf(name), ConditionExpression: aws.String(condBare),
 		ExpressionAttributeNames: map[string]string{
 			"#o": dynamoproto.AttrLockOwner, "#v": dynamoproto.AttrVersion, "#p": dynamoproto.AttrPending,
+			"#f": dynamoproto.AttrFormat,
 		},
 	})
 	if err != nil && !failedCondition(err) {

@@ -16,6 +16,7 @@ const (
 	metricSegmentMembers  = "semaphore_segment_snapshot_members"
 	metricSegmentBinding  = "semaphore_segment_bindings"
 	metricSegmentBrkState = "semaphore_segment_breaker_state"
+	metricSegmentBadFmt   = "semaphore_segment_unsupported_format"
 	statusHealthy         = "healthy"
 	statusStoreError      = "store_error"
 	storeStateConnected   = "connected"
@@ -35,7 +36,7 @@ var _ prometheus.Collector = (*SegmentCollector)(nil)
 type SegmentCollector struct {
 	src StatusSource
 
-	calls, failed, breaker, stores, dynamic, sets, members, bindings, breakerState *prometheus.Desc
+	calls, failed, breaker, stores, dynamic, sets, members, bindings, breakerState, unsupportedFormat *prometheus.Desc
 }
 
 // SegmentMetricNames lists the series of the dynamic segments that the relay exports besides the lookup series of
@@ -43,7 +44,7 @@ type SegmentCollector struct {
 func SegmentMetricNames() []string {
 	return []string{
 		metricSegmentCalls, metricSegmentFailed, metricSegmentBreaker, metricSegmentStore, metricSegmentDynamic,
-		metricSegmentSets, metricSegmentMembers, metricSegmentBinding, metricSegmentBrkState,
+		metricSegmentSets, metricSegmentMembers, metricSegmentBinding, metricSegmentBrkState, metricSegmentBadFmt,
 	}
 }
 
@@ -81,6 +82,11 @@ func NewSegmentCollector(src StatusSource) *SegmentCollector {
 			"state",
 		),
 		bindings: desc(metricSegmentBinding, "Shared bindings of dynamic segments that the served runtime uses."),
+		unsupportedFormat: desc(
+			metricSegmentBadFmt,
+			"Segments whose metadata format the relay does not support, by connection.",
+			"connection",
+		),
 	}
 }
 
@@ -96,6 +102,7 @@ func (c *SegmentCollector) Describe(out chan<- *prometheus.Desc) {
 		c.members,
 		c.bindings,
 		c.breakerState,
+		c.unsupportedFormat,
 	}
 
 	for _, d := range all {
@@ -160,6 +167,12 @@ func (c *SegmentCollector) Collect(out chan<- prometheus.Metric) {
 		} {
 			out <- prometheus.MustNewConstMetric(c.sets, prometheus.GaugeValue, float64(n), conn.Connection, state)
 		}
+	}
+
+	for _, counts := range status.Bindings.UnsupportedFormat {
+		out <- prometheus.MustNewConstMetric(
+			c.unsupportedFormat, prometheus.GaugeValue, float64(counts.Unsupported), counts.Connection,
+		)
 	}
 
 	out <- prometheus.MustNewConstMetric(c.members, prometheus.GaugeValue, float64(members))

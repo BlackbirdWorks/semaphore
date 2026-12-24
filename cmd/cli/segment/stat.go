@@ -85,6 +85,8 @@ func (s *session) metaLines(ctx context.Context, lines []string) ([]string, erro
 	meta, found, err := readMeta(ctx, s.seg, metaKey(s.res.prefix, s.target.Name))
 
 	switch {
+	case errors.Is(err, segments.ErrUnsupportedFormat):
+		lines = append(lines, "meta format: "+meta.FormatLabel()+" (unsupported)")
 	case errors.Is(err, segments.ErrBadMeta):
 		return append(lines, "meta: unreadable"), nil
 	case errors.Is(err, segmentadmin.ErrWrongType):
@@ -104,7 +106,20 @@ func (s *session) metaLines(ctx context.Context, lines []string) ([]string, erro
 			lines = append(lines, "meta members: "+strconv.FormatInt(meta.Members, 10))
 		}
 
-		lines = append(lines, "meta layout: "+string(meta.Layout), "meta mode: "+string(meta.Mode))
+		lines = append(lines, "meta layout: "+string(meta.Layout), "meta mode: "+string(meta.Mode),
+			"meta format: "+meta.FormatLabel())
+
+		if meta.Normalize != "" {
+			lines = append(lines, "meta normalize: "+meta.Normalize)
+		}
+
+		if meta.HasMaxIDBytes {
+			lines = append(lines, "meta maxIdBytes: "+strconv.Itoa(meta.MaxIDBytes))
+		}
+
+		if meta.Writer != "" {
+			lines = append(lines, "meta writer: "+meta.Writer)
+		}
 	}
 
 	if meta.Pending != "" {

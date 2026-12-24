@@ -47,6 +47,8 @@ var (
 	ErrClosed = errors.New("valkey segment: closed")
 	// ErrNoVersionKey is returned by Version for a segment that has no SegmentOptions.VersionKey.
 	ErrNoVersionKey = fmt.Errorf("%w: %s segment: no version key is configured", segment.ErrNoVersion, "valkey")
+	// ErrUnsupportedFormat is returned when a segment metadata hash specifies an unsupported format.
+	ErrUnsupportedFormat = segment.ErrUnsupportedFormat
 	// ErrSnapshotLayout is yielded by Members for a segment of LayoutKeys: a snapshot of the keys layout would need
 	// SCAN over the whole keyspace of the node (and of every node of a cluster), see Members.
 	ErrSnapshotLayout = errors.New("valkey segment: the snapshot mode needs the set layout")

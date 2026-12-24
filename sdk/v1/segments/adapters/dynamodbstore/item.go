@@ -105,6 +105,10 @@ func raw(item map[string]types.AttributeValue) dynamoproto.Raw {
 			out.S[name] = typed.Value
 		case *types.AttributeValueMemberN:
 			out.N[name] = typed.Value
+		default:
+			if name == dynamoproto.AttrFormat {
+				out.FormatBadType = true
+			}
 		}
 	}
 
@@ -121,10 +125,15 @@ func idsOf(item map[string]types.AttributeValue) []string {
 	return set.Value
 }
 
-// decodeMeta reads a metadata item. A malformed one matches [store.ErrBadMeta], which the writer knows.
+// decodeMeta reads a metadata item. An unsupported format matches [store.ErrUnsupportedFormat], and a malformed item
+// matches [store.ErrBadMeta], both of which the writer knows.
 func decodeMeta(item map[string]types.AttributeValue) (dynamoproto.Meta, error) {
 	meta, err := dynamoproto.DecodeMeta(raw(item))
 	if err != nil {
+		if errors.Is(err, dynamoproto.ErrUnsupportedFormat) {
+			return meta, fmt.Errorf("%w: %w", store.ErrUnsupportedFormat, err)
+		}
+
 		return meta, fmt.Errorf("%w: %w", store.ErrBadMeta, err)
 	}
 
