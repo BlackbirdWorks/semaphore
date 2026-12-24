@@ -1,0 +1,98 @@
+package flagdata_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+)
+
+// keyedOnly is, for the body of each flags and segments object of the last generation, whether it is marked as listed
+// by flag sets with API keys only.
+func keyedOnly(t *testing.T, rec *recorder) map[string]bool {
+	t.Helper()
+
+	all := rec.all()
+	require.NotEmpty(t, all)
+
+	out := map[string]bool{}
+
+	objects := all[len(all)-1].Objects
+	for name := range objects {
+		if obj := objects[name]; obj.Kind != flagspec.KindFlagSets {
+			out[string(obj.Bytes)] = obj.KeyedOnly
+		}
+	}
+
+	return out
+}
+
+// The objects that the engine gets are marked as keyed only when no public flag set lists them, in a live pass and in
+// a restore from the cache directory: the engine lets no such mark's content carry over to an object without it.
+func TestConsumer_KeyedOnly(t *testing.T) {
+	t.Parallel()
+
+	const (
+		other = "name: two\npublic: true\n"
+	)
+
+	keyed := withSegments(new(oneFile(keyedBody(namedSeg))), segKeyed)
+	public := withSegments(new(oneFile(publicBody(namedSeg))), segKeyed)
+	// a public flag set that lists the segments file of the keyed one
+	sharing := withSegments(new(setEvent(setTwo, other+"flags:\n  - {key: "+fileB+"}\nsegments:\n  - {key: "+
+		fileSeg+"}\n", map[string]string{fileB: flagFile(2)})), segKeyed)
+	apart := setEvent(setTwo, other+"flags:\n  - {key: "+fileB+"}\n", map[string]string{fileB: flagFile(2)})
+
+	tests := []struct {
+		want   map[string]bool
+		name   string
+		events []flagsource.Event
+	}{
+		{
+			name: "keyed", events: []flagsource.Event{keyed},
+			want: map[string]bool{flagFile(1): true, segKeyed: true},
+		},
+		{
+			name: "public", events: []flagsource.Event{public},
+			want: map[string]bool{flagFile(1): false, segKeyed: false},
+		},
+		{
+			name: "an object that a public flag set shares", events: []flagsource.Event{keyed, sharing},
+			want: map[string]bool{flagFile(1): true, flagFile(2): false, segKeyed: false},
+		},
+		{
+			name: "a public flag set beside the keyed one", events: []flagsource.Event{keyed, apart},
+			want: map[string]bool{flagFile(1): true, flagFile(2): false, segKeyed: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var gen *flagdata.Generation
+
+			live := &recorder{}
+			cons := flagdata.New(&flagdata.Config{
+				Applier: live, Now: newFakeClock().Now,
+				OnGeneration: func(got *flagdata.Generation) { gen = got },
+			})
+
+			for _, event := range append(tt.events, pass(setOne, setTwo)) {
+				cons.Handle(t.Context(), &event)
+			}
+
+			assert.Equal(t, tt.want, keyedOnly(t, live), "live")
+			require.NotNil(t, gen)
+
+			restored := &recorder{}
+			flagdata.New(&flagdata.Config{Applier: restored, Now: newFakeClock().Now}).Seed(restoredOf(gen))
+
+			assert.Equal(t, tt.want, keyedOnly(t, restored), "restored")
+		})
+	}
+}

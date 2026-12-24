@@ -146,7 +146,7 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	claimants := make([]*claimant, 0, len(units))
 
 	for _, unt := range units {
-		claim := &claimant{unt: unt, keep: c.lastGood[unt.id]}
+		claim := &claimant{unt: unt, keep: unt.lastServable(c.lastGood[unt.id])}
 
 		if unt.err != nil {
 			claim.reason, claim.kind = unt.err.Error(), unt.kind
@@ -195,6 +195,29 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	c.lastGood = next
 
 	return res, invalid, nil
+}
+
+// lastServable is the last good version that the file may fall back to now. A version that holds content read under
+// keys is set aside while the flag set has none, and is the fallback again when it has the same keys back.
+func (u *unit) lastServable(last *variant) *variant {
+	switch {
+	case u.claims == nil:
+		return last
+	case len(u.claims.keys) == 0:
+		if last != nil && last.readUnderKeys() {
+			u.aside, u.withheld = last, true
+
+			return nil
+		}
+	case u.aside != nil && sameKeySet(u.aside.keys, u.claims.keys):
+		if last == nil || !sameKeySet(last.keys, u.claims.keys) {
+			last = u.aside
+		}
+
+		u.aside = nil
+	}
+
+	return last
 }
 
 // claimOrder sorts the files in the order that decides every claim: the earlier source first, then the smaller object
@@ -322,13 +345,6 @@ func sameKeySet(a, b []string) bool {
 // and API keys. The file stays a stub when it has none, or when a flag key of that content is claimed by another file.
 func (c *Consumer) serveLastGood(claim *claimant, owners map[string]*claimant) {
 	if claim.keep == nil {
-		return
-	}
-
-	// a flag set without keys never takes a version that holds content read under keys
-	if len(claim.unt.claims.keys) == 0 && claim.keep.readUnderKeys() {
-		claim.keep, claim.unt.withheld = nil, true
-
 		return
 	}
 

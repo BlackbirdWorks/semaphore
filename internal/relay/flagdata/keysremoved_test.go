@@ -175,6 +175,24 @@ func TestConsumer_Handle_KeysRemoved(t *testing.T) {
 			wantSets: public, wantContent: []string{flagFile(1)}, wantWarns: 1,
 		},
 		{
+			name: "keys removed and restored, one file broken throughout",
+			events: []flagsource.Event{
+				twoFiles(keyedBody(namedTwo)),
+				failedFile(publicBody(namedTwo), map[string]string{fileB: flagFile(2)}),
+				failedFile(publicBody(namedTwo), map[string]string{fileB: flagFile(3)}),
+				failedFile(keyedBody(namedTwo), map[string]string{fileB: flagFile(3)}),
+			},
+			wantSets: keyed, wantContent: []string{flagFile(1), flagFile(3)}, wantWarns: 1,
+		},
+		{
+			name: "keys removed and restored, files missing throughout",
+			events: []flagsource.Event{
+				oneFile(keyedBody(namedFiles)), noFiles(publicBody(namedFiles), missing),
+				noFiles(keyedBody(namedFiles), missing),
+			},
+			wantSets: keyed, wantContent: []string{flagFile(1)}, wantWarns: 1,
+		},
+		{
 			name:     "public goes behind keys, files missing",
 			events:   []flagsource.Event{oneFile(publicBody(namedFiles)), noFiles(keyedBody(namedFiles), missing)},
 			wantSets: keyed, wantContent: []string{flagFile(1)},

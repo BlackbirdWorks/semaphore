@@ -132,6 +132,9 @@ type unit struct {
 	// withheld tells that content read under API keys was refused to the flag set, which has none now, and that the
 	// log has not said so yet.
 	withheld bool
+	// aside is the last good version that was read under API keys, while the flag set has none (see
+	// [unit.lastServable]).
+	aside *variant
 }
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].

@@ -48,6 +48,8 @@ type builtObj struct {
 type heldFile struct {
 	file      flagsource.File
 	underKeys bool
+	// told tells that the file was withheld from a flag set without keys already: the log says it once.
+	told bool
 }
 
 // typedProblemError pairs a problem error with a specific [ProblemKind].
@@ -681,6 +683,12 @@ func (c *Consumer) variantOf(
 		}
 
 		if item == nil {
+			// content that is withheld stays for the flag set to get back behind keys
+			key := goodKey(slt.file.Kind, slt.file.Ref)
+			if last, ok := unt.good[key]; ok {
+				good[key] = last
+			}
+
 			continue
 		}
 
@@ -752,8 +760,13 @@ func (c *Consumer) serve(unt *unit, slt *slot, keyed bool) (servedFile, *Problem
 
 	fallback := func(reason string, kind ProblemKind) (servedFile, *Problem) {
 		if hadGood && last.underKeys && !keyed {
-			delete(unt.good, held)
-			hadGood, unt.withheld = false, true
+			// kept, not served: the flag set serves it again behind keys
+			hadGood = false
+
+			if !last.told {
+				last.told, unt.withheld = true, true
+				unt.good[held] = last
+			}
 		}
 
 		prob := fileProblem(unt, file.Kind, file.Ref, reason, kind, hadGood)
