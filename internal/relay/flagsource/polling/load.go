@@ -68,6 +68,9 @@ type want struct {
 	scope  flagsource.Scope
 	kind   string
 	marker string
+	// namedBy identifies the flag set files that name the object, as they were when the pass asked for it; empty for
+	// a flag set file itself. The answer of a slow read is applied only under the same ones (see [lane.admit]).
+	namedBy string
 	// modified is the modification time that the listing gave.
 	modified time.Time
 	// preset is the content of an object that no store holds: the flag set of the bootstrap file.
