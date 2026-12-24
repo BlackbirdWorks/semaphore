@@ -54,6 +54,8 @@ type entry struct {
 	transient bool
 	missing   bool
 	skipped   bool
+	// keyedOnly is [want.keyedOnly] of the read that returned the bytes (see [reusable]).
+	keyedOnly bool
 }
 
 // want is one object a pass has to know. size is the size the listing gave, zero when it is not known; limit is the
@@ -83,6 +85,9 @@ type want struct {
 	skipMiss bool
 	// named tells that a source names this flag set file by its key, so that a missing object is a gone flag set file.
 	named bool
+	// keyedOnly tells that every flag set file that names the object had API keys when the pass asked for it; false for
+	// a flag set file itself (see [reusable]).
+	keyedOnly bool
 }
 
 // miss is a flag file that was not there: it is not asked for again until pass retryAt, if the flag set file that names
@@ -552,7 +557,7 @@ func (s *lane) readOrder(wants []want, pick map[string]int) []int {
 	for _, i := range order {
 		key := wants[i].cacheKey()
 		probe := wants[i]
-		probe.old = s.cache[key]
+		probe.old = reusable(s.cache[key], &probe)
 
 		if !asks(&probe) {
 			delete(s.waiting, key)
@@ -725,7 +730,9 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 		}
 	}
 
-	return &entry{listMarker: obj.Marker, etag: obj.ETag, body: obj.Bytes, modified: obj.Modified}, nil
+	return &entry{
+		listMarker: obj.Marker, etag: obj.ETag, body: obj.Bytes, modified: obj.Modified, keyedOnly: w.keyedOnly,
+	}, nil
 }
 
 // fetch reads the object, conditionally when a held entry has an ETag. It returns the entry to use instead of the read

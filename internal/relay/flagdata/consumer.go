@@ -38,6 +38,8 @@ const (
 	msgSetValid      = "flag data: a flag set file that was reported is valid again"
 	msgLostClaim     = "flag data: a flag set file lost a name, API key or public flag key to another file"
 	msgPublicSet     = "flag data: flag set is served without an API key (public)"
+	msgWithheld      = "flag data: the flag set is public now: content it read while it had API keys is not served " +
+		"without a key, its files are read again"
 )
 
 // maxWaiting is the number of places that the status names while the relay waits for them.
@@ -95,7 +97,7 @@ type unit struct {
 	err error
 	// good is the last good content of each file that the flag set file names (see [goodKey]): what a file that fails
 	// serves in its place. It holds the files of the last version that was built, and no other.
-	good map[string]flagsource.File
+	good map[string]heldFile
 	cur  *variant
 	// claims are what the flag set file claims, known whenever its own bytes were read and decoded far enough, whatever
 	// happens to the files it names; nil when they are not known.
@@ -116,7 +118,7 @@ type unit struct {
 	reason flagsource.Reason
 	// pending is the content of each file of cur, by [goodKey]: it becomes good when a generation that serves cur is
 	// built, never before, so a refused generation or a lost claim leaves the last served content as it was.
-	pending map[string]flagsource.File
+	pending map[string]heldFile
 	// fileProblems are the files of the current version that are not served as they are.
 	fileProblems []Problem
 	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
@@ -127,6 +129,9 @@ type unit struct {
 	// ghost tells that no source has listed the flag set file yet, and a restored version of it is served until one
 	// does: the place that holds it is not listed now.
 	ghost bool
+	// withheld tells that content read under API keys was refused to the flag set, which has none now, and that the
+	// log has not said so yet.
+	withheld bool
 }
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].
@@ -491,7 +496,7 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 		return
 	}
 
-	unt.pending = nil
+	unt.pending, unt.withheld = nil, false
 
 	unt.cur, unt.err = c.variantOf(unt, event, file, claims.name)
 	unt.version = version
@@ -639,12 +644,27 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 		return
 	}
 
+	c.noteWithheld(ctx)
 	c.noteMoves(ctx)
 	c.noteIgnored(ctx, event)
 	c.noteIncomplete(ctx)
 	c.noteTimeout(ctx)
 
 	c.apply(ctx, res, invalid, now)
+}
+
+// noteWithheld warns, once, of each flag set that lost its API keys and whose earlier content is not served for it.
+func (c *Consumer) noteWithheld(ctx context.Context) {
+	for _, unt := range c.sortedUnits() {
+		if !unt.withheld || unt.claims == nil {
+			continue
+		}
+
+		unt.withheld = false
+
+		c.log.LogAttrs(ctx, slog.LevelWarn, msgWithheld,
+			slog.String("file", unt.label), slog.String("flagSet", unt.claims.name))
+	}
 }
 
 // markReady ends the wait of [Consumer.Ready] and, the first time, tells the owner of the consumer that the first pull

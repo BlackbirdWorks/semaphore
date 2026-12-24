@@ -916,6 +916,8 @@ func (s *lane) resolvePrefix(
 func (s *lane) fileWants(units []*unit) []want {
 	var wants []want
 
+	keyedOnly := keyedOnlyOf(units)
+
 	for _, unt := range units {
 		if unt.problem != nil {
 			continue
@@ -926,6 +928,7 @@ func (s *lane) fileWants(units []*unit) []want {
 				kind: string(loc.kind), ref: loc.ref, marker: loc.marker, modified: loc.modified, size: loc.size,
 				limit: s.cfg.MaxObjectBytes, absent: loc.absent, probed: loc.probed, scope: unt.scope,
 			}
+			wnt.keyedOnly = keyedOnly[wnt.cacheKey()]
 
 			if prev, ok := s.misses[wnt.cacheKey()]; ok && loc.explicit && unt.marker != "" &&
 				prev.marker == unt.marker && s.roundNo < prev.retryAt {
@@ -937,6 +940,31 @@ func (s *lane) fileWants(units []*unit) []want {
 	}
 
 	return wants
+}
+
+// keyedOnlyOf tells, for each object that a unit names, whether every flag set file that names it has API keys.
+func keyedOnlyOf(units []*unit) map[string]bool {
+	out := map[string]bool{}
+
+	for _, unt := range units {
+		if unt.problem != nil {
+			continue
+		}
+
+		set, err := unt.ent.setFile()
+		keyed := err == nil && len(set.APIKeys) > 0
+
+		for _, loc := range unt.files {
+			wnt := want{kind: string(loc.kind), ref: loc.ref}
+			key := wnt.cacheKey()
+
+			if was, named := out[key]; !named || was {
+				out[key] = keyed
+			}
+		}
+	}
+
+	return out
 }
 
 // noteMisses remembers the flag files this pass found missing, and forgets the ones that are there now or are no

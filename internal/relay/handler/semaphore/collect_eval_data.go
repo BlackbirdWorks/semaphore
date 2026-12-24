@@ -31,6 +31,8 @@ type CollectEvalData struct {
 	tracing        tracing.Providers
 	// logEnabled tells whether a level is logged without building the request logger; nil means it is.
 	logEnabled LevelCheck
+	// bodies bounds the bytes of the bodies being decoded and handled.
+	bodies *inFlight
 	// maxEvents is the largest number of events in one request.
 	maxEvents int
 }
@@ -80,6 +82,7 @@ func NewCollectEvalData(
 		metrics:        metrics,
 		maxEvents:      maxEvents,
 		tracing:        TracingOf(opts),
+		bodies:         &inFlight{limit: DefaultCollectorMaxInFlightBytes},
 	}
 }
 
@@ -87,6 +90,16 @@ func NewCollectEvalData(
 // only for a record that is written. It returns the handler.
 func (h *CollectEvalData) WithLogEnabled(check LevelCheck) *CollectEvalData {
 	h.logEnabled = check
+
+	return h
+}
+
+// WithMaxInFlightBytes sets the most bytes of bodies decoded and handled at one time (a request that does not fit
+// gets 503); zero or less keeps [DefaultCollectorMaxInFlightBytes]. It returns the handler.
+func (h *CollectEvalData) WithMaxInFlightBytes(limit int64) *CollectEvalData {
+	if limit > 0 {
+		h.bodies.limit = limit
+	}
 
 	return h
 }
@@ -109,19 +122,21 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	ctx, span := h.tracing.Tracer().Start(ctx, "collectEventData")
 	defer span.End()
 
-	decoded := CollectEvalDataRequest{Events: Events{limit: h.maxEvents}}
-
-	bindErr := helper.BindRawBody(input.ContentType(), input.RawBody, &decoded)
-	if bindErr != nil {
-		if tooMany, ok := errors.AsType[*tooManyEventsError](bindErr); ok {
-			return nil, fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
-				http.StatusRequestEntityTooLarge, "collectEvalData: "+tooMany.Error()))
-		}
-
-		return nil, bindFailure(bindErr)
+	// the body was read whole, under its limit and deadline: it takes its share from here, where decoding starts to
+	// multiply its size, until the events were handed over
+	release, budgetErr := h.bodies.take(len(input.RawBody))
+	if budgetErr != nil {
+		return nil, budgetErr
 	}
 
-	events, meta := decoded.Events.items, decoded.Meta
+	defer release()
+
+	decoded, bindErr := h.bind(input)
+	if bindErr != nil {
+		return nil, bindErr
+	}
+
+	events, meta := decoded.Events.items, decoded.Meta.values
 
 	if !decoded.Events.present {
 		return nil, fmt.Errorf(
@@ -204,6 +219,23 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	return &CollectEvalDataOutput{Body: model.CollectEvalDataResponse{
 		IngestedContentCount: len(events) - notIngested,
 	}}, nil
+}
+
+// bind decodes the body of a request.
+func (h *CollectEvalData) bind(input *CollectEvalDataInput) (*CollectEvalDataRequest, error) {
+	decoded := &CollectEvalDataRequest{Events: Events{limit: h.maxEvents}}
+
+	bindErr := helper.BindRawBody(input.ContentType(), input.RawBody, decoded)
+	if bindErr == nil {
+		return decoded, nil
+	}
+
+	if tooMany, ok := errors.AsType[*tooManyEventsError](bindErr); ok {
+		return nil, fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
+			http.StatusRequestEntityTooLarge, "collectEvalData: "+tooMany.Error()))
+	}
+
+	return nil, bindFailure(bindErr)
 }
 
 // collectOne hands one event to the flag set and says what became of it. An event that could not be converted is

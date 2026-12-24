@@ -280,7 +280,8 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 	)
 	cEvalDataCollector := semaphore.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).
-		WithLogEnabled(s.logger.Enabled)
+		WithLogEnabled(s.logger.Enabled).
+		WithMaxInFlightBytes(s.settings.CollectorMaxInFlightBytes)
 	cFlagChangeAPI := semaphore.NewAPIFlagChange(s.flagSets())
 	// /v1: the evaluation API
 	op := optionalKey(userAuth, operationAllFlags(api))

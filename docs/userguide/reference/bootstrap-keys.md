@@ -239,6 +239,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.validateFlags.maxTomlBodySize` | size | `64KiB` | as above |
 | `server.evaluation.maxBodySize` | size | `64KiB` | the largest body of the evaluation routes (OFREP single and bulk, `/v1/feature/{flagKey}/eval`, `/v1/allflags`); a larger body is not read past the limit and gets a `413` on `/v1/feature/{flagKey}/eval` and `/v1/allflags`, and `400` with the error code `INVALID_CONTEXT` on the OFREP routes (the OFREP document has no `413`); zero, a negative size and a size over `16MiB` are refused |
 | `server.collector.maxBodySize` | size | `16MiB` | a size string such as `32MiB`; `0B` means the default |
+| `server.collector.maxInFlightSize` | size | `32MiB` | the most bytes of collector request bodies decoded and handled at one time; a request that does not fit gets a `503`; `0B` means the default |
 | `server.collector.maxEvents` | integer | `20000` | `0` means the default; a request with more events gets a `413` and nothing of it is queued; a negative value is refused |
 
 - With no listener and no `server.unixSocketPath`, the relay has one `api` listener on `:1031`.
@@ -261,6 +262,12 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - `server.collector.maxBodySize` limits the body of `POST /v1/data/collector`. A larger body gets a `413` and nothing of it
   is queued. The default holds the largest batch an official provider sends (10000 events, up to twice that after a
   failed flush).
+- `server.collector.maxInFlightSize` limits the bytes of the collector request bodies the relay decodes and handles at one time.
+  - It bounds the memory of decoding, not of receiving: a body takes its share once it has been read whole, so a client
+    that sends slowly holds nothing. `maxBodySize` and the read timeout bound each body while it is received.
+  - A request that does not fit gets a `503` with `Retry-After: 1`, and nothing of it is queued.
+  - A request that is alone is always let through, so a limit below `maxBodySize` refuses only concurrent requests.
+  - Why: decoding a body takes many times its size in memory.
 - `server.collector.maxEvents` limits the number of events in one request. A request with more events gets a `413` and
   nothing of it is queued. The default (`20000`) refuses no official provider: it sends at most 10000 pending events, and
   twice that after a failed flush.

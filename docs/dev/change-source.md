@@ -186,6 +186,28 @@ Nothing is stored on disk and no memory of the process decides a claim.
   file whose flag set file is not readable now (no current claims) that has a last good version keeps serving it with
   its old claims in phase two, only when nobody owns any of them after phase one; otherwise it is not served and the
   reason names the owner. Public flag keys follow the same two phases.
+- **Content read under keys is never served without one.** Every held or restored file carries whether its flag set had
+  API keys when it was read (`builtObj.underKeys`, `heldFile.underKeys`; a restored version takes it from the saved flag
+  set document).
+  - A keyless definition takes no such content: not the last good version (`unit.servable`), not a last good file
+    (`serve`), not the member sets or lookup caches of a segments object (`flagruntime.Object.KeyedOnly`).
+  - The polling source keeps the same mark on the bytes it read (`want.keyedOnly`). Bytes read while only keyed flag
+    sets listed a file, held or from a slow read, are not handed to a keyless one: the file is read again, also when
+    the listing did not change (`reusable`). Why: a listing does not show that the file can still be read.
+  - Intended exception (the owner's decision: segments are a singleton): when the generation has both a keyed and a
+    public flag set that list the same content of a segments file (`flagruntime.Object.KeyedToo`), they share what the
+    running object holds, also what was loaded while keyed flag sets alone listed the file. It does not matter which of
+    the two listed it first. What can be carried is loaded members of dynamic definitions only (held snapshots and
+    cached lookup answers), and only of that file (same connection and key) and of definitions that did not change.
+    Flags, rules, definitions and static members come from the content that the public flag set reads itself. A reload
+    gives the same members; only their age can differ (a snapshot while the store is down, a lookup answer until its
+    ttl). A public flag set never gets a segments file that it does not list.
+  - Once a generation is built with the flag set keyless, that content is deleted (`unit.forgetKeyed`).
+  - The whole last good version is served as it was built until the current definition has a readable file, so a typo
+    in the definition does not drop the flag set. A file that left the definition is dropped from the per-file
+    fallback at once.
+  - Why: a removed key list together with a failed read must not publish what only key holders could read.
+  - New holders of flag or segment content must carry the same mark.
 - **The file that has a claim is one that serves it,** or holds it with nothing to serve (a stub). A file that lost a
   claim never blocks another through it, because the files are taken in order.
 - **Names are claims because the engine needs them unique:** it keys the flag sets by name (the runtime table, the change

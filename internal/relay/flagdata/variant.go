@@ -39,6 +39,15 @@ type builtObj struct {
 	flagKeys       []string
 	publicSize     int64
 	flags          int
+	// underKeys tells that the bytes were read for a flag set that had API keys: a flag set without keys never takes
+	// them from anything held. It is set where the content is read ([Consumer.add]) or restored.
+	underKeys bool
+}
+
+// heldFile is the last good content of one file, with the keys it was read under (see [builtObj.underKeys]).
+type heldFile struct {
+	file      flagsource.File
+	underKeys bool
 }
 
 // typedProblemError pairs a problem error with a specific [ProblemKind].
@@ -68,10 +77,11 @@ type setClaims struct {
 }
 
 type servedFile struct {
-	file   *flagsource.File
-	got    *checked
-	format string
-	sum    flagspec.Checksum
+	file      *flagsource.File
+	got       *checked
+	format    string
+	sum       flagspec.Checksum
+	underKeys bool
 }
 
 // checked is what the validation said of one flag file or segments file.
@@ -636,7 +646,7 @@ func (c *Consumer) variantOf(
 ) (*variant, error) {
 	vari := &variant{name: name, keys: slices.Clone(file.APIKeys)}
 	set := flagspec.FlagSet{Name: name, APIKeys: slices.Clone(file.APIKeys)}
-	good := map[string]flagsource.File{}
+	good := map[string]heldFile{}
 
 	var (
 		problems []Problem
@@ -651,7 +661,7 @@ func (c *Consumer) variantOf(
 	unt.forgetUnnamed(slots)
 
 	for _, slt := range slots {
-		served, prob := c.serve(unt, &slt)
+		served, prob := c.serve(unt, &slt, len(vari.keys) > 0)
 		item := served.file
 
 		if prob != nil {
@@ -674,10 +684,10 @@ func (c *Consumer) variantOf(
 			continue
 		}
 
-		c.add(vari, &set, item, served.format, served.sum, served.got)
+		c.add(vari, &set, served)
 
 		used = append(used, item)
-		good[goodKey(item.Kind, item.Ref)] = *item
+		good[goodKey(item.Kind, item.Ref)] = heldFile{file: *item, underKeys: served.underKeys}
 	}
 
 	if noSegments {
@@ -733,15 +743,22 @@ func firstReason(slt *slot, prob *Problem) string {
 }
 
 // serve picks the content to serve for one place: the fresh file when it reads and validates, else the last good
-// content of the file, else nothing. The problem says what is wrong with the fresh file.
-func (c *Consumer) serve(unt *unit, slt *slot) (servedFile, *Problem) {
+// content of the file, else nothing. The problem says what is wrong with the fresh file. keyed says that the flag set
+// has API keys now: without them, content that was read under keys is not served. It is forgotten when the generation
+// is built (see [unit.forgetKeyed]).
+func (c *Consumer) serve(unt *unit, slt *slot, keyed bool) (servedFile, *Problem) {
 	file := slt.file
-	last, hadGood := unt.good[goodKey(file.Kind, file.Ref)]
+	held := goodKey(file.Kind, file.Ref)
+	last, hadGood := unt.good[held]
 
 	fallback := func(reason string, kind ProblemKind) (servedFile, *Problem) {
+		if hadGood && last.underKeys && !keyed {
+			hadGood = false
+		}
+
 		prob := fileProblem(unt, file.Kind, file.Ref, reason, kind, hadGood)
 		if hadGood {
-			return servedFile{file: &last}, prob
+			return servedFile{file: &last.file, underKeys: last.underKeys}, prob
 		}
 
 		return servedFile{}, prob
@@ -763,14 +780,12 @@ func (c *Consumer) serve(unt *unit, slt *slot) (servedFile, *Problem) {
 		return fallback(got.err.Error(), ProblemInvalid)
 	}
 
-	return servedFile{file: file, format: format, sum: sum, got: got}, nil
+	return servedFile{file: file, format: format, sum: sum, got: got, underKeys: keyed}, nil
 }
 
 // add puts one file into the variant, reusing the format, checksum, and check result computed by serve when available.
-func (c *Consumer) add(
-	vari *variant, set *flagspec.FlagSet, item *flagsource.File,
-	format string, sum flagspec.Checksum, got *checked,
-) {
+func (c *Consumer) add(vari *variant, set *flagspec.FlagSet, served servedFile) {
+	item, format, sum, got := served.file, served.format, served.sum, served.got
 	if got == nil {
 		format, _ = flagsource.FormatOf(item.Ref.Key, string(item.Kind))
 		sum = flagspec.ChecksumOf(item.Bytes)
@@ -805,8 +820,13 @@ func (c *Consumer) add(
 			Size:       int64(len(item.Bytes)),
 			Modified:   timePtr(item.Modified),
 		},
-		body: item.Bytes, flags: got.flags, flagKeys: got.flagKeys,
+		body: item.Bytes, flags: got.flags, flagKeys: got.flagKeys, underKeys: served.underKeys,
 	})
+}
+
+// readUnderKeys tells that some content of the version was read while its flag set had API keys.
+func (v *variant) readUnderKeys() bool {
+	return slices.ContainsFunc(v.objs, func(o builtObj) bool { return o.underKeys })
 }
 
 // finish adds the document of the flag set to the variant and validates the whole.

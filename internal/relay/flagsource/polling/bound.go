@@ -97,9 +97,9 @@ func (s *lane) admit(w *want, key string) (want, *entry, admission) {
 	defer s.mu.Unlock()
 
 	snap := *w
-	snap.old, snap.floor = s.cache[key], s.floors[key]
+	snap.old, snap.floor = reusable(s.cache[key], w), s.floors[key]
 
-	late := s.late[key].ent
+	late := reusable(s.late[key].ent, w)
 	delete(s.late, key)
 
 	if late != nil {
@@ -129,6 +129,19 @@ func (s *lane) admit(w *want, key string) (want, *entry, admission) {
 	s.reading[key] = struct{}{}
 
 	return snap, nil, admitRead
+}
+
+// reusable is the entry that was read before, when the want may be answered from it: bytes that were read while only
+// flag sets with API keys named the object are not, once a flag set without keys names it. They may have been written
+// for the keys, and a listing that did not change does not show that the flag set may read them: the object is read
+// again. No other change drops an entry, so a flag set file that changes faster than a read never keeps an object from
+// loading.
+func reusable(ent *entry, w *want) *entry {
+	if ent == nil || (ent.keyedOnly && !w.keyedOnly) {
+		return nil
+	}
+
+	return ent
 }
 
 // asks tells that the read of the object makes a request to its store (see [lane.load]).

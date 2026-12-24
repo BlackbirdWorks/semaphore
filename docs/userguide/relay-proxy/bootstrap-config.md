@@ -171,6 +171,7 @@ When two files claim the same flag set name or API key, the source listed first 
 | `validateFlags.maxYamlBodySize` | size | `64KiB` | The same for YAML |
 | `validateFlags.maxTomlBodySize` | size | `64KiB` | The same for TOML |
 | `collector.maxBodySize` | size | `16MiB` | Largest body of `POST /v1/data/collector` |
+| `collector.maxInFlightSize` | size | `32MiB` | Most bytes of collector request bodies decoded and handled at one time; more gets `503` |
 | `collector.maxEvents` | integer | `20000` | Most events in one collector request |
 | `streams.sse` | boolean | `true` | `false` switches the SSE change stream off. Not with `ofrepEventStream.baseUrl` |
 | `streams.websocket` | boolean | `true` | `false` switches the WebSocket change stream and its old alias off |

@@ -160,6 +160,10 @@
                     "$ref": "#/$defs/ByteSize",
                     "description": "Largest request body of the data collector. Default 16MiB, applied by the endpoint when unset or zero."
                 },
+                "maxInFlightSize": {
+                    "$ref": "#/$defs/ByteSize",
+                    "description": "Most bytes of data collector request bodies decoded and handled at one time (a body still being received does not count); a request that does not fit gets a 503. Default 32MiB, applied by the endpoint when unset or zero."
+                },
                 "maxEvents": {
                     "$ref": "#/$defs/EventLimit"
                 }

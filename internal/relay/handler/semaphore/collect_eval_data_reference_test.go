@@ -544,6 +544,18 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 		f.Add(shape.build(hostileSeedSize))
 	}
 
+	// members at and over the bounds of an event, which are not built
+	for _, member := range []string{
+		`"metadata":` + object(exporter.MaxEventMapKeys+1, "1"),
+		`"metadata":{"a":{"b":{"c":1}}}`,
+		`"evaluationContext":{"a":` + quoted(exporter.MaxEventStringBytes+1) + `}`,
+		`"value":{"k":` + quoted(exporter.MaxClientValueBytes) + `}`,
+		`"value":` + nested("[", "]", exporter.MaxClientValueDepth+1, "1"),
+	} {
+		f.Add([]byte(`{"events":[` + feature(member) + `]}`))
+		f.Add([]byte(`{"events":[` + tracked(member) + `],"meta":{}}`))
+	}
+
 	rng := rand.New(rand.NewPCG(10, 2))
 	for range 300 {
 		f.Add([]byte(generatedBody(rng)))

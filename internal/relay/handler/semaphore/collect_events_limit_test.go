@@ -242,8 +242,8 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			maxEvents: 3, wantSemantic: true, body: `{"events":[{"value":{"a":1e999}}]}`,
 			wantCode: http.StatusBadRequest, wantExact: true,
 			wantMessage: invalidInput, wantDebug: debugPrefix +
-				`json: cannot unmarshal into Go semaphore.Events within "/events/0/value": event 0: ` +
-				`json: cannot unmarshal JSON number 1e999 into Go float64 within "/events/0/value/a": value out of range`,
+				`json: cannot unmarshal into Go semaphore.Events within "/events/0": event 0: ` +
+				`json: cannot unmarshal JSON number 1e999 into Go float64 within "/a": value out of range`,
 		},
 		{
 			name: "the public flag set takes the limit", maxEvents: 3, public: true,

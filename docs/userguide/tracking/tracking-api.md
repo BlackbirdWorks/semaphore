@@ -52,10 +52,37 @@ Set in the [bootstrap file](../relay-proxy/bootstrap-config.md) under `server.co
 |---|---|---|
 | `maxBodySize` | `16MiB` | the largest request body; a larger one gets `413` and nothing is queued |
 | `maxEvents` | `20000` | the most events in one request; more gets `413` and nothing is queued; `0` means the default |
+| `maxInFlightSize` | `32MiB` | the most bytes of request bodies decoded and handled at one time (a body still being sent does not count); a request that does not fit gets `503` with `Retry-After` |
+
+One event has its own limits. An event over them is not kept and is not counted in `ingestedContentCount`; the rest of
+the request is:
+
+- `metadata`, `evaluationContext`, `trackingEventDetails` and the `meta` of the request: 64 entries per object or list,
+  strings and names of 1024 bytes, two levels of objects or lists below the field.
+- `value`: 64KiB and 64 levels.
+- A name written more than once in one object counts each time towards these bounds. See
+  [repeated names](#repeated-names) for the value that is kept.
+- A field of an event written again (`metadata`, `value` and the others) replaces the earlier one.
+- A `meta` object written again is merged with the earlier one.
+  - `"meta": null` clears the earlier `meta`. An event keeps its own `metadata`.
+- A string over its bound is refused even when a later member of the same name replaces it inside one `meta` or event
+  field.
 
 A change to these keys applies after a restart. A request with a body that is not valid JSON gets `400`.
 
 Without a public flag set, a request with no key or a wrong key gets `401`. Where a public flag set exists, anyone who
 can reach the relay can write tracking events: keep the relay behind your own network rules if that matters.
+
+### Repeated names
+
+A name written twice in one object, for example `{"a":1,"a":2}`:
+
+| Earlier | Later | Result |
+|---|---|---|
+| object | object | merged: `{"a":{"k1":1},"a":{"k2":2}}` keeps `k1` and `k2`; a name in both follows this table |
+| list, string, number or boolean | the same type | the later value (lists are not joined) |
+| any value, `null` included | `null` | `null` |
+| `null` | any value | the later value |
+| object, list, string, number or boolean | another of these types | `400` for the whole request, as a body that cannot be read |
 
 Next: [reading usage](reading-usage.md).

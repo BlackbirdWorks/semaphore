@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,9 +26,13 @@ type publicSet struct {
 
 // result is what a pass computed.
 type result struct {
-	bodies    map[string][]byte
-	sum       string
-	publicSum string
+	bodies map[string][]byte
+	// publicNames are the names of the objects that a flag set without API keys lists, keyedNames those that one with
+	// keys lists.
+	publicNames map[string]struct{}
+	keyedNames  map[string]struct{}
+	sum         string
+	publicSum   string
 	// dates is the identity of the modification times of the objects: it differs when the same bytes were written again.
 	dates         string
 	objects       []flagspec.Object
@@ -83,6 +88,12 @@ func (r *result) content() map[string]flagruntime.Object {
 			Modified: modifiedOf(obj),
 			Origin:   flagruntime.OriginOf(obj.Connection, obj.Key),
 		}
+
+		held := out[obj.Name]
+		_, public := r.publicNames[obj.Name]
+		_, keyed := r.keyedNames[obj.Name]
+		held.KeyedOnly, held.KeyedToo = !public, public && keyed
+		out[obj.Name] = held
 	}
 
 	return out
@@ -138,7 +149,7 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	claimants := make([]*claimant, 0, len(units))
 
 	for _, unt := range units {
-		claim := &claimant{unt: unt, keep: c.lastGood[unt.id]}
+		claim := &claimant{unt: unt, keep: unt.servable(c.lastGood[unt.id])}
 
 		if unt.err != nil {
 			claim.reason, claim.kind = unt.err.Error(), unt.kind
@@ -163,12 +174,17 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	}
 
 	res.public = got.public
+	res.publicNames, res.keyedNames = publicNamesOf(selected), namesListed(selected, true)
 
 	// a claim moved only when the generation that holds the move was built
 	c.trackClaims(claimants)
 
 	// the files of a version that the generation serves are its last good content now
 	for _, claim := range claimants {
+		if claim.unt.public() {
+			claim.unt.forgetKeyed(c.lastGood[claim.unt.id])
+		}
+
 		if claim.chosen != nil && claim.chosen == claim.unt.cur && claim.unt.pending != nil {
 			claim.unt.good, claim.unt.pending = claim.unt.pending, nil
 		}
@@ -186,6 +202,30 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	c.lastGood = next
 
 	return res, invalid, nil
+}
+
+// public tells that the flag set file is known to claim no API key now.
+func (u *unit) public() bool { return u.claims != nil && len(u.claims.keys) == 0 }
+
+// servable is the last good version that the file may fall back to: a flag set without keys never takes one that
+// holds content read under keys.
+func (u *unit) servable(last *variant) *variant {
+	if last != nil && u.public() && last.readUnderKeys() {
+		return nil
+	}
+
+	return last
+}
+
+// forgetKeyed drops the content that was read under keys, once a generation is built with the flag set public: it
+// never serves again, not even when the flag set gets keys back.
+func (u *unit) forgetKeyed(last *variant) {
+	held := len(u.good)
+	maps.DeleteFunc(u.good, func(_ string, file heldFile) bool { return file.underKeys })
+
+	if len(u.good) < held || (last != nil && last.readUnderKeys()) {
+		u.withheld = true
+	}
 }
 
 // claimOrder sorts the files in the order that decides every claim: the earlier source first, then the smaller object
@@ -415,6 +455,26 @@ func lostReason(label string, winner, loser *claimant) string {
 	}
 
 	return label + claimedBy + winner.unt.label + ", which comes first by its object key"
+}
+
+// publicNamesOf are the names of the objects that the versions without API keys list.
+func publicNamesOf(versions []*variant) map[string]struct{} { return namesListed(versions, false) }
+
+// namesListed are the names of the objects that the versions with API keys, or those without, list.
+func namesListed(versions []*variant, keyed bool) map[string]struct{} {
+	out := map[string]struct{}{}
+
+	for _, vari := range versions {
+		if (len(vari.keys) > 0) != keyed {
+			continue
+		}
+
+		for i := range vari.objs {
+			out[vari.objs[i].obj.Name] = struct{}{}
+		}
+	}
+
+	return out
 }
 
 // manifestChecksum computes the sha256 of the canonical manifest document for objects with modification times cleared.

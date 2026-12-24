@@ -319,9 +319,11 @@ func TestSettingsFromServerSettings(t *testing.T) {
 		wantEvaluationBody int64
 		// wantEvents is the limit of events per request of the collector, zero for the default of the collector.
 		wantEvents int
-		wantPprof  bool
-		wantStream bool
-		wantErr    bool
+		// wantInFlight is the limit of collector bytes in flight, zero for the default.
+		wantInFlight int64
+		wantPprof    bool
+		wantStream   bool
+		wantErr      bool
 	}{
 		{name: "nothing set", server: bootstrap.Server{Listeners: []bootstrap.Listener{apiOnly}}},
 		{
@@ -372,6 +374,13 @@ func TestSettingsFromServerSettings(t *testing.T) {
 			},
 		},
 		{
+			name: "collector limit in flight set", wantInFlight: 1 << 20,
+			server: bootstrap.Server{
+				Listeners: []bootstrap.Listener{apiOnly},
+				Collector: bootstrap.Collector{MaxInFlightSize: new(bootstrap.ByteSize(1 << 20))},
+			},
+		},
+		{
 			name: "collector event limit set", wantEvents: 5000,
 			server: bootstrap.Server{
 				Listeners: []bootstrap.Listener{
@@ -399,6 +408,7 @@ func TestSettingsFromServerSettings(t *testing.T) {
 			assert.Equal(t, tt.wantBody, got.CollectorMaxBodyBytes)
 			assert.Equal(t, tt.wantEvaluationBody, got.EvaluationMaxBodyBytes)
 			assert.Equal(t, tt.wantEvents, got.CollectorMaxEvents)
+			assert.Equal(t, tt.wantInFlight, got.CollectorMaxInFlightBytes)
 		})
 	}
 }

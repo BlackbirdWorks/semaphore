@@ -191,7 +191,9 @@ func restoredVariant(obj *flagspec.Object, body []byte, byName map[string]*built
 			return nil
 		}
 
-		vari.objs = append(vari.objs, *built)
+		held := *built
+		held.underKeys = len(set.APIKeys) > 0
+		vari.objs = append(vari.objs, held)
 	}
 
 	if len(vari.keys) == 0 {
@@ -210,12 +212,12 @@ func restoredVariant(obj *flagspec.Object, body []byte, byName map[string]*built
 // restoredGood is the last good content of each file of a restored version: the cache records the place of every flag
 // and segments object, so a file that fails after a restart serves what it served before it, until it loads or leaves
 // the flag set file. A cache written by an older release holds the same records, so it is read the same way.
-func restoredGood(vari *variant) map[string]flagsource.File {
+func restoredGood(vari *variant) map[string]heldFile {
 	if vari == nil {
 		return nil
 	}
 
-	good := map[string]flagsource.File{}
+	good := map[string]heldFile{}
 
 	for i := range vari.objs {
 		obj := &vari.objs[i].obj
@@ -226,8 +228,9 @@ func restoredGood(vari *variant) map[string]flagsource.File {
 		}
 
 		ref := flagsource.Ref{Connection: obj.Connection, Key: obj.Key}
-		good[goodKey(kind, ref)] = flagsource.File{
-			Ref: ref, Kind: kind, Bytes: vari.objs[i].body, Modified: modifiedOf(obj),
+		good[goodKey(kind, ref)] = heldFile{
+			file:      flagsource.File{Ref: ref, Kind: kind, Bytes: vari.objs[i].body, Modified: modifiedOf(obj)},
+			underKeys: vari.objs[i].underKeys,
 		}
 	}
 
@@ -239,6 +242,7 @@ func restoreObjects(
 ) (map[string]flagruntime.Object, string, bool) {
 	objects := make(map[string]flagruntime.Object, len(doc.Objects))
 	publicObjects := make([]flagspec.Object, len(doc.Objects))
+	public := publicNamesOf(slices.Collect(maps.Values(lastGood)))
 
 	for i := range doc.Objects {
 		obj := &doc.Objects[i]
@@ -257,6 +261,12 @@ func restoreObjects(
 		objects[obj.Name] = flagruntime.Object{
 			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: body,
 			Origin: flagruntime.OriginOf(obj.Connection, obj.Key), Modified: modifiedOf(obj),
+		}
+
+		if _, listed := public[obj.Name]; !listed {
+			held := objects[obj.Name]
+			held.KeyedOnly = true
+			objects[obj.Name] = held
 		}
 	}
 
