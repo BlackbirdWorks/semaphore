@@ -68,6 +68,11 @@ the request is:
 - A string over its bound is refused even when a later member of the same name replaces it inside one `meta` or event
   field.
 
+A change to these keys applies after a restart. A request with a body that is not valid JSON gets `400`.
+
+Without a public flag set, a request with no key or a wrong key gets `401`. Where a public flag set exists, anyone who
+can reach the relay can write tracking events: keep the relay behind your own network rules if that matters.
+
 ### Repeated names
 
 A name written twice in one object, for example `{"a":1,"a":2}`:
@@ -79,10 +84,5 @@ A name written twice in one object, for example `{"a":1,"a":2}`:
 | any value, `null` included | `null` | `null` |
 | `null` | any value | the later value |
 | object, list, string, number or boolean | another of these types | `400` for the whole request, as a body that cannot be read |
-
-A change to these keys applies after a restart. A request with a body that is not valid JSON gets `400`.
-
-Without a public flag set, a request with no key or a wrong key gets `401`. Where a public flag set exists, anyone who
-can reach the relay can write tracking events: keep the relay behind your own network rules if that matters.
 
 Next: [reading usage](reading-usage.md).
