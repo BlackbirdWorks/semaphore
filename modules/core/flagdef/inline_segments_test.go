@@ -78,19 +78,22 @@ func TestInternalFlag_InlineSegments_EqualsTheRelayAnswer(t *testing.T) {
 	t.Parallel()
 
 	queries := map[string]string{
-		"member":         `targetingKey in segment("beta")`,
-		"negated":        `not (targetingKey in segment("beta"))`,
-		"or":             `plan eq "platinum" or targetingKey in segment("beta")`,
-		"and not two":    `targetingKey in segment("beta") and not (contact in segment("other"))`,
-		"or not":         `not (targetingKey in segment("other")) or contact in segment("beta")`,
-		"nobody":         `targetingKey in segment("nobody")`,
-		"not empty":      `not (targetingKey in segment("nobody"))`,
-		"attribute":      `uid in segment("beta")`,
-		"not attribute":  `not (uid in segment("beta"))`,
-		"nested group":   `(plan eq "platinum" and (uid in segment("beta") or uid in segment("other"))) or not (uid pr)`,
-		"unicode before": `note eq "ünï ☃ ñandú" or targetingKey in segment("beta")`,
-		"spaced":         "targetingKey   in  segment( \"beta\" )",
-		"mixed in group": `not (plan eq "platinum" and not (targetingKey in segment("beta")))`,
+		"member":           `targetingKey in segment("beta")`,
+		"negated":          `not (targetingKey in segment("beta"))`,
+		"or":               `plan eq "platinum" or targetingKey in segment("beta")`,
+		"and not two":      `targetingKey in segment("beta") and not (contact in segment("other"))`,
+		"or not":           `not (targetingKey in segment("other")) or contact in segment("beta")`,
+		"nobody":           `targetingKey in segment("nobody")`,
+		"not empty":        `not (targetingKey in segment("nobody"))`,
+		"attribute":        `uid in segment("beta")`,
+		"not attribute":    `not (uid in segment("beta"))`,
+		"nested group":     `(plan eq "platinum" and (uid in segment("beta") or uid in segment("other"))) or not (uid pr)`,
+		"unicode before":   `note eq "ünï ☃ ñandú" or targetingKey in segment("beta")`,
+		"spaced":           "targetingKey   in  segment( \"beta\" )",
+		"mixed in group":   `not (plan eq "platinum" and not (targetingKey in segment("beta")))`,
+		"or over lines":    "plan eq \"platinum\" or\ntargetingKey in segment(\"beta\")\n",
+		"term split":       "targetingKey in\r\n  segment(\"beta\")",
+		"group over lines": "not (\n  plan eq \"platinum\"\n  and uid in segment(\"beta\")\n)",
 	}
 
 	keys := []string{

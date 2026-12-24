@@ -107,7 +107,8 @@ func emptyMembership(attribute string) string {
 // InlineSegments returns the flag with every segment("name") term of its rules (and of the rules of its scheduled
 // steps, nested steps too) replaced by the membership test of the attribute against the members of the segment,
 // written as a rule of the plain query language that an in-process evaluator runs: `attr in ["a", "b"]`. The rules are
-// rewritten through the parse tree of the query, see [parser.InlineSegments].
+// rewritten through the parse tree of the query, see [parser.InlineSegments]; a rewritten query is on one line, as
+// [Rule.GetTrimmedQuery] joins it.
 //
 // A flag is refused (the error wraps [ErrNotInlinable]) when it could be answered differently in process than on the
 // relay: a JSON Logic query that uses a segment, a member that the query language cannot carry as it is (see
@@ -196,7 +197,9 @@ func inlineRules(rules []Rule, members MemberListLookup, budget *inlineBudget) (
 			return nil, fmt.Errorf("%w: a JSON Logic query that uses a segment", ErrNotInlinable)
 		}
 
-		query, err := parser.InlineSegments(*rule.Query, func(name, attribute string) (string, error) {
+		// The text that is rewritten is the one that the relay compiles, joined on one line: the query grammar does not
+		// read a line end where it needs a space.
+		query, err := parser.InlineSegments(rule.GetTrimmedQuery(), func(name, attribute string) (string, error) {
 			return inlineTerm(name, attribute, members, budget)
 		})
 		if err != nil {
