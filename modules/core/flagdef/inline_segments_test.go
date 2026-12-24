@@ -78,19 +78,22 @@ func TestInternalFlag_InlineSegments_EqualsTheRelayAnswer(t *testing.T) {
 	t.Parallel()
 
 	queries := map[string]string{
-		"member":         `targetingKey in segment("beta")`,
-		"negated":        `not (targetingKey in segment("beta"))`,
-		"or":             `plan eq "platinum" or targetingKey in segment("beta")`,
-		"and not two":    `targetingKey in segment("beta") and not (contact in segment("other"))`,
-		"or not":         `not (targetingKey in segment("other")) or contact in segment("beta")`,
-		"nobody":         `targetingKey in segment("nobody")`,
-		"not empty":      `not (targetingKey in segment("nobody"))`,
-		"attribute":      `uid in segment("beta")`,
-		"not attribute":  `not (uid in segment("beta"))`,
-		"nested group":   `(plan eq "platinum" and (uid in segment("beta") or uid in segment("other"))) or not (uid pr)`,
-		"unicode before": `note eq "ünï ☃ ñandú" or targetingKey in segment("beta")`,
-		"spaced":         "targetingKey   in  segment( \"beta\" )",
-		"mixed in group": `not (plan eq "platinum" and not (targetingKey in segment("beta")))`,
+		"member":           `targetingKey in segment("beta")`,
+		"negated":          `not (targetingKey in segment("beta"))`,
+		"or":               `plan eq "platinum" or targetingKey in segment("beta")`,
+		"and not two":      `targetingKey in segment("beta") and not (contact in segment("other"))`,
+		"or not":           `not (targetingKey in segment("other")) or contact in segment("beta")`,
+		"nobody":           `targetingKey in segment("nobody")`,
+		"not empty":        `not (targetingKey in segment("nobody"))`,
+		"attribute":        `uid in segment("beta")`,
+		"not attribute":    `not (uid in segment("beta"))`,
+		"nested group":     `(plan eq "platinum" and (uid in segment("beta") or uid in segment("other"))) or not (uid pr)`,
+		"unicode before":   `note eq "ünï ☃ ñandú" or targetingKey in segment("beta")`,
+		"spaced":           "targetingKey   in  segment( \"beta\" )",
+		"mixed in group":   `not (plan eq "platinum" and not (targetingKey in segment("beta")))`,
+		"or over lines":    "plan eq \"platinum\" or\ntargetingKey in segment(\"beta\")\n",
+		"term split":       "targetingKey in\r\n  segment(\"beta\")",
+		"group over lines": "not (\n  plan eq \"platinum\"\n  and uid in segment(\"beta\")\n)",
 	}
 
 	keys := []string{
@@ -175,6 +178,7 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 		lookup   flagdef.MemberLookup
 		wantErr  error
 		wantMsg  string
+		wantNot  string
 		maxBytes int
 	}{
 		"over the bound of bytes": {
@@ -254,6 +258,30 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 			lookup:  func(string) ([]string, error) { return []string{inlLineFeed}, nil },
 			wantErr: flagdef.ErrNotInlinable,
 		},
+		"a disabled rule that does not parse is refused without its text": {
+			flag: onOffFlag(
+				queryRule("r", `targetingKey in segment("beta")`),
+				disabledRule("off", `targetingKey eq "user-4711" or targetingKey in segment("beta") and`),
+			),
+			lookup:  lookupInline,
+			wantErr: flagdef.ErrNotInlinable,
+			wantMsg: "rule 1 is not accepted by the query language",
+			wantNot: "user-4711",
+		},
+		"a bad segment name is not quoted": {
+			flag:    onOffFlag(disabledRule("off", `targetingKey in segment("user-4711 x")`)),
+			lookup:  lookupInline,
+			wantErr: flagdef.ErrNotInlinable,
+			wantMsg: "rule 0 is not accepted by the query language",
+			wantNot: "user-4711",
+		},
+		"a line end left in a quoted value": {
+			flag:    onOffFlag(queryRule("r", "note eq \"two\rwords\" or targetingKey in segment(\"beta\")")),
+			lookup:  lookupInline,
+			wantErr: flagdef.ErrNotInlinable,
+			wantMsg: "rule 0 holds a line end",
+			wantNot: "words",
+		},
 	}
 
 	for name, tt := range tests {
@@ -269,8 +297,19 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 			require.Error(t, err)
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Contains(t, err.Error(), tt.wantMsg)
+
+			if tt.wantNot != "" {
+				assert.NotContains(t, err.Error(), tt.wantNot)
+			}
 		})
 	}
+}
+
+func disabledRule(name, query string) flagdef.Rule {
+	rule := queryRule(name, query)
+	rule.Disable = new(true)
+
+	return rule
 }
 
 func inlineScheduledFlag(rules ...flagdef.Rule) *flagdef.InternalFlag {

@@ -25,7 +25,7 @@ const configRefusedForm = "in-process-refused-v3"
 
 // configInlinedForm marks, in the tag, a flag that the configuration answer serves with the members of its segments
 // written in its rules.
-const configInlinedForm = "in-process-inlined-v1"
+const configInlinedForm = "in-process-inlined-v2"
 
 // FlagChange is the answer of the flag change endpoint: a hash of the flag set and one of every flag.
 type FlagChange struct {

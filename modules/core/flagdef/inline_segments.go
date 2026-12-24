@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -107,7 +108,8 @@ func emptyMembership(attribute string) string {
 // InlineSegments returns the flag with every segment("name") term of its rules (and of the rules of its scheduled
 // steps, nested steps too) replaced by the membership test of the attribute against the members of the segment,
 // written as a rule of the plain query language that an in-process evaluator runs: `attr in ["a", "b"]`. The rules are
-// rewritten through the parse tree of the query, see [parser.InlineSegments].
+// rewritten through the parse tree of the query, see [parser.InlineSegments]; a rewritten query is on one line, as
+// [Rule.GetTrimmedQuery] joins it.
 //
 // A flag is refused (the error wraps [ErrNotInlinable]) when it could be answered differently in process than on the
 // relay: a JSON Logic query that uses a segment, a member that the query language cannot carry as it is (see
@@ -196,11 +198,19 @@ func inlineRules(rules []Rule, members MemberListLookup, budget *inlineBudget) (
 			return nil, fmt.Errorf("%w: a JSON Logic query that uses a segment", ErrNotInlinable)
 		}
 
-		query, err := parser.InlineSegments(*rule.Query, func(name, attribute string) (string, error) {
+		// The text that is rewritten is the one that the relay compiles, joined on one line: the query grammar does not
+		// read a line end where it needs a space.
+		query, err := parser.InlineSegments(rule.GetTrimmedQuery(), func(name, attribute string) (string, error) {
 			return inlineTerm(name, attribute, members, budget)
 		})
 		if err != nil {
-			return nil, fmt.Errorf("rewriting the rule: %w", err)
+			return nil, rewriteError(i, err)
+		}
+
+		// An in-process evaluator joins the lines of the text it is given again. A carriage return in a quoted value
+		// comes out of the rewrite as a line end, which that join would turn into a space: another value.
+		if evalcore.StrTrim(query) != query {
+			return nil, fmt.Errorf("%w: rule %d holds a line end in a quoted value", ErrNotInlinable, i)
 		}
 
 		// The rewritten rule must pass what the evaluator of the query language checks (its limits), so a client never
@@ -220,6 +230,17 @@ func inlineRules(rules []Rule, members MemberListLookup, budget *inlineBudget) (
 	}
 
 	return out, nil
+}
+
+// rewriteError is the refusal of the rule at index that could not be rewritten. It never quotes the rule, which can
+// hold ids: an error of the parser does, so only the refusals made here are passed on. A rule of a flag that the relay
+// accepts can reach it, because a disabled rule is not validated.
+func rewriteError(index int, err error) error {
+	if errors.Is(err, ErrNotInlinable) {
+		return fmt.Errorf("rewriting the rule: %w", err)
+	}
+
+	return fmt.Errorf("%w: rule %d is not accepted by the query language", ErrNotInlinable, index)
 }
 
 // inlineTerm is the text that replaces one segment term: the membership test of the attribute against the list.
