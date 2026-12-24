@@ -112,7 +112,7 @@ func (w *Writer) AddStream(
 // concurrency, no lock while the batches run, announcement and errors. Report.Removed counts the members that were
 // removed; with [WithDryRun] it is the members that would be removed, and nothing is written.
 //
-// Errors: as [Writer.AddStream].
+// Errors: as [Writer.AddStream], and [ErrIDTooLong].
 func (w *Writer) RemoveStream(
 	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
 ) (*Report, error) {
@@ -145,7 +145,7 @@ func (w *Writer) streamed(
 
 	index := 0
 
-	runErr := r.fan(ctx, r.inputBatches(src), func(ctx context.Context, ids []string) error {
+	runErr := r.fan(ctx, r.inputBatches(src, kind == streamRemove), func(ctx context.Context, ids []string) error {
 		r.mu.Lock()
 		at := index
 		index++
@@ -359,14 +359,14 @@ func (r *run) deliver(res *BatchResult) {
 
 // inputBatches reads the input and gives the accepted ids in batches of the size of the writer. The batch slices are
 // the callee's own: a new one is made for each.
-func (r *run) inputBatches(src source) func(ctx context.Context, emit func([]string) error) error {
+func (r *run) inputBatches(src source, failTooLong bool) func(ctx context.Context, emit func([]string) error) error {
 	size := r.writer.cfg.batch
 
 	return func(ctx context.Context, emit func([]string) error) error {
 		batch := make([]string, 0, size)
 
 		for {
-			rec, err := r.nextRecord(ctx, src)
+			id, ok, err := r.nextBatchID(ctx, src, failTooLong)
 			if errors.Is(err, io.EOF) {
 				break
 			}
@@ -375,19 +375,11 @@ func (r *run) inputBatches(src source) func(ctx context.Context, emit func([]str
 				return err
 			}
 
-			r.rep.Read++
-
-			id, reason := r.writer.accept(r.seg, &rec)
-			if reason != "" {
-				r.rep.Rejected.add(reason)
-
+			if !ok {
 				continue
 			}
 
-			r.rep.Accepted++
-
 			batch = append(batch, id)
-
 			if len(batch) < size {
 				continue
 			}
@@ -406,6 +398,30 @@ func (r *run) inputBatches(src source) func(ctx context.Context, emit func([]str
 
 		return emit(batch)
 	}
+}
+
+func (r *run) nextBatchID(ctx context.Context, src source, failTooLong bool) (string, bool, error) {
+	rec, err := r.nextRecord(ctx, src)
+	if err != nil {
+		return "", false, err
+	}
+
+	r.rep.Read++
+
+	id, reason := r.writer.accept(r.seg, &rec)
+	if reason != "" {
+		if failTooLong && reason == segmentadmin.ReasonTooLong && rec.Reason == "" {
+			return "", false, fmt.Errorf("remove: %w (%d bytes)", ErrIDTooLong, r.writer.cfg.maxID)
+		}
+
+		r.rep.Rejected.add(reason)
+
+		return "", false, nil
+	}
+
+	r.rep.Accepted++
+
+	return id, true, nil
 }
 
 // fan runs produce, which hands batches to emit, and gives each batch to one of the workers of the writer, which run

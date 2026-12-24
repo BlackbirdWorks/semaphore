@@ -82,7 +82,7 @@ curl -s http://localhost:1031/readyz
 | `lastReload`, `lastApplied`, `lastRejected` | Rounds with outcome, code, generation and time. `lastRejected` stays until a later round is applied |
 | `reloads` | Rounds by outcome |
 | `staleness` | Last confirmation by the bucket, last successful reload, age in seconds |
-| `flagSets` | Per flag set: state `ready`, `degraded` or `pending`, problems, flags, API key count, rejected flags, and `segments` (static and dynamic counts, `dynamicStates` including `snapshots` and `lookups` SDK metadata `format`, `formatUnsupported`, `mismatches`) |
+| `flagSets` | Per flag set: state `ready`, `degraded` or `pending`, problems, flags, API key count, rejected flags, and `segments` (static and dynamic counts, `dynamicStates` including `snapshots` and `lookups` SDK metadata `format`, `formatUnsupported`, `mismatches`; lookup segments refused for an unsupported format count in `storeError`) |
 | `segmentStores` | Each connection that serves segments: `name`, `kind`, `state` (`idle`, `connecting`, `connected`, `error`, `closed`) |
 | `segmentBindings` | `live` bindings, and per connection the `snapshot` sets by state with their `members` |
 | `objects` | State, reason, checksums, rejected flags and `kept` (rejected flags still served from an earlier version), and `warnings`, a count of the flags that are accepted with a setting that cannot work, such as a progressive rollout whose end date is not after its initial date, or an experimentation window that ends before it starts (it serves the default value, as in GO Feature Flag). `/info` shows the count only: neither the flag name nor the reason is listed there or logged |

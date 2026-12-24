@@ -24,10 +24,11 @@ import (
 )
 
 const (
-	idsXY       = "x\ny\n"
-	opWriteMeta = "WRITEMETA"
-	opApply     = "APPLY"
-	opPut       = "PUT"
+	idsXY              = "x\ny\n"
+	opWriteMeta        = "WRITEMETA"
+	opApply            = "APPLY"
+	opPut              = "PUT"
+	normalizeTrimLower = "trimLower"
 )
 
 //go:embed testdata/fixtures
@@ -221,23 +222,41 @@ func TestRun_bumpOfALookupSegmentWithoutAVersionKey(t *testing.T) {
 			},
 			wantNotOut: []string{"version: v", "\nversion:"},
 			wantMeta: store.Meta{
-				Version:    2,
-				Layout:     store.LayoutKeys,
-				Mode:       modeLookup,
-				Members:    2,
-				HasMembers: true,
+				Version:       2,
+				Layout:        store.LayoutKeys,
+				Mode:          modeLookup,
+				Members:       2,
+				HasMembers:    true,
+				Format:        1,
+				Normalize:     normalizeTrimLower,
+				MaxIDBytes:    40,
+				HasMaxIDBytes: true,
+				Writer:        "localdev",
 			},
 		},
 		{
-			name:     "no record yet is written",
-			wantOut:  []string{"segment: flags\nmeta version: 1\n"},
-			wantMeta: store.Meta{Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, HasMembers: true},
+			name:    "no record yet is written",
+			wantOut: []string{"segment: flags\nmeta version: 1\n"},
+			wantMeta: store.Meta{
+				Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, HasMembers: true, Format: 1,
+			},
 		},
 		{
-			name:     "a complete record is not touched",
-			steps:    []step{{stdin: "a\n", args: cmdArgs(cmdImport, segFlags, flagFrom, "-")}},
-			wantErr:  segment.ErrLookupBump,
-			wantMeta: store.Meta{Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, Members: 1, HasMembers: true},
+			name:    "a complete record is not touched",
+			steps:   []step{{stdin: "a\n", args: cmdArgs(cmdImport, segFlags, flagFrom, "-")}},
+			wantErr: segment.ErrLookupBump,
+			wantMeta: store.Meta{
+				Version:       1,
+				Layout:        store.LayoutKeys,
+				Mode:          modeLookup,
+				Members:       1,
+				HasMembers:    true,
+				Format:        1,
+				Normalize:     normalizeTrimLower,
+				MaxIDBytes:    40,
+				HasMaxIDBytes: true,
+				Writer:        "localdev",
+			},
 		},
 	}
 
@@ -278,14 +297,8 @@ func TestRun_bumpOfALookupSegmentWithoutAVersionKey(t *testing.T) {
 			require.True(t, found)
 
 			assert.NotEmpty(t, meta.Epoch, "the record has an identity")
-			assert.Equal(t, 1, meta.Format)
-			assert.Equal(t, "trimLower", meta.Normalize)
-			assert.Equal(t, 40, meta.MaxIDBytes)
-			assert.True(t, meta.HasMaxIDBytes)
-			assert.Equal(t, "localdev", meta.Writer)
 
 			meta.UpdatedAt, meta.Epoch = tt.wantMeta.UpdatedAt, tt.wantMeta.Epoch
-			meta.Format, meta.Normalize, meta.MaxIDBytes, meta.HasMaxIDBytes, meta.Writer = 0, "", 0, false, ""
 			assert.Equal(t, tt.wantMeta, meta)
 		})
 	}

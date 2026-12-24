@@ -513,31 +513,33 @@ func breakerCounts(bindings []*segBinding) []ConnectionBreakers {
 	return out
 }
 
-// formatCounts counts configured segments with an unsupported metadata format for each connection that reads
+// formatCounts counts distinct configured segments with an unsupported metadata format for each connection that reads
 // metadata, sorted by connection.
 func formatCounts(bindings []*segBinding) []ConnectionFormatCount {
-	byConn := map[string]int{}
+	byConn := map[string]map[string]struct{}{}
 
 	for _, b := range bindings {
 		if b.meta == nil {
 			continue
 		}
 
-		count := byConn[b.connection]
+		seen := byConn[b.connection]
+		if seen == nil {
+			seen = map[string]struct{}{}
+			byConn[b.connection] = seen
+		}
 
 		for _, name := range b.snapshots {
 			if meta, ok := b.meta.MetaOf(name); ok && meta.FormatUnsupported {
-				count++
+				seen[name] = struct{}{}
 			}
 		}
 
 		for _, name := range b.lookups {
 			if meta, ok := b.meta.MetaOf(name); ok && meta.FormatUnsupported {
-				count++
+				seen[name] = struct{}{}
 			}
 		}
-
-		byConn[b.connection] = count
 	}
 
 	if len(byConn) == 0 {
@@ -547,7 +549,7 @@ func formatCounts(bindings []*segBinding) []ConnectionFormatCount {
 	out := make([]ConnectionFormatCount, 0, len(byConn))
 
 	for _, name := range slices.Sorted(maps.Keys(byConn)) {
-		out = append(out, ConnectionFormatCount{Connection: name, Unsupported: byConn[name]})
+		out = append(out, ConnectionFormatCount{Connection: name, Unsupported: len(byConn[name])})
 	}
 
 	return out

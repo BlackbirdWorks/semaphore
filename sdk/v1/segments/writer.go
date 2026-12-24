@@ -126,7 +126,17 @@ var (
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.
 	ErrBadOptions = segmentadmin.ErrBadOptions
+	// ErrIDTooLong is returned by [Writer.Remove], [Writer.RemoveFrom], [Writer.RemoveStream] and [Writer.Contains]
+	// when given an id whose normalized length exceeds the writer's [WithMaxIDBytes] limit.
+	ErrIDTooLong = errors.New("segments: id exceeds the WithMaxIDBytes limit")
 )
+
+// Kept counts stored members that the writer left untouched without comparing them against the input.
+type Kept struct {
+	// TooLong counts stored members longer than the writer's [WithMaxIDBytes] limit, which [Writer.Set] leaves in
+	// place rather than removing as stale.
+	TooLong int64
+}
 
 // Report is what a call did. It holds counts only, never a member. A call that is refused before it touched the store
 // (an unknown segment, a bad option) returns a nil Report; every other call returns its Report with its error, with
@@ -143,6 +153,7 @@ type Report struct {
 	// Path is the way that a streamed call wrote; empty for the other calls.
 	Path       Path
 	Rejected   Rejections
+	Kept       Kept
 	Read       int64
 	Accepted   int64
 	Added      int64

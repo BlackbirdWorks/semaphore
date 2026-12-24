@@ -82,9 +82,15 @@ Use the same definitions as in your segments file. `segments.NewFromDocument(sto
 `*flagspec.SegmentsDocument` and takes the dynamic segments of the connection `main`, the one your `store` is a client
 of. Segments of other connections are not known to this writer (`ErrUnknownSegment`): make one writer for each
 connection. The name may be empty when the document uses one connection only; with several, the error names them.
-If the relay's connection has a `keyPrefix`, pass
-`segments.WithKeyPrefix`; if its resolver normalizes ids, pass `segments.WithNormalize(segments.NormalizeTrimLower)` and `segments.WithMaxIDBytes`
-with the same values, because the relay looks an id up as it normalizes it.
+If the relay's connection has a `keyPrefix`, pass `segments.WithKeyPrefix`; if its resolver normalizes ids, pass
+`segments.WithNormalize(segments.NormalizeTrimLower)` and `segments.WithMaxIDBytes` with the same values, because the
+relay looks an id up as it normalizes it.
+
+- `WithMaxIDBytes` now defaults to `512` bytes (changed from unlimited), matching the relay default.
+- If a relay configures `segments.resolver.maxIdBytes` above `512`, pass that same value to `WithMaxIDBytes`.
+- `Set` leaves stored members longer than the writer's limit in place (`Report.Kept.TooLong`) instead of removing them.
+  `Remove`, `RemoveFrom`, `RemoveStream`, and `Contains` return `ErrIDTooLong` for over-limit ids.
+- The writer records `maxIdBytes` in metadata; the relay logs a warning and reports a mismatch when it differs.
 
 ## What a change does
 

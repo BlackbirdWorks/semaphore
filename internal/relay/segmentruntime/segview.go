@@ -634,8 +634,8 @@ func waitOne(ctx context.Context, one *batch) {
 	}
 }
 
-// Health returns the number of served segments that are healthy, then the number whose store failed on the last call
-// or whose breaker is open.
+// Health returns the number of served segments that are healthy, then the number whose store failed on the last call,
+// whose breaker is open, or whose metadata specifies an unsupported format.
 func (v *View) Health() (int, int) {
 	if v == nil {
 		return 0, 0

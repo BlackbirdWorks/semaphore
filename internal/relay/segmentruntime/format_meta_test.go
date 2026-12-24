@@ -23,6 +23,18 @@ type syncBuf struct {
 	mu  sync.Mutex
 }
 
+type countingMetaSource struct {
+	*metaSource
+
+	mu       sync.Mutex
+	versions int
+}
+
+type metaSourceBinder struct {
+	source *countingMetaSource
+	base   *metaBinder
+}
+
 func (b *syncBuf) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -125,7 +137,7 @@ func TestView_UnsupportedFormatAndMismatches(t *testing.T) {
 		assert.Contains(t, buf.String(), "supportedFormat=1")
 
 		bindings := segmentruntime.Bindings([]*segmentruntime.View{view})
-		assert.Equal(t, []segmentruntime.ConnectionFormatCount{{Connection: "audiences", Unsupported: 1}},
+		assert.Equal(t, []segmentruntime.ConnectionFormatCount{{Connection: connAudiences, Unsupported: 1}},
 			bindings.UnsupportedFormat)
 
 		status := view.SnapshotStatus()[metaSnap]
@@ -138,7 +150,7 @@ func TestView_UnsupportedFormatAndMismatches(t *testing.T) {
 		assert.Equal(t, 1, strings.Count(buf.String(), "metadata format is supported again"))
 
 		bindings = segmentruntime.Bindings([]*segmentruntime.View{view})
-		assert.Equal(t, []segmentruntime.ConnectionFormatCount{{Connection: "audiences", Unsupported: 0}},
+		assert.Equal(t, []segmentruntime.ConnectionFormatCount{{Connection: connAudiences, Unsupported: 0}},
 			bindings.UnsupportedFormat)
 
 		// Never-loaded snapshot with format 2 reports StatusStoreError.
@@ -212,14 +224,21 @@ func TestView_UnsupportedFormatAndMismatches(t *testing.T) {
 		require.NoError(t, view.Contains(t.Context(), lookups))
 		assert.Equal(t, segment.Member, lookups[0].State)
 
-		// Raw store text is sanitized to "invalid".
+		// Unknown ASCII identifier tokens for fixed-set fields sanitize to "invalid".
 		source.setMeta(metaLookup, &segment.SDKMeta{
 			Version: 2, UpdatedAt: time.Date(2026, 12, 9, 14, 1, 0, 0, time.UTC),
-			Format: 1, Normalize: "secret value!",
+			Format: 1, Normalize: "weird", Layout: "bogus", Mode: "other",
 		})
 		step()
-		assert.NotContains(t, buf.String(), "secret value!")
-		assert.Equal(t, "invalid", view.LookupSDKMeta()[metaLookup].Mismatches[0].Writer)
+		assert.NotContains(t, buf.String(), "weird")
+		assert.NotContains(t, buf.String(), "bogus")
+		assert.NotContains(t, buf.String(), "other")
+
+		for _, mismatch := range view.LookupSDKMeta()[metaLookup].Mismatches {
+			assert.Equal(t, "invalid", mismatch.Writer)
+		}
+
+		assert.Len(t, view.LookupSDKMeta()[metaLookup].Mismatches, 3)
 
 		// Matching settings log recovery INFO.
 		source.setMeta(metaLookup, &segment.SDKMeta{
@@ -231,4 +250,145 @@ func TestView_UnsupportedFormatAndMismatches(t *testing.T) {
 		assert.Equal(t, 1, strings.Count(buf.String(), "segment writer settings match the relay configuration again"))
 		assert.Empty(t, view.LookupSDKMeta()[metaLookup].Mismatches)
 	})
+}
+
+func (c *countingMetaSource) Version(ctx context.Context, name string) (string, error) {
+	c.mu.Lock()
+	c.versions++
+	c.mu.Unlock()
+
+	ver, err := c.metaSource.Version(ctx, name)
+	if err != nil {
+		return "", fmt.Errorf("version: %w", err)
+	}
+
+	return ver, nil
+}
+
+func (c *countingMetaSource) versionCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.versions
+}
+
+func TestView_LookupVersionIntervalAndMetaPolling(t *testing.T) {
+	t.Parallel()
+
+	t.Run("declared version.interval of 1m is not clamped to 5s", func(t *testing.T) {
+		t.Parallel()
+
+		base := newMetaSource()
+		base.writeKeyed("k1", memberAlice)
+		src := &countingMetaSource{metaSource: base}
+		doc := "  - name: " + metaKeyed + "\n    connection: audiences\n    mode: lookup\n" +
+			"    version: {key: ver, interval: 1m}\n"
+
+		binder := &metaBinder{source: base}
+		view := metaViewFromSource(t, binder, src, doc)
+		step := newMetaPoller(t, view, slog.New(slog.DiscardHandler))
+
+		// 7 ticks of 5s: t = 5s, 10s, ..., 35s (30s after first poll).
+		for range 7 {
+			step()
+		}
+
+		assert.Equal(t, 1, src.versionCount())
+		assert.Equal(t, 7, base.refreshCount())
+
+		// 6 more ticks of 5s: t = 65s (60s after first poll).
+		for range 6 {
+			step()
+		}
+
+		assert.Equal(t, 2, src.versionCount())
+		assert.Equal(t, 13, base.refreshCount())
+	})
+
+	t.Run("metadata-only lookup polls metadata every 5s without version key calls", func(t *testing.T) {
+		t.Parallel()
+
+		base := newMetaSource()
+		src := &countingMetaSource{metaSource: base}
+		doc := "  - name: " + metaLookup + "\n    connection: audiences\n    mode: lookup\n    lru: {enabled: false}\n"
+		binder := &metaBinder{source: base}
+		view := metaViewFromSource(t, binder, src, doc)
+		step := newMetaPoller(t, view, slog.New(slog.DiscardHandler))
+
+		for range 3 {
+			step()
+		}
+
+		assert.Equal(t, 0, src.versionCount())
+		assert.Equal(t, 3, base.refreshCount())
+	})
+
+	t.Run("snapshot and lookup on same binding read metadata once per pass", func(t *testing.T) {
+		t.Parallel()
+
+		base := newMetaSource()
+		base.write(metaSnap, 1, memberAlice)
+		base.writeKeyed("k1", memberAlice)
+		src := &countingMetaSource{metaSource: base}
+		doc := snapDef("    version: {key: ver, interval: 5s}\n") +
+			"  - name: " + metaKeyed + "\n    connection: audiences\n    mode: lookup\n" +
+			"    version: {key: ver, interval: 1m}\n"
+		binder := &metaBinder{source: base}
+		view := metaViewFromSource(t, binder, src, doc)
+		step := newMetaPoller(t, view, slog.New(slog.DiscardHandler))
+
+		for range 4 {
+			step()
+		}
+
+		assert.Equal(t, 4, base.refreshCount())
+		// Snapshot calls Version on each of the 4 passes; lookup only on pass 1 (not on passes 2-4).
+		assert.Equal(t, 5, src.versionCount())
+	})
+}
+
+func TestBindings_UnsupportedFormatDeduplicatedPerConnection(t *testing.T) {
+	t.Parallel()
+
+	source := newMetaSource()
+	source.setMeta(metaSnap, &segment.SDKMeta{Format: 2, FormatUnsupported: true})
+
+	viewA := metaView(t, source, snapDef(""))
+	viewB := metaView(t, source, snapDef("    refresh: 2m\n"))
+
+	stepA := newMetaPoller(t, viewA, slog.New(slog.DiscardHandler))
+	stepB := newMetaPoller(t, viewB, slog.New(slog.DiscardHandler))
+
+	stepA()
+	stepB()
+
+	status := segmentruntime.Bindings([]*segmentruntime.View{viewA, viewB})
+	assert.Equal(t, []segmentruntime.ConnectionFormatCount{{Connection: connAudiences, Unsupported: 1}},
+		status.UnsupportedFormat)
+}
+
+func (b *metaSourceBinder) Bind(
+	conn string, defs []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	binding, err := b.base.Bind(conn, defs)
+	if err != nil {
+		return nil, fmt.Errorf("bind: %w", err)
+	}
+
+	binding.Provider = b.source
+	binding.Versioner = b.source
+	binding.Source = b.source
+	binding.Meta = b.source
+
+	return binding, nil
+}
+
+func metaViewFromSource(
+	t *testing.T, base *metaBinder, src *countingMetaSource, doc string,
+) *segmentruntime.View {
+	t.Helper()
+
+	builder := viewBuilderWith(t, lifeEnv(&metaSourceBinder{source: src, base: base}))
+
+	return buildAndCommit(t, builder, viewContent(t, segHeader+doc)).Runtime.FlagSets["a"].Segments.View
 }

@@ -15,7 +15,7 @@ const (
 	VersionFromSDK VersionSource = "sdk"
 )
 
-const maxMetaTokenLen = 32
+const invalidMetaValue = "invalid"
 
 // VersionSource says where the version of a snapshot segment comes from.
 type VersionSource string
@@ -60,21 +60,31 @@ type SnapshotStatus struct {
 	SDK SDKMetaStatus `json:"sdk,omitzero"`
 }
 
-// sanitizeMetaToken returns s if it is a short ASCII identifier token ([a-zA-Z0-9_-]{1,32}); otherwise "invalid".
-// It prevents echoing arbitrary store text into logs or /info.
-func sanitizeMetaToken(raw string) string {
-	if raw == "" || len(raw) > maxMetaTokenLen {
-		return "invalid"
+func sanitizeLayout(raw string) string {
+	switch segment.Layout(raw) {
+	case segment.LayoutSet, segment.LayoutKeys:
+		return raw
+	default:
+		return invalidMetaValue
 	}
+}
 
-	for i := range len(raw) {
-		ch := raw[i]
-		if (ch < 'a' || ch > 'z') && (ch < 'A' || ch > 'Z') && (ch < '0' || ch > '9') && ch != '_' && ch != '-' {
-			return "invalid"
-		}
+func sanitizeMode(raw string) string {
+	switch segment.Mode(raw) {
+	case segment.ModeSnapshot, segment.ModeLookup:
+		return raw
+	default:
+		return invalidMetaValue
 	}
+}
 
-	return raw
+func sanitizeNormalize(raw string) string {
+	switch raw {
+	case "none", "trimLower":
+		return raw
+	default:
+		return invalidMetaValue
+	}
 }
 
 func segmentMismatches(meta *segment.SDKMeta, exp segmentExpected) []SettingMismatch {
@@ -82,7 +92,7 @@ func segmentMismatches(meta *segment.SDKMeta, exp segmentExpected) []SettingMism
 
 	if meta.Layout != "" && meta.Layout != exp.layout {
 		out = append(out, SettingMismatch{
-			Field: "layout", Writer: sanitizeMetaToken(meta.Layout), Relay: exp.layout,
+			Field: "layout", Writer: sanitizeLayout(meta.Layout), Relay: exp.layout,
 		})
 	}
 
@@ -94,13 +104,13 @@ func segmentMismatches(meta *segment.SDKMeta, exp segmentExpected) []SettingMism
 
 	if meta.Mode != "" && meta.Mode != exp.mode {
 		out = append(out, SettingMismatch{
-			Field: "mode", Writer: sanitizeMetaToken(meta.Mode), Relay: exp.mode,
+			Field: "mode", Writer: sanitizeMode(meta.Mode), Relay: exp.mode,
 		})
 	}
 
 	if meta.Normalize != "" && meta.Normalize != exp.normalize {
 		out = append(out, SettingMismatch{
-			Field: "normalize", Writer: sanitizeMetaToken(meta.Normalize), Relay: exp.normalize,
+			Field: "normalize", Writer: sanitizeNormalize(meta.Normalize), Relay: exp.normalize,
 		})
 	}
 

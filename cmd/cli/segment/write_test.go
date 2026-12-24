@@ -497,7 +497,7 @@ func assertState(t *testing.T, tt *writeCase, back *segment.Backend, ref *store.
 
 		assert.NotEmpty(t, meta.Epoch, "every record the writer made has an identity")
 		assert.Equal(t, 1, meta.Format)
-		assert.Equal(t, "trimLower", meta.Normalize)
+		assert.Equal(t, normalizeTrimLower, meta.Normalize)
 		assert.Equal(t, 40, meta.MaxIDBytes)
 		assert.True(t, meta.HasMaxIDBytes)
 		assert.Equal(t, "localdev", meta.Writer)

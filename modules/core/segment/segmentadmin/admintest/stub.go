@@ -429,7 +429,7 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.pttl(args[1])
 	case "SCAN":
 		return s.scan(args)
-	case cmdSScan, "SMISMEMBER", "EXISTS", "HGETALL":
+	case cmdSScan, "SMISMEMBER", "EXISTS", "HGETALL", "HMGET":
 		return s.runRead(name, args)
 	}
 
@@ -524,9 +524,30 @@ func (s *Stub) runRead(name string, args []string) string {
 		return s.smismember(args[1], args[2:])
 	case "EXISTS":
 		return s.existsCount(args[1:])
+	case "HMGET":
+		return s.hmget(args[1], args[2:])
 	}
 
 	return s.hgetall(args[1])
+}
+
+// hmget answers the requested fields of a hash, with nil bulk strings for missing fields.
+func (s *Stub) hmget(key string, fields []string) string {
+	hash := s.hashes[key]
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("*" + strconv.Itoa(len(fields)) + "\r\n")
+
+	for _, field := range fields {
+		if val, ok := hash[field]; ok {
+			_, _ = out.WriteString(bulk(val))
+		} else {
+			_, _ = out.WriteString("$-1\r\n")
+		}
+	}
+
+	return out.String()
 }
 
 // smismember answers, for each member, whether it is in the set.

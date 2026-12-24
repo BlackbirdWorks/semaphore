@@ -86,7 +86,7 @@ func TestWriter_RefusesUnsupportedFormat(t *testing.T) {
 
 					return wrapOpErr(err)
 				}},
-				{name: "Remove", run: func(t *testing.T, _ *segmentstest.Memory, w *segments.Writer) error {
+				{name: opRemove, run: func(t *testing.T, _ *segmentstest.Memory, w *segments.Writer) error {
 					t.Helper()
 
 					_, err := w.Remove(instantCtx(t), segVIP, []string{ada})
@@ -220,4 +220,168 @@ func slicesSeq(items ...string) func(func(string, error) bool) {
 			}
 		}
 	}
+}
+
+func TestWriter_BumpPreservesHints(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	configured := newWriter(t, mem,
+		segments.WithNormalize(segments.NormalizeTrimLower),
+		segments.WithMaxIDBytes(256),
+	)
+
+	_, err := configured.Set(instantCtx(t), segVIP, []string{" Ada "})
+	require.NoError(t, err)
+
+	before, found, err := mem.Meta(instantCtx(t), vipMeta)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, "trimLower", before.Normalize)
+	assert.Equal(t, 256, before.MaxIDBytes)
+
+	defaults := newWriter(t, mem)
+	_, err = defaults.Bump(instantCtx(t), segVIP)
+	require.NoError(t, err)
+
+	after, found, err := mem.Meta(instantCtx(t), vipMeta)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, before.Version+1, after.Version)
+	assert.Equal(t, "trimLower", after.Normalize)
+	assert.Equal(t, 256, after.MaxIDBytes)
+	assert.True(t, after.HasMaxIDBytes)
+	assert.Equal(t, before.Writer, after.Writer)
+}
+
+func TestWriter_OverLimitStoredMembers(t *testing.T) {
+	t.Parallel()
+
+	longID := strings.Repeat("x", 600)
+
+	t.Run("default 512 keeps stored 600-byte id across Set, swap Set, and Diff", func(t *testing.T) {
+		t.Parallel()
+
+		for _, modeCase := range []struct {
+			name string
+			opts []segments.Option
+		}{
+			{name: "in-place Set", opts: inPlace()},
+			{name: "swap Set", opts: []segments.Option{segments.WithSwapShare(0.1)}},
+		} {
+			t.Run(modeCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				mem := segmentstest.NewMemory()
+				mem.Seed(refOf(segVIP), longID)
+
+				writer := newWriter(t, mem, modeCase.opts...)
+
+				diff, err := writer.Diff(instantCtx(t), segVIP, []string{"a"})
+				require.NoError(t, err)
+				assert.Equal(t, int64(0), diff.Removed())
+				assert.Equal(t, int64(0), diff.Unchanged())
+				assert.Empty(t, slices.Collect(diff.Removes()))
+
+				rep, err := writer.Set(instantCtx(t), segVIP, []string{"a"})
+				require.NoError(t, err)
+				assert.Equal(t, int64(1), rep.Added)
+				assert.Equal(t, int64(0), rep.Removed)
+				assert.Equal(t, int64(0), rep.Unchanged)
+				assert.Equal(t, int64(1), rep.Kept.TooLong)
+				assert.ElementsMatch(t, []string{"a", longID}, mem.Members(refOf(segVIP)))
+
+				meta, found, err := mem.Meta(instantCtx(t), vipMeta)
+				require.NoError(t, err)
+				require.True(t, found)
+				assert.Equal(t, int64(2), meta.Members)
+
+				again, err := writer.Set(instantCtx(t), segVIP, []string{"a"})
+				require.NoError(t, err)
+				assert.Equal(t, int64(0), again.Writes)
+				assert.Equal(t, int64(0), again.MetaWritten)
+				assert.Equal(t, int64(1), again.Unchanged)
+				assert.Equal(t, int64(1), again.Kept.TooLong)
+			})
+		}
+	})
+
+	t.Run("default 512 refuses over-limit Remove, RemoveFrom, RemoveStream, and Contains", func(t *testing.T) {
+		t.Parallel()
+
+		ops := []struct {
+			run  func(t *testing.T, w *segments.Writer) error
+			name string
+		}{
+			{name: opRemove, run: func(t *testing.T, w *segments.Writer) error {
+				t.Helper()
+
+				_, err := w.Remove(instantCtx(t), segVIP, []string{longID})
+
+				return wrapOpErr(err)
+			}},
+			{name: "RemoveFrom", run: func(t *testing.T, w *segments.Writer) error {
+				t.Helper()
+
+				_, err := w.RemoveFrom(instantCtx(t), segVIP, slicesSeq(longID))
+
+				return wrapOpErr(err)
+			}},
+			{name: "RemoveStream", run: func(t *testing.T, w *segments.Writer) error {
+				t.Helper()
+
+				_, err := w.RemoveStream(instantCtx(t), segVIP, slicesSeq(longID))
+
+				return wrapOpErr(err)
+			}},
+			{name: "Contains", run: func(t *testing.T, w *segments.Writer) error {
+				t.Helper()
+
+				_, err := w.Contains(instantCtx(t), segVIP, longID)
+
+				return wrapOpErr(err)
+			}},
+		}
+
+		for _, action := range ops {
+			t.Run(action.name, func(t *testing.T) {
+				t.Parallel()
+
+				mem := segmentstest.NewMemory()
+				mem.Seed(refOf(segVIP), longID)
+
+				err := action.run(t, newWriter(t, mem))
+				require.ErrorIs(t, err, segments.ErrIDTooLong)
+				assert.Contains(t, err.Error(), "WithMaxIDBytes")
+				assert.NotContains(t, err.Error(), longID)
+				assert.Equal(t, []string{longID}, mem.Members(refOf(segVIP)))
+			})
+		}
+	})
+
+	t.Run("WithMaxIDBytes 1024 lets Contains, Remove, and Set act on 600-byte id", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segVIP), longID)
+
+		writer := newWriter(t, mem, segments.WithMaxIDBytes(1024))
+
+		got, err := writer.Contains(instantCtx(t), segVIP, longID)
+		require.NoError(t, err)
+		assert.Equal(t, []bool{true}, got)
+
+		rem, err := writer.Remove(instantCtx(t), segVIP, []string{longID})
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), rem.Removed)
+		assert.Empty(t, mem.Members(refOf(segVIP)))
+
+		mem.Seed(refOf(segVIP), longID)
+
+		setRep, err := writer.Set(instantCtx(t), segVIP, []string{"a"})
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), setRep.Removed)
+		assert.Equal(t, int64(0), setRep.Kept.TooLong)
+		assert.Equal(t, []string{"a"}, mem.Members(refOf(segVIP)))
+	})
 }

@@ -61,6 +61,8 @@ Normalization is applied before length checking, caching, storage, and lookup (`
   Pure lower-case ASCII without surrounding ASCII whitespace is returned unchanged.
 - Length checks always count bytes of the **normalized** key, never the raw input.
   `maxIdBytes <= 0` means no limit inside `KeyWithin`.
+- Writers also reject IDs containing Unicode control characters (`unicode.IsControl`) and reserved member names in the
+  `keys` layout (IDs that collide with the segment's lock, import, metadata, or version keys).
 
 | Limit | Value | Where it applies |
 | --- | --- | --- |

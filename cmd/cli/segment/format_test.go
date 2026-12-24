@@ -25,7 +25,7 @@ func TestStat_MetadataFormatOutput(t *testing.T) {
 			setup: func(mem *segmentstest.Memory) {
 				mem.PlantRawMeta(snapMeta, &store.Meta{
 					Version: 3, Layout: store.LayoutSet, Mode: store.ModeSnapshot,
-					Format: 1, Normalize: "trimLower", MaxIDBytes: 512, HasMaxIDBytes: true, Writer: "v1.2.3",
+					Format: 1, Normalize: normalizeTrimLower, MaxIDBytes: 512, HasMaxIDBytes: true, Writer: "v1.2.3",
 				})
 			},
 			wantLines: []string{

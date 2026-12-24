@@ -107,8 +107,10 @@ type segBinding struct {
 	pullTimeout    time.Duration
 	snapInterval   time.Duration
 	lookupInterval time.Duration
+	metaInterval   time.Duration
 	snapNext       atomic.Int64
 	lookupNext     atomic.Int64
+	metaNext       atomic.Int64
 	next           atomic.Int64
 	mu             sync.Mutex
 	armed          atomic.Bool
@@ -562,7 +564,7 @@ func (b *segBinding) followMeta(
 
 	if binding.Meta != nil && len(b.lookups) > 0 {
 		b.metaLookups = true
-		b.lookupInterval = minInterval(b.lookupInterval, DefaultVersionInterval)
+		b.metaInterval = DefaultVersionInterval
 	}
 
 	for _, def := range defs {
@@ -593,6 +595,7 @@ func (b *segBinding) followDefMeta(
 		segs[def.Name] = opts
 		b.sources[def.Name] = VersionFromSDK
 		b.versioned = true
+		b.lookupInterval = minInterval(b.lookupInterval, DefaultVersionInterval)
 	}
 }
 
@@ -774,9 +777,15 @@ func (b *segBinding) refuseLookups(key bindKey, err error) {
 
 	b.versioned = false
 	b.metaLookups = false
+	b.lookupInterval = 0
+	b.metaInterval = 0
 }
 
 func minInterval(cur, other time.Duration) time.Duration {
+	if other <= 0 {
+		return cur
+	}
+
 	if cur == 0 || other < cur {
 		return other
 	}
@@ -785,7 +794,9 @@ func minInterval(cur, other time.Duration) time.Duration {
 }
 
 // interval is the shortest interval of the binding: it wakes then, and each part reads when its own is due.
-func (b *segBinding) interval() time.Duration { return minInterval(b.lookupInterval, b.snapInterval) }
+func (b *segBinding) interval() time.Duration {
+	return minInterval(minInterval(b.lookupInterval, b.metaInterval), b.snapInterval)
+}
 
 // polls reports whether the binding has anything to read off the request path.
 func (b *segBinding) polls() bool {
@@ -980,8 +991,16 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		b.snapNext.Store(now.Add(b.snapInterval).UnixNano())
 	}
 
-	if (b.versioned || b.metaLookups) && b.res != nil && now.UnixNano() >= b.lookupNext.Load() {
-		errs = append(errs, b.pollLookups(ctx, now, env, metaRead)...)
+	nowNano := now.UnixNano()
+	if metaRead && b.metaLookups {
+		b.metaNext.Store(now.Add(b.metaInterval).UnixNano())
+	}
+
+	versionsDue := b.versioned && nowNano >= b.lookupNext.Load()
+	metaDue := b.metaLookups && !metaRead && nowNano >= b.metaNext.Load()
+
+	if b.res != nil && (versionsDue || metaDue) {
+		errs = append(errs, b.pollLookups(ctx, now, env, versionsDue, metaDue)...)
 	}
 
 	errs = append(errs, b.refreshHeld(ctx, now, env)...)
@@ -992,7 +1011,9 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	return errs
 }
 
-func (b *segBinding) pollLookups(ctx context.Context, now time.Time, env *pollEnv, metaRead bool) []error {
+func (b *segBinding) pollLookups(
+	ctx context.Context, now time.Time, env *pollEnv, versionsDue, metaDue bool,
+) []error {
 	env.alive()
 
 	spanName, spanOpts := tracing.Background(tracing.ComponentSegments, versionOperation)
@@ -1007,21 +1028,23 @@ func (b *segBinding) pollLookups(ctx context.Context, now time.Time, env *pollEn
 	// the metadata of the writer is read first (one call for all the segments of the connection), unless the snapshot
 	// pass above has just read it; a failed read leaves each segment on its version, so nothing is dropped
 	var metaErrs []error
-	if b.metaLookups && !metaRead {
+	if metaDue {
 		metaErrs = b.refreshMeta(spanCtx)
+		b.metaNext.Store(now.Add(b.metaInterval).UnixNano())
 	}
 
 	var err error
 
-	if b.versioned {
+	if versionsDue {
 		call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
 		err = b.res.RefreshVersions(call, b.versioner)
 
 		cancel()
+		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
 	}
 
 	spanErr := err
-	if spanErr == nil && !b.versioned {
+	if spanErr == nil && !versionsDue {
 		spanErr = errors.Join(metaErrs...)
 	}
 
@@ -1032,8 +1055,6 @@ func (b *segBinding) pollLookups(ctx context.Context, now time.Time, env *pollEn
 	for _, failure := range metaErrs {
 		errs = append(errs, &passError{err: failure, span: pass})
 	}
-
-	b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
 
 	if err != nil {
 		errs = append(errs, &passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass})
@@ -1096,8 +1117,15 @@ func (b *segBinding) refreshHeld(ctx context.Context, now time.Time, env *pollEn
 // yet or a provider that is not checked yet.
 func (b *segBinding) nextWake(now time.Time) int64 {
 	next := int64(math.MaxInt64)
-	if (b.versioned || b.metaLookups) && b.res != nil {
-		next = min(next, b.lookupNext.Load())
+
+	if b.res != nil {
+		if b.versioned {
+			next = min(next, b.lookupNext.Load())
+		}
+
+		if b.metaLookups {
+			next = min(next, b.metaNext.Load())
+		}
 	}
 
 	if b.needsProbe() {
@@ -1376,6 +1404,7 @@ func (b *segBinding) idle(live map[*snapshot.Holder]struct{}) {
 	// refreshed at once when it is used again, whatever its intervals said
 	b.next.Store(0)
 	b.lookupNext.Store(0)
+	b.metaNext.Store(0)
 	b.snapNext.Store(0)
 }
 

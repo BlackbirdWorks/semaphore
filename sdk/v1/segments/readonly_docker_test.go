@@ -62,7 +62,7 @@ func TestDocker_readOnlyEndpoint(t *testing.T) {
 
 			return nil
 		},
-		"bump": func(ctx context.Context, name string) error {
+		opBump: func(ctx context.Context, name string) error {
 			_, callErr := writer.Bump(ctx, name)
 			if callErr != nil {
 				return fmt.Errorf("bump: %w", callErr)
