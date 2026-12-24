@@ -190,8 +190,15 @@ Nothing is stored on disk and no memory of the process decides a claim.
   API keys when it was read (`builtObj.underKeys`, `heldFile.underKeys`; a restored version takes it from the saved flag
   set document).
   - A keyless definition takes no such content: not the last good version (`unit.servable`), not a last good file
-    (`serve`), not the member sets or lookup caches of a segments object (`flagruntime.Object.KeyedOnly`; a segments
-    object that a keyed flag set lists too, `KeyedToo`, keeps them).
+    (`serve`), not the member sets or lookup caches of a segments object (`flagruntime.Object.KeyedOnly`).
+  - Intended exception (the owner's decision: segments are a singleton): when the generation has both a keyed and a
+    public flag set that list the same content of a segments file (`flagruntime.Object.KeyedToo`), they share what the
+    running object holds, also what was loaded while keyed flag sets alone listed the file. It does not matter which of
+    the two listed it first. What can be carried is loaded members of dynamic definitions only (held snapshots and
+    cached lookup answers), and only of that file (same connection and key) and of definitions that did not change.
+    Flags, rules, definitions and static members come from the content that the public flag set reads itself. A reload
+    gives the same members; only their age can differ (a snapshot while the store is down, a lookup answer until its
+    ttl). A public flag set never gets a segments file that it does not list.
   - Once a generation is built with the flag set keyless, that content is deleted (`unit.forgetKeyed`).
   - The whole last good version is served as it was built until the current definition has a readable file, so a typo
     in the definition does not drop the flag set. A file that left the definition is dropped from the per-file

@@ -159,6 +159,8 @@ func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 		keyedOnly bool
 		// shared adds a flag set without keys that lists the object too
 		shared bool
+		// turned takes the keys off the first flag set and adds a keyed one that lists the object
+		turned bool
 	}
 
 	const (
@@ -189,13 +191,18 @@ func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 		},
 		{name: "keyed goes public under the same name", versions: []version{keyed, first}, wantState: segment.Unknown},
 		{
-			name:      "a public flag set lists the file of a keyed one",
+			name:      "intended: a public set listing the same segments file answers from loaded members",
 			versions:  []version{keyed, {name: named, origin: 7, shared: true}},
 			wantState: segment.Member,
 		},
 		{
-			name:      "a public flag set lists it under another name",
+			name:      "intended: the same when the object has another name",
 			versions:  []version{keyed, {name: renamed, origin: 7, shared: true}},
+			wantState: segment.Member,
+		},
+		{
+			name:      "intended: a set turns public as a keyed one starts to list the file",
+			versions:  []version{keyed, {name: named, origin: 7, turned: true}},
 			wantState: segment.Member,
 		},
 		{name: "public, keyed, public", versions: []version{first, keyed, first}, wantState: segment.Unknown},
@@ -210,14 +217,12 @@ func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 			builder := viewBuilder(t, &memBinder{source: source})
 
-			var (
-				built *flagruntime.Built
-				state segment.State
-			)
+			var built *flagruntime.Built
 
 			for idx, ver := range tt.versions {
 				segments := segObj(doc)
-				segments.Origin, segments.KeyedOnly, segments.KeyedToo = ver.origin, ver.keyedOnly, ver.shared
+				segments.Origin, segments.KeyedOnly = ver.origin, ver.keyedOnly
+				segments.KeyedToo = ver.shared || ver.turned
 				sets := []flagspec.FlagSet{{
 					Name: "a", Sources: src("f1"), SegmentSources: []string{ver.name}, APIKeys: []string{keyA},
 				}}
@@ -225,6 +230,13 @@ func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 				if ver.shared {
 					sets = append(sets, flagspec.FlagSet{
 						Name: "b", Sources: src("f1"), SegmentSources: []string{ver.name},
+					})
+				}
+
+				if ver.turned {
+					sets[0].APIKeys = nil
+					sets = append(sets, flagspec.FlagSet{
+						Name: "b", Sources: src("f1"), SegmentSources: []string{ver.name}, APIKeys: []string{keyA},
 					})
 				}
 
@@ -247,9 +259,12 @@ func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 				}
 			}
 
-			state, _, found := built.Runtime.FlagSets["a"].Segments.Catalog.Answer(audienceSegmentName, memberAlice)
-			require.True(t, found)
-			assert.Equal(t, tt.wantState, state)
+			// every flag set of the last generation, so the public one of a shared file is asked too
+			for name, set := range built.Runtime.FlagSets {
+				state, _, found := set.Segments.Catalog.Answer(audienceSegmentName, memberAlice)
+				require.True(t, found, name)
+				assert.Equal(t, tt.wantState, state, name)
+			}
 		})
 	}
 }

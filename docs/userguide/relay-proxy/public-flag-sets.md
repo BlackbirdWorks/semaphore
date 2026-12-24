@@ -52,8 +52,14 @@ A flag set that changes from `apiKeys` to public serves only what it reads after
   - The earlier copy is deleted. If the keys come back while the file still cannot be read, the set (or that file) is
     not served until it reads.
   - The relay logs a `warn` line that names the flag set: `flag data: the flag set is public now: ...`.
-  - Dynamic segments of the set are loaded again from their store. A segments file that another set with keys still
-    lists keeps what it loaded.
+  - Dynamic segments of the set are loaded again from their store, except as below.
+- Flag sets share the loaded members of a segments file. This is intended: when a public set and a set with keys list
+  the same content of a segments file, the public set answers from the members that are already loaded for it, also when
+  they were loaded while only the set with keys listed the file.
+  - Shared: the loaded members of the dynamic segments of that file (held snapshots and cached lookup answers).
+  - Never shared: flags, rules, segment definitions, and anything of a segments file that the public set does not list.
+  - A reload gives the same members, so only their age can differ: a snapshot stays until its next successful load (with
+    no limit while the store is down), a lookup answer until its `ttl`.
 - A public flag set that gets keys keeps its last good content behind the new keys.
 - After an upgrade from a release without this rule, delete the [cache directory](bootstrap-config.md#other-keys) once
   if a set was ever switched from keys to public while its files could not be read. A copy that was already saved as
