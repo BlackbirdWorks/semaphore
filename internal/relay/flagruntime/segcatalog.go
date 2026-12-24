@@ -25,6 +25,9 @@ const MaxSegmentConflicts = 20
 // msgDefinedTwice is the log line of a skipped definition of a segment name.
 const msgDefinedTwice = "a segment name is defined twice: the first definition stands, the later one is not loaded"
 
+// msgMoreDefinedTwice is the log line that counts the skipped definitions over [MaxSegmentConflicts].
+const msgMoreDefinedTwice = "more segment names are defined twice than are listed: the later definitions are not loaded"
+
 // MaxUnresolvedNames bounds the unresolved names that /info and the log list.
 const MaxUnresolvedNames = 5
 
@@ -241,14 +244,16 @@ func (e *Engine) noteConflicts(ctx context.Context, sets map[string]*setState) {
 		e.toldConflicts[name] = segments.conflicts
 
 		// the bound of one build is on the new ones: a conflict that was told before takes no place
-		logged := 0
+		logged, notListed := 0, 0
 
 		for _, conflict := range segments.conflicts {
-			if logged == MaxSegmentConflicts {
-				break
+			if slices.Contains(told[name], conflict) {
+				continue
 			}
 
-			if slices.Contains(told[name], conflict) {
+			if logged == MaxSegmentConflicts {
+				notListed++
+
 				continue
 			}
 
@@ -258,27 +263,22 @@ func (e *Engine) noteConflicts(ctx context.Context, sets map[string]*setState) {
 				slog.String("flagSet", name), slog.String("segment", conflict.Name),
 				slog.String("kept", conflict.Kept), slog.String("skipped", conflict.Skipped))
 		}
+
+		if notListed > 0 {
+			e.logger.LogAttrs(ctx, slog.LevelWarn, msgMoreDefinedTwice,
+				slog.String("flagSet", name), slog.Int("notListed", notListed))
+		}
 	}
 }
 
-// memberSets builds the member sets of the static segments of a document, once for the checksum of the object.
-func memberSets(doc *flagspec.SegmentsDocument) map[string]*segment.MemberSet {
-	var sets map[string]*segment.MemberSet
-
-	for i := range doc.Segments {
-		def := &doc.Segments[i]
-		if def.Connection != "" {
-			continue
-		}
-
-		if sets == nil {
-			sets = make(map[string]*segment.MemberSet)
-		}
-
-		sets[def.Name] = segment.NewMemberSet(def.Members)
+func newDefinitions() *definitions {
+	return &definitions{
+		defs:     map[string]*flagspec.SegmentDefinition{},
+		sets:     map[string]*segment.MemberSet{},
+		owner:    map[string]*segState{},
+		hashes:   map[string]uint64{},
+		rejected: map[string]struct{}{},
 	}
-
-	return sets
 }
 
 // add takes the definitions of one segments object, of the names that no earlier one holds.
@@ -327,13 +327,7 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 	var (
 		problems []Problem
 		inputs   = make([]*segState, len(spec.segSources))
-		merged   = definitions{
-			defs:     map[string]*flagspec.SegmentDefinition{},
-			sets:     map[string]*segment.MemberSet{},
-			owner:    map[string]*segState{},
-			hashes:   map[string]uint64{},
-			rejected: map[string]struct{}{},
-		}
+		merged   = newDefinitions()
 	)
 
 	for idx, source := range spec.segSources {
@@ -702,32 +696,26 @@ func (st *stage) placeholderCounts(spec *setSpec) *SegmentCounts {
 		return nil
 	}
 
-	counts := &SegmentCounts{}
-	seen := map[string]struct{}{}
+	merged := newDefinitions()
 
 	for _, source := range spec.segSources {
-		held := st.segs[source]
-		if held == nil || !held.loaded {
-			continue
+		if held := st.segs[source]; held != nil && held.loaded {
+			merged.add(held)
 		}
+	}
 
-		for i := range held.doc.Segments {
-			def := &held.doc.Segments[i]
-			if _, taken := seen[def.Name]; taken {
-				continue
-			}
+	conflicts := sortedConflicts(merged.conflicts)
+	counts := &SegmentCounts{
+		RejectedDefinitions: len(merged.rejected),
+		Conflicts:           conflicts[:min(len(conflicts), MaxSegmentConflicts)],
+		ConflictCount:       len(conflicts),
+	}
 
-			seen[def.Name] = struct{}{}
-
-			if def.Connection == "" {
-				counts.Static++
-			} else {
-				counts.Dynamic++
-			}
-
-			if _, bad := held.rejected[def.Name]; bad {
-				counts.RejectedDefinitions++
-			}
+	for _, def := range merged.defs {
+		if def.Connection == "" {
+			counts.Static++
+		} else {
+			counts.Dynamic++
 		}
 	}
 

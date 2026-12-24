@@ -75,6 +75,12 @@ func (st *stage) incrementalPass(ctx context.Context) (*state, error) {
 		}
 	}
 
+	// an object that skips other names than before is loaded again and counts as changed
+	if len(st.chSegs) > 0 {
+		st.loadSegments(heldLists(st.prev.sets))
+		next.segs = st.segs
+	}
+
 	// a segments object that changed (same names, other members): the flag sets that list it as a source
 	// (a set whose entry is invalid, frozen or placeholder, stays as it is: it is built only when every one of its
 	// sources resolves, and what resolves is decided by the documents, which an incremental pass does not change)
@@ -113,6 +119,19 @@ func (st *stage) incrementalPass(ctx context.Context) (*state, error) {
 	}
 
 	return &next, nil
+}
+
+// heldLists are the segmentSources of the flag sets that serve flags: a placeholder serves none, so it loads nothing.
+func heldLists(sets map[string]*setState) map[string][]string {
+	lists := map[string][]string{}
+
+	for _, held := range sets {
+		if !held.placeholder {
+			sourceLists(lists, held.spec)
+		}
+	}
+
+	return lists
 }
 
 // collectSnapSets returns the names of non-frozen, non-placeholder flag sets that hold captured snapshot members.

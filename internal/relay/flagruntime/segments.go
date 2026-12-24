@@ -3,7 +3,6 @@ package flagruntime
 import (
 	"cmp"
 	"maps"
-	"strings"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
@@ -20,10 +19,12 @@ import (
 type segState struct {
 	status        *ObjectStatus
 	doc           *flagspec.SegmentsDocument    // the last good document, parsed once for its checksum and shared
-	sets          map[string]*segment.MemberSet // the members of its static segments, built once and shared
+	sets          map[string]*segment.MemberSet // the members of its loaded static segments, built once and shared
 	hashes        map[string]uint64             // the content hash of each definition (members included), built once
 	rejected      map[string]struct{}           // the dynamic definitions that the connections cannot serve
 	binds         *segmentruntime.Cache         // the bindings of the object, built once and shared by flag sets
+	skipped       map[string]struct{}           // the definitions that are not loaded, see loadSegments
+	prior         *segState                     // until it is loaded: the state whose bindings it takes over
 	name          string
 	place         string   // see [Object.Place]
 	repeated      []string // the names that the object defines again: the first definition of each is loaded
@@ -37,6 +38,7 @@ type segState struct {
 	origin        uint64 // where the object was read from, see Object.Origin
 	loaded        bool
 	keyedOnly     bool // see [Object.KeyedOnly]
+	built         bool // loadSegments has built sets and binds
 }
 
 // SegmentRejection is a segments object that the build met with a problem. It is reported once, for the build that
@@ -136,37 +138,20 @@ func (st *stage) segBuild(name string, obj *Object, prev, donor *segState) *segS
 		return next
 	}
 
-	check := st.noteDynamic(name, sum, doc.SegmentsDocument)
+	check := segmentruntime.CheckDynamic(doc.SegmentsDocument, st.b.opts.SegmentStores)
 
 	next := &segState{
 		name: name, checksum: sum, state: ObjectOK, loaded: true, segments: len(doc.Segments),
 		unknownFields: CapUnknownFieldPaths(info.UnknownFields), unknownCount: len(info.UnknownFields),
-		doc: doc.SegmentsDocument, sets: memberSets(doc.SegmentsDocument),
-		hashes: definitionHashes(doc.SegmentsDocument), rejected: nameSet(check.Names),
+		doc: doc.SegmentsDocument, hashes: definitionHashes(doc.SegmentsDocument), rejected: nameSet(check.Names),
 		origin: obj.Origin, place: cmp.Or(obj.Place, name), repeated: doc.repeated,
 	}
 	// the bindings of the object that this one replaces (a source that names its objects by content gives a changed
 	// file a new name): what an unchanged definition built is taken over, so its held set stays
-	next.binds = segmentruntime.NewCache(
-		st.b.opts.Segments, doc.SegmentsDocument, next.rejected, prevBinds(cmp.Or(prev, donor)))
+	next.prior = cmp.Or(prev, donor)
 	next.status = segStatus(next)
 
 	return next
-}
-
-// noteDynamic checks the dynamic definitions of an accepted document against the connections and lists the ones that
-// are rejected, once for this content.
-func (st *stage) noteDynamic(name, sum string, doc *flagspec.SegmentsDocument) segmentruntime.DynamicCheck {
-	check := segmentruntime.CheckDynamic(doc, st.b.opts.SegmentStores)
-	if len(check.Reasons) > 0 {
-		st.built.SegmentRejections = append(st.built.SegmentRejections, SegmentRejection{
-			Object: name, Checksum: sum, Reason: "the dynamic definitions that the connections cannot serve are " +
-				"rejected, the others are applied: " + strings.Join(check.Reasons, "; "),
-			Definitions: len(check.Names),
-		})
-	}
-
-	return check
 }
 
 // parseSegments decodes and validates a segments document and returns the error message as a status reason.
@@ -192,6 +177,7 @@ func keepSeg(name string, prev *segState) *segState {
 		next.unknownFields, next.unknownCount = prev.unknownFields, prev.unknownCount
 		next.doc, next.sets, next.hashes, next.rejected = prev.doc, prev.sets, prev.hashes, prev.rejected
 		next.binds, next.place, next.repeated = prev.binds, prev.place, prev.repeated
+		next.skipped, next.built = prev.skipped, prev.built
 	}
 
 	return next

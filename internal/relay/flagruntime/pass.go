@@ -200,10 +200,12 @@ func (st *stage) fullPass(ctx context.Context, namesVer uint64) (*state, error) 
 	docNames := slices.Sorted(maps.Keys(st.docs))
 	st.validateDocs(docNames, namesVer)
 
-	next := &state{objects: st.objects, docs: st.docs, segs: st.segs, objStatus: st.objectStatus()}
-
 	col := st.candidates(docNames)
 	entries := st.resolveKeys(col.cands, col.entries)
+
+	st.loadSegments(candidateLists(col.cands))
+
+	next := &state{objects: st.objects, docs: st.docs, segs: st.segs, objStatus: st.objectStatus()}
 
 	next.sets = make(map[string]*setState, len(col.cands))
 	next.flagSets = make(map[string]*FlagSet, len(col.cands))
@@ -261,6 +263,19 @@ func compareEntries(left, right EntryProblem) int {
 		cmp.Compare(left.Index, right.Index),
 		cmp.Compare(left.Code, right.Code),
 	)
+}
+
+// candidateLists are the segmentSources of the definitions that will serve flags.
+func candidateLists(cands []*candidate) map[string][]string {
+	lists := map[string][]string{}
+
+	for _, cand := range cands {
+		if cand.mode != modePlaceholder {
+			sourceLists(lists, cand.spec)
+		}
+	}
+
+	return lists
 }
 
 // setFor returns the flag set of a definition: the running one when it is still right, else a new one.

@@ -1,6 +1,7 @@
 package flagruntime_test
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -22,6 +24,8 @@ const (
 	placeFirst      = "audiences/a.yaml"
 	placeSecond     = "audiences/b.yaml"
 	msgDefinedTwice = "a segment name is defined twice: the first definition stands, the later one is not loaded"
+
+	msgMoreDefinedTwice = "more segment names are defined twice than are listed: the later definitions are not loaded"
 )
 
 // segFile is the segments object of a document at a place.
@@ -119,6 +123,48 @@ func TestBuilder_Build_SegmentNameDefinedTwice(t *testing.T) {
 	}
 }
 
+// A flag set that is only a placeholder tells /info of the definitions that are not loaded, as one that serves does.
+func TestBuilder_Build_PlaceholderSegmentNameDefinedTwice(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		first         string
+		second        string
+		wantConflicts []flagruntime.SegmentConflict
+		wantStatic    int
+	}{
+		{
+			name: "two files", first: docBetaAlice, second: docBetaBob,
+			wantConflicts: conflict(placeFirst, placeSecond), wantStatic: 1,
+		},
+		{
+			name: "one file twice", first: docBetaTwice, second: docOtherDave,
+			wantConflicts: conflict(placeFirst, placeFirst), wantStatic: 2,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			objects := conflictObjects(t, tt.first, tt.second)
+			objects[setsName] = setsObj(t, flagspec.FlagSet{
+				Name: "a", Sources: src("nothing"), SegmentSources: src(segObject, segTwo), APIKeys: []string{keyA},
+			})
+
+			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
+			status := buildAndCommit(t, builder, content(1, objects)).Runtime.Status.FlagSets["a"]
+
+			require.Equal(t, flagruntime.StatePending, status.State)
+			require.NotNil(t, status.Segments)
+			assert.Equal(t, tt.wantConflicts, status.Segments.Conflicts)
+			assert.Equal(t, len(tt.wantConflicts), status.Segments.ConflictCount)
+			assert.Equal(t, tt.wantStatic, status.Segments.Static)
+		})
+	}
+}
+
 // The bound on the lines of one build counts the new conflicts only: one more than the bound is still told.
 func TestEngine_SegmentNameConflictAfterTheBoundIsTold(t *testing.T) {
 	t.Parallel()
@@ -138,10 +184,12 @@ func TestEngine_SegmentNameConflictAfterTheBoundIsTold(t *testing.T) {
 	tests := []struct {
 		name      string
 		counts    []int // the names that both files define, round by round
+		wantMore  []int // the notListed of each summary record
 		wantLines int
 	}{
-		{name: "one more than the bound at once", counts: []int{21}, wantLines: 20},
+		{name: "one more than the bound at once", counts: []int{21}, wantLines: 20, wantMore: []int{1}},
 		{name: "one more after the bound was told", counts: []int{20, 21}, wantLines: 21},
+		{name: "the rest is counted once", counts: []int{30, 30, 30}, wantLines: 20, wantMore: []int{10}},
 	}
 
 	for _, tt := range tests {
@@ -156,7 +204,23 @@ func TestEngine_SegmentNameConflictAfterTheBoundIsTold(t *testing.T) {
 				harness.feed(content(uint64(gen)+1, conflictObjects(t, doc(count), doc(count), segObject, segTwo)))
 			}
 
+			var more []int
+
+			for record := range strings.Lines(logs.String()) {
+				var line struct {
+					Msg       string `json:"msg"`
+					NotListed int    `json:"notListed"`
+				}
+
+				require.NoError(t, json.Unmarshal([]byte(record), &line, jsonkit.Lenient()))
+
+				if line.Msg == msgMoreDefinedTwice {
+					more = append(more, line.NotListed)
+				}
+			}
+
 			assert.Equal(t, tt.wantLines, strings.Count(logs.String(), msgDefinedTwice))
+			assert.Equal(t, tt.wantMore, more)
 		})
 	}
 }
