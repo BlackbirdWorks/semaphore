@@ -62,8 +62,8 @@ of the `segments` list (with a prefix entry, the order of the keys), then the or
 - `/info` lists it under `config.flagSets[].segments`: `conflicts` (`name`, `kept`, `skipped`, at most 20) and
   `conflictCount`. Both are left out without a conflict.
 - For a skipped definition no store is read or checked, and `segmentBindings` does not count it.
-  It is loaded when another flag set takes that name from the same file, or still holds it because its entry
-  turned invalid.
+  It is loaded when another flag set takes that name from the same file.
+  A flag set whose entry turned invalid also keeps loaded a dynamic definition that it already holds from that file.
 - List order decides at every change. If a file listed earlier starts to define a name that a later file serves, the
   earlier file takes over.
 - A file that defines a name twice is loaded, with its first definition. Any other problem still refuses the file.

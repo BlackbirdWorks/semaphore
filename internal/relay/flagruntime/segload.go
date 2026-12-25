@@ -19,8 +19,8 @@ import (
 // keeps loaded is taken over from the load that it replaces.
 
 // loadSegments loads the segments objects for the flag sets of this build. lists are the segmentSources of the flag
-// sets that serve (or keep serving) flags, by any key that tells one list from another, and frozen are those of them
-// that keep the catalog they have.
+// sets that are built from the current files, by any key that tells one list from another, and frozen are the flag
+// sets that keep the catalog they have.
 func (st *stage) loadSegments(lists map[string][]string, frozen []*setState) {
 	skipped := st.skippedNames(lists, frozen)
 
@@ -45,16 +45,16 @@ func sourceLists(lists map[string][]string, spec *setSpec) {
 	}
 }
 
-// skippedNames is, for each segments object, the names that it defines and that no list of sources takes from it. An
-// object that no list names skips nothing. A frozen flag set also keeps the names that its catalog holds.
+// skippedNames is, for each segments object, the names that it defines and that no flag set takes from it. An object
+// that no flag set lists skips nothing. See keepFrozen for what a frozen flag set takes.
 func (st *stage) skippedNames(lists map[string][]string, frozen []*setState) map[string]map[string]struct{} {
 	kept := map[string]map[string]struct{}{}
 	for _, sources := range lists {
-		st.keepNames(kept, sources)
+		keepFirst(kept, sources, st.segStates(sources), map[string]struct{}{})
 	}
 
 	for _, set := range frozen {
-		keepHeld(kept, set)
+		st.keepFrozen(kept, set)
 	}
 
 	out := map[string]map[string]struct{}{}
@@ -82,27 +82,58 @@ func (st *stage) skippedNames(lists map[string][]string, frozen []*setState) map
 	return out
 }
 
-// keepNames adds to kept, for each loaded segments object of a list of sources, the names that the list takes from it.
-func (st *stage) keepNames(kept map[string]map[string]struct{}, sources []string) {
+// segStates are the states that the segments objects of a list of sources have in this build.
+func (st *stage) segStates(sources []string) []*segState {
 	states := make([]*segState, len(sources))
 	for idx, source := range sources {
 		states[idx] = st.segs[source]
 	}
 
-	keepFirst(kept, sources, states)
+	return states
 }
 
-// keepHeld adds to kept the names that the catalog of a frozen flag set took from each of its sources: the lookups of
-// its segments stay on the shared bindings of the object, with the store settings of the definition, also when an
-// earlier source starts to define the name.
-func keepHeld(kept map[string]map[string]struct{}, set *setState) {
-	keepFirst(kept, set.spec.segSources, set.segInputs)
-}
-
-// keepFirst adds to kept, for each source whose state is loaded, the names that no earlier one of the list defines.
-func keepFirst(kept map[string]map[string]struct{}, sources []string, states []*segState) {
+// keepFrozen adds to kept what a frozen flag set takes from the segments objects. A name that its catalog holds is
+// taken from the source that the catalog has it from, and only when the held definition is dynamic: its lookups stay
+// on the shared bindings of that object, with the store settings of the definition. A held static definition is
+// answered from the members that the catalog has, so no object loads anything for that name. The other names of its
+// sources are taken from the current files, as for any flag set.
+func (st *stage) keepFrozen(kept map[string]map[string]struct{}, set *setState) {
 	taken := map[string]struct{}{}
 
+	for idx, source := range set.spec.segSources {
+		held := set.segInputs[idx]
+		if held == nil || !held.loaded {
+			continue
+		}
+
+		for i := range held.doc.Segments {
+			def := &held.doc.Segments[i]
+			if _, earlier := taken[def.Name]; earlier {
+				continue
+			}
+
+			taken[def.Name] = struct{}{}
+
+			if def.Connection == "" {
+				continue
+			}
+
+			if kept[source] == nil {
+				kept[source] = map[string]struct{}{}
+			}
+
+			kept[source][def.Name] = struct{}{}
+		}
+	}
+
+	keepFirst(kept, set.spec.segSources, st.segStates(set.spec.segSources), taken)
+}
+
+// keepFirst adds to kept, for each source whose state is loaded, the names that are not taken and that no earlier one
+// of the list defines. It adds them to taken.
+func keepFirst(
+	kept map[string]map[string]struct{}, sources []string, states []*segState, taken map[string]struct{},
+) {
 	for idx, source := range sources {
 		held := states[idx]
 		if held == nil || !held.loaded {
@@ -152,7 +183,7 @@ func (st *stage) noteRejected(name string, held *segState, skipped map[string]st
 		return
 	}
 
-	check := segmentruntime.CheckDynamic(withoutConnections(held.doc, skipped), st.b.opts.SegmentStores)
+	check := segmentruntime.CheckDynamic(unchecked(held.written, skipped), st.b.opts.SegmentStores)
 	untold := func(rejected string) bool {
 		_, was := held.skipped[rejected]
 
@@ -187,18 +218,21 @@ func withoutNames(doc *flagspec.SegmentsDocument, names map[string]struct{}) *fl
 	return &out
 }
 
-// withoutConnections is the document in which the definitions of the names have no connection, so that they are not
-// checked against one and the others keep their positions; the document itself when there is none.
-func withoutConnections(doc *flagspec.SegmentsDocument, names map[string]struct{}) *flagspec.SegmentsDocument {
-	if len(names) == 0 {
-		return doc
-	}
-
+// unchecked is the document as it was written, in which the definitions that are not loaded have no connection (the
+// ones of the names, and a later one of a name that is defined again), so that they are not checked against one and
+// every entry keeps its position in the file; the document itself when there is none.
+func unchecked(doc *flagspec.SegmentsDocument, names map[string]struct{}) *flagspec.SegmentsDocument {
 	out := *doc
 	out.Segments = slices.Clone(doc.Segments)
+	seen := make(map[string]struct{}, len(out.Segments))
 
 	for i := range out.Segments {
-		if _, named := names[out.Segments[i].Name]; named {
+		name := out.Segments[i].Name
+		_, skipped := names[name]
+		_, repeated := seen[name]
+		seen[name] = struct{}{}
+
+		if skipped || repeated {
 			out.Segments[i].Connection = ""
 		}
 	}

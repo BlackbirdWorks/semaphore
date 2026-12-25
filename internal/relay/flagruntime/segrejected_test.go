@@ -1,6 +1,7 @@
 package flagruntime_test
 
 import (
+	"cmp"
 	"encoding/json/v2"
 	"log/slog"
 	"strings"
@@ -30,9 +31,17 @@ func TestEngine_SkippedBadDefinitionIsToldWhenLoaded(t *testing.T) {
 
 	tests := []struct {
 		name        string
+		later       string   // the document of the later file, bad when empty
 		earlier     []string // the documents of the earlier file, round by round
 		wantReasons []string
 	}{
+		{
+			name: "a name that the file defines twice before the entry is counted twice",
+			later: segHeader + "  - name: beta\n    connection: nowhere\n  - name: beta\n    connection: nowhere\n" +
+				"  - name: gamma\n    connection: nowhere\n",
+			earlier:     []string{docOtherDave},
+			wantReasons: []string{prefix + "segments[0]" + problem + "; segments[2]" + problem},
+		},
 		{
 			name:        "the first entry is skipped",
 			earlier:     []string{docBetaAlice, docBetaBob},
@@ -69,7 +78,7 @@ func TestEngine_SkippedBadDefinitionIsToldWhenLoaded(t *testing.T) {
 				harness.feed(content(uint64(gen)+1, objs{
 					"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
 					segObject: segObj(doc),
-					segTwo:    segObj(bad),
+					segTwo:    segObj(cmp.Or(tt.later, bad)),
 					setsName: setsObj(t, flagspec.FlagSet{
 						Name: "a", Sources: src("f1"), SegmentSources: src(segObject, segTwo), APIKeys: []string{keyA},
 					}),

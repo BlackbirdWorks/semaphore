@@ -134,12 +134,13 @@ func frozenSets(sets map[string]*setState) []*setState {
 	return frozen
 }
 
-// heldLists are the segmentSources of the flag sets that serve flags: a placeholder serves none, so it loads nothing.
+// heldLists are the segmentSources of the flag sets that follow the current files: a placeholder serves no flags, so
+// it loads nothing, and a frozen one keeps its catalog (see frozenSets).
 func heldLists(sets map[string]*setState) map[string][]string {
 	lists := map[string][]string{}
 
 	for _, held := range sets {
-		if !held.placeholder {
+		if !held.placeholder && !held.frozen {
 			sourceLists(lists, held.spec)
 		}
 	}

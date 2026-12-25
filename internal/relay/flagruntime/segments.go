@@ -19,6 +19,7 @@ import (
 type segState struct {
 	status        *ObjectStatus
 	doc           *flagspec.SegmentsDocument    // the last good document, parsed once for its checksum and shared
+	written       *flagspec.SegmentsDocument    // doc with the later definitions of a name, for the positions
 	sets          map[string]*segment.MemberSet // the members of its loaded static segments, built once and shared
 	hashes        map[string]uint64             // the content hash of each definition (members included), built once
 	rejected      map[string]struct{}           // the dynamic definitions that the connections cannot serve
@@ -60,6 +61,8 @@ type SegmentRejection struct {
 type parsedSegments struct {
 	*flagspec.SegmentsDocument
 
+	// written is the document as it was written, with every definition of a repeated name.
+	written *flagspec.SegmentsDocument
 	// repeated are the names that the object defines again.
 	repeated []string
 }
@@ -143,8 +146,9 @@ func (st *stage) segBuild(name string, obj *Object, prev, donor *segState) *segS
 	next := &segState{
 		name: name, checksum: sum, state: ObjectOK, loaded: true, segments: len(doc.Segments),
 		unknownFields: CapUnknownFieldPaths(info.UnknownFields), unknownCount: len(info.UnknownFields),
-		doc: doc.SegmentsDocument, hashes: definitionHashes(doc.SegmentsDocument), rejected: nameSet(check.Names),
-		origin: obj.Origin, place: cmp.Or(obj.Place, name), repeated: doc.repeated,
+		doc: doc.SegmentsDocument, written: doc.written, hashes: definitionHashes(doc.SegmentsDocument),
+		rejected: nameSet(check.Names),
+		origin:   obj.Origin, place: cmp.Or(obj.Place, name), repeated: doc.repeated,
 	}
 	// the bindings of the object that this one replaces (a source that names its objects by content gives a changed
 	// file a new name): what an unchanged definition built is taken over, so its held set stays
@@ -161,12 +165,12 @@ func parseSegments(body []byte) (parsedSegments, flagspec.DecodeInfo, string) {
 		return parsedSegments{}, info, err.Error()
 	}
 
-	doc, repeated, err := flagspec.ValidateSegmentsFirstWins(doc)
+	first, repeated, err := flagspec.ValidateSegmentsFirstWins(doc)
 	if err != nil {
 		return parsedSegments{}, info, err.Error()
 	}
 
-	return parsedSegments{SegmentsDocument: doc, repeated: repeated}, info, ""
+	return parsedSegments{SegmentsDocument: first, written: doc, repeated: repeated}, info, ""
 }
 
 func keepSeg(name string, prev *segState) *segState {
@@ -177,6 +181,7 @@ func keepSeg(name string, prev *segState) *segState {
 		next.unknownFields, next.unknownCount = prev.unknownFields, prev.unknownCount
 		next.doc, next.sets, next.hashes, next.rejected = prev.doc, prev.sets, prev.hashes, prev.rejected
 		next.binds, next.place, next.repeated = prev.binds, prev.place, prev.repeated
+		next.written = prev.written
 		next.skipped, next.built = prev.skipped, prev.built
 	}
 

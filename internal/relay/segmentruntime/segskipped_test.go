@@ -17,9 +17,12 @@ import (
 
 const (
 	gammaName    = "gamma"
+	segThird     = "third"
 	staticOther  = segHeader + "  - name: other\n    members: [zed]\n"
 	staticTaker  = segHeader + "  - name: audience\n    members: [zed]\n"
 	snapshotPair = segHeader + "  - name: audience\n    connection: audiences\n" +
+		"  - name: gamma\n    connection: audiences\n"
+	staticPair = segHeader + "  - name: audience\n    members: [zed]\n" +
 		"  - name: gamma\n    connection: audiences\n"
 	lookupPair = segHeader + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
 		"    version: {key: v}\n  - name: gamma\n    connection: audiences\n"
@@ -35,12 +38,16 @@ type namesBinder struct {
 	lock  sync.Mutex
 }
 
-// skippedRound is one generation: the first file, the second file and whether flag set b (which lists the second file
-// alone) is there beside flag set a (which lists both), and what the stores see of it.
+// skippedRound is one generation: the first file, the second file, whether flag set b (which lists the second file
+// alone) and flag set c (which lists both) are there beside flag set a (which lists both), whether the entry of a is
+// invalid, so that it keeps the catalog it has, the third file and flag set d (which lists it before the second file)
+// when there is one, and what the stores see of it.
 type skippedRound struct {
 	first, second string
+	third         string
 	wantBound     []string
-	alsoB         bool
+	alsoB, alsoC  bool
+	invalidA      bool
 
 	wantVersions, wantPulls      int
 	wantLoaded, wantMembers      int
@@ -78,18 +85,38 @@ func skippedContent(tb testing.TB, gen uint64, round *skippedRound) *flagruntime
 	sets := []flagspec.FlagSet{{
 		Name: "a", Sources: src("f1"), SegmentSources: src(segObject, segTwo), APIKeys: []string{keyA},
 	}}
+	if round.invalidA {
+		sets[0].Sources = nil // no flag source: the entry is invalid, the segment sources stay
+	}
+
+	if round.alsoC {
+		other := sets[0]
+		other.Name, other.Sources, other.APIKeys = "c", src("f1"), []string{"key-c"}
+		sets = append(sets, other)
+	}
+
 	if round.alsoB {
 		sets = append(sets, flagspec.FlagSet{
 			Name: "b", Sources: src("f1"), SegmentSources: src(segTwo), APIKeys: []string{"key-b"},
 		})
 	}
 
-	return content(gen, objs{
+	all := objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(viewFlagsYAML)),
 		segObject: segObj(round.first),
 		segTwo:    segObj(round.second),
-		setsName:  setsObj(tb, sets...),
-	})
+	}
+
+	if round.third != "" {
+		all[segThird] = segObj(round.third)
+		sets = append(sets, flagspec.FlagSet{
+			Name: "d", Sources: src("f1"), SegmentSources: src(segThird, segTwo), APIKeys: []string{"key-d"},
+		})
+	}
+
+	all[setsName] = setsObj(tb, sets...)
+
+	return content(gen, all)
 }
 
 // heldSets is the number of loaded snapshot sets and of their members.
@@ -187,6 +214,41 @@ func TestBuilder_Build_SkippedDefinitionIsNotLoaded(t *testing.T) {
 					first: staticTaker, second: snapshotPair, alsoB: true,
 					wantBound: []string{audienceSegmentName, gammaName}, wantVersions: 2, wantPulls: 1,
 					wantLoaded: 2, wantMembers: 4,
+				},
+			},
+		},
+		{
+			name: "a frozen flag set that holds a static definition does not load a later dynamic one",
+			rounds: []skippedRound{
+				{
+					first: staticOther, second: staticPair, alsoC: true,
+					wantBound: []string{gammaName}, wantVersions: 1, wantPulls: 1, wantLoaded: 1, wantMembers: 1,
+				},
+				{
+					first: staticOther, second: staticPair, alsoC: true, invalidA: true,
+					wantVersions: 1, wantLoaded: 1, wantMembers: 1, wantDegraded: 1,
+				},
+				{
+					first: staticTaker, second: snapshotPair, alsoC: true, invalidA: true,
+					// the frozen catalog of a keeps the binding of the content it was built from: gamma counts twice, is polled twice
+					wantBound: []string{gammaName}, wantVersions: 2, wantLoaded: 2, wantMembers: 2, wantDegraded: 1,
+				},
+			},
+		},
+		{
+			name: "a frozen flag set does not load a name that it holds from another file",
+			rounds: []skippedRound{
+				{
+					first: staticTaker, second: snapshotPair, third: staticTaker,
+					wantBound: []string{gammaName}, wantVersions: 1, wantPulls: 1, wantLoaded: 1, wantMembers: 1,
+				},
+				{
+					first: staticTaker, second: snapshotPair, third: staticTaker, invalidA: true,
+					wantVersions: 1, wantLoaded: 1, wantMembers: 1, wantDegraded: 1,
+				},
+				{
+					first: staticOther, second: snapshotPair, third: staticTaker, invalidA: true,
+					wantVersions: 1, wantLoaded: 1, wantMembers: 1, wantDegraded: 1,
 				},
 			},
 		},

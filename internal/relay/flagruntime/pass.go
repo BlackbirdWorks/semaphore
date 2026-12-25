@@ -278,12 +278,12 @@ func (st *stage) frozenCandidates(cands []*candidate) []*setState {
 	return frozen
 }
 
-// candidateLists are the segmentSources of the definitions that will serve flags.
+// candidateLists are the segmentSources of the definitions that will be built from the current files.
 func candidateLists(cands []*candidate) map[string][]string {
 	lists := map[string][]string{}
 
 	for _, cand := range cands {
-		if cand.mode != modePlaceholder {
+		if cand.mode == modeBuild {
 			sourceLists(lists, cand.spec)
 		}
 	}
