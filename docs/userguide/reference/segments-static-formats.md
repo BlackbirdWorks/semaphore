@@ -53,13 +53,17 @@ Inside one flag set, the first definition of a segment name stands and a later o
 of the `segments` list (with a prefix entry, the order of the keys), then the order inside the file. The flag set stays
 `ready` and keeps serving.
 
-- The relay writes one `WARN` line when the conflict appears or changes: `a segment name is defined twice: the first
-  definition stands, the later one is not loaded`, with `flagSet`, `segment`, `kept` and `skipped` (files, as
-  `connection/key`). Members are never logged.
+- The relay writes one `WARN` line for each conflict, however many flag sets have it: `a segment name is defined
+  twice: the first definition stands, the later one is not loaded`. Members are never logged.
+  - `segment`, `kept` and `skipped` (files, as `connection/key`) say which definition it is.
+  - `flagSetCount` is the number of flag sets that have it, `flagSets` the names of at most 5 of them.
+  - The line is not written again while a flag set still has the conflict.
+  - At most 20 new conflicts are written at once; one more line counts the others in `notListed`.
 - `/info` lists it under `config.flagSets[].segments`: `conflicts` (`name`, `kept`, `skipped`, at most 20) and
   `conflictCount`. Both are left out without a conflict.
 - For a skipped definition no store is read or checked, and `segmentBindings` does not count it.
-  It is loaded when another flag set takes that name from the same file.
+  It is loaded when another flag set takes that name from the same file, or still holds it because its entry
+  turned invalid.
 - List order decides at every change. If a file listed earlier starts to define a name that a later file serves, the
   earlier file takes over.
 - A file that defines a name twice is loaded, with its first definition. Any other problem still refuses the file.

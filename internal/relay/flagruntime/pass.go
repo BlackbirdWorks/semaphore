@@ -203,7 +203,7 @@ func (st *stage) fullPass(ctx context.Context, namesVer uint64) (*state, error) 
 	col := st.candidates(docNames)
 	entries := st.resolveKeys(col.cands, col.entries)
 
-	st.loadSegments(candidateLists(col.cands))
+	st.loadSegments(candidateLists(col.cands), st.frozenCandidates(col.cands))
 
 	next := &state{objects: st.objects, docs: st.docs, segs: st.segs, objStatus: st.objectStatus()}
 
@@ -263,6 +263,19 @@ func compareEntries(left, right EntryProblem) int {
 		cmp.Compare(left.Index, right.Index),
 		cmp.Compare(left.Code, right.Code),
 	)
+}
+
+// frozenCandidates are the running states of the flag sets that keep the catalog they have.
+func (st *stage) frozenCandidates(cands []*candidate) []*setState {
+	var frozen []*setState
+
+	for _, cand := range cands {
+		if cand.mode == modeFrozen {
+			frozen = append(frozen, st.prev.sets[cand.spec.name])
+		}
+	}
+
+	return frozen
 }
 
 // candidateLists are the segmentSources of the definitions that will serve flags.

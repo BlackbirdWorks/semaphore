@@ -52,7 +52,7 @@ func conflictObjects(tb testing.TB, first, second string, listed ...string) objs
 }
 
 func conflict(kept, skipped string) []flagruntime.SegmentConflict {
-	return []flagruntime.SegmentConflict{{Name: "beta", Kept: kept, Skipped: skipped}}
+	return []flagruntime.SegmentConflict{{Name: betaSegmentName, Kept: kept, Skipped: skipped}}
 }
 
 // Inside one flag set the first definition of a segment name stands: the order of the sources, then of the file.
@@ -230,8 +230,8 @@ func TestEngine_SegmentNameConflictIsToldOncePerChange(t *testing.T) {
 	t.Parallel()
 
 	line := func(kept, skipped string) string {
-		return `{"level":"WARN","msg":"` + msgDefinedTwice + `","component":"engine","flagSet":"a",` +
-			`"segment":"beta","kept":"` + kept + `","skipped":"` + skipped + `"}`
+		return `{"level":"WARN","msg":"` + msgDefinedTwice + `","component":"engine","segment":"beta",` +
+			`"kept":"` + kept + `","skipped":"` + skipped + `","flagSetCount":1,"flagSets":["a"]}`
 	}
 
 	tests := []struct {
@@ -315,6 +315,86 @@ func TestEngine_SegmentNameConflictIsToldOncePerChange(t *testing.T) {
 			_, eval, _ := segmentRig(t)
 			bob, _ := evalBeta(t, eval, harness.holder.Load().FlagSets["a"], "bob")
 			assert.Equal(t, tt.wantBob, bob)
+		})
+	}
+}
+
+// One conflict of many flag sets is one record, which counts them and names the first; it is not told again while one
+// of them has it.
+func TestEngine_SegmentNameConflictOfManyFlagSetsIsToldOnce(t *testing.T) {
+	t.Parallel()
+
+	type record struct {
+		Segment      string   `json:"segment"`
+		FlagSets     []string `json:"flagSets"`
+		FlagSetCount int      `json:"flagSetCount"`
+	}
+
+	told := func(count int, names ...string) record {
+		return record{Segment: betaSegmentName, FlagSetCount: count, FlagSets: names}
+	}
+
+	tests := []struct {
+		name        string
+		counts      []int // the flag sets that have the conflict, round by round
+		wantRecords []record
+	}{
+		{name: "one", counts: []int{1}, wantRecords: []record{told(1, "s00")}},
+		{name: "as many as are named", counts: []int{5}, wantRecords: []record{
+			told(5, "s00", "s01", "s02", "s03", "s04"),
+		}},
+		{name: "more than are named", counts: []int{40}, wantRecords: []record{
+			told(40, "s00", "s01", "s02", "s03", "s04"),
+		}},
+		{name: "a flag set joins", counts: []int{1, 2}, wantRecords: []record{told(1, "s00")}},
+		{name: "the conflict returns", counts: []int{2, 0, 2}, wantRecords: []record{
+			told(2, "s00", "s01"), told(2, "s00", "s01"),
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logs := &lockedLog{}
+			harness := newRigLogger(t, slog.New(slog.NewJSONHandler(logs, nil)), flagruntime.Hooks{})
+			harness.start()
+
+			for gen, count := range tt.counts {
+				// a flag set with one file, so that there is one when none has the conflict
+				sets := []flagspec.FlagSet{{
+					Name: "clean", Sources: src("f1"), SegmentSources: src(segObject), APIKeys: []string{keyB},
+				}}
+				for i := range count {
+					sets = append(sets, flagspec.FlagSet{
+						Name: fmt.Sprintf("s%02d", i), Sources: src("f1"), SegmentSources: src(segObject, segTwo),
+						APIKeys: []string{fmt.Sprintf("set-%02d", i)},
+					})
+				}
+
+				harness.feed(content(uint64(gen)+1, objs{
+					"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
+					segObject: segFile(placeFirst, docBetaAlice),
+					segTwo:    segFile(placeSecond, docBetaBob),
+					setsName:  setsObj(t, sets...),
+				}))
+			}
+
+			var records []record
+
+			for text := range strings.Lines(logs.String()) {
+				if !strings.Contains(text, msgDefinedTwice) {
+					continue
+				}
+
+				var line record
+
+				require.NoError(t, json.Unmarshal([]byte(text), &line, jsonkit.Lenient()))
+
+				records = append(records, line)
+			}
+
+			assert.Equal(t, tt.wantRecords, records)
 		})
 	}
 }

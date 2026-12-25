@@ -19,8 +19,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// MaxSegmentConflicts bounds the skipped definitions that /info and the log list for one flag set.
+// MaxSegmentConflicts bounds the skipped definitions that /info lists for one flag set, and the new ones that the log
+// lists for one build.
 const MaxSegmentConflicts = 20
+
+// maxConflictFlagSets bounds the flag sets that the log names for one skipped definition.
+const maxConflictFlagSets = 5
 
 // msgDefinedTwice is the log line of a skipped definition of a segment name.
 const msgDefinedTwice = "a segment name is defined twice: the first definition stands, the later one is not loaded"
@@ -218,56 +222,60 @@ func (s *SetSegments) counts() *SegmentCounts {
 
 // sortedConflicts is the list of the skipped definitions, each once, in one order.
 func sortedConflicts(list []SegmentConflict) []SegmentConflict {
-	slices.SortFunc(list, func(a, b SegmentConflict) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Kept, b.Kept), cmp.Compare(a.Skipped, b.Skipped))
-	})
+	slices.SortFunc(list, compareConflicts)
 
 	return slices.Compact(list)
 }
 
-// noteConflicts logs each skipped definition once for each flag set: the same one that a later build finds again is not
-// told again, and one that is gone is forgotten, so that a conflict that returns is told.
+// compareConflicts is the order of the skipped definitions: by name, then by the files.
+func compareConflicts(a, b SegmentConflict) int {
+	return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Kept, b.Kept), cmp.Compare(a.Skipped, b.Skipped))
+}
+
+// noteConflicts logs each skipped definition once, however many flag sets have it: the line counts them and names the
+// first. The same one that a later build finds again is not told again, and one that no flag set has is forgotten, so
+// that a conflict that returns is told.
 func (e *Engine) noteConflicts(ctx context.Context, sets map[string]*setState) {
-	told := e.toldConflicts
-	e.toldConflicts = nil
+	affected := map[SegmentConflict][]string{}
 
 	for _, name := range slices.Sorted(maps.Keys(sets)) {
-		segments := sets[name].fs.Segments
-		if segments == nil || len(segments.conflicts) == 0 {
+		if segments := sets[name].fs.Segments; segments != nil {
+			for _, conflict := range segments.conflicts {
+				affected[conflict] = append(affected[conflict], name)
+			}
+		}
+	}
+
+	told := e.toldConflicts
+	e.toldConflicts = make(map[SegmentConflict]struct{}, len(affected))
+
+	// the bound of one build is on the new ones: a conflict that was told before takes no place
+	logged, notListed := 0, 0
+
+	for _, conflict := range slices.SortedFunc(maps.Keys(affected), compareConflicts) {
+		e.toldConflicts[conflict] = struct{}{}
+
+		if _, was := told[conflict]; was {
 			continue
 		}
 
-		if e.toldConflicts == nil {
-			e.toldConflicts = map[string][]SegmentConflict{}
+		if logged == MaxSegmentConflicts {
+			notListed++
+
+			continue
 		}
 
-		e.toldConflicts[name] = segments.conflicts
+		logged++
+		names := affected[conflict]
 
-		// the bound of one build is on the new ones: a conflict that was told before takes no place
-		logged, notListed := 0, 0
+		e.logger.LogAttrs(ctx, slog.LevelWarn, msgDefinedTwice,
+			slog.String("segment", conflict.Name), slog.String("kept", conflict.Kept),
+			slog.String("skipped", conflict.Skipped), slog.Int("flagSetCount", len(names)),
+			slog.Any("flagSets", names[:min(len(names), maxConflictFlagSets)]))
+	}
 
-		for _, conflict := range segments.conflicts {
-			if slices.Contains(told[name], conflict) {
-				continue
-			}
-
-			if logged == MaxSegmentConflicts {
-				notListed++
-
-				continue
-			}
-
-			logged++
-
-			e.logger.LogAttrs(ctx, slog.LevelWarn, msgDefinedTwice,
-				slog.String("flagSet", name), slog.String("segment", conflict.Name),
-				slog.String("kept", conflict.Kept), slog.String("skipped", conflict.Skipped))
-		}
-
-		if notListed > 0 {
-			e.logger.LogAttrs(ctx, slog.LevelWarn, msgMoreDefinedTwice,
-				slog.String("flagSet", name), slog.Int("notListed", notListed))
-		}
+	if notListed > 0 {
+		e.logger.LogAttrs(ctx, slog.LevelWarn, msgMoreDefinedTwice, slog.Int("notListed", notListed))
 	}
 }
 

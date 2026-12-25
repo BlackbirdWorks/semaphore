@@ -77,7 +77,7 @@ func (st *stage) incrementalPass(ctx context.Context) (*state, error) {
 
 	// an object that skips other names than before is loaded again and counts as changed
 	if len(st.chSegs) > 0 {
-		st.loadSegments(heldLists(st.prev.sets))
+		st.loadSegments(heldLists(st.prev.sets), frozenSets(st.prev.sets))
 		next.segs = st.segs
 	}
 
@@ -119,6 +119,19 @@ func (st *stage) incrementalPass(ctx context.Context) (*state, error) {
 	}
 
 	return &next, nil
+}
+
+// frozenSets are the flag sets that keep the catalog they have.
+func frozenSets(sets map[string]*setState) []*setState {
+	var frozen []*setState
+
+	for _, held := range sets {
+		if held.frozen {
+			frozen = append(frozen, held)
+		}
+	}
+
+	return frozen
 }
 
 // heldLists are the segmentSources of the flag sets that serve flags: a placeholder serves none, so it loads nothing.
