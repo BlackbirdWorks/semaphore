@@ -339,7 +339,11 @@ func flagSetInfo(set *flagruntime.FlagSetStatus) model.FlagSetInfo {
 func segmentCountsInfo(counts *flagruntime.SegmentCounts) *model.SegmentCountsInfo {
 	out := &model.SegmentCountsInfo{
 		Static: counts.Static, Dynamic: counts.Dynamic, Unresolved: counts.Unresolved,
-		UnresolvedNames: counts.UnresolvedNames,
+		UnresolvedNames: counts.UnresolvedNames, ConflictCount: counts.ConflictCount,
+	}
+
+	for _, conflict := range counts.Conflicts {
+		out.Conflicts = append(out.Conflicts, model.SegmentConflictInfo(conflict))
 	}
 
 	if counts.Dynamic > 0 {

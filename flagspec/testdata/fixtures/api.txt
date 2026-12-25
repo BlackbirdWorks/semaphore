@@ -158,6 +158,7 @@ func ValidateFlagSets(sets []*FlagSetFile, doc *Document) error
 func ValidateFlags(flags Flags) error
 func ValidateObject(entry *Object, body []byte) (DecodeInfo, *FlagSetFile, error)
 func ValidateSegments(doc *SegmentsDocument) error
+func ValidateSegmentsFirstWins(doc *SegmentsDocument) (*SegmentsDocument, []string, error)
 func ValidateVariationValues(flags Flags) error
 func WithMaxObjects(limit int) ValidateOption
 func WithMaxSteps(limit int) ReadOption

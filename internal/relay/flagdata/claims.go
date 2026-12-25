@@ -81,6 +81,7 @@ func (r *result) content() map[string]flagruntime.Object {
 	for i := range r.objects {
 		obj := &r.objects[i]
 		out[obj.Name] = flagruntime.Object{
+			Place:    obj.Connection + "/" + obj.Key,
 			Kind:     obj.Kind,
 			Format:   obj.Format,
 			Checksum: obj.Checksum.Value,

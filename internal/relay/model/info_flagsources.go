@@ -25,8 +25,10 @@ type FlagSourceInfo struct {
 	// WaitingFor names the sources whose first look has not ended (a connection and a prefix), at most ten: the relay
 	// is not ready while it waits for them, and serves the flag sets of the other sources.
 	WaitingFor []string `json:"waitingFor,omitempty"`
-	// StartTimedOut says that the startTimeout passed before every source was read once: the relay is not ready and
-	// stops with the start error. The sources that were never read are in waitingFor or incompleteSources.
+	// StartTimedOut says that the startTimeout deadline cut or ended the wait of the first pull, and stays true for the
+	// life of the process. The relay is then ready when every source was read once or restored from the cache
+	// directory; else it is not ready and stops with the start error, and the sources that were never read are in
+	// waitingFor or incompleteSources.
 	StartTimedOut bool `json:"startTimedOut,omitzero"`
 	// RestoredUnconfirmed counts the flag sets restored from the cache directory that no source has confirmed yet.
 	RestoredUnconfirmed int `json:"restoredUnconfirmed,omitzero"`

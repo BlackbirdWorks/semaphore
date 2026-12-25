@@ -50,7 +50,8 @@ With `server.inProcessEvaluation` on, the segment members of every inlined (stat
 - At most 100000 members for each segment. Duplicates are refused.
 - A change reaches the relay at its next look at the bucket.
 - A segments file that later becomes invalid keeps serving its last good members.
-- Several files can be listed. A later file wins on a repeated name.
+- Several files can be listed. When a name is defined twice, the first definition in list order stands and the later one
+  is skipped with a warning, see [a name defined twice](../reference/segments-static-formats.md#a-name-defined-twice).
 - In the Go module, see [Go module targeting](../go-module/targeting.md).
 
 Next: [dynamic segments](segments-dynamic.md).

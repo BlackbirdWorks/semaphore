@@ -1789,9 +1789,42 @@
         ],
         "type": "object"
       },
+      "SegmentConflictInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "kept": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "skipped": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kept",
+          "skipped"
+        ],
+        "type": "object"
+      },
       "SegmentCountsInfo": {
         "additionalProperties": false,
         "properties": {
+          "conflictCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentConflictInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "dynamic": {
             "format": "int64",
             "type": "integer"

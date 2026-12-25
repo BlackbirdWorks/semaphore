@@ -68,6 +68,9 @@ type InlineLimits struct {
 	IDs, Bytes, FlagBytes, FlagSetBytes int
 }
 
+// toldRejection is what tells one rejection of a segments object from another: its content and what is wrong.
+type toldRejection struct{ checksum, reason string }
+
 // Engine is the reconcile engine. One goroutine ([Engine.Run]) is the only writer of the [Holder]; the other
 // methods only hand it work through channels.
 //
@@ -103,9 +106,11 @@ type Engine struct {
 	hooks     Hooks
 	builder   *Builder
 	announced map[string]struct{}
-	// toldRejections is the checksum of each segments object whose rejection the log told (owned by the loop).
-	toldRejections map[string]string
-	content        chan *Content
+	// toldRejections is the last rejection of each segments object that the log told (owned by the loop).
+	toldRejections map[string]toldRejection
+	// toldConflicts are the skipped segment definitions that the log told (owned by the loop).
+	toldConflicts map[SegmentConflict]struct{}
+	content       chan *Content
 	// resnap wakes the loop when a snapshot segment holds another member set (see [Engine.SnapshotChanged]).
 	resnap chan struct{}
 	// lastContent is the content of the last applied round: what the flag sets are built again from when only the
@@ -709,31 +714,35 @@ func (e *Engine) planContent(ctx context.Context, content *Content) contentPlan 
 	}
 
 	e.noteRejections(ctx, content, built.SegmentRejections)
+	e.noteConflicts(ctx, built.next.sets)
 
 	return contentPlan{built: built, running: describe(content)}
 }
 
-// noteRejections tells each rejected segments object once for each version (its name and checksum): the same object
-// that is met again in a later round (a round that was not kept builds it again) is not told again. An object that is
-// gone or has other content is forgotten, so that a rejection that returns is told.
+// noteRejections tells each rejected segments object once for each version (its name and checksum) and reason: the
+// same object that is met again in a later round (a round that was not kept builds it again) is not told again, and one
+// with more definitions to reject (a skipped one that is now loaded) is. An object that is gone or has other content is
+// forgotten, so that a rejection that returns is told.
 func (e *Engine) noteRejections(ctx context.Context, content *Content, rejections []SegmentRejection) {
 	for name, told := range e.toldRejections {
-		if obj, ok := content.Objects[name]; !ok || obj.Checksum != told {
+		if obj, ok := content.Objects[name]; !ok || obj.Checksum != told.checksum {
 			delete(e.toldRejections, name)
 		}
 	}
 
 	for i := range rejections {
 		rejection := &rejections[i]
-		if e.toldRejections[rejection.Object] == rejection.Checksum {
+
+		told := toldRejection{checksum: rejection.Checksum, reason: rejection.Reason}
+		if e.toldRejections[rejection.Object] == told {
 			continue
 		}
 
 		if e.toldRejections == nil {
-			e.toldRejections = map[string]string{}
+			e.toldRejections = map[string]toldRejection{}
 		}
 
-		e.toldRejections[rejection.Object] = rejection.Checksum
+		e.toldRejections[rejection.Object] = told
 
 		e.logRejection(ctx, rejection, content.Generation)
 	}

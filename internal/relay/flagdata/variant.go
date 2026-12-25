@@ -164,6 +164,31 @@ func passedKey(kind flagsource.FileKind, file flagsource.Ref) string {
 	return string(kind) + "\x00" + file.String()
 }
 
+// validateObject is [flagspec.ValidateObject], but for a segments file that defines a name again: the relay loads the
+// first definition and skips the later one (see [flagspec.ValidateSegmentsFirstWins]), so the file is not refused.
+func validateObject(entry *flagspec.Object, body []byte) error {
+	if entry.Kind != flagspec.KindSegments {
+		_, _, err := flagspec.ValidateObject(entry, body)
+		if err != nil {
+			return fmt.Errorf("check: %w", err)
+		}
+
+		return nil
+	}
+
+	doc, _, err := flagspec.UnmarshalSegments(body)
+	if err != nil {
+		return fmt.Errorf("decode segments: %w", err)
+	}
+
+	_, _, err = flagspec.ValidateSegmentsFirstWins(doc)
+	if err != nil {
+		return fmt.Errorf("validate segments: %w", err)
+	}
+
+	return nil
+}
+
 // validateFile runs what the relay runs on one flag or segments document. The error it keeps says what is wrong
 // and where, never a value: a flag set file can name any object the relay can read. prior is what the validation of
 // the same file at an earlier read kept (see [validateFlagsOnce]).
@@ -333,7 +358,7 @@ func validateFileFully(file *flagsource.File, format string) *checked {
 
 	probe := &flagspec.Object{Kind: kind, Format: format}
 
-	_, _, err := flagspec.ValidateObject(probe, file.Bytes)
+	err := validateObject(probe, file.Bytes)
 	if err != nil {
 		return &checked{err: redact(err, nil)}
 	}

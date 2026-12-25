@@ -36,6 +36,13 @@ func (l *lockedLog) Write(data []byte) (int, error) {
 	return got, nil
 }
 
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.String()
+}
+
 func (l *lockedLog) count() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
