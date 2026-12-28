@@ -73,6 +73,10 @@ func TestSource_Run_StartRetry(t *testing.T) {
 			want: []time.Duration{time.Minute, usual},
 		},
 		{
+			name: "read once, jitter turned off", deadline: time.Minute, then: listFails(errDown), jitter: 0.5,
+			noJitter: true, want: []time.Duration{time.Minute, usual},
+		},
+		{
 			name: "the flag set file cannot be read", deadline: time.Minute, first: reads(setF), noJitter: true,
 			want: []time.Duration{sec, 2 * sec, 4 * sec},
 		},
@@ -172,13 +176,6 @@ func startWaits(t *testing.T, row *startRetryCase, now time.Time) []time.Duratio
 	})
 
 	run := start(t, src)
-
-	if !row.noJitter {
-		// the start phase that spreads the replicas comes before the first pass
-		<-sched.waits
-
-		sched.release <- struct{}{}
-	}
 
 	got := make([]time.Duration, 0, len(row.want))
 

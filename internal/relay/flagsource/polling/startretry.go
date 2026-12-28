@@ -33,6 +33,9 @@ func (s *lane) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) 
 // come back in time. It is at most half of the time that is left, so that a try remains before the deadline, the jitter
 // takes up to half of it (as of the backoff), and it is never longer than the scheduled wait. A store that asked for a
 // wait in the last pass is not asked earlier, however long that is. Every other wait is the scheduled one.
+//
+// The scheduled wait and the short one are each spread on their own and the shorter is taken, so no wait is spread
+// twice.
 func (s *lane) startWait(scheduled time.Duration) time.Duration {
 	passes := s.unreadPasses.Load()
 	if passes <= 0 || s.cfg.StartDeadline.IsZero() {
@@ -51,9 +54,7 @@ func (s *lane) startWait(scheduled time.Duration) time.Duration {
 
 	short = min(short, max(left/backoffFactor, startRetryBase))
 
-	if !s.cfg.DisableJitter {
-		short -= time.Duration(float64(short) * s.jitterValue() * (1 - backoffFloor))
-	}
+	short -= time.Duration(float64(short) * s.jitterValue() * (1 - backoffFloor))
 
 	return max(min(scheduled, short), time.Duration(s.askedWait.Load()))
 }

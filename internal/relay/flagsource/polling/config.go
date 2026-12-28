@@ -162,7 +162,7 @@ type Config struct {
 	// RefreshInterval is the shortest time between two passes that [Source.RefreshFiles] asks of one place; zero
 	// asks without a limit. The relay sets it to server.configSync.minInterval.
 	RefreshInterval time.Duration
-	// DisableJitter turns the spread of the interval and the start phase off.
+	// DisableJitter makes every wait exact: no spread of the interval, the backoff or the start retry, no start phase.
 	DisableJitter bool
 }
 

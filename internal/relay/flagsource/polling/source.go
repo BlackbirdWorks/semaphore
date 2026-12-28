@@ -775,8 +775,10 @@ func backoffBase(interval, limit time.Duration) time.Duration {
 	return min(doubled(interval), limit)
 }
 
+// jitterValue is the draw of the random source for one wait, zero (every wait exact) without a source or with the
+// jitter turned off.
 func (s *Source) jitterValue() float64 {
-	if s.cfg.Jitter == nil {
+	if s.cfg.Jitter == nil || s.cfg.DisableJitter {
 		return 0
 	}
 
