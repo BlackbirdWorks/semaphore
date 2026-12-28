@@ -2,16 +2,21 @@ package relaycore_test
 
 import (
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
+	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -229,4 +234,135 @@ func hasLine(log string, texts []string) bool {
 	}
 
 	return false
+}
+
+// A connection that no segment uses is skipped as soon as a complete read holds a flag set. A read that holds none
+// says nothing about the segments that are used: the check goes on to its bound then.
+func TestCore_UnusedSegmentStoreAndTheFirstRead(t *testing.T) {
+	t.Parallel()
+
+	const skippedLine = "connection check skipped"
+
+	rows(t, map[string]struct {
+		flagSet bool
+	}{
+		"a flag set was read":  {flagSet: true},
+		"no flag set was read": {},
+	}, func(t *testing.T, row struct{ flagSet bool }) {
+		t.Helper()
+
+		opts := secretOptions(nil)
+		dir := t.TempDir()
+		put := filePut(t, dir)
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "flagsets"), 0o750))
+
+		if row.flagSet {
+			put("flags/a.yaml", flagsYAML(1))
+			put("flagsets/one.yaml", []byte(setFileOne))
+		}
+
+		deps, harness := newBubbleDeps(t, opts)
+		deps.NoConnectionChecks = false
+
+		logs := &syncBuffer{}
+		deps.Logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+		doc := "version: 2\nconnections:\n  src: {type: file, path: \"" + dir + "\"}\n" +
+			"  store: {type: redis, addresses: [\"127.0.0.1:1\"]}\n" +
+			quietTail("    - {connection: src, prefix: flagsets/}\n", "")
+
+		harness.start(t, parse(t, doc, opts), deps)
+		harness.settle(t)
+
+		assert.Equal(t, row.flagSet, strings.Contains(logs.String(), skippedLine), "at once:\n%s", logs.String())
+
+		// the clock of the bubble: past the bound of every check
+		time.Sleep(time.Hour)
+		synctest.Wait()
+
+		assert.Contains(t, logs.String(), skippedLine)
+		assert.NotContains(t, logs.String(), failedLine)
+	})
+}
+
+// startup: wait on the readConnection of a usage exporter holds the start on the check of the reader too.
+func TestCore_StartupWaitOnAReadConnection(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		// pingReplica is the reply to the first PING of the connection replica.
+		pingReplica  string
+		startTimeout string
+		wantClass    connectcheck.Class
+		// closed closes the replica before the start: a dial of it is refused.
+		closed bool
+	}{
+		"up: the relay is ready": {startTimeout: "1m"},
+		"down: the start fails at startTimeout": {
+			startTimeout: "1s", closed: true, wantClass: connectcheck.ClassRefused,
+		},
+		// only the check of the reader sends PING here: the store takes the dial
+		"the check of the reader fails: the start fails": {
+			startTimeout: "1m", wantClass: connectcheck.ClassAuth,
+			pingReplica: "WRONGPASS invalid username-password pair",
+		},
+	}
+
+	for name, row := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			put := filePut(t, dir)
+			put("flags/a.yaml", flagsYAML(1))
+			put("flagsets/one.yaml", []byte(setFileOne))
+
+			clockAt := func() time.Time { return time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC) }
+			store, replica := valkeyfake.Start(t, clockAt), valkeyfake.Start(t, clockAt)
+
+			if row.pingReplica != "" {
+				replica.InjectPingReply(row.pingReplica)
+			}
+
+			if row.closed {
+				replica.Close()
+			}
+
+			doc := "version: 2\nstartTimeout: " + row.startTimeout + "\nconnections:\n" +
+				"  src: {type: file, path: \"" + dir + "\"}\n" +
+				"  usagestore: {type: valkey, addresses: [\"" + store.Addr() + "\"], forceSingleClient: true}\n" +
+				"  replica: {type: valkey, addresses: [\"" + replica.Addr() + "\"], forceSingleClient: true, startup: wait}\n" +
+				quietTail("    - {connection: src, prefix: flagsets/}\n", "") + withReader
+
+			opts := secretOptions(nil)
+			deps, harness := newDeps(t, opts)
+			deps.NoConnectionChecks = false
+
+			harness.start(t, parse(t, doc, opts), deps)
+
+			probes := corehttp.NewReadiness(harness.core)
+			ready := func() int {
+				code, _ := probes.Ready()
+
+				return code
+			}
+
+			if row.wantClass == "" {
+				assert.EventuallyWithT(t, func(collect *assert.CollectT) {
+					assert.Equal(collect, http.StatusOK, ready())
+				}, waitBound, time.Millisecond)
+
+				return
+			}
+
+			assert.Equal(t, http.StatusServiceUnavailable, ready(), "while the check runs")
+
+			err := <-harness.runDone
+
+			require.ErrorIs(t, err, relaycore.ErrStartFailed)
+			require.ErrorContains(t, err, `connection "replica"`)
+			require.ErrorContains(t, err, "error="+string(row.wantClass))
+			assert.Equal(t, http.StatusServiceUnavailable, ready(), "after the start failed")
+		})
+	}
 }

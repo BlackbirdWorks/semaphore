@@ -95,8 +95,9 @@ type managed struct {
 	// abandoned says that the drain deadline of the instance passed before its last flush was done, so that the
 	// flush was cancelled: set before the instance finishes, by the goroutine that finishes it.
 	abandoned atomic.Bool
-	// flushesOnAsk says that a flush was asked of the instance at the end of a usage window: see [managed.askFlush].
-	flushesOnAsk atomic.Bool
+	// flushOwed says that a flush was asked while events waited in the waiting room: one more is due when it is
+	// empty, see [managed.askFlush].
+	flushOwed atomic.Bool
 	// eventType is the one type of events the exporter takes.
 	eventType eventKind
 	// blocking says that the policy is block: the events of the hand-off carry their deadline.
@@ -248,10 +249,15 @@ func (m *managed) passAndFlush(ctx context.Context, batch []Event) {
 }
 
 // askFlush asks for a flush of the manager after what was offered before the call. It never blocks. What waits in the
-// waiting room of the block policy is flushed when the room is empty.
+// waiting room of the block policy is flushed once more when the room is empty.
 func (m *managed) askFlush() {
-	// noted before the request: the waiting room that empties after this sees it
-	m.flushesOnAsk.Store(true)
+	// noted before the room is read: a room that empties after this sees it
+	m.flushOwed.Store(true)
+
+	if m.queued.Load() == 0 {
+		m.flushOwed.Store(false) // nothing waits: the request below covers all of it
+	}
+
 	m.signalFlush()
 }
 
@@ -508,7 +514,7 @@ func (m *managed) park() {
 			m.place(batch.events, batch.deadline)
 
 			// a flush that was asked for while events waited here covered only those in the hand-off
-			if m.queued.Add(-1) == 0 && m.flushesOnAsk.Load() {
+			if m.queued.Add(-1) == 0 && m.flushOwed.CompareAndSwap(true, false) {
 				m.signalFlush()
 			}
 		case <-m.retired:

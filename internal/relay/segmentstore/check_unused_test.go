@@ -2,6 +2,7 @@ package segmentstore_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func TestConnections_CheckTargetsRun(t *testing.T) {
 						connFast: func(dialCtx context.Context) (segmentstore.Handle, error) {
 							<-dialCtx.Done()
 
-							return nil, dialCtx.Err()
+							return nil, fmt.Errorf("dial: %w", dialCtx.Err())
 						},
 					},
 				})
