@@ -66,7 +66,9 @@ type Stats struct {
 	// still run: each one belongs to an object that is reported as `timeout`. It falls when the store answers.
 	SlowReads int `json:"slowReads,omitempty"`
 	// SlowObjects is the number of objects whose read reached its time bound and that have not been read since. An
-	// object is forgotten when no flag set names it any more and no read of it runs.
+	// object is forgotten when no read of it runs and either no flag set names it any more or the store no longer
+	// holds it. Nothing is forgotten in a pass that had trouble, was cut by the request limit, or could not read a
+	// flag set file of the source.
 	SlowObjects int `json:"slowObjects,omitempty"`
 }
 
