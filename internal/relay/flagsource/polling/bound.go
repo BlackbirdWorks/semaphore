@@ -483,10 +483,11 @@ func (s *lane) noteRead(key string, w *want, slow bool) {
 // forgetSlow forgets the reported slow objects that no flag set names any more, or that the store does not hold, and
 // that have no read running: they are told again when they are slow again, and nothing piles up for them. named are the
 // objects of the pass. Only a pass that read everything knows them: one with trouble, one that the request limit cut
-// and one with a flag set file that took too long (which hides what it names) forget nothing.
+// and one with a flag set file whose names are not all known, whatever the reason (it has a problem, or does not
+// parse), forget nothing.
 func (s *lane) forgetSlow(trouble []string, cut bool, units []*unit, named ...[]want) {
 	if len(trouble) > 0 || cut || slices.ContainsFunc(units, func(unt *unit) bool {
-		return unt.problem != nil && unt.problem.reason == flagsource.ReasonTimeout
+		return unt.problem != nil || unt.file == nil
 	}) {
 		return
 	}

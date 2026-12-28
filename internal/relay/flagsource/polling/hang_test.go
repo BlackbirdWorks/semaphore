@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
@@ -49,6 +50,8 @@ const (
 	hangSlowHonour
 	// hangDeadline answers at once with the deadline error of the store's own request timeout.
 	hangDeadline
+	// hangLimited answers at once that the request limit of the connection is reached.
+	hangLimited
 )
 
 // hangMode is what a read of a key does.
@@ -114,6 +117,8 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 	}()
 
 	switch mode {
+	case hangLimited:
+		return objectstore.Object{}, fmt.Errorf("get: %w", ratelimit.ErrRateLimited)
 	case hangSlow:
 		obj, err := h.memStore.Get(ctx, req)
 

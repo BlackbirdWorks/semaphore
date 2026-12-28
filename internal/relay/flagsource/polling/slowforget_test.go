@@ -8,6 +8,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
 // The object whose read reached its bound is told once. It is forgotten, and told again when it is slow again, once no
@@ -22,13 +25,38 @@ func TestSource_Stats_SlowObjects(t *testing.T) {
 		settled = 12 * time.Minute
 	)
 
+	const (
+		namedSet = "named/n.yaml"
+		setNamed = "apiKeys: [key-n]\nflags:\n  - {key: flags/b.yaml}\n"
+	)
+
 	abSet := setsPrefix + "ab.yaml"
+	// the flag set file is replaced by one that cannot be used: what it names is not known
+	broken := func(body string) func(*hangStore) {
+		return func(h *hangStore) { h.put(abSet, body) }
+	}
+	deny := func(h *hangStore, denied bool) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+
+		h.denied[abSet] = denied
+	}
+	unlist := func(h *hangStore, prefix string, err error) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+
+		h.unlisted, h.failErr = prefix, err
+	}
+	whole := func(h *hangStore) { h.put(abSet, setBoth) }
 
 	tests := []struct {
-		remove         func(*hangStore)
-		restore        func(*hangStore)
-		name           string
-		mode           hangMode
+		remove  func(*hangStore)
+		restore func(*hangStore)
+		name    string
+		more    []polling.SourceSpec
+		mode    hangMode
+		// onlyNamed makes the flag set file that its source names by its key the only one that names the slow object
+		onlyNamed      bool
 		wantRemembered int
 		wantWarnings   int
 	}{
@@ -75,6 +103,73 @@ func TestSource_Stats_SlowObjects(t *testing.T) {
 			// the object and the flag set file, which is slow itself
 			wantRemembered: 2, wantWarnings: 1,
 		},
+		{
+			name: "a prefix listing of the flag set file fails", mode: hangHonour,
+			remove: func(h *hangStore) {
+				unlist(h, "extra/", &objectstore.FetchError{
+					Err: errDown, Reason: objectstore.ReasonError, Retryable: true,
+				})
+				h.put(abSet, setAOnly+"  - {prefix: extra/}\n")
+			},
+			restore: func(h *hangStore) {
+				unlist(h, "", nil)
+				whole(h)
+			},
+			wantRemembered: 1, wantWarnings: 1,
+		},
+		{
+			name: "the flag set file is refused", mode: hangHonour,
+			remove: func(h *hangStore) {
+				deny(h, true)
+				h.put(abSet, setAOnly)
+			},
+			restore: func(h *hangStore) {
+				deny(h, false)
+				whole(h)
+			},
+			wantRemembered: 1, wantWarnings: 1,
+		},
+		{
+			name: "the flag set file is empty", mode: hangHonour, remove: broken(""), restore: whole,
+			wantRemembered: 1, wantWarnings: 1,
+		},
+		{
+			name: "the flag set file is too large", mode: hangHonour,
+			remove: broken(setAOnly + strings.Repeat("#", polling.DefaultMaxSetFileBytes)), restore: whole,
+			wantRemembered: 1, wantWarnings: 1,
+		},
+		{
+			name: "the flag set file does not parse", mode: hangHonour, remove: broken("flags: [\n"), restore: whole,
+			wantRemembered: 1, wantWarnings: 1,
+		},
+		{
+			name: "a flag set file named by its key is not found any more", mode: hangHonour,
+			more: []polling.SourceSpec{{Connection: connSrc, Key: namedSet}}, onlyNamed: true,
+			remove:         func(h *hangStore) { h.remove(namedSet) },
+			restore:        func(h *hangStore) { h.put(namedSet, setNamed) },
+			wantRemembered: 1, wantWarnings: 1,
+		},
+		{
+			// the file is gone from the listing and the only read of the pass, of the other flag set, fails
+			name: "the connection cannot be read", mode: hangHonour,
+			remove: func(h *hangStore) {
+				h.hang(fileC, hangDeadline, "")
+				h.put(fileC, flagFile(30))
+				h.remove(abSet)
+			},
+			restore: whole, wantRemembered: 1, wantWarnings: 1,
+		},
+		{
+			name: "the request limit cuts the pass", mode: hangHonour,
+			remove: func(h *hangStore) {
+				h.hang(fileC, hangLimited, "")
+				h.put(fileC, flagFile(30))
+				h.put(abSet, setAOnly)
+			},
+			// the limit stays, so that no pass which already runs forgets the object after the check above
+			restore:        whole,
+			wantRemembered: 1, wantWarnings: 1,
+		},
 	}
 
 	for _, tt := range tests {
@@ -82,8 +177,17 @@ func TestSource_Stats_SlowObjects(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				store := newHangStore(hangFiles())
-				run := runHang(t, store, time.Time{})
+				files := hangFiles()
+				if tt.more != nil {
+					files[namedSet] = setNamed
+				}
+
+				if tt.onlyNamed {
+					files[abSet] = setAOnly
+				}
+
+				store := newHangStore(files)
+				run := runHangWith(t, store, time.Time{}, hangPoll, 4, tt.more...)
 				warned := func() int {
 					count := 0
 

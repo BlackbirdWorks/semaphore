@@ -208,14 +208,24 @@ func TestSource_Run_JitterAndStartPhase(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		jitter func() float64
-		name   string
-		want   time.Duration
+		jitter    func() float64
+		name      string
+		wantFirst time.Duration
+		wantNext  time.Duration
 	}{
-		{name: "a value of the middle", jitter: func() float64 { return 0.5 }, want: 2500 * time.Millisecond},
-		{name: "a value above one", jitter: func() float64 { return 7 }, want: 5 * time.Second},
-		{name: "not a number", jitter: math.NaN},
-		{name: "a negative value", jitter: func() float64 { return -1 }},
+		{
+			name: "a value of the middle", jitter: func() float64 { return 0.5 },
+			wantFirst: 57500 * time.Millisecond, wantNext: time.Minute,
+		},
+		{
+			name: "a value above one", jitter: func() float64 { return 7 },
+			wantFirst: 67 * time.Second, wantNext: 72 * time.Second,
+		},
+		{name: "not a number", jitter: math.NaN, wantFirst: 48 * time.Second, wantNext: 48 * time.Second},
+		{
+			name: "a negative value", jitter: func() float64 { return -1 },
+			wantFirst: 48 * time.Second, wantNext: 48 * time.Second,
+		},
 	}
 
 	for _, tt := range tests {
@@ -230,18 +240,14 @@ func TestSource_Run_JitterAndStartPhase(t *testing.T) {
 
 			run := start(t, src)
 
-			// the first wait is the start phase: a part of the interval, never over the cap of five seconds; a value
-			// that is no use gives no phase, and the pass runs at once
-			if tt.want != 0 {
-				assert.InDelta(t, tt.want.Seconds(), (<-sched.waits).Seconds(), 0.01)
+			// the first pass runs at once; the wait after it is the spread interval less the start phase (a part of the
+			// interval, never over the cap of five seconds), the ones after it are the spread interval
+			assert.InDelta(t, tt.wantFirst.Seconds(), (<-sched.waits).Seconds(), 0.01)
+			assert.Positive(t, store.counts().lists, "the source was read before the first wait")
 
-				sched.release <- struct{}{}
-			}
+			sched.release <- struct{}{}
 
-			// then a pass, and the interval spread by the jitter, inside its bounds
-			wait := <-sched.waits
-			assert.GreaterOrEqual(t, wait, 48*time.Second)
-			assert.LessOrEqual(t, wait, 72*time.Second)
+			assert.InDelta(t, tt.wantNext.Seconds(), (<-sched.waits).Seconds(), 0.01)
 
 			run.stop(t)
 		})

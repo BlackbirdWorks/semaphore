@@ -325,8 +325,9 @@ func (s *lane) loop(ctx context.Context, out outlet) error {
 	return nil
 }
 
-// loopConfig is the schedule of the passes: the interval spread by the jitter, a backoff after a failed pass, the start
-// phase that spreads the replicas, and the nudge.
+// loopConfig is the schedule of the passes: the first one at once, the interval spread by the jitter, a backoff after a
+// failed pass, the start phase that spreads the replicas (it shortens the wait after the first pass, so that the start
+// waits for nothing), and the nudge.
 func (s *lane) loopConfig() *poller.Config {
 	cfg := &poller.Config{
 		Interval:  s.cfg.PollInterval,
