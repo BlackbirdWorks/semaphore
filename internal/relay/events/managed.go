@@ -90,13 +90,15 @@ type managed struct {
 	timedOut  uint64
 	closeOnce sync.Once
 	state     atomic.Int32
-	// eventType is the one type of events the exporter takes.
-	eventType eventKind
 	// finalized says that the counters of the instance were folded in those of its name.
 	finalized atomic.Bool
 	// abandoned says that the drain deadline of the instance passed before its last flush was done, so that the
 	// flush was cancelled: set before the instance finishes, by the goroutine that finishes it.
 	abandoned atomic.Bool
+	// flushesOnAsk says that a flush was asked of the instance at the end of a usage window: see [managed.askFlush].
+	flushesOnAsk atomic.Bool
+	// eventType is the one type of events the exporter takes.
+	eventType eventKind
 	// blocking says that the policy is block: the events of the hand-off carry their deadline.
 	blocking bool
 }
@@ -245,8 +247,16 @@ func (m *managed) passAndFlush(ctx context.Context, batch []Event) {
 	panicguard.Run(logctx.With(ctx, m.logger), "event exporter flush request", m.mgr.FlushSoon)
 }
 
-// askFlush asks for a flush of the manager after what was offered before the call. It never blocks.
+// askFlush asks for a flush of the manager after what was offered before the call. It never blocks. What waits in the
+// waiting room of the block policy is flushed when the room is empty.
 func (m *managed) askFlush() {
+	// noted before the request: the waiting room that empties after this sees it
+	m.flushesOnAsk.Store(true)
+	m.signalFlush()
+}
+
+// signalFlush wakes the goroutine of the hand-off for a flush.
+func (m *managed) signalFlush() {
 	select {
 	case m.flushAsked <- struct{}{}:
 	default: // a request is pending, and it is served after what the hand-off holds now
@@ -496,7 +506,11 @@ func (m *managed) park() {
 		select {
 		case batch := <-m.parked:
 			m.place(batch.events, batch.deadline)
-			m.queued.Add(-1)
+
+			// a flush that was asked for while events waited here covered only those in the hand-off
+			if m.queued.Add(-1) == 0 && m.flushesOnAsk.Load() {
+				m.signalFlush()
+			}
 		case <-m.retired:
 			return
 		}
