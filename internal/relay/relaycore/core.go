@@ -65,7 +65,8 @@ type Deps struct {
 	Scheduler polling.Scheduler
 	// SegmentWait replaces the timer of the watcher of the version keys of the dynamic segments; nil is a timer.
 	SegmentWait segmentruntime.Wait
-	// Jitter replaces the random source of the change source: it returns a value in [0, 1).
+	// Jitter replaces the random source of the change source: it returns a value in [0, 1). Nil is
+	// the random source of pkgs/jitter for the poll of the flag sources.
 	Jitter func() float64
 	// TunePolling changes the configuration of the change source after it was made from the bootstrap file.
 	TunePolling func(*polling.Config)
