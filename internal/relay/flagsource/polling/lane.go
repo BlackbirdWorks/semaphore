@@ -141,6 +141,9 @@ type lane struct {
 	// passes started by a nudge that failed one after the other: the floor between two nudges grows with it.
 	forcedPass  atomic.Bool
 	forcedFails atomic.Int64
+	// unreadFails counts the failed passes of a lane until one reads the place, and is [wasRead] from then on (see
+	// [lane.startWait]).
+	unreadFails atomic.Int64
 	// refusals counts the requests that the request limit of a connection refused: a pass that moved it was cut.
 	refusals atomic.Int64
 	// spent counts the requests that the store answered, and hard the ones that failed for another reason than the limit;
@@ -333,7 +336,7 @@ func (s *lane) loopConfig() *poller.Config {
 		MinWait:   MinPollInterval,
 		Immediate: true,
 		Wake:      s.nudge,
-		Wait:      s.cfg.Scheduler.Wait,
+		Wait:      s.wait,
 		Rand:      s.jitterValue,
 		Backoff: poller.Backoff{
 			// a cap below the doubled interval is the first wait of a failed pass
@@ -387,6 +390,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 
 	s.starting.Store(false)
 	s.countForced(ctx, err)
+	s.countUnread(err != nil)
 
 	s.mu.Lock()
 	s.ended = s.started
@@ -470,6 +474,8 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	s.stats.Passes++
 	s.stats.LastPass, s.stats.LastPassAt = s.now(), clock.Start()
 	s.mu.Unlock()
+
+	s.noteWasRead(res)
 
 	if len(res.trouble) > 0 {
 		// the pass delivered what it could: the places that failed stay as they were, and the failure is recorded
