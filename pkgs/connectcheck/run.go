@@ -58,6 +58,9 @@ type Target struct {
 	// written. Until then the lines that tell the state changes of the same connection stay quiet: the check is
 	// still retrying the failure.
 	Settled func()
+	// Unused, when not nil, is asked when the bound ends before the check did: true means that nothing uses the
+	// connection, so the result is skipped, like a check that returns [ErrNotUsed].
+	Unused func() bool
 	// Name is the name in the bootstrap file, Kind its type.
 	Name string
 	Kind string
@@ -250,6 +253,12 @@ func await(
 		bounded = checkCtx.Err() != nil && errors.Is(err, checkCtx.Err())
 	case <-checkCtx.Done():
 		err, bounded = checkCtx.Err(), true
+	}
+
+	// a check that only learns at its bound that nothing uses the connection has not returned yet: the target is asked,
+	// so that the deadline does not hide the answer
+	if bounded && target.Unused != nil && target.Unused() {
+		return false, ErrNotUsed, nil
 	}
 
 	// the target keeps retrying until its check returns

@@ -188,7 +188,8 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 
 				return []slog.Attr{slog.String("segments", names), slog.Int("segmentsBound", total)}
 			},
-			Check: conn.runCheck,
+			Check:  conn.runCheck,
+			Unused: func() bool { return !conn.needed.Load() },
 		})
 	}
 

@@ -28,6 +28,8 @@ Right after the start the relay checks each S3, Valkey and Redis connection of t
 
 - The line comes once, with `attempts` (the number of tries). It says `passed` when a try worked and `failed` when the bound ended. The state lines of the same connection wait for it.
 - A connection that nothing uses is skipped, unless it has `startup: wait`: that one is dialled and checked anyway. A skipped line is at `DEBUG` and counts in the summary.
+  - A Valkey or Redis connection with no `startup` key that only an exporter uses has the line of the exporter. It also counts as one skipped
+    segment check, so the summary line is written when the bound of that check ends.
 - With `startup: skip` (the default) the check runs in the background. The relay does not wait for it, and a failed check never stops it and never changes `/readyz`.
 - With `skip` only a refused connection, a DNS failure and a timeout are tried again quietly until the bound of the check ends. Any other failure (a reset, `LOADING`) ends the check after one try.
 - With `startup: wait` (Valkey and Redis) every failure that waiting can cure is tried again until `startTimeout`: anything but `auth`, `tls` and `permission` (a command that the ACL of the user forbids, `NOPERM`), so a reset and `LOADING` too. Those three end the start at once.

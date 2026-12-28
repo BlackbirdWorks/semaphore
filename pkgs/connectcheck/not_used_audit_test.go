@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -60,6 +61,48 @@ func TestRun_NotUsedSkipsImmediately(t *testing.T) {
 			assert.Equal(t, tt.wantTries, tries.Load(), "ErrNotUsed must not be retried")
 			require.Len(t, got, 1)
 			assert.Equal(t, tt.wantResult, got[0].Result)
+		})
+	}
+}
+
+// A check that learns only at its bound that nothing uses the connection is skipped when the target says so: the
+// deadline does not hide the answer.
+func TestRun_UnusedAtTheBound(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		wantResult connectcheck.Verdict
+		unused     bool
+	}{
+		{name: "nothing uses the connection", unused: true, wantResult: connectcheck.ResultSkipped},
+		{name: "the connection is used", wantResult: connectcheck.ResultFailed},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				release := make(chan struct{})
+				defer close(release)
+
+				var got connectcheck.Result
+
+				connectcheck.Run(t.Context(), []connectcheck.Target{{
+					Name:   "store",
+					Bound:  time.Second,
+					Unused: func() bool { return tt.unused },
+					// the check has not returned when the bound ends
+					Check: func(context.Context) error {
+						<-release
+
+						return nil
+					},
+				}}, func(res *connectcheck.Result) { got = *res })
+
+				assert.Equal(t, tt.wantResult, got.Result)
+			})
 		})
 	}
 }
