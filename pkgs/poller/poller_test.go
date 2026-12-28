@@ -178,13 +178,39 @@ func TestRunStartSpread(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		want    []time.Duration
-		rnd     float64
-		wakeNil bool
+		tickErr   error
+		name      string
+		wantWaits []time.Duration
+		wantWakes []bool
+		wantAt    []int
+		minWait   time.Duration
+		rnd       float64
+		immediate bool
 	}{
-		{name: "a share of the spread, no wake", rnd: 0.5, want: []time.Duration{5 * time.Second, time.Minute}},
-		{name: "a zero phase is skipped", rnd: 0, want: []time.Duration{time.Minute}},
+		{
+			name: "before the first tick, not ended by a wake", rnd: 0.5,
+			wantWaits: []time.Duration{5 * time.Second, time.Minute}, wantWakes: []bool{false, true},
+			wantAt: []int{0, 0},
+		},
+		{
+			name: "a zero phase is skipped", wantWaits: []time.Duration{time.Minute}, wantWakes: []bool{true},
+			wantAt: []int{0},
+		},
+		{
+			name: "an immediate run ticks at once and the phase shortens the next wait", rnd: 0.5, immediate: true,
+			wantWaits: []time.Duration{55 * time.Second, time.Minute}, wantWakes: []bool{true, true},
+			wantAt: []int{1, 2},
+		},
+		{
+			name: "the shortened wait is not below the floor", rnd: 0.5, immediate: true, minWait: 58 * time.Second,
+			wantWaits: []time.Duration{58 * time.Second, time.Minute}, wantWakes: []bool{true, true},
+			wantAt: []int{1, 2},
+		},
+		{
+			name: "no phase after a first tick that failed", rnd: 0.5, immediate: true, tickErr: assert.AnError,
+			wantWaits: []time.Duration{time.Minute, time.Minute}, wantWakes: []bool{true, true},
+			wantAt: []int{1, 2},
+		},
 	}
 
 	for _, tt := range tests {
@@ -192,20 +218,31 @@ func TestRunStartSpread(t *testing.T) {
 			t.Parallel()
 
 			ctx, cancel := context.WithCancel(t.Context())
-			rec := &recorder{cancel: cancel, after: len(tt.want)}
-			wake := make(chan struct{}, 1)
+			rec := &recorder{cancel: cancel, after: len(tt.wantWaits)}
+
+			var (
+				ticks       int
+				ticksAtWait []int
+			)
 
 			err := poller.Run(ctx, &poller.Config{
-				Interval: time.Minute, StartSpread: 10 * time.Second, Immediate: true, Wake: wake,
-				Wait: rec.wait, Rand: sequence(tt.rnd),
-			}, func(context.Context) error { return nil })
+				Interval: time.Minute, StartSpread: 10 * time.Second, Immediate: tt.immediate, MinWait: tt.minWait,
+				Wake: make(chan struct{}, 1), Rand: sequence(tt.rnd),
+				Wait: func(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
+					ticksAtWait = append(ticksAtWait, ticks)
+
+					return rec.wait(ctx, d, wake)
+				},
+			}, func(context.Context) error {
+				ticks++
+
+				return tt.tickErr
+			})
 
 			require.ErrorIs(t, err, context.Canceled)
-			assert.Equal(t, tt.want, rec.waits)
-
-			if len(tt.want) == 2 {
-				assert.Equal(t, []bool{false, true}, rec.wakes, "the start phase is not ended by a wake")
-			}
+			assert.Equal(t, tt.wantWaits, rec.waits)
+			assert.Equal(t, tt.wantWakes, rec.wakes)
+			assert.Equal(t, tt.wantAt, ticksAtWait, "the ticks made before each wait")
 		})
 	}
 }
@@ -217,7 +254,7 @@ func TestRunStartSpreadStopped(t *testing.T) {
 	rec := &recorder{cancel: cancel, after: 1}
 
 	err := poller.Run(ctx, &poller.Config{
-		Interval: time.Minute, StartSpread: time.Minute, Immediate: true, Wait: rec.wait, Rand: sequence(0.5),
+		Interval: time.Minute, StartSpread: time.Minute, Wait: rec.wait, Rand: sequence(0.5),
 	}, func(context.Context) error {
 		require.Fail(t, "no tick after a stop in the start phase")
 

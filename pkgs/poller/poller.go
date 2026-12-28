@@ -30,8 +30,11 @@ type Config struct {
 	Backoff  Backoff
 	Interval time.Duration
 	// Spread is the share of Interval that a wait varies by; a value that is NaN, infinite or negative is no spread.
-	Spread      float64
-	MinWait     time.Duration
+	Spread  float64
+	MinWait time.Duration
+	// StartSpread is the span of the start phase, a random time that spreads loops started together. It is waited before
+	// the first tick, and no wake ends it. With Immediate the first tick is at once instead, and the phase shortens the
+	// wait after it (not below MinWait), if that tick worked.
 	StartSpread time.Duration
 	Immediate   bool
 }
@@ -95,7 +98,8 @@ func loop(ctx context.Context, cfg *Config, tick func(ctx context.Context) error
 		rnd = jitter.Fraction
 	}
 
-	if !startPhase(ctx, cfg, wait, rnd) {
+	early, started := begin(ctx, cfg, wait, rnd)
+	if !started {
 		return ctxErr(ctx)
 	}
 
@@ -104,9 +108,11 @@ func loop(ctx context.Context, cfg *Config, tick func(ctx context.Context) error
 
 	for ctx.Err() == nil {
 		if !first || !cfg.Immediate {
-			if !pause(ctx, cfg, wait, rnd, failures) {
+			if !pause(ctx, cfg, wait, rnd, failures, early) {
 				return ctxErr(ctx)
 			}
+
+			early = 0
 		}
 
 		first = false
@@ -147,19 +153,30 @@ func ctxErr(ctx context.Context) error {
 	return nil
 }
 
-// startPhase waits for the start spread, which no wake ends; it tells whether to go on.
-func startPhase(ctx context.Context, cfg *Config, wait Waiter, rnd func() float64) bool {
+// startPhase draws the start phase: a random part of the start spread.
+func startPhase(cfg *Config, rnd func() float64) time.Duration {
 	if cfg.Ticks != nil || cfg.StartSpread <= 0 {
-		return true
+		return 0
 	}
 
-	phase := time.Duration(jitter.Clamp(rnd()) * float64(cfg.StartSpread))
-
-	return phase <= 0 || wait(ctx, phase, nil) == nil
+	return time.Duration(jitter.Clamp(rnd()) * float64(cfg.StartSpread))
 }
 
-// pause waits before a tick; it tells whether to go on.
-func pause(ctx context.Context, cfg *Config, wait Waiter, rnd func() float64, failures int) bool {
+// begin applies the start phase. An immediate run does not wait for it: it returns it as early, what the wait after the
+// first tick is shortened by. Any other run waits for it here, which no wake ends; the flag tells whether to go on.
+func begin(ctx context.Context, cfg *Config, wait Waiter, rnd func() float64) (time.Duration, bool) {
+	phase := startPhase(cfg, rnd)
+	if cfg.Immediate {
+		return phase, true
+	}
+
+	return 0, phase <= 0 || wait(ctx, phase, nil) == nil
+}
+
+// pause waits before a tick; early shortens the wait after a tick that worked. It tells whether to go on.
+func pause(
+	ctx context.Context, cfg *Config, wait Waiter, rnd func() float64, failures int, early time.Duration,
+) bool {
 	if cfg.Ticks != nil {
 		select {
 		case <-ctx.Done():
@@ -172,6 +189,9 @@ func pause(ctx context.Context, cfg *Config, wait Waiter, rnd func() float64, fa
 	}
 
 	d := next(cfg, rnd, failures)
+	if failures == 0 && early > 0 {
+		d = max(d-early, cfg.MinWait, 0)
+	}
 
 	return wait(ctx, d, cfg.Wake) == nil
 }

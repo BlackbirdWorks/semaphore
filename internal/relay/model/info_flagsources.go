@@ -38,6 +38,11 @@ type FlagSourceInfo struct {
 	// SlowReads is the number of reads of flag set files and flag files that reached their time bound and still run;
 	// absent when none runs. The file of such a read is a failed file with the reason timeout until it is read.
 	SlowReads int `json:"slowReads,omitzero"`
+	// SlowObjects is the number of objects whose read reached its time bound and that have not been read since; absent
+	// when there is none. An object is forgotten when no read of it runs and either no flag set names it any more
+	// or the store no longer holds it; nothing is forgotten in a pass that had trouble, was cut by the request
+	// limit, or could not read a flag set file of the source.
+	SlowObjects int `json:"slowObjects,omitzero"`
 	// Generation is the computed generation of this relay, not comparable between relays.
 	Generation uint64 `json:"generation"`
 	// Passes and Failures count the passes and the failed ones.

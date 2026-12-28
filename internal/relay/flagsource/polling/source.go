@@ -405,6 +405,7 @@ func (s *Source) Stats() flagsource.Stats {
 		}
 
 		out.SlowReads += one.slowRunning
+		out.SlowObjects += len(one.slowLogged)
 
 		if one.errMsg != "" && !one.errAt.Before(failedAt) {
 			out.LastError, out.LastErrorAt, failedAt = one.errMsg, one.errAt, one.errAt
