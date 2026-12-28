@@ -153,7 +153,11 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	offers := offersOf(units, fileEntries)
 
-	s.keep(setEntries, fileEntries, s.refusals.Load() != from.refused)
+	cut := s.refusals.Load() != from.refused
+	s.keep(setEntries, fileEntries, cut)
+
+	trouble := troubleOf(incomplete, setDown, fileDown, reads.silent(setDown, fileDown))
+	s.forgetSlow(trouble, cut, units, setWants, fileWants)
 
 	// what the lane lists is present, whether it reads the file or another lane does (see [merged])
 	present := presentOf(units, found.listed)
@@ -161,12 +165,12 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	event := flagsource.Event{
 		Kind: flagsource.KindPass, Present: sortedRefs(present), IgnoredCount: len(ignored), Incomplete: incomplete,
+		Ignored: ignored[:min(len(ignored), flagsource.MaxIgnored)],
 	}
-	event.Ignored = ignored[:min(len(ignored), flagsource.MaxIgnored)]
 
 	return &passResult{
 		end: event, offers: offers, stamp: stamp,
-		trouble: troubleOf(incomplete, setDown, fileDown, reads.silent(setDown, fileDown)),
+		trouble: trouble,
 		listed:  lists.total(),
 	}, nil
 }

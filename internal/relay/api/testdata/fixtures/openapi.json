@@ -725,6 +725,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "slowObjects": {
+            "format": "int64",
+            "type": "integer"
+          },
           "slowReads": {
             "format": "int64",
             "type": "integer"

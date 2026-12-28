@@ -379,8 +379,8 @@ func flagSourceInfo(status *relaycore.FlagSourcesStatus) *model.FlagSourceInfo {
 		ContentChecksum: data.ContentChecksum, LastError: pass.LastError, Generation: data.Generation,
 		Passes: pass.Passes, PassesSeen: data.PassesSeen, Failures: pass.Failures + data.Failures,
 		FlagSets: data.FlagSets, Flags: data.Flags, InvalidCount: max(data.InvalidCount, len(data.Invalid)),
-		SlowReads: pass.SlowReads,
-		Objects:   []model.FlagSourceObjectInfo{}, Invalid: []model.FlagSourceInvalidInfo{},
+		SlowReads: pass.SlowReads, SlowObjects: pass.SlowObjects,
+		Objects: []model.FlagSourceObjectInfo{}, Invalid: []model.FlagSourceInvalidInfo{},
 	}
 
 	lastAt := pass.LastErrorAt
