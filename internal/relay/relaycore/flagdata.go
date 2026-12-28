@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 )
 
 // generationFactor is how many times the budget of every source the ceiling of a generation is: the objects that a
@@ -117,6 +118,12 @@ func (c *Core) assembleFlagData(
 
 	pcfg := pollingConfig(cfg, deps, backends)
 	pcfg.Logger, pcfg.Jitter = c.log, c.jitter
+
+	if pcfg.Jitter == nil {
+		// no source was injected: the relays that started together must not read the stores in step
+		pcfg.Jitter = jitter.Fraction
+	}
+
 	pcfg.StartDeadline = c.startDeadline
 
 	if deps.TunePolling != nil {
