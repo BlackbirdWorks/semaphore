@@ -10,11 +10,12 @@ import (
 )
 
 const (
-	// startRetryBase is the wait after the first failed pass of a source that was never read, while the start deadline
-	// has not passed; it doubles with each failed pass, up to startRetryMax. It is also the shortest of these waits.
+	// startRetryBase is the wait after the first pass of a source that did not read it, while the start deadline has not
+	// passed; it doubles with each such pass, up to startRetryMax. It is also the shortest of these waits before the
+	// jitter.
 	startRetryBase = time.Second
 	startRetryMax  = 30 * time.Second
-	// wasRead in [lane.unreadFails] says that a pass read the place.
+	// wasRead in [lane.unreadPasses] says that a pass read the place.
 	wasRead int64 = -1
 )
 
@@ -28,12 +29,13 @@ func (s *lane) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) 
 	return nil
 }
 
-// startWait shortens the wait after a failed pass of a lane that was never read, while the start deadline has not
-// passed: the source may come back in time. It is at most half of the time that is left, so that a try remains before
-// the deadline, and never longer than the scheduled wait. Every other wait is the scheduled one.
+// startWait shortens the wait of a lane that was never read, while the start deadline has not passed: the source may
+// come back in time. It is at most half of the time that is left, so that a try remains before the deadline, the jitter
+// takes up to half of it (as of the backoff), and it is never longer than the scheduled wait. A store that asked for a
+// wait in the last pass is not asked earlier, however long that is. Every other wait is the scheduled one.
 func (s *lane) startWait(scheduled time.Duration) time.Duration {
-	fails := s.unreadFails.Load()
-	if fails <= 0 || s.cfg.StartDeadline.IsZero() {
+	passes := s.unreadPasses.Load()
+	if passes <= 0 || s.cfg.StartDeadline.IsZero() {
 		return scheduled
 	}
 
@@ -43,26 +45,43 @@ func (s *lane) startWait(scheduled time.Duration) time.Duration {
 	}
 
 	short := startRetryBase
-	for range fails - 1 {
+	for range passes - 1 {
 		short = min(short*backoffFactor, startRetryMax)
 	}
 
-	return min(scheduled, short, max(left/backoffFactor, startRetryBase))
+	short = min(short, max(left/backoffFactor, startRetryBase))
+
+	if !s.cfg.DisableJitter {
+		short -= time.Duration(float64(short) * s.jitterValue() * (1 - backoffFloor))
+	}
+
+	return max(min(scheduled, short), time.Duration(s.askedWait.Load()))
 }
 
-// countUnread counts the failed passes of a lane that was never read; a pass that read the place ends the count.
-func (s *lane) countUnread(failed bool) {
-	if failed && s.unreadFails.Load() != wasRead {
-		s.unreadFails.Add(1)
+// noteAsked keeps the longest wait that a store asked for in the pass.
+func (s *lane) noteAsked(wait time.Duration) {
+	for {
+		was := s.askedWait.Load()
+		if int64(wait) <= was || s.askedWait.CompareAndSwap(was, int64(wait)) {
+			return
+		}
 	}
 }
 
-// noteWasRead records that the pass read the place: it listed it completely, and it holds no flag set file or the
-// definition of one at least was read (the rule of the flag data for a place that was read).
-func (s *lane) noteWasRead(res *passResult) {
-	defined := func(one offer) bool { return one.event.Kind == flagsource.KindSet || len(one.event.Bytes) > 0 }
+// countUnread counts the passes of a lane until one reads the place.
+func (s *lane) countUnread() {
+	if s.unreadPasses.Load() != wasRead {
+		s.unreadPasses.Add(1)
+	}
+}
 
-	if len(res.end.Incomplete) == 0 && (len(res.offers) == 0 || slices.ContainsFunc(res.offers, defined)) {
-		s.unreadFails.Store(wasRead)
+// noteWasRead records that the pass read the place: it listed it completely, and it holds no flag set file or one at
+// least was read with content that can be served (its definition and, when it names flag files, one of them at least).
+// The definition of the `flags` block is in the bootstrap file, so it alone is no read.
+func (s *lane) noteWasRead(res *passResult) {
+	served := func(one offer) bool { return one.event.Kind == flagsource.KindSet }
+
+	if len(res.end.Incomplete) == 0 && (len(res.offers) == 0 || slices.ContainsFunc(res.offers, served)) {
+		s.unreadPasses.Store(wasRead)
 	}
 }

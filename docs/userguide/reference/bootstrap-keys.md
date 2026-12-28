@@ -619,6 +619,14 @@ slow store) raise `startTimeout`.
   only a source that was never read can fail the start.
 - **Serving and readiness are separate.** A flag set is served as soon as its own source has loaded, while another source
   is still loading. The deadline decides only when `/readyz` stops waiting.
+- **A failed first read is tried again while the time runs.** This holds for a source, or the `flags` section, whose
+  flags could not be read:
+  - The relay tries again after 1s, then 2s, 4s and so on, up to 30s.
+  - Near the deadline it waits at most half of the time left (at least 1s).
+  - It never waits longer than it would between later polls.
+  - A store that asks for a wait (`Retry-After`) is not asked earlier, even when that means the relay misses
+    `startTimeout`.
+  - After the deadline the usual polling schedule applies.
 
 A key `flagSets.startTimeout` is refused with an error that names `startTimeout`.
 

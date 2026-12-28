@@ -141,9 +141,9 @@ type lane struct {
 	// passes started by a nudge that failed one after the other: the floor between two nudges grows with it.
 	forcedPass  atomic.Bool
 	forcedFails atomic.Int64
-	// unreadFails counts the failed passes of a lane until one reads the place, and is [wasRead] from then on (see
-	// [lane.startWait]).
-	unreadFails atomic.Int64
+	// unreadPasses counts the passes of a lane until one reads the place, and is [wasRead] from then on; askedWait is
+	// the longest wait that a store asked for in the last pass (see [lane.startWait]).
+	unreadPasses, askedWait atomic.Int64
 	// refusals counts the requests that the request limit of a connection refused: a pass that moved it was cut.
 	refusals atomic.Int64
 	// spent counts the requests that the store answered, and hard the ones that failed for another reason than the limit;
@@ -373,6 +373,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	//nolint:forbidigo // compares against runtime-clock StartDeadline
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
 	s.unstarted = false
+	s.askedWait.Store(0)
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them
 	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
@@ -390,7 +391,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 
 	s.starting.Store(false)
 	s.countForced(ctx, err)
-	s.countUnread(err != nil)
+	s.countUnread()
 
 	s.mu.Lock()
 	s.ended = s.started

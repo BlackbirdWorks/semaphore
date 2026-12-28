@@ -27,8 +27,9 @@ type Config struct {
 	CacheDir    string                `json:"cacheDir,omitempty"    validate:"-" yaml:"cacheDir,omitempty"`
 	// StartTimeout bounds the start of everything that must come up before the relay is ready: every flag source, and
 	// the segment stores. It is one deadline from the start of the process, handed to each component as the deadline
-	// of its set-up call, not a time for each. Every flag set is served as soon as its own source has loaded. A failed
-	// first read is tried again while the time runs (after 1s, doubling to 30s, sooner near its end). When the time is
+	// of its set-up call, not a time for each. Every flag set is served as soon as its own source has loaded. A source
+	// that was not read is tried again while the time runs (after 1s, doubling to 30s, sooner near its end, and never
+	// before the wait that its store asked for). When the time is
 	// over and a flag source was never read (nor restored from the cache directory), the start fails and the relay
 	// exits; otherwise the relay is ready and what was not finished keeps trying by its normal polling. It must be
 	// positive; the default is one minute.

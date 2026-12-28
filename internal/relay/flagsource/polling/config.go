@@ -129,9 +129,10 @@ type Config struct {
 	// [flagsource.DefaultFlagSetName] and its entries name their connection. Nil when the file has none.
 	Default *flagsource.SetFile
 	// StartDeadline is the start deadline of the relay: until then a source that was never read is tried again after a
-	// short wait when its pass failed, and the requests of the FIRST pass of each source carry it as a
-	// context deadline, and no later pass does. A request that it cuts is a retryable timeout of its source (the
-	// sources that answered are applied), never a stop. Zero is none.
+	// short wait after each pass (never before the wait that a store asked for), and the requests of the
+	// FIRST pass of each source carry it as a context deadline, and no
+	// later pass does. A request that it cuts is a retryable timeout of its source (the sources that answered are
+	// applied), never a stop. Zero is none.
 	StartDeadline time.Time
 	// Sources say where to look.
 	Sources []SourceSpec
