@@ -137,13 +137,14 @@ func TestSource_Run_StartRetry(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			synctest.Test(t, func(t *testing.T) { assert.Equal(t, tt.want, startWaits(t, &tt)) })
+			synctest.Test(t, func(t *testing.T) { assert.Equal(t, tt.want, startWaits(t, &tt, time.Now())) })
 		})
 	}
 }
 
-// startWaits runs the source of a row, inside its bubble, and returns as many waits as the row wants.
-func startWaits(t *testing.T, row *startRetryCase) []time.Duration {
+// startWaits runs the source of a row, inside its bubble, and returns as many waits as the row wants. The start
+// deadline of the row counts from now, the time of the bubble.
+func startWaits(t *testing.T, row *startRetryCase, now time.Time) []time.Duration {
 	t.Helper()
 
 	sched := newWaitScheduler()
@@ -166,7 +167,7 @@ func startWaits(t *testing.T, row *startRetryCase) []time.Duration {
 		}
 
 		if row.deadline != 0 {
-			cfg.StartDeadline = time.Now().Add(row.deadline)
+			cfg.StartDeadline = now.Add(row.deadline)
 		}
 	})
 
