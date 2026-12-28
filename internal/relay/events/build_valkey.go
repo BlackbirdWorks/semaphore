@@ -74,7 +74,19 @@ func (b Builder) valkeyExporter(
 		Now:               b.Now,
 	}
 
+	var readCheck *Check
+
+	if exp.ReadConnection != "" && exp.ReadConnection != exp.Connection {
+		read := conns[exp.ReadConnection].Valkey
+		readCheck = &Check{
+			Run: valkeyReadCheck(readDial), Connection: exp.ReadConnection, Kind: bootstrap.TypeValkey,
+			Endpoint: endpointOf(read.Sentinel.Addresses, read.Addresses),
+			Proves:   provesConnect, Bound: checkBound(valkeyConnect(read.Timeouts)),
+		}
+	}
+
 	return builtExporter{
+		readCheck: readCheck,
 		Exporter:  built,
 		closer:    built,
 		usage:     ret.source(openValkeyStore(readDial, built.KeyPrefix), b.Now, b.tracing()),

@@ -11,6 +11,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 )
 
 // The end of a usage window writes the usage records it queued: they do not wait for the next flush of the exporter,
@@ -88,6 +91,47 @@ func TestRuntime_UsageWindowFlush(t *testing.T) {
 			for name, want := range tt.wantAtWindowEnd {
 				assert.Len(t, usageLines(t, filepath.Join(root, name)), want, name)
 			}
+		})
+	}
+}
+
+// A window that ends tells the length that the running loop has, not one that was set since: the exporters that are
+// asked to write are those whose interval is at most the real window.
+func TestUsageEmitterConfig_Queued(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		later time.Duration
+		want  time.Duration
+	}{
+		{name: "the length is as at the start", later: time.Hour, want: time.Hour},
+		{name: "a longer length is set on a running emitter", later: 2 * time.Hour, want: time.Hour},
+		{name: "a shorter length is set on a running emitter", later: time.Second, want: time.Hour},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ledger := usage.NewLedger(nil)
+			told := make(chan time.Duration, 1)
+			ticks := make(chan time.Time)
+			emitter := events.NewUsageEmitter(&events.UsageEmitterConfig{
+				Ledger: ledger, Ticks: ticks,
+				Collect: func(events.Event) bool { return true },
+				Queued:  func(window time.Duration) { told <- window },
+			})
+			emitter.SetWindow(time.Hour)
+			emitter.Start(context.Background())
+			emitter.SetWindow(tt.later)
+
+			ledger.Retain(usageTenant, 1, slices.Values([]string{"a"})).CountList([]string{"a"})
+
+			ticks <- usageEpoch()
+
+			assert.Equal(t, tt.want, <-told)
+			emitter.Stop()
 		})
 	}
 }

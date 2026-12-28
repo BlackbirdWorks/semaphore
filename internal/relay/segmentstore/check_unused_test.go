@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
@@ -27,8 +28,20 @@ func TestConnections_CheckTargetsRun(t *testing.T) {
 		wantClass  connectcheck.Class
 		wantWarn   bool
 		bound      bool
+		// known says that the definitions of the first complete read are bound.
+		known bool
+		// wantAtOnce is true when the check ends without waiting for its bound.
+		wantAtOnce bool
 	}{
 		{name: "no segment uses the connection", wantResult: connectcheck.ResultSkipped},
+		{
+			name: "the definitions are known and none uses the connection", known: true,
+			wantResult: connectcheck.ResultSkipped, wantAtOnce: true,
+		},
+		{
+			name: "the definitions are known and segments use the connection", known: true, bound: true,
+			wantResult: connectcheck.ResultFailed, wantClass: connectcheck.ClassTimeout, wantWarn: true,
+		},
 		{
 			name: "segments use a connection that does not answer", bound: true,
 			wantResult: connectcheck.ResultFailed, wantClass: connectcheck.ClassTimeout, wantWarn: true,
@@ -77,11 +90,18 @@ func TestConnections_CheckTargetsRun(t *testing.T) {
 					require.NoError(t, err)
 				}
 
+				if tt.known {
+					conns.DefinitionsKnown()
+					conns.DefinitionsKnown() // safe to call again
+				}
+
 				var got connectcheck.Result
 
+				started := clock.Start()
 				checkCtx := logctx.With(ctx, slog.New(slog.NewTextHandler(logs, nil)))
 				connectcheck.Run(checkCtx, targets, func(res *connectcheck.Result) { got = *res })
 
+				assert.Equal(t, tt.wantAtOnce, clock.Since(started) == 0) // the clock of the bubble
 				assert.Equal(t, tt.wantResult, got.Result)
 				assert.Equal(t, tt.wantClass, got.Class)
 				assert.Equal(t, tt.wantWarn, strings.Contains(logs.String(), "level=WARN"), logs.String())

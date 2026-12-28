@@ -78,13 +78,17 @@ exporters:
 
 The relay counts in memory and writes a window when it ends.
 
-- A usage exporter with the shortest `flushInterval` writes at the end of each window: its counts are at most about one
-  `flushInterval` behind, plus the time the write takes.
-- A usage exporter with a longer `flushInterval` sends at its own interval: at most about one window plus its
+- An exporter that writes in batches (file, object stores, databases, Valkey, Redis, webhook) and has the shortest
+  `flushInterval` writes at the end of each window: its counts are at most about one `flushInterval` behind, plus the
+  time the write takes.
+- A batching exporter with a longer `flushInterval` sends at its own interval: at most about one window plus its
   `flushInterval` behind.
+- A `kafka`, `kinesis`, `sqs`, `pubsub` or `logs` exporter sends each record on its own at the end of the window,
+  whatever its `flushInterval` says.
 - A write that fails is tried again as `retry` says. With `retry.onExhausted: keep` (the default) a later flush sends
   it again, so the store is further behind until it answers.
-- A process that is killed loses the counts it has not written yet. A clean stop writes them, within `drainTimeout`.
+- A process that is killed loses the counts it has not written yet. A clean stop tries to write them
+  within `drainTimeout`: a write that fails or takes longer loses them, with a warning.
 
 ## Bounds of an event
 

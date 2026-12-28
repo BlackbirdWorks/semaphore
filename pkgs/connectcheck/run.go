@@ -78,6 +78,10 @@ type Target struct {
 	// Gated is true for the check of a connection that says startup: wait ([NewGate] sets it): the check is retried
 	// for every failure but auth, tls and permission ([WaitCuresGated]). Any other check keeps [WaitCures].
 	Gated bool
+	// UsedElsewhere says that something else uses the connection, and another target tells of that use: when this
+	// check finds that nothing has its own use of the connection ([ErrNotUsed], Unused), no line is written, no result
+	// is recorded and the summary does not count it.
+	UsedElsewhere bool
 }
 
 // Result is the outcome of one check.
@@ -125,7 +129,7 @@ func Run(ctx context.Context, targets []Target, record func(*Result)) {
 	for i := range targets {
 		wg.Go(func() {
 			res := one(ctx, &targets[i])
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || res.Result == "" {
 				return
 			}
 
@@ -228,6 +232,10 @@ func one(ctx context.Context, target *Target) Result {
 	// settled first: whoever sees the line sees the state settled
 	if target.Settled != nil {
 		target.Settled()
+	}
+
+	if target.UsedElsewhere && errors.Is(err, ErrNotUsed) {
+		return Result{}
 	}
 
 	return conclude(ctx, &res, &outcome{

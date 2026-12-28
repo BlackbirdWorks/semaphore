@@ -1,6 +1,7 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"slices"
@@ -50,7 +51,9 @@ type UsageEmitter struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 	// window is the length of the window in nanoseconds, the smallest flush interval of the exporters of usage records.
-	window  atomic.Int64
+	window atomic.Int64
+	// period is the length of the window that the loop runs with, zero before Start.
+	period  atomic.Int64
 	mu      sync.Mutex
 	stopped bool
 }
@@ -93,7 +96,7 @@ func (e *UsageEmitter) SetWindow(window time.Duration) {
 // write them now. It does nothing while no exporter takes usage records.
 func (e *UsageEmitter) Flush() {
 	if e.FlushTo(e.collect) > 0 && e.queued != nil {
-		e.queued(time.Duration(e.window.Load()))
+		e.queued(time.Duration(cmp.Or(e.period.Load(), e.window.Load())))
 	}
 }
 
@@ -154,7 +157,10 @@ func (e *UsageEmitter) Start(ctx context.Context) {
 	e.cancel = cancel
 	e.done = make(chan struct{})
 
-	go e.run(loopCtx, e.done)
+	period := cmp.Or(time.Duration(max(e.window.Load(), 0)), DefaultUsageWindow)
+	e.period.Store(int64(period))
+
+	go e.run(loopCtx, period, e.done)
 }
 
 // Stop ends the loop, waits for it, and ends the last window: the counts of the answers that were served since the last
@@ -186,13 +192,10 @@ func (e *UsageEmitter) date() time.Time {
 }
 
 // run ends a window at each tick until ctx ends.
-func (e *UsageEmitter) run(ctx context.Context, done chan<- struct{}) {
+func (e *UsageEmitter) run(ctx context.Context, period time.Duration, done chan<- struct{}) {
 	defer close(done)
 
-	cfg := &poller.Config{Ticks: e.ticks, Interval: time.Duration(e.window.Load())}
-	if cfg.Interval <= 0 {
-		cfg.Interval = DefaultUsageWindow
-	}
+	cfg := &poller.Config{Ticks: e.ticks, Interval: period}
 
 	err := poller.Run(ctx, cfg, func(context.Context) error {
 		e.Flush()

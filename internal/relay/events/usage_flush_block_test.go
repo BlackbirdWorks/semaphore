@@ -87,8 +87,9 @@ func TestDispatcher_FlushUsage(t *testing.T) {
 			require.Eventually(t, func() bool { return disp.Status().Queue.Length == 0 }, wait, time.Millisecond)
 			close(mgr.gate)
 
-			assert.Eventually(t, func() bool { return mgr.flushed.Load() == tt.wantFlushed }, wait, time.Millisecond,
-				"flushed %d", mgr.flushed.Load())
+			assert.EventuallyWithT(t, func(collect *assert.CollectT) {
+				assert.Equal(collect, tt.wantFlushed, mgr.flushed.Load(), "flushes of the exporter")
+			}, wait, time.Millisecond)
 		})
 	}
 }
