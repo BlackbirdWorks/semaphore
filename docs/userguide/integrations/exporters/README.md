@@ -74,6 +74,18 @@ exporters:
 | `retry.maxElapsed` | duration | `30s` | Longest time spent on the tries of one send. A regular flush cancels its send after the longest of `flushInterval`, `30s` and this value, never earlier; the last flush at stop follows the stop deadline |
 | `retry.onExhausted` | string | `keep` | `keep` sends the batch again at the next flush; `drop` drops it and counts it |
 
+## When usage counts arrive
+
+The relay counts in memory and writes a window when it ends.
+
+- A usage exporter with the shortest `flushInterval` writes at the end of each window: its counts are at most about one
+  `flushInterval` behind, plus the time the write takes.
+- A usage exporter with a longer `flushInterval` sends at its own interval: at most about one window plus its
+  `flushInterval` behind.
+- A write that fails is tried again as `retry` says. With `retry.onExhausted: keep` (the default) a later flush sends
+  it again, so the store is further behind until it answers.
+- A process that is killed loses the counts it has not written yet. A clean stop writes them, within `drainTimeout`.
+
 ## Bounds of an event
 
 The relay drops an event that has a field over a bound. It does not cut the field: a cut user key would count the usage
