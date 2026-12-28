@@ -105,9 +105,9 @@ func TestSource_Run_StartRetry(t *testing.T) {
 		},
 		{
 			name: "a wait asked on a read", deadline: time.Minute, noJitter: true,
-			first: func(s *memStore) { s.failGet, s.failErr = true, asks(20*sec) },
-			then:  func(s *memStore) { s.failGet, s.failList, s.failErr = false, true, asks(20*sec) },
-			want:  []time.Duration{sec, 20 * sec},
+			first: func(s *memStore) { s.getErr = asks(20 * sec) },
+			then:  func(s *memStore) { s.getErr, s.failList, s.failErr = nil, true, asks(20*sec) },
+			want:  []time.Duration{20 * sec, 20 * sec},
 		},
 		{
 			name: "the wait ends with the pass that asked", deadline: time.Minute,

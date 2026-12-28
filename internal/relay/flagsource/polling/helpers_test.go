@@ -39,7 +39,9 @@ var (
 type memStore struct {
 	objectstore.NoLifecycle
 
-	failErr  error
+	failErr error
+	// getErr, when set, is what every read of an object fails with.
+	getErr   error
 	objects  map[string][]byte
 	denied   map[string]bool
 	flaky    map[string]bool
@@ -114,6 +116,8 @@ func (m *memStore) Get(_ context.Context, req objectstore.GetRequest) (objectsto
 		return objectstore.Object{}, &objectstore.FetchError{
 			Err: errNoBucket, Reason: objectstore.ReasonDenied, Retryable: false,
 		}
+	case m.getErr != nil:
+		return objectstore.Object{}, m.getErr
 	case m.failGet:
 		return objectstore.Object{}, &objectstore.FetchError{
 			Err: errDown, Reason: objectstore.ReasonError, Retryable: true,
