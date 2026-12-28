@@ -128,9 +128,11 @@ type Config struct {
 	// Default is the flag set that the bootstrap file defines itself (the `flags` section): its name is
 	// [flagsource.DefaultFlagSetName] and its entries name their connection. Nil when the file has none.
 	Default *flagsource.SetFile
-	// StartDeadline is the start deadline of the relay: the requests of the FIRST pass of each source carry it as a
-	// context deadline, and no later pass does. A request that it cuts is a retryable timeout of its source (the
-	// sources that answered are applied), never a stop. Zero is none.
+	// StartDeadline is the start deadline of the relay: until then a source that was never read is tried again after a
+	// short wait after each pass (never before the wait that a store asked for), and the requests of the
+	// FIRST pass of each source carry it as a context deadline, and no
+	// later pass does. A request that it cuts is a retryable timeout of its source (the sources that answered are
+	// applied), never a stop. Zero is none.
 	StartDeadline time.Time
 	// Sources say where to look.
 	Sources []SourceSpec
@@ -160,7 +162,7 @@ type Config struct {
 	// RefreshInterval is the shortest time between two passes that [Source.RefreshFiles] asks of one place; zero
 	// asks without a limit. The relay sets it to server.configSync.minInterval.
 	RefreshInterval time.Duration
-	// DisableJitter turns the spread of the interval and the start phase off.
+	// DisableJitter makes every wait exact: no spread of the interval, the backoff or the start retry, no start phase.
 	DisableJitter bool
 }
 

@@ -996,7 +996,7 @@ func TestNewBuildsEveryAcceptedFlagSetsSetting(t *testing.T) {
 		settings string
 	}{
 		{name: "interval of one second", settings: "  pollInterval: 1s\n"},
-		{name: "jitter zero", settings: "  jitter: 0\n"},
+		{name: "jitter zero", settings: jitterOff},
 		{name: "jitter just below one", settings: "  jitter: 0.99\n"},
 		{name: "a limit of objects", settings: "  maxObjects: 50\n"},
 		{name: "a start timeout", settings: "startTimeout: 1s\n"},

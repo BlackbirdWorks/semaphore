@@ -576,17 +576,21 @@ func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 	// the trees that the builder did not take with this pass are not kept for the next one
 	defer c.dropTrees()
 
-	c.decide(ctx, event)
+	c.decide(ctx, event, true)
 }
 
 // decide settles the claims of the end of a pass and applies them: every flag set is served as soon as its own source
 // has loaded, whatever the other sources did. The first pull is complete when no place is waiting for its first look.
-func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
+// looked is false when no pass has ended and the start bound stands in for one: nothing was listed, so no flag set file
+// and no restored flag set is taken as gone.
+func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, looked bool) {
 	kept := *event
 	c.lastPass = &kept
 	c.firstPullOpen = !c.pulled
 
-	c.prune(event)
+	if looked {
+		c.dropGone(event)
+	}
 
 	c.incomplete = incompleteOf(event.Incomplete)
 	c.waiting = event.Waiting
@@ -594,11 +598,6 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 	c.downScopes = c.downScopes[:0]
 	for _, inc := range event.Incomplete {
 		c.downScopes = append(c.downScopes, inc.Scope)
-	}
-
-	if len(c.incomplete) == 0 {
-		// every place is listed: a restored flag set that no source has is gone
-		c.restored = nil
 	}
 
 	c.neverRead = slices.DeleteFunc(c.neverRead, func(place flagsource.Scope) bool {
@@ -631,7 +630,7 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 	c.holdIncomplete()
 
 	now := c.now()
-	res, invalid, err := c.choose(append(c.sortedUnits(), c.ghosts()...))
+	res, invalid, err := c.choose(append(c.sortedUnits(), c.ghosts(looked)...))
 
 	// the files that this pass validated are the ones to remember
 	for key := range c.checks {
@@ -705,12 +704,13 @@ func (c *Consumer) holdIncomplete() {
 // place when it has none). Once such a place is listed and the file is not in it, the restored flag set is gone,
 // whatever other place is down; while it cannot be listed, "cannot read" is not "removed". Only restored flag sets are
 // ghosts: a file that this process served and that a place reports gone is gone at once.
-func (c *Consumer) ghosts() []*unit {
+// While no pass has ended (looked is false) no place has said anything, and every restored flag set stays.
+func (c *Consumer) ghosts(looked bool) []*unit {
 	var out []*unit
 
 	for id := range c.restored {
 		vari := c.lastGood[id]
-		if vari == nil || !c.placeIsDown(vari) {
+		if vari == nil || (looked && !c.placeIsDown(vari)) {
 			delete(c.restored, id)
 
 			continue
@@ -759,6 +759,16 @@ func (c *Consumer) connIsDown(conns map[string]struct{}) bool {
 
 		return ok
 	})
+}
+
+// dropGone forgets what the end of a pass shows to be gone.
+func (c *Consumer) dropGone(event *flagsource.Event) {
+	c.prune(event)
+
+	if len(event.Incomplete) == 0 {
+		// every place is listed: a restored flag set that no source has is gone
+		c.restored = nil
+	}
 }
 
 // prune forgets the flag set files that the pass did not find in the places it listed. The ones in a place that it
