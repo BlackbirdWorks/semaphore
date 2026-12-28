@@ -619,6 +619,16 @@ slow store) raise `startTimeout`.
   only a source that was never read can fail the start.
 - **Serving and readiness are separate.** A flag set is served as soon as its own source has loaded, while another source
   is still loading. The deadline decides only when `/readyz` stops waiting.
+- **A failed first read is tried again while the time runs.** This holds for a source, or the `flags` section, whose
+  flags could not be read:
+  - The relay tries again after 1s, then 2s, 4s and so on, up to 30s.
+  - Near the deadline it waits at most half of the time left (at least 1s).
+  - It does not wait longer than it would without this rule, unless the store asks for that.
+  - `http`, GitHub, GitLab, Bitbucket, Google Cloud Storage, Azure and ConfigMap stores can ask for a wait
+    (`Retry-After`). This retry then waits at least that long, even when the relay misses `startTimeout`. The `s3` store
+    does not read `Retry-After`.
+  - A change notification or a refresh request can start a try before the wait ends.
+  - After the deadline the usual polling schedule applies.
 
 A key `flagSets.startTimeout` is refused with an error that names `startTimeout`.
 

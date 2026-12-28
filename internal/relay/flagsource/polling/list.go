@@ -283,6 +283,10 @@ func (s *lane) smallestLimit() (string, int) {
 func (s *lane) note(err error) {
 	var fetch *objectstore.FetchError
 
+	if errors.As(err, &fetch) && fetch.RetryAfter > 0 {
+		s.noteAsked(fetch.RetryAfter)
+	}
+
 	switch {
 	case err == nil, errors.Is(err, objectstore.ErrNotFound), errors.Is(err, objectstore.ErrNotModified):
 		s.spent.Add(1)
