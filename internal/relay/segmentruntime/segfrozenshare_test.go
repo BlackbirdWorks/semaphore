@@ -216,7 +216,9 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 		unversioned bool
 		// readFails fails one read of the metadata, of the provider of the held set, in the pass before the change
 		readFails bool
-		want      bool
+		// dropped makes the flag set that follows the file stop listing the segments object before the change
+		dropped bool
+		want    bool
 	}{
 		{name: "the frozen flag set sorts first", frozen: "a", live: "c", wantPulls: 1, want: true},
 		{name: "the frozen flag set sorts last", frozen: "c", live: "a", wantPulls: 1, want: true},
@@ -231,6 +233,14 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 		{
 			name:   "without metadata one failed read does not delay the set",
 			frozen: "a", live: "c", unversioned: true, readFails: true, wantPulls: 1, want: true,
+		},
+		{
+			name:   "the other flag set stops listing the segments object, the frozen one sorts first",
+			frozen: "a", live: "c", dropped: true, wantPulls: 1, want: true,
+		},
+		{
+			name:   "the other flag set stops listing the segments object, the frozen one sorts last",
+			frozen: "c", live: "a", dropped: true, wantPulls: 1, want: true,
 		},
 	}
 
@@ -314,8 +324,9 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 					tick.joined(t, 1)
 				}
 			}
+			asked := tt.live
 			held := func() bool {
-				members, ok := holder.Load().FlagSets[tt.live].Segments.View.SnapshotMembers(audienceSegmentName)
+				members, ok := holder.Load().FlagSets[asked].Segments.View.SnapshotMembers(audienceSegmentName)
 				require.True(t, ok)
 				require.NotNil(t, members.Set)
 
@@ -326,6 +337,14 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 			submit(2, segHeader+snapshot+static, broken)
 			step(2 * interval)
 			require.False(t, held())
+
+			if tt.dropped {
+				valid.SegmentSources = nil
+				submit(3, segHeader+snapshot+static, broken)
+				step(2 * interval)
+
+				asked = tt.frozen
+			}
 
 			if tt.readFails {
 				binder.newest().failNextRead()
@@ -340,6 +359,19 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 
 			assert.Equal(t, tt.wantPulls, source.Calls(segmenttest.OpMembers)-from)
 			assert.Equal(t, tt.want, held())
+
+			status := holder.Load().FlagSets[asked].Segments.View.SnapshotStatus()[audienceSegmentName]
+
+			// without metadata nothing tells a change: there is no version source to report
+			wantStatus := segmentruntime.SnapshotStatus{}
+			if !tt.unversioned {
+				wantStatus = segmentruntime.SnapshotStatus{
+					VersionSource: segmentruntime.VersionFromSDK, SDK: segmentruntime.SDKMetaStatus{Version: 2},
+				}
+			}
+
+			assert.Equal(t, wantStatus.VersionSource, status.VersionSource)
+			assert.Equal(t, wantStatus.SDK.Version, status.SDK.Version)
 		})
 	}
 }
