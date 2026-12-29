@@ -418,19 +418,28 @@ func (l *Limiter) Open() int { return int(l.total.Load()) }
 // gets a moment within it from the jitter source, so that the clients reconnect to other replicas over the window and
 // not at the same instant. wait is the wait of the shutdown (it returns an error when its context ends); the waits add
 // up to the window. A window of zero or less ends no stream: the streams close with the server. It returns when the
-// window is over or ctx ended; a stream that is still open then is closed with the server.
+// window is over or ctx ended; a stream that is still open then is closed with the server. A nil limiter (no stream
+// is served) has no stream to end and waits the window all the same.
 func (l *Limiter) Drain(
 	ctx context.Context,
 	window time.Duration,
 	wait func(context.Context, time.Duration) error,
 ) error {
-	if l == nil {
+	if l != nil {
+		l.draining.Store(true)
+	}
+
+	if window <= 0 {
 		return nil
 	}
 
-	l.draining.Store(true)
+	// no stream is served: nothing to close, but the window is the drain delay of the relay and is waited all the same
+	if l == nil {
+		err := wait(ctx, window)
+		if err != nil {
+			return fmt.Errorf("drain the streams: %w", err)
+		}
 
-	if window <= 0 {
 		return nil
 	}
 
