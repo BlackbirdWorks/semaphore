@@ -89,7 +89,7 @@ func viewsOf(holder *flagruntime.Holder) func() []*segmentruntime.View {
 	return func() []*segmentruntime.View { return holder.Load().SegmentViews() }
 }
 
-// patient gives env a call deadline of an hour, where the test names none. The default (two seconds) and the lookup
+// patient gives env a call deadline of a minute, where the test names none. The default (two seconds) and the lookup
 // bound of a binding are real time: a loaded machine misses them, and the lookup of a store that would have answered
 // comes back unknown. A test of a deadline sets its own, in a bubble.
 func patient(env *segmentruntime.Env) *segmentruntime.Env {
@@ -98,7 +98,7 @@ func patient(env *segmentruntime.Env) *segmentruntime.Env {
 	}
 
 	if env.Resolver.CallTimeout == nil {
-		env.Resolver.CallTimeout = durationOf(time.Hour)
+		env.Resolver.CallTimeout = durationOf(time.Minute)
 	}
 
 	return env

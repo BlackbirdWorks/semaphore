@@ -919,7 +919,11 @@ func (r *Resolver) allowed(
 		return ok, gen, false
 	}
 
-	r.emit(ctx, sst, change)
+	// a panic of the observer must not unwind the registration: it holds the lock of the segment and a place of the
+	// gate. The only change here lets a probe through, which has no line.
+	if change.Changed {
+		panicguard.Run(ctx, "segment breaker observer", func() { r.emit(ctx, sst, change) })
+	}
 
 	if !ok {
 		noteRefusal(ctx, refused)
@@ -1116,7 +1120,7 @@ func (r *Resolver) prepare(
 
 	// after the locks of the segments and of the gate, and after the call is on its way
 	if line != gateSilent {
-		r.gate.tell(r.lineContext(ctx), line)
+		r.gate.tell(r.lineContext(ctx))
 	}
 
 	for i := range pend {

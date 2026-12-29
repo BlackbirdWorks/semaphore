@@ -31,10 +31,14 @@ type gateLine uint8
 type Gate struct {
 	refusedAt  time.Time
 	connection string
-	mu         sync.Mutex
-	limit      int
-	running    int
-	refusing   bool
+	// due holds the lines that are decided and not written yet, in the order of their changes
+	due      []gateLine
+	mu       sync.Mutex
+	limit    int
+	running  int
+	refusing bool
+	// telling is true while one caller writes the lines that are due
+	telling bool
 }
 
 // NewGate returns the gate of the connection with the name, which lets limit calls run at once. It returns nil, no
@@ -79,7 +83,7 @@ func (g *Gate) release() {
 }
 
 // refused notes a call that got no place. It returns [gateOver] for the first one since the refusals were over. It
-// writes nothing: the caller writes the line with no lock held, see tell.
+// writes nothing: the line is due, and the caller has it written with no lock held, see tell.
 func (g *Gate) refused(now time.Time) gateLine {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -91,6 +95,7 @@ func (g *Gate) refused(now time.Time) gateLine {
 	}
 
 	g.refusing = true
+	g.due = append(g.due, gateOver)
 
 	return gateOver
 }
@@ -106,13 +111,69 @@ func (g *Gate) started(now time.Time) gateLine {
 	}
 
 	g.refusing = false
+	g.due = append(g.due, gateWithin)
 
 	return gateWithin
 }
 
-// tell writes the line of a change. It is called with no lock of the gate or of a segment held: a slow log writer
-// holds up no other lookup.
-func (g *Gate) tell(ctx context.Context, line gateLine) {
+// tell writes the lines that are due, in the order of their changes. One caller writes at a time: another one leaves
+// its line to it and does not wait, so a caller that is late cannot write an old state over a newer one. It is called
+// with no lock of the gate or of a segment held: a slow log writer holds up no lookup that has no line.
+func (g *Gate) tell(ctx context.Context) {
+	if !g.claim() {
+		return
+	}
+
+	done := false
+
+	defer func() {
+		if !done { // the logger panicked: the next caller writes what is still due
+			g.mu.Lock()
+			g.telling = false
+			g.mu.Unlock()
+		}
+	}()
+
+	for line := g.next(); line != gateSilent; line = g.next() {
+		g.write(ctx, line)
+	}
+
+	done = true
+}
+
+// claim makes the caller the one that writes, when there is no other.
+func (g *Gate) claim() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.telling {
+		return false
+	}
+
+	g.telling = true
+
+	return true
+}
+
+// next takes the oldest line that is due. With none it returns [gateSilent] and gives the writing up, in one step: a
+// line that becomes due later is written by its own caller.
+func (g *Gate) next() gateLine {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if len(g.due) == 0 {
+		g.telling = false
+
+		return gateSilent
+	}
+
+	line := g.due[0]
+	g.due = g.due[1:]
+
+	return line
+}
+
+func (g *Gate) write(ctx context.Context, line gateLine) {
 	switch line {
 	case gateOver:
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,

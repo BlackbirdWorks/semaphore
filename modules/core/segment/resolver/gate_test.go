@@ -289,13 +289,22 @@ func TestGate_StuckLineHoldsUpNoLookup(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		stuck string
+		// wantErr and wantState are what the lookup that writes the stuck line gets
+		wantErr   error
+		name      string
+		stuck     string
+		wantState segment.State
 		// ends is true for the line of the end of the refusals
 		ends bool
 	}{
-		{name: "the refusals begin", stuck: "over the concurrency limit"},
-		{name: "the refusals are over", stuck: "within the concurrency limit", ends: true},
+		{
+			name: "the refusals begin", stuck: "over the concurrency limit",
+			wantState: segment.Unknown, wantErr: resolver.ErrOverLimit,
+		},
+		{
+			name: "the refusals are over", stuck: "within the concurrency limit", ends: true,
+			wantState: segment.NotMember,
+		},
 	}
 
 	for _, tt := range tests {
@@ -313,14 +322,16 @@ func TestGate_StuckLineHoldsUpNoLookup(t *testing.T) {
 			ask := func(ctx context.Context, id string) error {
 				return rig.res.Contains(ctx, []segment.Lookup{lk(segBeta, id)})
 			}
+			lookups := []segment.Lookup{lk(segBeta, "carol")}
 			told := make(chan error, 1)
+			write := func() { told <- rig.res.Contains(ctx, lookups) }
 
 			if tt.ends {
 				require.ErrorIs(t, ask(t.Context(), "bob"), resolver.ErrOverLimit)
 				require.NoError(t, first())
 				rig.elapsed.Add(int64(time.Minute))
 
-				go func() { told <- ask(ctx, "carol") }()
+				go write()
 
 				<-writer.entered
 				<-rig.store.entered // the call of the line is on its way to the store
@@ -330,12 +341,13 @@ func TestGate_StuckLineHoldsUpNoLookup(t *testing.T) {
 				rig.store.gate <- struct{}{}
 
 				release()
-				require.NoError(t, <-told)
+				require.ErrorIs(t, <-told, tt.wantErr)
+				assert.Equal(t, tt.wantState, lookups[0].State)
 
 				return
 			}
 
-			go func() { told <- ask(ctx, "bob") }()
+			go write()
 
 			<-writer.entered
 
@@ -343,7 +355,85 @@ func TestGate_StuckLineHoldsUpNoLookup(t *testing.T) {
 			require.NoError(t, first())
 
 			release()
+			require.ErrorIs(t, <-told, tt.wantErr)
+			assert.Equal(t, tt.wantState, lookups[0].State)
+		})
+	}
+}
+
+// A caller that is late with the line of an older state does not write it over a newer one: the lines of the limit
+// come out in the order of the changes. [resolver.Options.LineContext] holds the first caller between its refusal
+// and its line.
+func TestGate_LinesKeepTheOrderOfTheChanges(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		wantLines []string
+	}{
+		{
+			name: "the refusals are over before the line of their beginning is written",
+			wantLines: []string{
+				"over the concurrency limit of the connection",
+				"within the concurrency limit of the connection again",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				lines   lineBuffer
+				elapsed atomic.Int64
+				stalled atomic.Bool
+				entered = make(chan struct{})
+				resume  = make(chan struct{})
+				release = sync.OnceFunc(func() { close(resume) })
+				told    = make(chan error, 1)
+				store   = betaStore()
+			)
+
+			store.gate, store.entered = make(chan struct{}, 8), make(chan struct{}, 8)
+			res := newResolver(t, store, &resolver.Options{
+				Gate:    resolver.NewGate("audiences", 1),
+				Default: resolver.SegmentOptions{NoCache: true},
+				Now:     func() time.Time { return time.Unix(0, elapsed.Load()).UTC() },
+				LineContext: func(ctx context.Context) context.Context {
+					if stalled.CompareAndSwap(false, true) {
+						close(entered)
+
+						<-resume
+					}
+
+					return ctx
+				},
+			})
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&lines, nil)))
+			rig := &capped{store: store, elapsed: &elapsed, res: res}
+
+			t.Cleanup(release)
+
+			first := rig.begin(ctx, t, idAlice)
+
+			go func() { told <- res.Contains(ctx, []segment.Lookup{lk(segBeta, "bob")}) }()
+
+			<-entered
+
+			require.NoError(t, first())
+			elapsed.Add(int64(time.Minute))
+			require.NoError(t, rig.begin(ctx, t, "carol")())
+
+			release()
 			require.ErrorIs(t, <-told, resolver.ErrOverLimit)
+
+			written := strings.Split(strings.TrimSpace(lines.String()), "\n")
+			require.Len(t, written, len(tt.wantLines))
+
+			for i, want := range tt.wantLines {
+				assert.Contains(t, written[i], want)
+			}
 		})
 	}
 }

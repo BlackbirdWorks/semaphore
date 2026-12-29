@@ -195,3 +195,51 @@ func TestBreakerLinesTellTheirOwnChange(t *testing.T) {
 		})
 	}
 }
+
+// An observer that panics when a registration lets the probe of a breaker through takes nothing with it: the call is
+// sent, its segment answers afterwards and its place of the limit of the connection is free again.
+func TestObserverPanicKeepsNoPlace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr   error
+		name      string
+		panicsOn  resolver.BreakerState
+		wantState segment.State
+	}{
+		{name: "the probe is let through", panicsOn: resolver.BreakerHalfOpen, wantState: segment.Member},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var elapsed atomic.Int64
+
+			store := &fakeStore{
+				data:         members(map[string][]string{segBeta: {idAlice}, segGamma: {idAlice}}),
+				failSegments: map[string]bool{segBeta: true},
+			}
+			res := newResolver(t, store, &resolver.Options{
+				Gate: resolver.NewGate("audiences", 1),
+				Now:  func() time.Time { return time.Unix(0, elapsed.Load()).UTC() },
+				Observer: &changeObserver{Counters: &resolver.Counters{}, changed: func(ev resolver.BreakerEvent) {
+					if ev.To == tt.panicsOn {
+						panic("observer")
+					}
+				}},
+				Default: resolver.SegmentOptions{BreakerFailures: 1, BreakerCooldown: time.Second, NoCache: true},
+			})
+			beta := []segment.Lookup{lk(segBeta, idAlice)}
+			gamma := []segment.Lookup{lk(segGamma, idAlice)}
+
+			require.ErrorIs(t, res.Contains(t.Context(), beta), errStore)
+			elapsed.Add(int64(time.Second))
+			require.ErrorIs(t, res.Contains(t.Context(), beta), errStore, "the probe")
+			require.ErrorIs(t, res.Contains(t.Context(), beta), resolver.ErrCircuitOpen)
+
+			require.ErrorIs(t, res.Contains(t.Context(), gamma), tt.wantErr)
+			assert.Equal(t, tt.wantState, gamma[0].State)
+		})
+	}
+}
