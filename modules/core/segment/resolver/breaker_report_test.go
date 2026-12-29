@@ -205,18 +205,28 @@ func TestBreakerLinesTellTheirOwnChange(t *testing.T) {
 	}
 }
 
-// An observer that panics when a registration lets the probe of a breaker through takes nothing with it: the call is
-// sent, its segment answers afterwards and its place of the limit of the connection is free again.
+// An observer, or a [resolver.Options.LineContext], that panics when a registration lets the probe of a breaker
+// through takes nothing with it: the call is sent, its segment answers afterwards and its place of the limit of the
+// connection is free again.
 func TestObserverPanicKeepsNoPlace(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		wantErr   error
 		name      string
+		work      string
 		panicsOn  resolver.BreakerState
 		wantState segment.State
+		inContext bool
 	}{
-		{name: "the probe is let through", panicsOn: resolver.BreakerHalfOpen, wantState: segment.Member},
+		{
+			name: "the observer, as the probe is let through", work: "segment breaker observer",
+			panicsOn: resolver.BreakerHalfOpen, wantState: segment.Member,
+		},
+		{
+			name: "the context of the line, as the probe is let through", work: "segment line context",
+			inContext: true, wantState: segment.Member,
+		},
 	}
 
 	for _, tt := range tests {
@@ -226,6 +236,7 @@ func TestObserverPanicKeepsNoPlace(t *testing.T) {
 			var (
 				elapsed atomic.Int64
 				lines   lineBuffer
+				armed   atomic.Bool
 			)
 
 			logger := slog.New(slog.NewTextHandler(&lines, nil))
@@ -243,21 +254,27 @@ func TestObserverPanicKeepsNoPlace(t *testing.T) {
 				}},
 				Default: resolver.SegmentOptions{BreakerFailures: 1, BreakerCooldown: time.Second, NoCache: true},
 				LineContext: func(ctx context.Context) context.Context {
+					if armed.CompareAndSwap(true, false) {
+						panic("line context")
+					}
+
 					return logctx.With(ctx, logger)
 				},
 			})
+			ctx := logctx.With(t.Context(), logger)
 			beta := []segment.Lookup{lk(segBeta, idAlice)}
 			gamma := []segment.Lookup{lk(segGamma, idAlice)}
 
 			require.ErrorIs(t, res.Contains(t.Context(), beta), errStore)
 			elapsed.Add(int64(time.Second))
-			require.ErrorIs(t, res.Contains(t.Context(), beta), errStore, "the probe")
+			armed.Store(tt.inContext)
+			require.ErrorIs(t, res.Contains(ctx, beta), errStore, "the probe")
 			require.ErrorIs(t, res.Contains(t.Context(), beta), resolver.ErrCircuitOpen)
 
 			require.ErrorIs(t, res.Contains(t.Context(), gamma), tt.wantErr)
 			assert.Equal(t, tt.wantState, gamma[0].State)
 			assert.Contains(t, lines.String(), panicguard.Message)
-			assert.Contains(t, lines.String(), `work="segment breaker observer"`)
+			assert.Contains(t, lines.String(), `work="`+tt.work+`"`)
 		})
 	}
 }
@@ -276,9 +293,9 @@ func (o *panickingObserver) ObserveBreaker(resolver.BreakerEvent) {
 	}
 }
 
-// An observer that panics when it is told of an overdue call, on the goroutine of the deadline, does not end the
-// process: the panic is logged, the breaker has its failure, and the place of the call and every lock are free once the
-// store returns.
+// An observer, or a [resolver.Options.LineContext], that panics when an overdue call is told, on the goroutine of the
+// deadline, does not end the process: the panic is logged, the breaker has its failure, and the place of the call and
+// every lock are free once the store returns.
 func TestObserverPanicOnOverdueCall(t *testing.T) {
 	t.Parallel()
 
@@ -287,7 +304,9 @@ func TestObserverPanicOnOverdueCall(t *testing.T) {
 		work      string
 		onBreaker bool
 		onFailure bool
+		inContext bool
 	}{
+		{name: "the context of the line", work: "segment line context", inContext: true},
 		{name: "told of the breaker", work: "segment breaker observer", onBreaker: true},
 		{name: "told of the failure", work: "segment store failure observer", onFailure: true},
 	}
@@ -296,7 +315,12 @@ func TestObserverPanicOnOverdueCall(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				var lines lineBuffer
+				var (
+					lines lineBuffer
+					armed atomic.Bool
+				)
+
+				armed.Store(tt.inContext)
 
 				logger := slog.New(slog.NewTextHandler(&lines, nil))
 				store := &fakeStore{
@@ -312,11 +336,16 @@ func TestObserverPanicOnOverdueCall(t *testing.T) {
 					},
 					Default: resolver.SegmentOptions{BreakerFailures: 1, NoCache: true},
 					LineContext: func(ctx context.Context) context.Context {
+						if armed.CompareAndSwap(true, false) {
+							panic("line context")
+						}
+
 						return logctx.With(ctx, logger)
 					},
 				})
 
-				require.Error(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
+				ctx := logctx.With(context.Background(), logger)
+				require.Error(t, res.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}))
 				synctest.Wait() // the deadline of the call has been dealt with
 
 				assert.Equal(t, resolver.BreakerOpen, res.Status().Segments[segBeta].Breaker)

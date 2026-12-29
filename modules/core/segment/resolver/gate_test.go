@@ -284,7 +284,8 @@ func (w *stuckWriter) Write(chunk []byte) (int, error) {
 	return len(chunk), nil
 }
 
-// A log writer that is stuck on a line of the limit holds up no other lookup: no lock is held while it is written.
+// A log writer that is stuck on a line of the limit holds up no other lookup, and not the shutdown: no lock is held
+// while it is written.
 func TestGate_StuckLineHoldsUpNoLookup(t *testing.T) {
 	t.Parallel()
 
@@ -340,6 +341,7 @@ func TestGate_StuckLineHoldsUpNoLookup(t *testing.T) {
 
 				rig.store.gate <- struct{}{}
 
+				require.NoError(t, rig.res.Shutdown(t.Context()), "while the line is stuck")
 				release()
 				require.ErrorIs(t, <-told, tt.wantErr)
 				assert.Equal(t, tt.wantState, lookups[0].State)
@@ -353,6 +355,7 @@ func TestGate_StuckLineHoldsUpNoLookup(t *testing.T) {
 
 			require.ErrorIs(t, ask(t.Context(), "carol"), resolver.ErrOverLimit)
 			require.NoError(t, first())
+			require.NoError(t, rig.res.Shutdown(t.Context()), "while the line is stuck")
 
 			release()
 			require.ErrorIs(t, <-told, tt.wantErr)
@@ -373,20 +376,22 @@ func onMessage(lines *lineBuffer, hook func(msg string)) slog.Handler {
 	}})
 }
 
-// A log handler that panics on a line of the limit loses that line and nothing else: the next change is written, and
-// no lock is left held, so that the resolver shuts down.
+// A log handler, or a [resolver.Options.LineContext], that panics on a line of the limit loses that line and nothing
+// else: a line that became due meanwhile is written by the same caller, without another change of state, and no lock
+// is left held, so that the resolver shuts down.
 func TestGate_PanickingLogHandler(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		panicsOn string
-		wantLine string
+		name string
+		// inContext panics in the context of the line, not in the log handler
+		inContext bool
+		// queued makes the line of the end due while the one of the beginning is being written
+		queued bool
 	}{
-		{
-			name: "on the line of the beginning", panicsOn: "over the concurrency limit",
-			wantLine: "within the concurrency limit",
-		},
+		{name: "the handler panics on the line of the beginning"},
+		{name: "the handler panics with the line of the end queued", queued: true},
+		{name: "the context of the line panics", inContext: true},
 	}
 
 	for _, tt := range tests {
@@ -396,26 +401,72 @@ func TestGate_PanickingLogHandler(t *testing.T) {
 			var (
 				lines    lineBuffer
 				panicked atomic.Bool
+				elapsed  atomic.Int64
+				entered  = make(chan struct{})
+				resume   = make(chan struct{})
+				release  = sync.OnceFunc(func() { close(resume) })
+				told     = make(chan error, 1)
+				store    = betaStore()
 			)
 
-			ctx := logctx.With(t.Context(), slog.New(onMessage(&lines, func(msg string) {
-				if strings.Contains(msg, tt.panicsOn) && panicked.CompareAndSwap(false, true) {
-					panic("log handler")
+			fail := func() {
+				if !panicked.CompareAndSwap(false, true) {
+					return
 				}
-			})))
-			rig := newCapped(t, resolver.NewGate("audiences", 1), &resolver.SegmentOptions{})
+
+				close(entered)
+
+				<-resume
+
+				panic("log")
+			}
+			handler := onMessage(&lines, func(msg string) {
+				if !tt.inContext && strings.Contains(msg, "over the concurrency limit") {
+					fail()
+				}
+			})
+
+			store.gate, store.entered = make(chan struct{}, 8), make(chan struct{}, 8)
+			res := newResolver(t, store, &resolver.Options{
+				Gate:    resolver.NewGate("audiences", 1),
+				Default: resolver.SegmentOptions{NoCache: true},
+				Now:     func() time.Time { return time.Unix(0, elapsed.Load()).UTC() },
+				LineContext: func(ctx context.Context) context.Context {
+					if tt.inContext {
+						fail()
+					}
+
+					return ctx
+				},
+			})
+			ctx := logctx.With(t.Context(), slog.New(handler))
+			rig := &capped{store: store, elapsed: &elapsed, res: res}
+
+			t.Cleanup(release)
+
 			first := rig.begin(ctx, t, idAlice)
 
-			require.Panics(t, func() {
-				assert.NoError(t, rig.res.Contains(ctx, []segment.Lookup{lk(segBeta, "bob")}))
-			})
-			require.NoError(t, first())
+			go func() { told <- res.Contains(ctx, []segment.Lookup{lk(segBeta, "bob")}) }()
 
-			rig.elapsed.Add(int64(time.Minute))
+			<-entered
+
+			if !tt.queued {
+				release()
+				require.ErrorIs(t, <-told, resolver.ErrOverLimit)
+			}
+
+			require.NoError(t, first())
+			elapsed.Add(int64(time.Minute))
 			require.NoError(t, rig.begin(ctx, t, "carol")())
 
-			assert.Contains(t, lines.String(), tt.wantLine)
-			require.NoError(t, rig.res.Shutdown(t.Context()))
+			if tt.queued {
+				release()
+				require.ErrorIs(t, <-told, resolver.ErrOverLimit)
+			}
+
+			assert.Contains(t, lines.String(), "within the concurrency limit")
+			assert.Contains(t, lines.String(), `work="segment concurrency limit line"`)
+			require.NoError(t, res.Shutdown(t.Context()))
 		})
 	}
 }

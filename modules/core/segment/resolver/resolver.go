@@ -809,6 +809,17 @@ func (r *Resolver) lineContext(ctx context.Context) context.Context {
 	return r.opts.LineContext(ctx)
 }
 
+// guarded runs work, which tells the observer and may write a line, under a recover whose record goes to the logger
+// of the lines. LineContext is asked under a recover of its own: when it panics, work runs all the same and the record
+// goes to the logger of ctx.
+func (r *Resolver) guarded(ctx context.Context, name string, work func()) {
+	// work has its own recover, so an error here is a panic of LineContext, before work ran
+	err := panicguard.Call(ctx, "segment line context", func() { panicguard.Run(r.lineContext(ctx), name, work) })
+	if err != nil {
+		panicguard.Run(ctx, name, work)
+	}
+}
+
 // skip handles the lookups that need no call: an unsupported format, an answer that the cache has since the first look,
 // a segment found not loaded recently, and too many calls overdue. It is called with the lock of the segment held and
 // releases it when it handled the lookup. It returns what it refused, if anything.
@@ -919,10 +930,10 @@ func (r *Resolver) allowed(
 		return ok, gen, false
 	}
 
-	// a panic of the observer must not unwind the registration: it holds the lock of the segment and a place of the
-	// gate. The only change here lets a probe through, which has no line.
+	// a panic of the observer or of LineContext must not unwind the registration: it holds the lock of the segment and
+	// a place of the gate. The only change here lets a probe through, which has no line.
 	if change.Changed {
-		panicguard.Run(r.lineContext(ctx), "segment breaker observer", func() { r.emit(ctx, sst, change) })
+		r.guarded(ctx, "segment breaker observer", func() { r.emit(ctx, sst, change) })
 	}
 
 	if !ok {
@@ -1072,12 +1083,29 @@ func (r *Resolver) refuseOversized(
 	return refuse(obs, acc, ReasonOversized)
 }
 
-// prepare answers every lookup the cache knows, drops the oversized ones, registers the misses with the flights and the
-// ones that the breaker allows and starts the shared call. It runs under the admission lock, so a call that is
-// started is waited for by Shutdown, and returns [ErrClosed] once Shutdown has started. The unlock is deferred: a log
-// handler that panics on a line written in here leaves no lock held.
+// prepare admits the lookups (see admitted) and then writes the line of the limit that they made due: with the
+// admission given back, so that a stuck log handler does not hold up Shutdown.
 func (r *Resolver) prepare(
 	ctx context.Context, lookups []segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
+) ([]pending, error, error) {
+	var line gateLine
+
+	pend, refusal, err := r.admitted(ctx, lookups, now, obs, accs, &line)
+
+	// after the locks of the admission, of the segments and of the gate, and after the call is on its way
+	if line != gateSilent {
+		r.gate.tell(ctx, r.lineContext)
+	}
+
+	return pend, refusal, err
+}
+
+// admitted answers every lookup the cache knows, drops the oversized ones, registers the misses with the flights and
+// the ones that the breaker allows and starts the shared call. It runs under the admission lock, so a call that is
+// started is waited for by Shutdown, and returns [ErrClosed] once Shutdown has started. The unlock is deferred: a log
+// handler that panics on a line written in here leaves no lock held.
+func (r *Resolver) admitted(
+	ctx context.Context, lookups []segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs, line *gateLine,
 ) ([]pending, error, error) {
 	r.admit.RLock()
 	defer r.admit.RUnlock()
@@ -1117,18 +1145,11 @@ func (r *Resolver) prepare(
 		return nil, nil, fmt.Errorf("%w: %w", ErrWaiting, ctx.Err())
 	}
 
-	var line gateLine
-
-	shared, refusal := r.register(ctx, pend, now, obs, accs, &line)
+	shared, refusal := r.register(ctx, pend, now, obs, accs, line)
 	if shared != nil {
 		obs.StoreCalls = 1 // the only call to the store that this caller makes: one batch for all its misses
 
 		r.start(shared, pend)
-	}
-
-	// after the locks of the segments and of the gate, and after the call is on its way
-	if line != gateSilent {
-		r.gate.tell(r.lineContext(ctx))
 	}
 
 	for i := range pend {

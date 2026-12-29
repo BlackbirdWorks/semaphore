@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // gateQuiet ends the refusals of a [Gate]: they are over once a call starts this long after the last one. Under a
@@ -119,27 +120,16 @@ func (g *Gate) started(now time.Time) gateLine {
 // tell writes the lines that are due, in the order of their changes. One caller writes at a time: another one leaves
 // its line to it and does not wait, so a caller that is late cannot write an old state over a newer one. It is called
 // with no lock of the gate, of a segment or of the admission held: a slow log writer holds up no lookup that has no
-// line. A line that the log handler panics on is dropped, and the lines behind it are written by the next caller.
-func (g *Gate) tell(ctx context.Context) {
+// line, and not the shutdown. Each line is written under a recover of its own, so the caller that claimed the writing
+// empties the queue: a panic of lineContext or of the log handler loses that line only.
+func (g *Gate) tell(ctx context.Context, lineContext func(context.Context) context.Context) {
 	if !g.claim() {
 		return
 	}
 
-	done := false
-
-	defer func() {
-		if !done { // the logger panicked: the next caller writes what is still due
-			g.mu.Lock()
-			g.telling = false
-			g.mu.Unlock()
-		}
-	}()
-
 	for line := g.next(); line != gateSilent; line = g.next() {
-		g.write(ctx, line)
+		panicguard.Run(ctx, "segment concurrency limit line", func() { g.write(lineContext(ctx), line) })
 	}
-
-	done = true
 }
 
 // claim makes the caller the one that writes, when there is no other.
