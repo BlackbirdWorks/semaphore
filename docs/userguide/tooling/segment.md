@@ -61,7 +61,7 @@ semaphore-cli segment add --config relay.yaml --segments segments.yaml --segment
 - A `snapshot` or `lookup` segment with `version.key`: it writes the version key (a relay that watches it drops its
   cached answers at once) and counts the metadata up.
 - A `lookup` segment without `version.key`: no relay watches a key for it. `bump` then only repairs the metadata, when
-  a change was left pending or no record exists. Otherwise the CLI refuses it: nothing to write. After a hand edit of
+  a change was left pending, no record exists or the record cannot be read (it is rewritten). Otherwise the CLI refuses it: nothing to write. After a hand edit of
   such a segment, call `Writer.Bump` of the [Go package](../configure-flags/segments-sdk.md): it counts the metadata up
   and the relays that follow the metadata (Valkey, DynamoDB) drop their cached answers; Redis relays wait for the cache time.
 - A `snapshot` segment without `version.key`: it counts the SDK metadata version up (a new `updatedAt`) and prints a note.
@@ -226,7 +226,7 @@ ACL SETUSER segwriter on ><password> ~semaphore:segment:* ~{semaphore:segment:* 
   (after 3 tries). A command that needs the read to plan its changes writes nothing: call again.
   - `add`, `remove` and `bump` need no such read. The metadata they write has no member count.
   - A run of `add` or `remove` that changes nothing, with no change left pending, writes no metadata.
-  - `bump` is refused on a `lookup` segment without `version.key` when nothing is pending and the record exists (see
+  - `bump` is refused on a `lookup` segment without `version.key` when nothing is pending and the record exists and can be read (see
     [Commands](#commands)).
   - A proxy or serverless service whose `CLUSTER NODES` does not name the server's own slots cannot be checked: the
     reads fail with an error that says so. Use the `set` layout, or connect to the cluster itself instead of the

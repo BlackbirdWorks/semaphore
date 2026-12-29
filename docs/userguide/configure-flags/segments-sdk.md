@@ -451,6 +451,8 @@ metadata is in the slot of the default key of a set.
   - An `Add` or `Remove` that changes nothing, with no change left pending, succeeds and writes no metadata.
 - A go-redis client of a writer needs a pool of two connections or more: a read holds one, and the lock renewal needs
   another.
+  - Without `ContextTimeoutEnabled`, a member count that the writer stopped waiting for keeps one of them until the
+    client's read timeout ends it (never with `ReadTimeout: -1`).
 - One writer of a segment at a time. A second one fails with `ErrWriterRunning`. The lock is the one the CLI import
   uses, it lives one minute (`segments.WithLockTTL`, one second or more), and it is advisory: code that does not use
   the SDK is not stopped by it.

@@ -3,6 +3,7 @@ package segments_test
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -12,9 +13,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // stuckCount is a store whose count of the members ends only with its context, as a SCAN over a very large database
@@ -183,7 +186,19 @@ func TestWriter_deafCount(t *testing.T) {
 		segFlat  = "flat"
 		flatMeta = "semaphore:segment:{flat}:meta"
 		short    = 20 * time.Millisecond
+		// long is never reached by a count that returns at once, however late its goroutine runs
+		long = time.Hour
+		// hang only ends a test that would not end
+		hang      = time.Minute
+		abandoned = "stopped waiting for the count of the members of a segment: its member count stays unknown"
+		skipped   = "skipped the count of the members of a segment: an earlier count has not returned"
 	)
+
+	warning := func(msg string) slogutil.Entry {
+		return slogutil.Entry{Level: slog.LevelWarn, Message: msg, Attrs: []slog.Attr{
+			slog.String("segment", segFlat), slog.Duration("bound", short),
+		}}
+	}
 
 	flat := &store.Ref{Name: segFlat, Key: "audiences:flat", Layout: store.LayoutSet}
 
@@ -191,13 +206,24 @@ func TestWriter_deafCount(t *testing.T) {
 		name        string
 		wantMembers string
 		wantVersion string
+		wantWarns   []slogutil.Entry
+		bound       time.Duration
 		calls       int
 		wantCounts  int64
 		panics      bool
 	}{
-		{name: "the call ends at the bound", calls: 1, wantCounts: 1, wantVersion: "1"},
-		{name: "one count of a segment at a time", calls: 3, wantCounts: 1, wantVersion: "3"},
-		{name: "a panic of the count leaves it unknown", panics: true, calls: 2, wantCounts: 2, wantVersion: "2"},
+		{
+			name: "the call ends at the bound", bound: short, calls: 1, wantCounts: 1, wantVersion: "1",
+			wantWarns: []slogutil.Entry{warning(abandoned)},
+		},
+		{
+			name: "one count of a segment at a time", bound: short, calls: 3, wantCounts: 1, wantVersion: "3",
+			wantWarns: []slogutil.Entry{warning(abandoned), warning(skipped)},
+		},
+		{
+			name: "a panic of the count leaves it unknown", bound: long, panics: true,
+			calls: 2, wantCounts: 2, wantVersion: "2",
+		},
 	}
 
 	for _, tt := range tests {
@@ -212,10 +238,11 @@ func TestWriter_deafCount(t *testing.T) {
 			t.Cleanup(release)
 
 			defs := append(definitions(), segments.Definition{Name: segFlat, Key: flat.Key})
-			writer, err := segments.New(backend, defs, segments.WithCountBudget(short, time.Second))
+			writer, err := segments.New(backend, defs, segments.WithCountBudget(tt.bound, time.Second))
 			require.NoError(t, err)
 
-			ctx := instantCtx(t)
+			logger, logs := slogutil.NewObserver(slog.LevelWarn)
+			ctx := logctx.With(instantCtx(t), logger)
 			done := make(chan struct{})
 
 			go func() {
@@ -234,12 +261,25 @@ func TestWriter_deafCount(t *testing.T) {
 				default:
 					return false
 				}
-			}, 5*time.Second, time.Millisecond, "the count held the call")
+			}, hang, time.Millisecond, "the count held the call")
+
+			// a count that was left behind may not have started when its call returned
+			require.Eventually(t, func() bool { return backend.counts.Load() >= tt.wantCounts }, hang, time.Millisecond)
 
 			hash := mem.Hash(flatMeta)
 			assert.Equal(t, tt.wantVersion, hash[versionID])
 			assert.Equal(t, tt.wantMembers, hash["members"])
 			assert.Equal(t, tt.wantCounts, backend.counts.Load())
+
+			var warns []slogutil.Entry
+
+			for _, entry := range logs.All() {
+				if entry.Level == slog.LevelWarn {
+					warns = append(warns, entry)
+				}
+			}
+
+			assert.Equal(t, tt.wantWarns, warns)
 
 			if tt.panics {
 				return
@@ -252,7 +292,7 @@ func TestWriter_deafCount(t *testing.T) {
 				_, bumpErr := writer.Bump(ctx, segFlat)
 				assert.NoError(c, bumpErr)
 				assert.Equal(c, strconv.Itoa(1+tt.calls), mem.Hash(flatMeta)["members"])
-			}, 5*time.Second, time.Millisecond)
+			}, hang, time.Millisecond)
 		})
 	}
 }

@@ -4,12 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"sync/atomic"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+const (
+	msgCountAbandoned = "stopped waiting for the count of the members of a segment: its member count stays unknown"
+	msgCountSkipped   = "skipped the count of the members of a segment: an earlier count has not returned"
 )
 
 // partial is the end of a call that stopped after a batch was sent: the relays are told and the metadata is written
@@ -156,9 +164,16 @@ func (r *run) memberCount(ctx context.Context) count {
 // boundedCount counts the members within [Writer.countContext], and does not wait for a store that ignores the context
 // (a go-redis client without ContextTimeoutEnabled blocked on a socket): the count is then unknown, and the count that
 // is left behind ends when the store returns. Until it does, no other count of the segment starts, so at most one of
-// each segment is ever left behind.
+// each segment is ever left behind. A warning tells that the writer stopped waiting, and one more, only once for a
+// count that is left behind, that a later count was skipped.
 func (w *Writer) boundedCount(ctx context.Context, ref store.Ref) count {
-	if _, running := w.counting.LoadOrStore(ref.Name, struct{}{}); running {
+	// the value tells whether a skipped count was already logged for the count that runs
+	skipLogged, running := w.counting.LoadOrStore(ref.Name, new(atomic.Bool))
+	if running {
+		if logged, ok := skipLogged.(*atomic.Bool); ok && logged.CompareAndSwap(false, true) {
+			logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, msgCountSkipped, w.countAttrs(ref.Name)...)
+		}
+
 		return count{}
 	}
 
@@ -185,8 +200,21 @@ func (w *Writer) boundedCount(ctx context.Context, ref store.Ref) count {
 	case counted := <-done:
 		return counted
 	case <-cctx.Done():
+	}
+
+	select {
+	case counted := <-done: // it returned as the bound ran out: nothing was left behind
+		return counted
+	default:
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, msgCountAbandoned, w.countAttrs(ref.Name)...)
+
 		return count{}
 	}
+}
+
+// countAttrs are the attributes of the warnings of [Writer.boundedCount]: they name no member and no value.
+func (w *Writer) countAttrs(name string) []slog.Attr {
+	return []slog.Attr{slog.String("segment", name), slog.Duration("bound", w.cfg.countBound)}
 }
 
 // countContext bounds the count of the members inside the budget of ctx (see [WithCountBudget]): a slow count, which
