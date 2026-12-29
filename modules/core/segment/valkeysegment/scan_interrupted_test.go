@@ -5,11 +5,13 @@ import (
 	"errors"
 	"iter"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
@@ -30,6 +32,15 @@ type midScan struct {
 	after int // the members of the first page
 }
 
+// dialingClient is a client whose routed SSCAN waits, whatever its context, as one does while another call opens the
+// shared connection.
+type dialingClient struct {
+	valkey.Client
+
+	entered chan struct{}
+	release chan struct{}
+}
+
 func (m *midScan) Members(ctx context.Context, name string) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		read := 0
@@ -48,6 +59,16 @@ func (m *midScan) Members(ctx context.Context, name string) iter.Seq2[string, er
 			}
 		}
 	}
+}
+
+func (c *dialingClient) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {
+	if strings.EqualFold(multi[0].Commands()[0], nameSScan) {
+		c.entered <- struct{}{}
+
+		<-c.release
+	}
+
+	return c.Client.DoMulti(ctx, multi...)
 }
 
 // otherServer gives the set of key the order of another server: its cursors skip other members.
@@ -107,6 +128,7 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 		wantMembers []string
 		retry       bool
 		eventually  bool // the client may need a later pass
+		oneConn     bool // the pool has one connection, and every command takes its connection from the pool
 	}{
 		{
 			name: "the connection is replaced and the client opens another one",
@@ -138,6 +160,20 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 			wantMembers: ids,
 		},
 		{
+			name: "the slot is handed over and the pool has one connection",
+			start: func(t *testing.T) (*stubServer, func()) {
+				t.Helper()
+
+				old, next := seeded(t), seeded(t)
+				next.otherServer(snapSetKey, ids)
+				serveCluster(t, old, next)
+
+				return old, func() { handOver(t, old, next) }
+			},
+			oneConn:     true,
+			wantMembers: ids,
+		},
+		{
 			name: "the slot was handed over before the scan and the first page is redirected",
 			start: func(t *testing.T) (*stubServer, func()) {
 				t.Helper()
@@ -158,10 +194,17 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 
 			srv, move := tt.start(t)
 
-			prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{
+			opt := srv.clientOption()
+			opts := &valkeysegment.Options{
 				Segments: map[string]valkeysegment.SegmentOptions{snapAlpha: {Key: snapSetKey}},
 				Retry:    tt.retry,
-			})
+			}
+
+			if tt.oneConn {
+				opt.BlockingPoolSize, opts.BlockingPipeline = 1, 1
+			}
+
+			prov, err := valkeysegment.Dial(opt, opts)
 			require.NoError(t, err)
 			t.Cleanup(prov.Close)
 
@@ -179,13 +222,75 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 					assert.NoError(c, holder.Refresh(context.Background()))
 				}, shutdownBound, time.Millisecond)
 			} else {
-				require.NoError(t, holder.Refresh(context.Background()), "the pass that meets the redirect completes")
+				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
+				defer cancel()
+
+				require.NoError(t, holder.Refresh(ctx), "the pass that meets the redirect completes")
 			}
 
 			set, _ := holder.Held()
 			require.NotNil(t, set)
 			assert.Equal(t, segment.NewMemberSet(tt.wantMembers).Len(), set.Len())
 			assert.ElementsMatch(t, tt.wantMembers, slices.Collect(set.All()))
+		})
+	}
+}
+
+// TestProvider_Members_ProbeOutlastsContext pins that a redirected scan ends with its context, also while the command
+// that asks for the new owner of the slot does not.
+func TestProvider_Members_ProbeOutlastsContext(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		wantErr []error
+	}{
+		{name: "the scan ends while the probe waits", wantErr: []error{context.Canceled, segment.ErrScanInterrupted}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newStubServer(t)
+			srv.setMembers(snapSetKey, idAlice)
+			srv.answerOnly(nameSScan, "-"+replyMoved+" 0 127.0.0.1:1\r\n")
+
+			client, err := valkey.NewClient(*srv.clientOption())
+			require.NoError(t, err)
+			t.Cleanup(client.Close)
+
+			slow := &dialingClient{Client: client, entered: make(chan struct{}, 1), release: make(chan struct{})}
+
+			t.Cleanup(func() { close(slow.release) })
+
+			prov, err := valkeysegment.New(slow, &valkeysegment.Options{
+				Segments: map[string]valkeysegment.SegmentOptions{snapAlpha: {Key: snapSetKey}},
+			})
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			failed := make(chan error, 1)
+
+			go func() {
+				for _, readErr := range prov.Members(ctx, snapAlpha) {
+					failed <- readErr
+				}
+			}()
+
+			<-slow.entered
+			cancel()
+
+			select {
+			case got := <-failed:
+				for _, want := range tt.wantErr {
+					require.ErrorIs(t, got, want)
+				}
+			case <-time.After(shutdownBound):
+				require.FailNow(t, "the scan waits for the probe past the end of its context")
+			}
 		})
 	}
 }

@@ -272,21 +272,41 @@ func (s *scanServer) answerScans(reply string) int {
 	return s.scans
 }
 
+// setOrder changes the members of the set.
+func (s *scanServer) setOrder(order []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.order = order
+}
+
 // TestHolder_Refresh_ScanRedirected pins that a redirected scan is read again a bounded number of times, that the last
 // good set stays and that a later pass reads it.
 func TestHolder_Refresh_ScanRedirected(t *testing.T) {
 	t.Parallel()
 
 	ids := []string{"a", "b", "c", "d"}
+	after := []string{"c", "d", "e", "f", "g"}
 
 	tests := []struct {
-		name    string
-		reply   string
-		cluster bool
+		name  string
+		reply string
+		// wantMembers is what the server has when it stops redirecting, and what the next pass must hold.
+		wantMembers []string
+		cluster     bool
 	}{
-		{name: "MOVED to a node client", reply: "-MOVED 0 127.0.0.1:1\r\n"},
-		{name: "MOVED to the primary of a cluster", reply: "-MOVED 0 127.0.0.1:1\r\n", cluster: true},
-		{name: "ASK to the primary of a cluster", reply: "-ASK 0 127.0.0.1:1\r\n", cluster: true},
+		{
+			name: "MOVED to a node client", reply: "-MOVED 0 127.0.0.1:1\r\n",
+			wantMembers: after,
+		},
+		{
+			name: "MOVED to the primary of a cluster", reply: "-MOVED 0 127.0.0.1:1\r\n",
+			cluster: true, wantMembers: after,
+		},
+		{
+			name: "ASK to the primary of a cluster", reply: "-ASK 0 127.0.0.1:1\r\n",
+			cluster: true, wantMembers: after,
+		},
 	}
 
 	for _, tt := range tests {
@@ -322,7 +342,13 @@ func TestHolder_Refresh_ScanRedirected(t *testing.T) {
 			set, _ := holder.Held()
 			require.NotNil(t, set)
 			assert.ElementsMatch(t, ids, slices.Collect(set.All()), "the last good set stays")
+
+			srv.setOrder(after)
 			require.NoError(t, holder.Refresh(context.Background()))
+
+			set, _ = holder.Held()
+			require.NotNil(t, set)
+			assert.ElementsMatch(t, tt.wantMembers, slices.Collect(set.All()))
 		})
 	}
 }

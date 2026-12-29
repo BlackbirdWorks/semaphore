@@ -107,10 +107,11 @@ func (c *pinned) take(ctx context.Context) error {
 	}
 }
 
-// close gives the connection back, when one was taken.
+// close gives the connection back, when one is held. It does so once.
 func (c *pinned) close() {
 	if c.release != nil {
 		c.release()
+		c.conn, c.release = nil, nil
 	}
 }
 
@@ -369,6 +370,9 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 		})
 		if err != nil {
 			if interrupted(ctx, pages, err) {
+				// the probe of reroute may need the place that this connection has in the pool
+				conn.close()
+
 				err = fmt.Errorf("%w: %q: %w", segment.ErrScanInterrupted, name, p.reroute(ctx, key, err))
 			}
 
@@ -408,6 +412,7 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 // learn from MOVED which node has the slot now, the client does so only for a command that it routes itself: one is
 // sent (the first page of SSCAN, which the user of a snapshot may run, and whose reply is not used), so that the next
 // dedicated connection is one to the new owner. It returns cause, with the failure of that command when it failed.
+// It returns when ctx ends, also while the command waits for a connection that another call is opening.
 func (p *Provider) reroute(ctx context.Context, key string, cause error) error {
 	reply, ok := valkeyerr.Reply(cause)
 	if !ok {
@@ -418,9 +423,23 @@ func (p *Provider) reroute(ctx context.Context, key string, cause error) error {
 		return cause // ASK: the slot has not changed its owner yet
 	}
 
-	_, err := p.runOn(ctx, p.scanContext, p.shared, func(b valkey.Builder) valkey.Completed {
-		return b.Sscan().Key(key).Cursor(0).Count(1).Build()
-	})
+	probed := make(chan error, 1) // buffered: a probe that ends after ctx does not block
+
+	go func() {
+		_, err := p.runOn(ctx, p.scanContext, p.shared, func(b valkey.Builder) valkey.Completed {
+			return b.Sscan().Key(key).Cursor(0).Count(1).Build()
+		})
+		probed <- err
+	}()
+
+	var err error
+
+	select {
+	case err = <-probed:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+
 	if err != nil {
 		return fmt.Errorf("%w, and asking for the new owner of the slot: %w", cause, err)
 	}
