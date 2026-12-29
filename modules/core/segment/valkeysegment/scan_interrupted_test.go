@@ -1,0 +1,216 @@
+package valkeysegment_test
+
+import (
+	"context"
+	"errors"
+	"iter"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+)
+
+// midScan is the source of a provider that runs move once, after the first page of the first scan.
+type midScan struct {
+	*valkeysegment.Provider
+
+	move  func()
+	after int // the members of the first page
+}
+
+func (m *midScan) Members(ctx context.Context, name string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		read := 0
+
+		for id, err := range m.Provider.Members(ctx, name) {
+			if !yield(id, err) {
+				return
+			}
+
+			read++
+			if read == m.after && m.move != nil {
+				move := m.move
+				m.move = nil
+
+				move()
+			}
+		}
+	}
+}
+
+// scanPageOfStub is the members of a page of SSCAN of the stubs of these tests.
+const scanPageOfStub = 2
+
+// otherServer gives the set of key the order of another server: its cursors skip other members.
+func (s *stubServer) otherServer(key string, ids []string) {
+	s.setMembers(key, ids...)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	backwards := slices.Clone(ids)
+	slices.Reverse(backwards)
+	s.sorted[key] = backwards
+	s.pageSize = scanPageOfStub
+}
+
+// dropConnections closes every connection that is open to the server.
+func (s *stubServer) dropConnections() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for conn := range s.conns {
+		_ = conn.Close() //nolint:errcheck // the test ends the connection, there is nothing to report
+	}
+}
+
+// TestHolder_Refresh_ScanMovesToAnotherServer pins that a snapshot holds every member of the set when the scan moves
+// to another server between two pages: the cursor of the first server means nothing to the second.
+func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
+	t.Parallel()
+
+	ids := []string{"a", "b", "c", "d", "e", "f"}
+	seeded := func(t *testing.T) *stubServer {
+		t.Helper()
+
+		srv := newStubServer(t)
+		srv.setMembers(snapSetKey, ids...)
+		srv.pageSize = scanPageOfStub
+
+		return srv
+	}
+
+	tests := []struct {
+		name string
+		// start returns the server that the client dials and what happens between two pages.
+		start       func(t *testing.T) (*stubServer, func())
+		retry       bool
+		wantMembers []string
+	}{
+		{
+			name: "the connection is replaced and the client opens another one",
+			start: func(t *testing.T) (*stubServer, func()) {
+				t.Helper()
+
+				srv := seeded(t)
+
+				return srv, func() {
+					srv.otherServer(snapSetKey, ids)
+					srv.dropConnections()
+				}
+			},
+			retry:       true,
+			wantMembers: ids,
+		},
+		{
+			name: "the slot is handed over and the old primary redirects",
+			start: func(t *testing.T) (*stubServer, func()) {
+				t.Helper()
+
+				old, next := seeded(t), seeded(t)
+				next.otherServer(snapSetKey, ids)
+				serveCluster(t, old, next)
+
+				return old, func() {
+					serveCluster(t, next, old)
+					old.answerOnly(nameSScan, "-MOVED 0 "+next.addr()+"\r\n")
+				}
+			},
+			wantMembers: ids,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, move := tt.start(t)
+
+			prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{
+				Segments: map[string]valkeysegment.SegmentOptions{snapAlpha: {Key: snapSetKey}},
+				Retry:    tt.retry,
+			})
+			require.NoError(t, err)
+			t.Cleanup(prov.Close)
+
+			holder, err := snapshot.New(snapAlpha, &midScan{Provider: prov, move: move, after: scanPageOfStub}, snapshot.Options{})
+			require.NoError(t, err)
+
+			// a pass may fail while the client still learns the new owner of the slot: a later one has to do it,
+			// with no change of the version
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				assert.NoError(c, holder.Refresh(context.Background()))
+			}, shutdownBound, time.Millisecond)
+
+			set, _ := holder.Held()
+			require.NotNil(t, set)
+			assert.Equal(t, segment.NewMemberSet(tt.wantMembers).Len(), set.Len())
+			assert.ElementsMatch(t, tt.wantMembers, slices.Collect(set.All()))
+		})
+	}
+}
+
+// TestHolder_Refresh_ScanThatCannotFinish pins the bound of the restarts of one pass and that the last good set stays.
+func TestHolder_Refresh_ScanThatCannotFinish(t *testing.T) {
+	t.Parallel()
+
+	ids := []string{"a", "b", "c", "d"}
+
+	tests := []struct {
+		name            string
+		reply           string // of every SSCAN after the first good load
+		wantInterrupted bool
+		wantScans       int // SSCAN commands of the failed pass
+	}{
+		{
+			name: "MOVED", reply: "-MOVED 0 127.0.0.1:1\r\n",
+			wantInterrupted: true, wantScans: 1 + segment.MaxScanRestarts,
+		},
+		{
+			name: "ASK", reply: "-ASK 0 127.0.0.1:1\r\n",
+			wantInterrupted: true, wantScans: 1 + segment.MaxScanRestarts,
+		},
+		{name: "another error of the first page", reply: "-ERR boom\r\n", wantScans: 1},
+		{name: "a key of another kind", reply: replyWrongType, wantScans: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newStubServer(t)
+			srv.setMembers(snapSetKey, ids...)
+
+			prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{
+				Segments: map[string]valkeysegment.SegmentOptions{snapAlpha: {Key: snapSetKey}},
+			})
+			require.NoError(t, err)
+			t.Cleanup(prov.Close)
+
+			holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
+			require.NoError(t, err)
+			require.NoError(t, holder.Refresh(context.Background()))
+
+			srv.answerOnly(nameSScan, tt.reply)
+			before := srv.count("sscan")
+
+			err = holder.Refresh(context.Background())
+			require.Error(t, err)
+			assert.Equal(t, tt.wantInterrupted, errors.Is(err, segment.ErrScanInterrupted))
+			assert.Equal(t, tt.wantScans, srv.count("sscan")-before)
+
+			set, _ := holder.Held()
+			require.NotNil(t, set)
+			assert.ElementsMatch(t, ids, slices.Collect(set.All()), "the last good set stays")
+
+			srv.answerOnly("", "")
+			require.NoError(t, holder.Refresh(context.Background()), "the next pass reads with no change of anything")
+		})
+	}
+}

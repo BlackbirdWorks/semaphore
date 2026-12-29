@@ -46,6 +46,11 @@ A segment that lives in a store has a mode. A definition with no `mode` is a `sn
     `STORE_ERROR`; the relay is ready, and the loop retries every second.
   - A held set that cannot be refreshed keeps answering with `STALE`, and so does one that was not refreshed
     successfully for three poll intervals.
+  - A `redis` or `valkey` set is published only when it was read whole. All pages of one read go over one connection.
+  - When the server redirects that read (a cluster failover, a slot migration) or the connection is lost, the relay
+    throws away what it read and starts again, at most two more times.
+  - If it still cannot finish, the last good set stays and the next refresh tries again, also with no version change.
+    While a slot is being migrated a refresh can fail until the migration ends.
   - A new or changed snapshot definition starts empty. An unchanged definition keeps its held set across a new
     generation.
 - **One broken set is not a store that fails.** When the store answers with an error about one set (a key of the wrong

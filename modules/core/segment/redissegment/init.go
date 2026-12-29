@@ -171,7 +171,7 @@ func (p *Provider) probePlan() ([]string, []string, []redisproto.SnapshotProbe) 
 // an error of Init that names it.
 func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.SnapshotProbe) error {
 	for _, probe := range probes {
-		node, err := p.primaryOf(ctx, probe.Key)
+		node, err := p.readerOf(ctx, probe.Key)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrInit, err)
 		}

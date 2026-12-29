@@ -29,6 +29,8 @@ var errHeldStore = errors.New("held store failure")
 // heldStore is a store that counts what it is asked: the lookups, the sizes and the reads of the members. It is the
 // Provider, the Sizer and the SnapshotSource of one segment set.
 type heldStore struct {
+	// interrupts is how many reads of the members end with segment.ErrScanInterrupted.
+	interrupts int
 	segment.NoCapabilities
 
 	sizeErr error
@@ -103,11 +105,26 @@ func (h *heldStore) Members(_ context.Context, _ string) iter.Seq2[string, error
 	h.scans++
 	ids := slices.Sorted(maps.Keys(h.set))
 	failAfter, gate, entered, absent := h.failAfter, h.gate, h.entered, h.absent
+
+	interrupt := h.interrupts > 0
+	if interrupt {
+		h.interrupts--
+	}
+
 	h.mu.Unlock()
 
 	return func(yield func(string, error) bool) {
 		if absent {
 			yield("", segment.ErrSegmentMissing)
+
+			return
+		}
+
+		if interrupt {
+			// the other server of a moved scan: a member that is no longer in the set, then the end of the scan
+			if yield("gone", nil) {
+				yield("", segment.ErrScanInterrupted)
+			}
 
 			return
 		}
@@ -650,4 +667,38 @@ func TestResolver_HeldWait_EarliestOfTheSegments(t *testing.T) {
 	wait, due = res.HeldWait(clk.Now())
 	assert.True(t, due)
 	assert.Equal(t, time.Duration(0), wait, "the new object of the segment was never read")
+}
+
+// TestResolver_RefreshHeld_Interrupted pins that a whole read that was interrupted starts again with nothing of the
+// read before, a bounded number of times.
+func TestResolver_RefreshHeld_Interrupted(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		interrupts int
+		wantErr    bool
+		wantScans  int
+		wantHeld   int
+	}{
+		{name: "once", interrupts: 1, wantScans: 2, wantHeld: 2},
+		{name: "more often than the bound", interrupts: 9, wantErr: true, wantScans: 1 + segment.MaxScanRestarts},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newHeldStore("a", "b")
+			store.interrupts = tt.interrupts
+			clk := newStepClock()
+			res := newHeldResolver(t, store, clk, nil)
+
+			err := res.RefreshHeld(context.Background(), clk.Now(), store, store)
+
+			assert.Equal(t, tt.wantErr, errors.Is(err, segment.ErrScanInterrupted))
+			assert.Equal(t, tt.wantScans, store.scans)
+			assert.Equal(t, tt.wantHeld, res.Status().Segments[heldSeg].HeldMembers)
+		})
+	}
 }

@@ -20,22 +20,16 @@ var (
 
 // primaryOf returns the client that serves the key of a snapshot read. A cluster client may route a read to a replica
 // (RouteRandomly, RouteByLatency, ReadOnly), and a scan cursor belongs to one node, so every read of a snapshot goes to
-// the primary of the slot of its key. Any other client is used as it is.
+// the primary of the slot of its key.
 //
 // A pinned read does not follow MOVED or ASK: during a slot migration a refresh can fail, the holder keeps the last
 // known good set, and the next poll succeeds.
 //
-//nolint:ireturn // the Client interface is what the provider sends its commands through
-func (p *Provider) primaryOf(ctx context.Context, key string) (Client, error) {
-	finder := p.primaries
-	if finder == nil {
-		return p.client, nil
-	}
-
+func (p *Provider) primaryOf(ctx context.Context, key string) (*redis.Client, error) {
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	node, err := finder.MasterForKey(callCtx, key)
+	node, err := p.primaries.MasterForKey(callCtx, key)
 	if err != nil {
 		p.recordError(ctx, callCtx, err)
 
@@ -43,6 +37,51 @@ func (p *Provider) primaryOf(ctx context.Context, key string) (Client, error) {
 	}
 
 	return node, nil
+}
+
+// readerOf returns what the single read of a key goes out on: the primary of its slot, or the client of a deployment
+// that is no cluster.
+//
+//nolint:ireturn // the Client interface is what the provider sends its commands through
+func (p *Provider) readerOf(ctx context.Context, key string) (Client, error) {
+	if p.primaries == nil {
+		return p.client, nil
+	}
+
+	node, err := p.primaryOf(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+
+	return node, nil
+}
+
+// scanConnOf returns the one connection that all pages of a scan of key go out on, and what gives it back: a cursor
+// only means something to the server that returned it. It is a connection of the node of the key, which follows no
+// redirect and reports a lost connection instead of going on with another one. A client of which no node is known (see
+// Options.Node) is used as it is.
+//
+//nolint:ireturn // the Client interface is what the provider sends its commands through
+func (p *Provider) scanConnOf(ctx context.Context, key string) (Client, func(), error) {
+	node := p.node
+
+	if p.primaries != nil {
+		primary, err := p.primaryOf(ctx, key)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		node = primary
+	}
+
+	if node == nil {
+		return p.client, func() {}, nil
+	}
+
+	conn := node.Conn()
+
+	//nolint:errcheck // giving a connection back has no outcome for the scan, which has ended
+	return conn, func() { _ = conn.Close() }, nil
 }
 
 // recordError gives the outcome of a failed snapshot call to the health of the provider, with the class of a lookup.
@@ -117,7 +156,7 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 		return "", fmt.Errorf("%w: %q", ErrNoVersionKey, name)
 	}
 
-	node, err := p.primaryOf(ctx, cfg.versionKey)
+	node, err := p.readerOf(ctx, cfg.versionKey)
 	if err != nil {
 		return "", err
 	}
@@ -142,8 +181,10 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 }
 
 // Members implements [segment.SnapshotSource] for the set layout: SSCAN pages of ScanCount members, all of them read
-// from the primary of the slot of the set (a cursor belongs to one node), streamed as they arrive. SSCAN may repeat a
-// member, which the consumer's set absorbs. An empty set does not exist in the store, so a segment with no member is
+// from the primary of the slot of the set on one connection (a cursor belongs to one server), streamed as they arrive.
+// A redirect (MOVED or ASK), or any failure after the first page, ends the stream with an error that wraps
+// [segment.ErrScanInterrupted]: the caller throws away what it read and reads again, see [segment.ReadScan]. SSCAN may
+// repeat a member, which the consumer's set absorbs. An empty set does not exist in the store, so a segment with no member is
 // reported as [segment.ErrSegmentMissing], whatever the MissingKey of the provider: what a missing segment means for
 // the snapshot is the policy of the holder, not of the store. A reply that is not a well formed page (a cursor that is
 // not a number, members that are not strings, a cursor that comes back, too many pages) is an error that wraps
@@ -175,12 +216,14 @@ func (p *Provider) Members(ctx context.Context, name string) iter.Seq2[string, e
 			return
 		}
 
-		node, err := p.primaryOf(ctx, cfg.key)
+		node, release, err := p.scanConnOf(ctx, cfg.key)
 		if err != nil {
 			yield("", err)
 
 			return
 		}
+
+		defer release()
 
 		seen, ok := p.scanSet(ctx, node, name, cfg.key, yield)
 		if ok && !seen {
@@ -203,6 +246,10 @@ func (p *Provider) scanSet(
 
 		cmd, err := p.run(ctx, node, redisproto.CommandSScan, key, cursor, "COUNT", ScanCount)
 		if err != nil {
+			if interrupted(ctx, pages, err) {
+				err = fmt.Errorf("%w: %q: %w", segment.ErrScanInterrupted, name, err)
+			}
+
 			yield("", err)
 
 			return seen, false
@@ -231,6 +278,18 @@ func (p *Provider) scanSet(
 
 		cursor = next
 	}
+}
+
+// interrupted tells whether the failure of the page after pages others means that the scan has to start again: the
+// store redirected it, or the connection that holds the cursor failed. A failure of the first page is otherwise an
+// ordinary failure of the store, and a key of another kind, a closed provider and the end of the caller are never
+// interruptions.
+func interrupted(ctx context.Context, pages int, err error) bool {
+	if ctx.Err() != nil || errors.Is(err, ErrClosed) || errors.Is(err, ErrServer) {
+		return false
+	}
+
+	return pages > 0 || redis.HasErrorPrefix(err, "MOVED") || redis.HasErrorPrefix(err, "ASK")
 }
 
 // badPage reports a page that is not well formed to the health of the provider and to the consumer.

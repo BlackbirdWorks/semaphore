@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
+	tcexec "github.com/testcontainers/testcontainers-go/exec"
 	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/valkey-io/valkey-go"
@@ -382,12 +383,25 @@ func TestE2EServerStopped(t *testing.T) {
 func startCluster(t *testing.T) *valkey.ClientOption {
 	t.Helper()
 
+	opt, _ := startClusterNodes(t, clusterNodes, 0)
+
+	return opt
+}
+
+// nodeCLI runs valkey-cli against the node at the internal port and returns its output.
+type nodeCLI func(port string, args ...string) (string, error)
+
+// startClusterNodes is startCluster with a number of servers and of replicas for each primary; it also returns the
+// command line of the nodes, whose internal ports count up from clusterBasePort.
+func startClusterNodes(t *testing.T, nodes, replicas int) (*valkey.ClientOption, nodeCLI) {
+	t.Helper()
+
 	ctx := context.Background()
-	ports := make([]string, clusterNodes)
-	exposed := make([]string, clusterNodes)
+	ports := make([]string, nodes)
+	exposed := make([]string, nodes)
 	script := new(strings.Builder)
 
-	for i := range clusterNodes {
+	for i := range nodes {
 		ports[i] = strconv.Itoa(clusterBasePort + i)
 		exposed[i] = ports[i] + "/tcp"
 
@@ -404,7 +418,7 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 		Entrypoint:   []string{"sh", "-c"},
 		Cmd:          []string{script.String()},
 		ExposedPorts: exposed,
-		WaitingFor:   wait.ForLog("Ready to accept connections").WithOccurrence(clusterNodes),
+		WaitingFor:   wait.ForLog("Ready to accept connections").WithOccurrence(nodes),
 		Started:      true,
 	})
 	testcontainers.CleanupContainer(t, node)
@@ -422,13 +436,14 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 		mapped[port] = net.JoinHostPort(host, hostPort.Port())
 	}
 
-	members := make([]string, clusterNodes)
+	members := make([]string, nodes)
 	for i, port := range ports {
 		members[i] = "127.0.0.1:" + port
 	}
 
 	create := append([]string{"valkey-cli", "-p", ports[0], "--cluster", "create"}, members...)
-	code, out, err := node.Exec(ctx, append(create, "--cluster-yes"))
+	code, out, err := node.Exec(ctx,
+		append(create, "--cluster-replicas", strconv.Itoa(replicas), "--cluster-yes"))
 	require.NoError(t, err)
 
 	body := new(strings.Builder)
@@ -457,6 +472,20 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 		return string(buf), nil
 	})
 
+	cli := func(port string, args ...string) (string, error) {
+		_, reply, execErr := node.Exec(ctx, append([]string{"valkey-cli", "-p", port}, args...), tcexec.Multiplexed())
+		if execErr != nil {
+			return "", fmt.Errorf("valkey-cli: %w", execErr)
+		}
+
+		buf, readErr := io.ReadAll(reply)
+		if readErr != nil {
+			return "", fmt.Errorf("valkey-cli: %w", readErr)
+		}
+
+		return strings.TrimSpace(string(buf)), nil
+	}
+
 	return &valkey.ClientOption{
 		InitAddress:  []string{mapped[ports[0]]},
 		DisableCache: true,
@@ -474,7 +503,7 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 
 			return plainDial(dialCtx, target, dialer)
 		},
-	}
+	}, cli
 }
 
 // A call with set segments and keys segments is one write of the client, one MULTI and one EXEC on the real store,

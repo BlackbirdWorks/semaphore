@@ -44,7 +44,7 @@ func NewUniversal(opts *redis.UniversalOptions) *Universal {
 // Cluster is the client as a cluster client, nil for a node client.
 func (u *Universal) Cluster() *redis.ClusterClient { return u.cluster }
 
-// Describe fills Deployment, Primaries and Sockets of the options from the client: a cluster client is
+// Describe fills Deployment, Primaries, Node and Sockets of the options from the client: a cluster client is
 // DeploymentCluster, with itself as the finder of the primary; a failover node client is DeploymentSentinel; any other
 // is DeploymentStandalone. Sockets is what the client reports of its timeouts. New cannot find out the deployment of a
 // client that it is given and refuses an unset one, so a caller that makes its own client sets Deployment (and
@@ -54,7 +54,7 @@ func (u *Universal) Describe(dst *Options) {
 	case u.cluster != nil:
 		opts := u.cluster.Options()
 
-		dst.Deployment, dst.Primaries = DeploymentCluster, u.cluster
+		dst.Deployment, dst.Primaries, dst.Node = DeploymentCluster, u.cluster, nil
 		dst.Sockets = &SocketTimeouts{
 			ContextTimeoutEnabled: opts.ContextTimeoutEnabled, Read: opts.ReadTimeout, Write: opts.WriteTimeout,
 			Dial: opts.DialTimeout,
@@ -62,7 +62,7 @@ func (u *Universal) Describe(dst *Options) {
 	case u.node != nil:
 		opts := u.node.Options()
 
-		dst.Deployment, dst.Primaries = DeploymentStandalone, nil
+		dst.Deployment, dst.Primaries, dst.Node = DeploymentStandalone, nil, u.node
 		if u.failover {
 			dst.Deployment = DeploymentSentinel
 		}

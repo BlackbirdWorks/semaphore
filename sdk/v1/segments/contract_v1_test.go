@@ -198,6 +198,8 @@ func (r *recordingValkeyClient) B() valkey.Builder { return r.client.B() }
 
 func (r *recordingValkeyClient) Mode() valkey.ClientMode { return r.client.Mode() }
 
+func (r *recordingValkeyClient) Dedicate() (valkey.DedicatedClient, func()) { return r.client.Dedicate() }
+
 func (r *recordingValkeyClient) Nodes() map[string]valkey.Client { return r.client.Nodes() }
 
 func (r *recordingValkeyClient) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {

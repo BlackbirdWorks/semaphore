@@ -304,7 +304,7 @@ func (h *Holder) Refresh(ctx context.Context) error {
 		return nil
 	}
 
-	set, class, err := h.pull(ctx)
+	set, class, err := h.pullWhole(ctx)
 	if class == ClassMissing && ctx.Err() == nil {
 		return h.markMissing(cur, version, err)
 	}
@@ -327,6 +327,24 @@ func (h *Holder) Refresh(ctx context.Context) error {
 	h.cur.Store(next)
 
 	return nil
+}
+
+// pullWhole is [Holder.pull], started again when the store interrupted the read, see [segment.ReadScan].
+func (h *Holder) pullWhole(ctx context.Context) (*segment.MemberSet, Class, error) {
+	var (
+		set   *segment.MemberSet
+		class Class
+	)
+
+	err := segment.ReadScan(ctx, func() error {
+		var readErr error
+
+		set, class, readErr = h.pull(ctx)
+
+		return readErr
+	})
+
+	return set, class, err //nolint:wrapcheck // pull has wrapped it
 }
 
 // pull streams the members into a new set. It refuses a set over the guard as soon as it crosses it.
