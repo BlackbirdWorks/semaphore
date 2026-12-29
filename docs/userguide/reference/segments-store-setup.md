@@ -47,6 +47,7 @@ A segment that lives in a store has a mode. A definition with no `mode` is a `sn
   - A held set that cannot be refreshed keeps answering with `STALE`, and so does one that was not refreshed
     successfully for three poll intervals.
   - A `redis` or `valkey` set is published only when it was read whole. All pages of one read go over one connection.
+  - A `valkey` read, its connection included, has the one minute of the refresh, not the `lookupTimeout`.
   - When the server redirects that read (a cluster failover, a slot migration) or the connection is lost, the relay
     throws away what it read and starts again, at most two more times.
   - If it still cannot finish, the last good set stays and the next refresh tries again, also with no version change.

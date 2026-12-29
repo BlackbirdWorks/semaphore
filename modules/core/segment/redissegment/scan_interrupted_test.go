@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 )
@@ -41,7 +42,10 @@ type scanServer struct {
 	ln    net.Listener
 	conns map[net.Conn]struct{}
 	order []string
-	mu    sync.Mutex
+	// redirect, when set, is what every SSCAN is answered with.
+	redirect string
+	scans    int
+	mu       sync.Mutex
 	wg    sync.WaitGroup
 }
 
@@ -67,7 +71,7 @@ func newScanServer(t *testing.T, ids []string) *scanServer {
 		}
 	})
 	t.Cleanup(func() {
-		_ = listener.Close() //nolint:errcheck // end of the test
+		_ = listener.Close() //nolint:errcheck // best-effort cleanup in test teardown
 
 		srv.replace(nil)
 		srv.wg.Wait()
@@ -84,13 +88,13 @@ func (s *scanServer) replace(order []string) {
 	s.order = order
 
 	for conn := range s.conns {
-		_ = conn.Close() //nolint:errcheck // the test ends the connection
+		_ = conn.Close() //nolint:errcheck // best-effort cleanup in test teardown
 		delete(s.conns, conn)
 	}
 }
 
 func (s *scanServer) serve(conn net.Conn) {
-	defer func() { _ = conn.Close() }() //nolint:errcheck // end of the test
+	defer func() { _ = conn.Close() }() //nolint:errcheck // best-effort cleanup in test teardown
 
 	reader := bufio.NewReader(conn)
 
@@ -116,6 +120,12 @@ func (s *scanServer) serve(conn net.Conn) {
 func (s *scanServer) page(cursor string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.scans++
+
+	if s.redirect != "" {
+		return s.redirect
+	}
 
 	start, err := strconv.Atoi(cursor)
 	if err != nil {
@@ -222,7 +232,7 @@ func TestHolder_Refresh_ScanConnectionReplaced(t *testing.T) {
 			srv := newScanServer(t, ids)
 			node := redis.NewClient(&redis.Options{Addr: srv.ln.Addr().String()})
 
-			t.Cleanup(func() { _ = node.Close() }) //nolint:errcheck // end of the test
+			t.Cleanup(func() { _ = node.Close() }) //nolint:errcheck // best-effort cleanup in test teardown
 
 			opts := &redissegment.Options{
 				Segments:   map[string]redissegment.SegmentOptions{snapAlpha: {}},
@@ -248,6 +258,72 @@ func TestHolder_Refresh_ScanConnectionReplaced(t *testing.T) {
 			set, _ := holder.Held()
 			require.NotNil(t, set)
 			assert.ElementsMatch(t, tt.wantMembers, slices.Collect(set.All()))
+		})
+	}
+}
+
+// answerScans makes the server answer every SSCAN with reply, or with its members again when reply is empty, and
+// returns how many SSCAN it has had.
+func (s *scanServer) answerScans(reply string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.redirect = reply
+
+	return s.scans
+}
+
+// TestHolder_Refresh_ScanRedirected pins that a redirected scan is read again a bounded number of times, that the last
+// good set stays and that a later pass reads it.
+func TestHolder_Refresh_ScanRedirected(t *testing.T) {
+	t.Parallel()
+
+	ids := []string{"a", "b", "c", "d"}
+
+	tests := []struct {
+		name    string
+		reply   string
+		cluster bool
+	}{
+		{name: "MOVED to a node client", reply: "-MOVED 0 127.0.0.1:1\r\n"},
+		{name: "MOVED to the primary of a cluster", reply: "-MOVED 0 127.0.0.1:1\r\n", cluster: true},
+		{name: "ASK to the primary of a cluster", reply: "-ASK 0 127.0.0.1:1\r\n", cluster: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newScanServer(t, ids)
+			node := redis.NewClient(&redis.Options{Addr: srv.ln.Addr().String()})
+
+			t.Cleanup(func() { _ = node.Close() }) //nolint:errcheck // best-effort cleanup in test teardown
+
+			opts := &redissegment.Options{
+				Segments:   map[string]redissegment.SegmentOptions{snapAlpha: {}},
+				Deployment: redissegment.DeploymentStandalone,
+				Node:       node,
+			}
+			if tt.cluster {
+				opts.Deployment, opts.Node, opts.Primaries = redissegment.DeploymentCluster, nil, soleFinder{node}
+			}
+
+			prov, err := redissegment.New(node, opts)
+			require.NoError(t, err)
+
+			holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
+			require.NoError(t, err)
+			require.NoError(t, holder.Refresh(context.Background()))
+
+			before := srv.answerScans(tt.reply)
+
+			require.ErrorIs(t, holder.Refresh(context.Background()), segment.ErrScanInterrupted)
+			assert.Equal(t, 1+segment.MaxScanRestarts, srv.answerScans("")-before)
+
+			set, _ := holder.Held()
+			require.NotNil(t, set)
+			assert.ElementsMatch(t, ids, slices.Collect(set.All()), "the last good set stays")
+			require.NoError(t, holder.Refresh(context.Background()))
 		})
 	}
 }

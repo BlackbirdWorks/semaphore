@@ -7,6 +7,7 @@ import (
 	"iter"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/valkey-io/valkey-go"
 
@@ -23,6 +24,10 @@ const (
 	MaxScanPages = redisproto.MaxScanPages
 )
 
+// DefaultScanTimeout bounds one scan of [Provider.Members] whose context has no deadline. It is the time that the
+// relay gives the refresh of a snapshot segment.
+const DefaultScanTimeout = time.Minute
+
 // commandSCard is the command of [Provider.Size]; it is not in package redisproto.
 const commandSCard = "SCARD"
 
@@ -32,15 +37,22 @@ var (
 	_ segment.Sizer          = (*Provider)(nil)
 )
 
-// sender is what a command goes out on: the client of the provider, or the one connection of a scan.
-type sender interface {
-	DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult
-}
+// send sends one command and returns the replies, one for each command.
+type send func(ctx context.Context, cmd valkey.Completed) ([]valkey.ValkeyResult, error)
+
+// hold returns the context of a store call that sends cmds, see [Provider.heldContext].
+type hold func(ctx context.Context, cmds ...valkey.Completed) (context.Context, context.CancelFunc, error)
 
 // pinned is the one connection of a scan. It is taken at the first page and not before: that page has then waited for
-// a reconnect as any call does, see [Provider.heldContext].
+// a reconnect as any call does, see [Provider.scanContext].
 type pinned struct {
 	client  Client
+	conn    valkey.DedicatedClient
+	release func()
+}
+
+// taken is a dedicated connection and what gives it back.
+type taken struct {
 	conn    valkey.DedicatedClient
 	release func()
 }
@@ -57,13 +69,42 @@ func isSnapshotWords(words []string) bool {
 			words[0] == redisproto.CommandHMGet)
 }
 
-// DoMulti implements sender.
-func (c *pinned) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {
+// send sends cmd on the connection of the scan, which it takes first.
+func (c *pinned) send(ctx context.Context, cmd valkey.Completed) ([]valkey.ValkeyResult, error) {
 	if c.conn == nil {
-		c.conn, c.release = c.client.Dedicate()
+		err := c.take(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	return c.conn.DoMulti(ctx, multi...)
+	return c.conn.DoMulti(ctx, cmd), nil
+}
+
+// take takes the connection and gives up when ctx ends. The client of one node takes no context for that: it dials
+// the connection there, and waits while its pool is full. A connection that arrives after ctx ended goes back to the
+// pool.
+func (c *pinned) take(ctx context.Context) error {
+	got := make(chan taken)
+
+	go func() {
+		conn, release := c.client.Dedicate()
+
+		select {
+		case got <- taken{conn: conn, release: release}:
+		case <-ctx.Done():
+			release()
+		}
+	}()
+
+	select {
+	case one := <-got:
+		c.conn, c.release = one.conn, one.release
+
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("taking a connection for the scan: %w", ctx.Err())
+	}
 }
 
 // close gives the connection back, when one was taken.
@@ -73,16 +114,44 @@ func (c *pinned) close() {
 	}
 }
 
+// shared sends cmd on the client of the provider.
+func (p *Provider) shared(ctx context.Context, cmd valkey.Completed) ([]valkey.ValkeyResult, error) {
+	return p.client.DoMulti(ctx, cmd), nil
+}
+
+// scanContext is [Provider.heldContext] for a command of a scan: it waits out a reconnect as any call does, and is
+// then bounded by ctx, which holds the time of the whole refresh, and not by the timeout of a lookup.
+func (p *Provider) scanContext(
+	ctx context.Context, cmds ...valkey.Completed,
+) (context.Context, context.CancelFunc, error) {
+	_, end := p.holdBack(ctx, cmds)
+	if end == heldTimeout {
+		return nil, nil, errHeld
+	}
+
+	callCtx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(p.stopCtx, cancel)
+
+	if end == heldStopped {
+		cancel() // the call ends as canceled, as one that Shutdown cancels: it is not sent
+	}
+
+	return callCtx, func() {
+		stop()
+		cancel()
+	}, nil
+}
+
 // run sends one command on the client of the provider under its timeout (a pinned read does not matter here: the
 // client never sends GET or SCARD to a replica) and returns its result, see [Provider.runOn].
 func (p *Provider) run(ctx context.Context, build func(valkey.Builder) valkey.Completed) (valkey.ValkeyResult, error) {
-	return p.runOn(ctx, p.client, build)
+	return p.runOn(ctx, p.heldContext, p.shared, build)
 }
 
-// runOn sends one command on conn under the timeout of the provider and returns its result. The outcome feeds the
+// runOn sends one command with to, in the context that within gives, and returns its result. The outcome feeds the
 // health of the provider, with the classes of a lookup.
 func (p *Provider) runOn(
-	ctx context.Context, conn sender, build func(valkey.Builder) valkey.Completed,
+	ctx context.Context, within hold, to send, build func(valkey.Builder) valkey.Completed,
 ) (valkey.ValkeyResult, error) {
 	if !p.admit() {
 		return valkey.ValkeyResult{}, ErrClosed
@@ -91,7 +160,7 @@ func (p *Provider) runOn(
 
 	cmd := build(p.client.B())
 
-	callCtx, cancel, err := p.heldContext(ctx, cmd)
+	callCtx, cancel, err := within(ctx, cmd)
 	if err != nil {
 		p.record(ClassTimeout)
 
@@ -100,33 +169,38 @@ func (p *Provider) runOn(
 
 	defer cancel()
 
-	results := conn.DoMulti(callCtx, cmd)
-	if len(results) != 1 {
+	results, err := to(callCtx, cmd)
+	if err == nil && len(results) != 1 {
 		p.record(ClassProtocol)
 
 		return valkey.ValkeyResult{}, fmt.Errorf("%w: %d replies for one command", ErrProtocol, len(results))
 	}
 
-	err = results[0].Error()
+	var res valkey.ValkeyResult
+
+	if err == nil {
+		res, err = results[0], results[0].Error()
+	}
+
 	if err != nil && !errors.Is(err, valkey.Nil) {
-		res := newResult(ctx, callCtx, p.closed.Load())
-		p.record(res.classify(ctx, callCtx, err))
+		outcome := newResult(ctx, callCtx, p.closed.Load())
+		p.record(outcome.classify(ctx, callCtx, err))
 
 		if isWrongType(err) {
 			// the store answered about this set: the key does not hold a set. A consumer tells that from a store that fails.
-			return results[0], fmt.Errorf("%w: valkey segment: %w", ErrServer, err)
+			return res, fmt.Errorf("%w: valkey segment: %w", ErrServer, err)
 		}
 
-		return results[0], fmt.Errorf("valkey segment: %w", err)
+		return res, fmt.Errorf("valkey segment: %w", err)
 	}
 
 	p.record(ClassNone)
 
 	if err != nil {
-		return results[0], fmt.Errorf("valkey segment: %w", err)
+		return res, fmt.Errorf("valkey segment: %w", err)
 	}
 
-	return results[0], nil
+	return res, nil
 }
 
 func (p *Provider) segmentConfigOf(name string) (*segmentConfig, error) {
@@ -222,10 +296,11 @@ func (p *Provider) Size(ctx context.Context, name string) (int, error) {
 
 // Members implements [segment.SnapshotSource] for the set layout: SSCAN pages of ScanCount members, streamed as they
 // arrive. All pages of one scan go out on one connection (a dedicated one, so to one server, the primary): a cursor
-// only means something to the server that returned it. A redirect (MOVED or ASK), or any failure after the first page
-// (a lost or replaced connection, a hand-over of the slot), ends the stream with an error that wraps
-// [segment.ErrScanInterrupted]: the caller throws away what it read and reads again, see [segment.ReadScan]. SSCAN may
-// repeat a member, which the consumer's set absorbs.
+// only means something to the server that returned it. The scan, the connecting included, is bounded by ctx, or by
+// [DefaultScanTimeout] when ctx has no deadline, and not by the timeout of a lookup. A redirect (MOVED or ASK), or any
+// failure after the first page (a lost or replaced connection, a hand-over of the slot), ends the stream with an error
+// that wraps [segment.ErrScanInterrupted]: the caller throws away what it read and reads again, see [segment.ReadScan].
+// SSCAN may repeat a member, which the consumer's set absorbs.
 // An empty set does not exist in the store, so a segment with no member is reported as
 // [segment.ErrSegmentMissing], whatever the MissingKey of the provider: what a missing segment means for the
 // snapshot is the policy of the holder, not of the store. A reply that is not a well formed page (a cursor that is not
@@ -271,6 +346,14 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 	seen := false
 	members := make([]string, 0, ScanCount)
 
+	// a scan is background work: it has the time of the whole refresh, and never more than a bound
+	if _, bounded := ctx.Deadline(); !bounded {
+		var cancel context.CancelFunc
+
+		ctx, cancel = context.WithTimeout(ctx, DefaultScanTimeout)
+		defer cancel()
+	}
+
 	// the client never follows a redirect on a dedicated connection and never opens it again, so the cursor stays with
 	// the server that returned it
 	conn := &pinned{client: p.client}
@@ -281,12 +364,12 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 			return seen, p.badPage(name, redisproto.ErrTooManyPages, yield)
 		}
 
-		res, err := p.runOn(ctx, conn, func(b valkey.Builder) valkey.Completed {
+		res, err := p.runOn(ctx, p.scanContext, conn.send, func(b valkey.Builder) valkey.Completed {
 			return b.Sscan().Key(key).Cursor(cursor).Count(ScanCount).Build()
 		})
 		if err != nil {
 			if interrupted(ctx, pages, err) {
-				err = fmt.Errorf("%w: %q: %w", segment.ErrScanInterrupted, name, err)
+				err = fmt.Errorf("%w: %q: %w", segment.ErrScanInterrupted, name, p.reroute(ctx, key, err))
 			}
 
 			yield("", err)
@@ -319,6 +402,30 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 
 		cursor = next
 	}
+}
+
+// reroute prepares the next read of a scan that the store redirected with cause. A dedicated connection does not
+// learn from MOVED which node has the slot now, the client does so only for a command that it routes itself: one is
+// sent (the first page of SSCAN, which the user of a snapshot may run, and whose reply is not used), so that the next dedicated connection is one to the new owner. It returns cause, with the failure of
+// that command when it failed.
+func (p *Provider) reroute(ctx context.Context, key string, cause error) error {
+	reply, ok := valkeyerr.Reply(cause)
+	if !ok {
+		return cause
+	}
+
+	if _, moved := reply.IsMoved(); !moved {
+		return cause // ASK: the slot has not changed its owner yet
+	}
+
+	_, err := p.runOn(ctx, p.scanContext, p.shared, func(b valkey.Builder) valkey.Completed {
+		return b.Sscan().Key(key).Cursor(0).Count(1).Build()
+	})
+	if err != nil {
+		return fmt.Errorf("%w, and asking for the new owner of the slot: %w", cause, err)
+	}
+
+	return cause
 }
 
 // interrupted tells whether the failure of the page after pages others means that the scan has to start again: the

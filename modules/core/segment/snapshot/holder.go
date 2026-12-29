@@ -344,7 +344,11 @@ func (h *Holder) pullWhole(ctx context.Context) (*segment.MemberSet, Class, erro
 		return readErr
 	})
 
-	return set, class, err //nolint:wrapcheck // pull has wrapped it
+	if err != nil {
+		return nil, class, fmt.Errorf("%w", err) // pull has said what failed
+	}
+
+	return set, class, nil
 }
 
 // pull streams the members into a new set. It refuses a set over the guard as soon as it crosses it.

@@ -79,7 +79,7 @@ func (p *Provider) scanConnOf(ctx context.Context, key string) (Client, func(), 
 
 	conn := node.Conn()
 
-	//nolint:errcheck // giving a connection back has no outcome for the scan, which has ended
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	return conn, func() { _ = conn.Close() }, nil
 }
 

@@ -77,10 +77,11 @@ func TestSDKMeta_FormatLabel(t *testing.T) {
 	}
 }
 
+var errBroken = errors.New("broken")
+
 func TestReadScan(t *testing.T) {
 	t.Parallel()
 
-	broken := errors.New("broken") //nolint:err113 // a test error
 	cut := fmt.Errorf("moved: %w", segment.ErrScanInterrupted)
 
 	tests := []struct {
@@ -91,7 +92,7 @@ func TestReadScan(t *testing.T) {
 		canceled bool
 	}{
 		{name: "a whole read", results: []error{nil}, wantRuns: 1},
-		{name: "another failure is not read again", results: []error{broken}, wantRuns: 1, wantErr: broken},
+		{name: "another failure is not read again", results: []error{errBroken}, wantRuns: 1, wantErr: errBroken},
 		{name: "interrupted once", results: []error{cut, nil}, wantRuns: 2},
 		{
 			name: "always interrupted", results: []error{cut, cut, cut, nil},

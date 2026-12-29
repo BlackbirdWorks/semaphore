@@ -46,7 +46,10 @@ func snapServer(tb testing.TB, miss valkeysegment.MissingKey) (*stubServer, *val
 	segs["keyed"] = valkeysegment.SegmentOptions{Layout: valkeysegment.LayoutKeys, Key: "k:"}
 	segs["nover"] = valkeysegment.SegmentOptions{}
 
-	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, MissingKey: miss})
+	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{
+		// no test of this server is about the timeout: a loaded machine must not end a call
+		Segments: segs, MissingKey: miss, Timeout: shutdownBound,
+	})
 	require.NoError(tb, err)
 
 	tb.Cleanup(func() {

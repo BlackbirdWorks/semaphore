@@ -63,13 +63,24 @@ func (s *stubServer) otherServer(key string, ids []string) {
 	s.pageSize = scanPageOfStub
 }
 
+// handOver moves the slot from old to next: next is the primary that CLUSTER SLOTS names, and old redirects every
+// command of a key to it.
+func handOver(t *testing.T, old, next *stubServer) {
+	t.Helper()
+
+	serveCluster(t, next, old)
+	old.answerOnly("", "-"+replyMoved+" 0 "+next.addr()+"\r\n")
+}
+
 // dropConnections closes every connection that is open to the server.
-func (s *stubServer) dropConnections() {
+func (s *stubServer) dropConnections(t *testing.T) {
+	t.Helper()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	for conn := range s.conns {
-		_ = conn.Close() //nolint:errcheck // the test ends the connection, there is nothing to report
+		assert.NoError(t, conn.Close())
 	}
 }
 
@@ -95,6 +106,7 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 		name        string
 		wantMembers []string
 		retry       bool
+		eventually  bool // the client may need a later pass
 	}{
 		{
 			name: "the connection is replaced and the client opens another one",
@@ -105,10 +117,11 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 
 				return srv, func() {
 					srv.otherServer(snapSetKey, ids)
-					srv.dropConnections()
+					srv.dropConnections(t)
 				}
 			},
 			retry:       true,
+			eventually:  true,
 			wantMembers: ids,
 		},
 		{
@@ -120,10 +133,20 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 				next.otherServer(snapSetKey, ids)
 				serveCluster(t, old, next)
 
-				return old, func() {
-					serveCluster(t, next, old)
-					old.answerOnly(nameSScan, "-"+replyMoved+" 0 "+next.addr()+"\r\n")
-				}
+				return old, func() { handOver(t, old, next) }
+			},
+			wantMembers: ids,
+		},
+		{
+			name: "the slot was handed over before the scan and the first page is redirected",
+			start: func(t *testing.T) (*stubServer, func()) {
+				t.Helper()
+
+				old, next := seeded(t), seeded(t)
+				serveCluster(t, old, next)
+				old.answerOnly("", "-"+replyMoved+" 0 "+next.addr()+"\r\n")
+
+				return old, func() {}
 			},
 			wantMembers: ids,
 		},
@@ -149,11 +172,15 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			// a pass may fail while the client still learns the new owner of the slot: a later one has to do it,
-			// with no change of the version
-			require.EventuallyWithT(t, func(c *assert.CollectT) {
-				assert.NoError(c, holder.Refresh(context.Background()))
-			}, shutdownBound, time.Millisecond)
+			if tt.eventually {
+				// a pass may fail while the client opens another connection: a later one has to do it, with no change of
+				// the version
+				require.EventuallyWithT(t, func(c *assert.CollectT) {
+					assert.NoError(c, holder.Refresh(context.Background()))
+				}, shutdownBound, time.Millisecond)
+			} else {
+				require.NoError(t, holder.Refresh(context.Background()), "the pass that meets the redirect completes")
+			}
 
 			set, _ := holder.Held()
 			require.NotNil(t, set)
@@ -177,7 +204,8 @@ func TestHolder_Refresh_ScanThatCannotFinish(t *testing.T) {
 	}{
 		{
 			name: replyMoved, reply: "-" + replyMoved + " 0 127.0.0.1:1\r\n",
-			wantInterrupted: true, wantScans: 1 + segment.MaxScanRestarts,
+			// each redirected read is followed by the one that asks for the new owner of the slot
+			wantInterrupted: true, wantScans: 2 * (1 + segment.MaxScanRestarts),
 		},
 		{
 			name: "ASK", reply: "-ASK 0 127.0.0.1:1\r\n",
