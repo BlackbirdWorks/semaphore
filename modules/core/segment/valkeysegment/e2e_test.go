@@ -405,9 +405,14 @@ func startClusterNodes(t *testing.T, nodes, replicas int) (*valkey.ClientOption,
 		ports[i] = strconv.Itoa(clusterBasePort + i)
 		exposed[i] = ports[i] + "/tcp"
 
+		// a directory for each node: a replica writes the data of its primary to dump.rdb there and loads that file, so
+		// two replicas in one directory load each other's data and report that they are in step
+		dir := "/tmp/node-" + ports[i]
+
 		_, _ = script.WriteString(
-			"valkey-server --port " + ports[i] + " --cluster-enabled yes --cluster-config-file /tmp/nodes-" +
-				ports[i] + ".conf --cluster-node-timeout 5000 --appendonly no --save '' & ",
+			"mkdir " + dir + "; valkey-server --dir " + dir + " --port " + ports[i] +
+				" --cluster-enabled yes --cluster-config-file /tmp/nodes-" + ports[i] +
+				".conf --cluster-node-timeout 5000 --appendonly no --save '' & ",
 		)
 	}
 
