@@ -94,6 +94,18 @@ func TestHolder_Refresh_SlowerThanALookup(t *testing.T) {
 	}
 }
 
+// requireCanceled waits, for a bounded time, for a failure and requires it to be the end of the context.
+func requireCanceled(t *testing.T, failed <-chan error) {
+	t.Helper()
+
+	select {
+	case err := <-failed:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(shutdownBound):
+		require.FailNow(t, "the second scan waits for the pool past the end of its context")
+	}
+}
+
 // TestProvider_Members_PoolFull pins that a scan which waits for a connection of a full pool ends with its context.
 func TestProvider_Members_PoolFull(t *testing.T) {
 	t.Parallel()
@@ -141,12 +153,7 @@ func TestProvider_Members_PoolFull(t *testing.T) {
 					}
 				}()
 
-				select {
-				case err = <-second:
-					require.ErrorIs(t, err, context.Canceled)
-				case <-time.After(shutdownBound):
-					assert.Fail(t, "the second scan waits for the pool past the end of its context")
-				}
+				requireCanceled(t, second)
 			}
 		})
 	}

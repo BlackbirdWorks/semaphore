@@ -148,10 +148,10 @@ func (p *Provider) run(ctx context.Context, build func(valkey.Builder) valkey.Co
 	return p.runOn(ctx, p.heldContext, p.shared, build)
 }
 
-// runOn sends one command with to, in the context that within gives, and returns its result. The outcome feeds the
+// runOn sends one command with deliver, in the context that within gives, and returns its result. The outcome feeds the
 // health of the provider, with the classes of a lookup.
 func (p *Provider) runOn(
-	ctx context.Context, within hold, to send, build func(valkey.Builder) valkey.Completed,
+	ctx context.Context, within hold, deliver send, build func(valkey.Builder) valkey.Completed,
 ) (valkey.ValkeyResult, error) {
 	if !p.admit() {
 		return valkey.ValkeyResult{}, ErrClosed
@@ -169,7 +169,7 @@ func (p *Provider) runOn(
 
 	defer cancel()
 
-	results, err := to(callCtx, cmd)
+	results, err := deliver(callCtx, cmd)
 	if err == nil && len(results) != 1 {
 		p.record(ClassProtocol)
 
@@ -406,8 +406,8 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 
 // reroute prepares the next read of a scan that the store redirected with cause. A dedicated connection does not
 // learn from MOVED which node has the slot now, the client does so only for a command that it routes itself: one is
-// sent (the first page of SSCAN, which the user of a snapshot may run, and whose reply is not used), so that the next dedicated connection is one to the new owner. It returns cause, with the failure of
-// that command when it failed.
+// sent (the first page of SSCAN, which the user of a snapshot may run, and whose reply is not used), so that the next
+// dedicated connection is one to the new owner. It returns cause, with the failure of that command when it failed.
 func (p *Provider) reroute(ctx context.Context, key string, cause error) error {
 	reply, ok := valkeyerr.Reply(cause)
 	if !ok {

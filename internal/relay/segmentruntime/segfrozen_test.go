@@ -243,7 +243,8 @@ func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
 
 					for range 10 {
 						// the store is down on purpose: the failures open the breaker
-						assert.Error(t, view.Contains(t.Context(), []segment.Lookup{{Segment: vipName, ID: memberAlice}}))
+						lookups := []segment.Lookup{{Segment: vipName, ID: memberAlice}}
+						assert.Error(t, view.Contains(t.Context(), lookups))
 					}
 				}
 
@@ -251,6 +252,7 @@ func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
 			}
 
 			round(1, before, valid)
+
 			last := round(2, tt.after, invalid)
 			for idx, file := range tt.reloads {
 				last = round(uint64(idx)+3, file, invalid)

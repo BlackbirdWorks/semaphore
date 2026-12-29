@@ -41,15 +41,6 @@ func (b heldBinder) Bind(_ string, defs []segmentruntime.BoundDefinition) (*segm
 
 func (heldStore) Capabilities() segment.Capabilities { return segment.Capabilities{} }
 
-func (s heldStore) keyOf(name string) (string, error) {
-	key, ok := s.keys[name]
-	if !ok {
-		return "", fmt.Errorf("%q is not configured: %w", name, errStoreDown)
-	}
-
-	return key, nil
-}
-
 func (s heldStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	for i := range lookups {
 		key, err := s.keyOf(lookups[i].Segment)
@@ -108,6 +99,15 @@ func (s heldStore) Members(ctx context.Context, name string) iter.Seq2[string, e
 	return s.source.Members(ctx, key)
 }
 
+func (s heldStore) keyOf(name string) (string, error) {
+	key, ok := s.keys[name]
+	if !ok {
+		return "", fmt.Errorf("%q is not configured: %w", name, errStoreDown)
+	}
+
+	return key, nil
+}
+
 // The poll of the binding that a frozen flag set keeps reads its sets with its own definitions: nothing of it reaches
 // the flag set that follows the file.
 func TestBuilder_Build_FrozenBindingDoesNotServeValidSet(t *testing.T) {
@@ -121,10 +121,10 @@ func TestBuilder_Build_FrozenBindingDoesNotServeValidSet(t *testing.T) {
 	)
 
 	tests := []struct {
+		want  map[string]segment.State
 		name  string
 		after string // the second file once the first flag set is frozen
 		ask   string // the segment that the valid flag set is asked about
-		want  map[string]segment.State
 	}{
 		{
 			name:  "the key of a definition that the frozen set skips changes",

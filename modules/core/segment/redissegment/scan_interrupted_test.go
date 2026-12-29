@@ -39,14 +39,13 @@ type soleFinder struct{ node *redis.Client }
 
 // scanServer answers SSCAN with its members, movedPage at a time: the cursor is the offset in the order it holds.
 type scanServer struct {
-	ln    net.Listener
-	conns map[net.Conn]struct{}
-	order []string
-	// redirect, when set, is what every SSCAN is answered with.
+	ln       net.Listener
+	conns    map[net.Conn]struct{}
 	redirect string
+	order    []string
+	wg       sync.WaitGroup
 	scans    int
 	mu       sync.Mutex
-	wg    sync.WaitGroup
 }
 
 func newScanServer(t *testing.T, ids []string) *scanServer {

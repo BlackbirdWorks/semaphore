@@ -343,7 +343,6 @@ func (h *Holder) pullWhole(ctx context.Context) (*segment.MemberSet, Class, erro
 
 		return readErr
 	})
-
 	if err != nil {
 		return nil, class, fmt.Errorf("%w", err) // pull has said what failed
 	}

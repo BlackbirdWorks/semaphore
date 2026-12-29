@@ -12,6 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
+var errBroken = errors.New("broken")
+
 func TestErrUnsupportedFormat(t *testing.T) {
 	t.Parallel()
 
@@ -76,8 +78,6 @@ func TestSDKMeta_FormatLabel(t *testing.T) {
 		})
 	}
 }
-
-var errBroken = errors.New("broken")
 
 func TestReadScan(t *testing.T) {
 	t.Parallel()

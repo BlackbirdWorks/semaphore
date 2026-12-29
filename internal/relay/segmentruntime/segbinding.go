@@ -166,9 +166,9 @@ type bound struct {
 // buildCarry is what a binding takes over from the previous generation of its object.
 type buildCarry struct {
 	holders map[string]carriedHolder
-	lookup  carriedLookup
 	// missing is what a missing key means for each snapshot segment.
 	missing map[string]segment.MissingKey
+	lookup  carriedLookup
 }
 
 // passError is a failure of a pass with the span context of the pass step that failed: the loop logs the failure
