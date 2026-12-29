@@ -234,7 +234,7 @@ func TestRunKeylessCallerSeesOnlyThePublicFlags(t *testing.T) {
 func TestRunKeylessCollectorDropsTheEventsOfPrivateFlags(t *testing.T) {
 	t.Parallel()
 
-	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
+	rig := startRelay(t, &rigOptions{inProcess: true, extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	rig.awaitGeneration(1)
 
 	rig.store.publishDocs(publicSets(openSet), map[string]string{

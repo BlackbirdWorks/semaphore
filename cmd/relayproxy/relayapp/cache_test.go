@@ -179,7 +179,7 @@ func TestRunRestartsOnTheLastAppliedGenerationWhenTheStoreIsDown(t *testing.T) {
 	t.Parallel()
 
 	cacheDir := filepath.Join(t.TempDir(), "state")
-	first := startRelay(t, &rigOptions{
+	first := startRelay(t, &rigOptions{inProcess: true,
 		extra: "auth:\n  adminKeys: [" + adminKey + "]\n", flags: []string{"--cache-dir=" + cacheDir},
 	})
 	first.awaitGeneration(1)
@@ -196,7 +196,7 @@ func TestRunRestartsOnTheLastAppliedGenerationWhenTheStoreIsDown(t *testing.T) {
 
 	takeDown(t, first.store)
 
-	second := startRelay(t, &rigOptions{
+	second := startRelay(t, &rigOptions{inProcess: true,
 		extra:      "auth:\n  adminKeys: [" + adminKey + "]\n",
 		shareStore: first.store,
 		flags:      []string{"--cache-dir=" + cacheDir},
@@ -218,7 +218,7 @@ func TestRunRestartsOnTheContentTheRuntimeHeld(t *testing.T) {
 	t.Parallel()
 
 	cacheDir := filepath.Join(t.TempDir(), "state")
-	first := startRelay(t, &rigOptions{flags: []string{"--cache-dir=" + cacheDir}})
+	first := startRelay(t, &rigOptions{inProcess: true, flags: []string{"--cache-dir=" + cacheDir}})
 	first.awaitGeneration(1)
 
 	// generation 2: the public flag pub is 7
@@ -244,7 +244,10 @@ func TestRunRestartsOnTheContentTheRuntimeHeld(t *testing.T) {
 
 	takeDown(t, first.store)
 
-	second := startRelay(t, &rigOptions{shareStore: first.store, flags: []string{"--cache-dir=" + cacheDir}})
+	second := startRelay(
+		t,
+		&rigOptions{inProcess: true, shareStore: first.store, flags: []string{"--cache-dir=" + cacheDir}},
+	)
 	second.awaitRound(func(flagruntime.RoundResult) bool { return true })
 
 	status, body = doRequest(t, http.MethodPost, second.url+"/v1/feature/pub/eval", evalBody, jsonHeader())

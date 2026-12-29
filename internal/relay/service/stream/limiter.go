@@ -383,9 +383,12 @@ func (l *Limiter) RetryAfter() []string {
 	return l.retryAfter[min(max(int(seconds), 1), len(l.retryAfter)-1)]
 }
 
-// Stats returns the counts now.
+// Stats returns the counts now; a nil limiter (no stream is served) counts nothing.
 func (l *Limiter) Stats() Stats {
 	var out Stats
+	if l == nil {
+		return out
+	}
 
 	out.Max = l.max
 	out.MaxPerKey, out.MaxAnonymous = l.perKey, l.anonymous
@@ -421,6 +424,10 @@ func (l *Limiter) Drain(
 	window time.Duration,
 	wait func(context.Context, time.Duration) error,
 ) error {
+	if l == nil {
+		return nil
+	}
+
 	l.draining.Store(true)
 
 	if window <= 0 {

@@ -109,7 +109,12 @@ func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
 // NewStreamsFor is [NewStreams] for the transports that are on: a transport that is off gets no service, no worker
 // and no queue.
 func NewStreamsFor(labels context.Context, enabled Transports, opts ...stream.Option) *Streams {
-	limiter := stream.NewLimiter(opts...)
+	var limiter *stream.Limiter
+	// no transport on: no limiter either
+	if enabled.SSE || enabled.Websocket {
+		limiter = stream.NewLimiter(opts...)
+	}
+
 	cfg := &StreamsConfig{Labels: labels, Limiter: limiter}
 
 	if enabled.Websocket {
@@ -139,7 +144,7 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 		limiter: cfg.Limiter,
 		log:     logctx.Component(nilguard.LoggerOrDiscard(baseLog), "streams"),
 	}
-	if out.limiter == nil {
+	if out.limiter == nil && (cfg.SSE != nil || cfg.Websocket != nil) {
 		out.limiter = stream.NewLimiter()
 	}
 
@@ -195,7 +200,8 @@ func startSSE(out *Streams, cfg *StreamsConfig) {
 	})
 }
 
-// Limiter is the cap of the open streams: the server takes a slot from it for every stream.
+// Limiter is the cap of the open streams: the server takes a slot from it for every stream. It is nil when both
+// transports are off.
 func (s *Streams) Limiter() *stream.Limiter { return s.limiter }
 
 // Drain makes the replica refuse new streams and ends the open ones one by one over the window, so that their clients

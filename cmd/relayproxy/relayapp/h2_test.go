@@ -135,7 +135,7 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 			t.Parallel()
 
 			extra := "auth:\n  adminKeys: [" + adminKey + "]\n" + tt.extra
-			rig := startRelay(t, &rigOptions{
+			rig := startRelay(t, &rigOptions{inProcess: true,
 				extra: extra,
 				lookupEnv: func(name string) (string, bool) {
 					v, ok := tt.env[name]
@@ -293,7 +293,10 @@ func h2Call(t *testing.T, client *http.Client, method, url, body string) (int, i
 func TestRunServesTheAPIAndTheStreamOverH2(t *testing.T) {
 	t.Parallel()
 
-	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n" + h2Listener + "}\n"})
+	rig := startRelay(
+		t,
+		&rigOptions{inProcess: true, extra: "auth:\n  adminKeys: [" + adminKey + "]\n" + h2Listener + "}\n"},
+	)
 	rig.awaitGeneration(1)
 	served := rig.presented(t)
 	client := tlsClient(served, true)
