@@ -118,7 +118,8 @@ func (g *Gate) started(now time.Time) gateLine {
 
 // tell writes the lines that are due, in the order of their changes. One caller writes at a time: another one leaves
 // its line to it and does not wait, so a caller that is late cannot write an old state over a newer one. It is called
-// with no lock of the gate or of a segment held: a slow log writer holds up no lookup that has no line.
+// with no lock of the gate, of a segment or of the admission held: a slow log writer holds up no lookup that has no
+// line. A line that the log handler panics on is dropped, and the lines behind it are written by the next caller.
 func (g *Gate) tell(ctx context.Context) {
 	if !g.claim() {
 		return

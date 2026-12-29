@@ -922,7 +922,7 @@ func (r *Resolver) allowed(
 	// a panic of the observer must not unwind the registration: it holds the lock of the segment and a place of the
 	// gate. The only change here lets a probe through, which has no line.
 	if change.Changed {
-		panicguard.Run(ctx, "segment breaker observer", func() { r.emit(ctx, sst, change) })
+		panicguard.Run(r.lineContext(ctx), "segment breaker observer", func() { r.emit(ctx, sst, change) })
 	}
 
 	if !ok {
@@ -1074,10 +1074,18 @@ func (r *Resolver) refuseOversized(
 
 // prepare answers every lookup the cache knows, drops the oversized ones, registers the misses with the flights and the
 // ones that the breaker allows and starts the shared call. It runs under the admission lock, so a call that is
-// started is waited for by Shutdown.
+// started is waited for by Shutdown, and returns [ErrClosed] once Shutdown has started. The unlock is deferred: a log
+// handler that panics on a line written in here leaves no lock held.
 func (r *Resolver) prepare(
 	ctx context.Context, lookups []segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
 ) ([]pending, error, error) {
+	r.admit.RLock()
+	defer r.admit.RUnlock()
+
+	if r.closed {
+		return nil, nil, ErrClosed
+	}
+
 	// the misses are at most the lookups: the slice is made once, at the first miss, and never grows
 	var pend []pending
 

@@ -59,17 +59,10 @@ func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflig
 
 	var accs segAccs
 
-	r.admit.RLock()
-
-	if r.closed {
-		r.admit.RUnlock()
-
+	pend, refusal, err := r.prepare(ctx, lookups, start, &obs, &accs)
+	if errors.Is(err, ErrClosed) {
 		return nil, ErrClosed
 	}
-
-	pend, refusal, err := r.prepare(ctx, lookups, start, &obs, &accs)
-
-	r.admit.RUnlock()
 
 	if err == nil && waits(pend) {
 		return &Inflight{

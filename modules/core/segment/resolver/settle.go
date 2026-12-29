@@ -224,7 +224,11 @@ func failureOf(callErr error) breaker.Outcome {
 
 // settleOverdue records a failure for each segment of a call that passed its timeout without returning.
 func (r *Resolver) settleOverdue(ctx context.Context, leaders []leader, now time.Time) {
-	r.storeFailed()
+	// this runs on the goroutine of the deadline, where nothing else recovers: a panic of the observer is logged and
+	// goes no further
+	lineCtx := r.lineContext(ctx)
+
+	panicguard.Run(lineCtx, "segment store failure observer", r.storeFailed)
 
 	var seen []*segState
 
@@ -236,7 +240,9 @@ func (r *Resolver) settleOverdue(ctx context.Context, leaders []leader, now time
 
 		seen = append(seen, sst)
 
-		r.emit(ctx, sst, sst.brk.Record(leaders[i].gen, breaker.TimedOut, now))
+		change := sst.brk.Record(leaders[i].gen, breaker.TimedOut, now)
+
+		panicguard.Run(lineCtx, "segment breaker observer", func() { r.emit(ctx, sst, change) })
 	}
 }
 

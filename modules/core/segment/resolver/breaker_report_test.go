@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -17,12 +18,20 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // lineBuffer is a log sink that the goroutine of the shared call writes to.
 type lineBuffer struct {
 	buf bytes.Buffer
 	mu  sync.Mutex
+}
+
+// panickingObserver panics in the methods that it is told to.
+type panickingObserver struct {
+	*resolver.Counters
+
+	onBreaker, onFailure bool
 }
 
 // changeObserver runs changed for each change of state of a breaker, before the line of the change is written.
@@ -214,8 +223,12 @@ func TestObserverPanicKeepsNoPlace(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var elapsed atomic.Int64
+			var (
+				elapsed atomic.Int64
+				lines   lineBuffer
+			)
 
+			logger := slog.New(slog.NewTextHandler(&lines, nil))
 			store := &fakeStore{
 				data:         members(map[string][]string{segBeta: {idAlice}, segGamma: {idAlice}}),
 				failSegments: map[string]bool{segBeta: true},
@@ -229,6 +242,9 @@ func TestObserverPanicKeepsNoPlace(t *testing.T) {
 					}
 				}},
 				Default: resolver.SegmentOptions{BreakerFailures: 1, BreakerCooldown: time.Second, NoCache: true},
+				LineContext: func(ctx context.Context) context.Context {
+					return logctx.With(ctx, logger)
+				},
 			})
 			beta := []segment.Lookup{lk(segBeta, idAlice)}
 			gamma := []segment.Lookup{lk(segGamma, idAlice)}
@@ -240,6 +256,83 @@ func TestObserverPanicKeepsNoPlace(t *testing.T) {
 
 			require.ErrorIs(t, res.Contains(t.Context(), gamma), tt.wantErr)
 			assert.Equal(t, tt.wantState, gamma[0].State)
+			assert.Contains(t, lines.String(), panicguard.Message)
+			assert.Contains(t, lines.String(), `work="segment breaker observer"`)
+		})
+	}
+}
+
+// ObserveStoreFailure panics when the observer is told to.
+func (o *panickingObserver) ObserveStoreFailure() {
+	if o.onFailure {
+		panic("observer")
+	}
+}
+
+// ObserveBreaker panics when the observer is told to.
+func (o *panickingObserver) ObserveBreaker(resolver.BreakerEvent) {
+	if o.onBreaker {
+		panic("observer")
+	}
+}
+
+// An observer that panics when it is told of an overdue call, on the goroutine of the deadline, does not end the
+// process: the panic is logged, the breaker has its failure, and the place of the call and every lock are free once the
+// store returns.
+func TestObserverPanicOnOverdueCall(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		work      string
+		onBreaker bool
+		onFailure bool
+	}{
+		{name: "told of the breaker", work: "segment breaker observer", onBreaker: true},
+		{name: "told of the failure", work: "segment store failure observer", onFailure: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var lines lineBuffer
+
+				logger := slog.New(slog.NewTextHandler(&lines, nil))
+				store := &fakeStore{
+					data: members(map[string][]string{segBeta: {idAlice}, segGamma: {idAlice}}),
+					gate: make(chan struct{}),
+					deaf: true,
+				}
+				res := newResolver(t, store, &resolver.Options{
+					Gate:        resolver.NewGate("audiences", 1),
+					CallTimeout: time.Second,
+					Observer: &panickingObserver{
+						Counters: &resolver.Counters{}, onBreaker: tt.onBreaker, onFailure: tt.onFailure,
+					},
+					Default: resolver.SegmentOptions{BreakerFailures: 1, NoCache: true},
+					LineContext: func(ctx context.Context) context.Context {
+						return logctx.With(ctx, logger)
+					},
+				})
+
+				require.Error(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
+				synctest.Wait() // the deadline of the call has been dealt with
+
+				assert.Equal(t, resolver.BreakerOpen, res.Status().Segments[segBeta].Breaker)
+				assert.Contains(t, lines.String(), panicguard.Message)
+				assert.Contains(t, lines.String(), `work="`+tt.work+`"`)
+				assert.NotContains(t, lines.String(), idAlice)
+
+				close(store.gate) // the store returns at last
+				synctest.Wait()
+
+				assert.Zero(t, res.Status().Overdue)
+
+				gamma := []segment.Lookup{lk(segGamma, idAlice)}
+				require.NoError(t, res.Contains(context.Background(), gamma))
+				assert.Equal(t, segment.Member, gamma[0].State)
+			})
 		})
 	}
 }

@@ -361,23 +361,81 @@ func TestGate_StuckLineHoldsUpNoLookup(t *testing.T) {
 	}
 }
 
-// A caller that is late with the line of an older state does not write it over a newer one: the lines of the limit
-// come out in the order of the changes. [resolver.Options.LineContext] holds the first caller between its refusal
-// and its line.
+// onMessage is a text handler of lines that runs hook with the message of each record, inside the handling of the
+// record and before it is written. No lock of the handler is held there.
+func onMessage(lines *lineBuffer, hook func(msg string)) slog.Handler {
+	return slog.NewTextHandler(lines, &slog.HandlerOptions{ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+		if attr.Key == slog.MessageKey {
+			hook(attr.Value.String())
+		}
+
+		return attr
+	}})
+}
+
+// A log handler that panics on a line of the limit loses that line and nothing else: the next change is written, and
+// no lock is left held, so that the resolver shuts down.
+func TestGate_PanickingLogHandler(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		panicsOn string
+		wantLine string
+	}{
+		{
+			name: "on the line of the beginning", panicsOn: "over the concurrency limit",
+			wantLine: "within the concurrency limit",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				lines    lineBuffer
+				panicked atomic.Bool
+			)
+
+			ctx := logctx.With(t.Context(), slog.New(onMessage(&lines, func(msg string) {
+				if strings.Contains(msg, tt.panicsOn) && panicked.CompareAndSwap(false, true) {
+					panic("log handler")
+				}
+			})))
+			rig := newCapped(t, resolver.NewGate("audiences", 1), &resolver.SegmentOptions{})
+			first := rig.begin(ctx, t, idAlice)
+
+			require.Panics(t, func() {
+				assert.NoError(t, rig.res.Contains(ctx, []segment.Lookup{lk(segBeta, "bob")}))
+			})
+			require.NoError(t, first())
+
+			rig.elapsed.Add(int64(time.Minute))
+			require.NoError(t, rig.begin(ctx, t, "carol")())
+
+			assert.Contains(t, lines.String(), tt.wantLine)
+			require.NoError(t, rig.res.Shutdown(t.Context()))
+		})
+	}
+}
+
+// A caller that is late with the line of an older state does not write it over a newer one, and one caller writes at a
+// time: the lines of the limit come out in the order of the changes. The first caller is held between its refusal and
+// its line ([resolver.Options.LineContext]), or inside the log handler with that line.
 func TestGate_LinesKeepTheOrderOfTheChanges(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		wantLines []string
+		name  string
+		inLog bool
 	}{
-		{
-			name: "the refusals are over before the line of their beginning is written",
-			wantLines: []string{
-				"over the concurrency limit of the connection",
-				"within the concurrency limit of the connection again",
-			},
-		},
+		{name: "the refusals are over before the line of their beginning is written"},
+		{name: "the refusals are over while the line of their beginning is being written", inLog: true},
+	}
+	wantLines := []string{
+		"over the concurrency limit of the connection",
+		"within the concurrency limit of the connection again",
 	}
 
 	for _, tt := range tests {
@@ -395,22 +453,33 @@ func TestGate_LinesKeepTheOrderOfTheChanges(t *testing.T) {
 				store   = betaStore()
 			)
 
+			hold := func() {
+				if stalled.CompareAndSwap(false, true) {
+					close(entered)
+
+					<-resume
+				}
+			}
+			handler := onMessage(&lines, func(string) {
+				if tt.inLog {
+					hold()
+				}
+			})
+
 			store.gate, store.entered = make(chan struct{}, 8), make(chan struct{}, 8)
 			res := newResolver(t, store, &resolver.Options{
 				Gate:    resolver.NewGate("audiences", 1),
 				Default: resolver.SegmentOptions{NoCache: true},
 				Now:     func() time.Time { return time.Unix(0, elapsed.Load()).UTC() },
 				LineContext: func(ctx context.Context) context.Context {
-					if stalled.CompareAndSwap(false, true) {
-						close(entered)
-
-						<-resume
+					if !tt.inLog {
+						hold()
 					}
 
 					return ctx
 				},
 			})
-			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&lines, nil)))
+			ctx := logctx.With(t.Context(), slog.New(handler))
 			rig := &capped{store: store, elapsed: &elapsed, res: res}
 
 			t.Cleanup(release)
@@ -425,13 +494,17 @@ func TestGate_LinesKeepTheOrderOfTheChanges(t *testing.T) {
 			elapsed.Add(int64(time.Minute))
 			require.NoError(t, rig.begin(ctx, t, "carol")())
 
+			if tt.inLog {
+				assert.Empty(t, lines.String(), "no line is written while another one is")
+			}
+
 			release()
 			require.ErrorIs(t, <-told, resolver.ErrOverLimit)
 
 			written := strings.Split(strings.TrimSpace(lines.String()), "\n")
-			require.Len(t, written, len(tt.wantLines))
+			require.Len(t, written, len(wantLines))
 
-			for i, want := range tt.wantLines {
+			for i, want := range wantLines {
 				assert.Contains(t, written[i], want)
 			}
 		})
