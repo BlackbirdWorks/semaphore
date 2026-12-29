@@ -2,6 +2,7 @@ package segmentadmin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -16,9 +17,13 @@ func Interrupted(ctx context.Context, pages int, redirected bool) bool {
 }
 
 // ReadScan is [segment.ReadScan]: the caller of a scan of a [Store] runs one whole read in it, and again from the start
-// after an interruption.
+// after an interruption. A read that stays interrupted fails with a text that tells to call again.
 func ReadScan(ctx context.Context, read func() error) error {
 	err := segment.ReadScan(ctx, read)
+	if errors.Is(err, segment.ErrScanInterrupted) {
+		return fmt.Errorf("no plan was made from a part of the members, call again: %w", err)
+	}
+
 	if err != nil {
 		return fmt.Errorf("read the scan: %w", err)
 	}

@@ -76,6 +76,7 @@ type Stub struct {
 	denyPrefix   string
 	denyCommand  string
 	peers        []*Stub
+	slotViews    []string
 	accepting    sync.WaitGroup
 	wg           sync.WaitGroup
 	refuseAt     int

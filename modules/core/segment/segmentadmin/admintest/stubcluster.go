@@ -1,6 +1,7 @@
 package admintest
 
 import (
+	"cmp"
 	"net"
 	"slices"
 	"strconv"
@@ -129,6 +130,10 @@ func (s *Stub) waitAtGate(name string) {
 
 // cluster answers CLUSTER SLOTS of a stub that belongs to a cluster; the other forms are not supported.
 func (s *Stub) cluster(args []string) string {
+	if len(s.peers) > 0 && len(args) == argsOfSlots && strings.EqualFold(args[1], "NODES") {
+		return s.clusterNodesReply()
+	}
+
 	if len(s.peers) == 0 || len(args) != argsOfSlots || !strings.EqualFold(args[1], "SLOTS") {
 		return "-ERR This instance has cluster support disabled\r\n"
 	}
@@ -147,6 +152,42 @@ func (s *Stub) cluster(args []string) string {
 	}
 
 	return out.String()
+}
+
+// SlotViews scripts what the next CLUSTER NODES of the stub say it serves (the slot fields of its own line, with any
+// migration marker), one for each call; "" is the share it serves and the last one stays.
+func (s *Stub) SlotViews(views ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.slotViews = views
+}
+
+// clusterNodesReply is CLUSTER NODES of a stub of a cluster: one line for each master. The caller holds the lock.
+func (s *Stub) clusterNodesReply() string {
+	var out strings.Builder
+
+	for i, node := range s.peers {
+		slots := strconv.Itoa(firstSlot(i, len(s.peers))) + "-" + strconv.Itoa(firstSlot(i+1, len(s.peers))-1)
+		flags := "master"
+
+		if node == s {
+			flags = "myself,master"
+
+			if len(s.slotViews) > 0 {
+				slots = cmp.Or(s.slotViews[0], slots)
+			}
+
+			if len(s.slotViews) > 1 {
+				s.slotViews = s.slotViews[1:]
+			}
+		}
+
+		_, _ = out.WriteString("node" + strconv.Itoa(i) + " " + node.Addr() + "@0 " + flags + " - 0 0 1 connected " +
+			slots + "\n")
+	}
+
+	return bulk(out.String())
 }
 
 func firstSlot(i, n int) int { return (i*clusterSlots + n - 1) / n }

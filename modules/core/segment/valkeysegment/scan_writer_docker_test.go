@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -49,6 +50,58 @@ func (m *midWriterScan) Scan(ctx context.Context, ref *store.Ref, page func(ids 
 	return nil
 }
 
+// memberPrefix is the prefix of a keys layout: its hash tag keeps every member key in one slot.
+const memberPrefix = "member:{keys}:"
+
+// seedReplicatedKeys writes one key for each id and waits for the replica.
+func seedReplicatedKeys(t *testing.T, client valkey.Client, ids []string) {
+	t.Helper()
+
+	require.NoError(t, client.Dedicated(func(conn valkey.DedicatedClient) error {
+		for chunk := range slices.Chunk(ids, redisproto.ScanCount) {
+			cmds := make(valkey.Commands, len(chunk))
+			for i, id := range chunk {
+				cmds[i] = conn.B().Set().Key(memberPrefix + id).Value("1").Build()
+			}
+
+			for _, res := range conn.DoMulti(context.Background(), cmds...) {
+				err := res.Error()
+				if err != nil {
+					return fmt.Errorf("seeding the member keys: %w", err)
+				}
+			}
+		}
+
+		acked, err := conn.Do(context.Background(),
+			conn.B().Wait().Numreplicas(handOverReplicas).Timeout(handOverWait.Milliseconds()).Build()).AsInt64()
+		if err != nil {
+			return fmt.Errorf("waiting for the replica: %w", err)
+		}
+
+		assert.EqualValues(t, handOverReplicas, acked, "the replicas that have the keys")
+
+		return nil
+	}))
+}
+
+// migrateMemberKeys is [migrateSlot] for a slot that holds the keys of a keys layout.
+func migrateMemberKeys(t *testing.T, cli nodeCLI, nodes []clusterNode, owner clusterNode, slot string) {
+	t.Helper()
+
+	target := nodes[slices.IndexFunc(nodes, func(n clusterNode) bool { return n.primary && n.id != owner.id })]
+
+	awaitCLI(t, cli, target.port, "OK", "cluster", "setslot", slot, "importing", owner.id)
+	awaitCLI(t, cli, owner.port, "OK", "cluster", "setslot", slot, "migrating", target.id)
+
+	keys, err := cli(owner.port, "cluster", "getkeysinslot", slot, strconv.Itoa(writerHandOverMembers))
+	require.NoError(t, err)
+
+	move := append([]string{"migrate", "127.0.0.1", target.port, "", "0", "30000", "keys"}, strings.Fields(keys)...)
+	awaitCLI(t, cli, owner.port, "OK", move...)
+	awaitCLI(t, cli, target.port, "OK", "cluster", "setslot", slot, "node", target.id)
+	awaitCLI(t, cli, owner.port, "OK", "cluster", "setslot", slot, "node", target.id)
+}
+
 // TestE2EWriterScanSurvivesAHandOverOfTheSlot hands the slot of a set over between two pages of the read of a writer on
 // a real cluster: the plan of the list that the set holds changes nothing, or the call fails.
 func TestE2EWriterScanSurvivesAHandOverOfTheSlot(t *testing.T) {
@@ -59,9 +112,12 @@ func TestE2EWriterScanSurvivesAHandOverOfTheSlot(t *testing.T) {
 		name        string
 		wantAdded   int64
 		wantRemoved int64
+		keys        bool
 	}{
 		{name: "CLUSTER FAILOVER", handOver: failoverSlot},
 		{name: "MIGRATE", handOver: migrateSlot},
+		{name: "CLUSTER FAILOVER, keys layout", handOver: failoverSlot, keys: true},
+		{name: "MIGRATE, keys layout", handOver: migrateMemberKeys, keys: true},
 	}
 
 	for _, tt := range tests {
@@ -78,9 +134,19 @@ func TestE2EWriterScanSurvivesAHandOverOfTheSlot(t *testing.T) {
 				ids[i] = "member-" + strconv.Itoa(i)
 			}
 
-			seedReplicated(t, client, ids)
+			def, slotKey := segments.Definition{Name: snapAlpha, Key: snapSetKey}, snapSetKey
+			if tt.keys {
+				def = segments.Definition{
+					Name: snapAlpha, Key: memberPrefix, Mode: segments.ModeLookup, Layout: segments.LayoutKeys,
+				}
+				slotKey = memberPrefix + ids[0]
 
-			keySlot, err := cli(strconv.Itoa(clusterBasePort), "cluster", "keyslot", snapSetKey)
+				seedReplicatedKeys(t, client, ids)
+			} else {
+				seedReplicated(t, client, ids)
+			}
+
+			keySlot, err := cli(strconv.Itoa(clusterBasePort), "cluster", "keyslot", slotKey)
 			require.NoError(t, err)
 
 			slot, err := strconv.Atoi(keySlot)
@@ -102,7 +168,7 @@ func TestE2EWriterScanSurvivesAHandOverOfTheSlot(t *testing.T) {
 				tt.handOver(t, cli, nodes, owner, keySlot)
 			}}
 
-			writer, err := segments.New(backend, []segments.Definition{{Name: snapAlpha, Key: snapSetKey}})
+			writer, err := segments.New(backend, []segments.Definition{def})
 			require.NoError(t, err)
 
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {

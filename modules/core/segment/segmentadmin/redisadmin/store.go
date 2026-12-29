@@ -436,7 +436,11 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 		// the topology is loaded (by ClusterSlots, code of the caller) before any node is scanned: a panic there is the
 		// error of the call too
 		panicErr := panicguard.Call(scanCtx, "discovery of the masters", func() {
-			err = client.ForEachMaster(scanCtx, each)
+			view := func(ctx context.Context) (string, error) { return slotView(ctx, client) }
+			err = segmentadmin.ScanSlots(scanCtx, view, func() error {
+				// an error of a node is the error of the scan, not the echo of the cancel of the others
+				return run.result(client.ForEachMaster(scanCtx, each))
+			})
 		})
 		if panicErr != nil {
 			run.fail(panicErr)
@@ -448,6 +452,52 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 	}
 
 	return run.result(err)
+}
+
+// slotView is who serves which slots, as the masters say themselves, see [segmentadmin.SlotMap]. A view that is not
+// whole asks the client to learn the owners again, which it does beside this call.
+func slotView(ctx context.Context, client *redis.ClusterClient) (string, error) {
+	var (
+		slots segmentadmin.SlotMap
+		mu    sync.Mutex
+	)
+
+	err := client.ForEachMaster(ctx, func(ctx context.Context, node *redis.Client) error {
+		var replyErr error
+
+		name := node.Options().Addr
+		panicErr := panicguard.Call(ctx, "slots of node "+name, func() {
+			var reply string
+
+			reply, replyErr = node.ClusterNodes(ctx).Result()
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			slots.Add(name, reply)
+		})
+		if panicErr != nil {
+			return fmt.Errorf("slots of the cluster: %w", panicErr)
+		}
+
+		if replyErr != nil {
+			return storeErr("CLUSTER NODES", replyErr)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("slots of the cluster: %w", err)
+	}
+
+	view, err := slots.View()
+	if err != nil {
+		client.ReloadState(ctx)
+
+		return "", fmt.Errorf("slots of the cluster: %w", err)
+	}
+
+	return view, nil
 }
 
 // fail keeps the first error and stops the others: what they report after it is its echo.
