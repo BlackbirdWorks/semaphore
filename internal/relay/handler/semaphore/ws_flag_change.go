@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -28,6 +29,17 @@ const writeDeadline = 10 * time.Second
 
 // closeFrameDeadline is the time the network gets to take the close frame.
 const closeFrameDeadline = 500 * time.Millisecond
+
+// closeHold is how long a connection is read after the close frame of the relay, for the close of the client: a socket
+// that is closed with input it has not read sends a reset, and the client then never sees the close frame.
+const closeHold = 500 * time.Millisecond
+
+// closeTurnWait is how long Close waits for a write in progress to end, so that the close frame follows it. A write
+// that takes longer is stuck: the socket is closed under it.
+const closeTurnWait = 20 * time.Millisecond
+
+// maxDiscardBytes is the most input that is read and dropped after the close for an over-long message (1009).
+const maxDiscardBytes = 64 << 10
 
 // defaultPingInterval is how often a keep-alive ping is sent to the client.
 const defaultPingInterval = 1 * time.Second
@@ -59,6 +71,14 @@ var _ stream.WebsocketConnector = (*threadSafeConn)(nil)
 type threadSafeConn struct {
 	conn writeConn
 	turn chan struct{}
+	// release gives up what the connection counts against (its stream slot, its registration) when the hold starts,
+	// and returns the function that ends the hold.
+	release func() func()
+	done    func()
+	// mu guards the end of the connection and its read deadline.
+	mu      sync.Mutex
+	holding bool // the close frame is sent: the socket waits for the close of the client
+	over    bool // the handler ended
 }
 
 // writeConn is what the writers use of a websocket connection: *websocket.Conn implements it.
@@ -67,6 +87,7 @@ type writeConn interface {
 	WritePreparedMessage(msg *websocket.PreparedMessage) error
 	WriteMessage(messageType int, data []byte) error
 	WriteControl(messageType int, data []byte, deadline time.Time) error
+	SetReadDeadline(deadline time.Time) error
 	Close() error
 }
 
@@ -84,8 +105,8 @@ type WSFlagChange struct {
 // WSOption configures a WSFlagChange.
 type WSOption func(*WSFlagChange)
 
-func newThreadSafeConn(conn writeConn) *threadSafeConn {
-	return &threadSafeConn{conn: conn, turn: make(chan struct{}, 1)}
+func newThreadSafeConn(conn writeConn, release func() func()) *threadSafeConn {
+	return &threadSafeConn{conn: conn, turn: make(chan struct{}, 1), release: release}
 }
 
 // WritePrepared satisfies stream.WebsocketConnector (used by BroadcastFlagChanges): it sends the message that the
@@ -99,18 +120,22 @@ func (c *threadSafeConn) WritePrepared(msg *websocket.PreparedMessage, timeout t
 	return nil
 }
 
-// Close tells the client that the relay ends the connection (a close frame) and closes it: the relay does it when the
-// access of the client ends, a write is stuck, or the relay stops. The frame is sent only when no write is in progress:
-// a client that does not read would hold the close for the whole deadline, and it would not get the frame anyway.
+// Close tells the client that the relay ends the connection (a close frame): the relay does it when the access of the
+// client ends, a write is stuck, or the relay stops. It does not close the socket then: the handler reads it for the
+// close of the client for at most closeHold and closes it (see finish), so Close does not wait for the client. A
+// connection that cannot take the frame (a write is stuck, or it is broken) is closed at once.
 func (c *threadSafeConn) Close() error {
-	select {
-	case c.turn <- struct{}{}:
-		//nolint:forbidigo,errcheck // runtime poller clock; best-effort close frame
-		_ = c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""),
-			time.Now().Add(closeFrameDeadline))
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
-		<-c.turn
-	default:
+	if c.holding {
+		return nil
+	}
+
+	if !c.over && c.sendClose() {
+		c.holdLocked()
+
+		return nil
 	}
 
 	err := c.conn.Close()
@@ -119,6 +144,95 @@ func (c *threadSafeConn) Close() error {
 	}
 
 	return nil
+}
+
+// sendClose writes the close frame 1001 and reports whether the connection took it.
+func (c *threadSafeConn) sendClose() bool {
+	select {
+	case c.turn <- struct{}{}:
+	default:
+		timer := time.NewTimer(closeTurnWait)
+		defer timer.Stop()
+
+		select {
+		case c.turn <- struct{}{}:
+		case <-timer.C:
+			return false
+		}
+	}
+
+	defer func() { <-c.turn }()
+
+	//nolint:forbidigo // runtime poller clock
+	deadline := time.Now().Add(closeFrameDeadline)
+
+	message := websocket.FormatCloseMessage(websocket.CloseGoingAway, "")
+
+	return c.conn.WriteControl(websocket.CloseMessage, message, deadline) == nil
+}
+
+// hold starts the wait for the close of the client after a close frame that was not sent by Close (1009).
+func (c *threadSafeConn) hold() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if !c.holding && !c.over {
+		c.holdLocked()
+	}
+}
+
+// holdLocked bounds what is left of the reading and gives up the place of the connection. The caller holds mu.
+func (c *threadSafeConn) holdLocked() {
+	c.holding = true
+
+	//nolint:forbidigo,errcheck // runtime poller clock; best-effort deadline update
+	_ = c.conn.SetReadDeadline(time.Now().Add(closeHold))
+
+	c.done = c.release()
+}
+
+// extendReadDeadline gives the client until timeout from now to send, unless the connection is in its hold.
+func (c *threadSafeConn) extendReadDeadline(timeout time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.holding {
+		return
+	}
+
+	// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now.
+	//nolint:forbidigo,errcheck // runtime poller clock; best-effort deadline update
+	_ = c.conn.SetReadDeadline(time.Now().Add(timeout))
+}
+
+// finish ends the connection when its handler returns, and closes the socket. A handler that ends the connection
+// before it reads it (ended true: the access of the client ended) tells the client first and waits here for its close.
+func (c *threadSafeConn) finish(conn *websocket.Conn, ended bool) {
+	if ended {
+		//nolint:errcheck // best-effort close during teardown or error rollback
+		_ = c.Close()
+
+		c.mu.Lock()
+		holding := c.holding
+		c.mu.Unlock()
+
+		for holding {
+			_, _, err := conn.ReadMessage()
+			holding = err == nil
+		}
+	}
+
+	c.mu.Lock()
+	c.over = true
+	done := c.done
+	c.mu.Unlock()
+
+	//nolint:errcheck // best-effort close during teardown or error rollback
+	_ = conn.Close()
+
+	if done != nil {
+		done()
+	}
 }
 
 // ping sends a ping control message to the client.
@@ -231,15 +345,16 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 
 		return nil
 	}
-	//nolint:errcheck // best-effort close during teardown or error rollback
-	defer func() { _ = conn.Close() }()
 
 	conn.SetReadLimit(maxReadBytes)
 
 	// Wrap the connection so that all writes (ping loop + flag-change broadcast)
 	// are serialized through a single mutex. gorilla/websocket only supports one
 	// concurrent writer.
-	safeConn := newThreadSafeConn(conn)
+	safeConn := f.newConn(r.Context(), conn)
+
+	ended := false
+	defer func() { safeConn.finish(conn, ended) }()
 
 	if apiKey == "" {
 		f.websocketService.RegisterAnonymous(safeConn, flagsetName)
@@ -252,12 +367,16 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// Re-check after registration so a withdrawal or revocation racing with setup closes the connection.
 	current, nameErr := f.flagsetManager.FlagSetName(apiKey)
 	if nameErr != nil || current != flagsetName {
+		ended = true
+
 		return nil
 	}
 
 	if apiKey != "" {
 		// from here a revocation reaches the connection, and until here no change did: it receives its changes now
 		if !f.websocketService.Activate(safeConn) {
+			ended = true
+
 			return nil
 		}
 	}
@@ -277,9 +396,9 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// Create context for cancellation
 	ctx, cancel := context.WithCancel(r.Context())
 
-	// the end of the request (the drain of the shutdown, a revocation) ends the read below
+	// the end of the request (the drain of the shutdown, a revocation) tells the client, which ends the read below
 	//nolint:errcheck // best-effort close during teardown or error rollback
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	stop := context.AfterFunc(ctx, func() { _ = safeConn.Close() })
 	defer stop()
 
 	// the ping loop belongs to the connection: the handler ends it and waits for it before it deregisters and releases
@@ -299,30 +418,68 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		panicguard.Run(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) })
 	})
 
+	readUntilClosed(r.Context(), conn, safeConn)
+
+	return nil
+}
+
+// newConn wraps conn so that all writes are serialized (gorilla/websocket supports one concurrent writer). The hold
+// after a close frame counts neither as an open stream of ctx nor as a connection, and the close of the service waits
+// for it.
+func (f *WSFlagChange) newConn(ctx context.Context, conn *websocket.Conn) *threadSafeConn {
+	slot := stream.SlotFrom(ctx)
+
+	var safeConn *threadSafeConn
+
+	safeConn = newThreadSafeConn(conn, func() func() {
+		done := f.websocketService.Linger()
+
+		f.websocketService.Deregister(safeConn)
+
+		if slot != nil {
+			slot.Release()
+		}
+
+		return done
+	})
+
+	return safeConn
+}
+
+// readUntilClosed reads conn until it ends: the read is needed to process control messages like pongs and close
+// messages.
+func readUntilClosed(ctx context.Context, conn *websocket.Conn, safeConn *threadSafeConn) {
 	const readDeadline = 60 * time.Second
 
 	conn.SetPongHandler(func(string) error {
-		// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now.
-		//nolint:forbidigo,errcheck // runtime poller clock; best-effort deadline update
-		_ = conn.SetReadDeadline(time.Now().Add(readDeadline))
+		safeConn.extendReadDeadline(readDeadline)
 
 		return nil
 	})
 
-	//nolint:forbidigo,errcheck // runtime poller clock; best-effort deadline update
-	_ = conn.SetReadDeadline(time.Now().Add(readDeadline))
-	for {
-		// ReadMessage is needed to process control messages like pongs and close messages.
-		_, _, readMessageErr := conn.ReadMessage()
-		if readMessageErr != nil {
-			logger.LogAttrs(r.Context(), slog.LevelDebug,
-				"closing websocket connection",
-				slogkit.Err(readMessageErr),
-				slog.Any("connection", conn),
-			)
+	safeConn.extendReadDeadline(readDeadline)
 
-			return nil
+	for {
+		_, _, readMessageErr := conn.ReadMessage()
+		if readMessageErr == nil {
+			continue
 		}
+
+		requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug,
+			"closing websocket connection",
+			slogkit.Err(readMessageErr),
+			slog.Any("connection", conn),
+		)
+
+		// the library has sent the close frame 1009: the rest of the message is still on its way
+		if errors.Is(readMessageErr, websocket.ErrReadLimit) {
+			safeConn.hold()
+
+			//nolint:errcheck // the end of the hold, the end of the client or a broken connection
+			_, _ = io.CopyN(io.Discard, conn.NetConn(), maxDiscardBytes)
+		}
+
+		return
 	}
 }
 

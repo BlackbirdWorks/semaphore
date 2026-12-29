@@ -340,6 +340,7 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 
 			if tt.dropped {
 				valid.SegmentSources = nil
+
 				submit(3, segHeader+snapshot+static, broken)
 				step(2 * interval)
 

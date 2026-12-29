@@ -1366,6 +1366,15 @@ func (b *segBinding) reportMismatchState(ctx context.Context, name string, meta 
 		slog.String("segment", name))
 }
 
+// readThroughOwn points the holder of the segment at the provider of this binding. The holder is shared with the
+// bindings of other generations, and only the provider of the binding that refreshes it has just read the metadata that
+// gives the version, whichever binding bound the holder last.
+func (b *segBinding) readThroughOwn(name string) {
+	if swap := b.srcs[name]; swap != nil && b.ownSource != nil {
+		swap.set(b.ownSource)
+	}
+}
+
 // refreshHolders refreshes every holder, each under a deadline of its own.
 func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 	var errs []error
@@ -1379,11 +1388,7 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 			continue
 		}
 
-		// The holder is shared with the bindings of other generations, and only the provider of this one has just read
-		// the metadata that gives the version: it reads through it, whichever binding bound the holder last.
-		if swap := b.srcs[name]; swap != nil && b.ownSource != nil {
-			swap.set(b.ownSource)
-		}
+		b.readThroughOwn(name)
 
 		before, _ := holder.Held()
 

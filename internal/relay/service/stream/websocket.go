@@ -173,6 +173,9 @@ type WebsocketService interface {
 	// Close stops the writers and closes all open connections. It returns when the writers and the closes ended, or
 	// when ctx ends first: the error then wraps the cause of ctx and says how many goroutines it did not wait for.
 	Close(ctx context.Context) error
+	// Linger makes Close wait for a connection that left the service and still has its socket open, until the returned
+	// function is called (or the context of Close ends). The caller must call it within a short bound.
+	Linger() (done func())
 	// WaitForCleanup waits for all connections to be properly closed, or for the end of ctx.
 	WaitForCleanup(ctx context.Context) error
 }
@@ -709,6 +712,16 @@ func (w *WebsocketBroker) Close(ctx context.Context) error {
 	w.closedOnce.Do(func() { close(w.closed) })
 
 	return nil
+}
+
+// Linger implements [WebsocketService]. It is called while a close of the service is running it or before it, so that
+// [WebsocketBroker.Close] sees it.
+func (w *WebsocketBroker) Linger() func() {
+	left := make(chan struct{})
+
+	w.closers.Go(func() { <-left })
+
+	return sync.OnceFunc(func() { close(left) })
 }
 
 // WaitForCleanup waits for all connections to be properly closed.

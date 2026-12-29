@@ -57,6 +57,8 @@ server:
 - A client closed during the delay can reconnect to the same replica while the load balancer still routes there. It gets
   `503` and retries.
 - With no drain delay all streams close together, at the stop.
+- A WebSocket client gets a close frame, then the relay waits up to 500 ms for its answer before it closes the socket.
+  The stream no longer counts against the limits during that wait.
 
 ## Clients that cannot keep up
 
