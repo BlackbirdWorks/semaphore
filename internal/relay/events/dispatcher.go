@@ -1,6 +1,7 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -87,7 +88,10 @@ type DispatcherConfig struct {
 type Dispatcher struct {
 	// queue is the one bounded event channel.
 	queue chan Event
-	state atomic.Pointer[dispatchState]
+	// usageEnded holds the length of a usage window whose records are in the queue: the worker asks the usage exporters
+	// to write them.
+	usageEnded chan time.Duration
+	state      atomic.Pointer[dispatchState]
 	// names is the table of the exporter names ever used; its entries keep the counters across reloads. It is
 	// replaced (copy on write) under lifecycle, read without a lock.
 	names atomic.Pointer[map[string]*nameEntry]
@@ -183,11 +187,12 @@ func NewDispatcher(config *DispatcherConfig) *Dispatcher {
 	cfg.defaults()
 
 	disp := &Dispatcher{
-		cfg:     cfg,
-		queue:   make(chan Event, cfg.QueueSize),
-		stop:    make(chan struct{}),
-		started: make(chan struct{}),
-		done:    make(chan struct{}),
+		cfg:        cfg,
+		queue:      make(chan Event, cfg.QueueSize),
+		usageEnded: make(chan time.Duration, 1),
+		stop:       make(chan struct{}),
+		started:    make(chan struct{}),
+		done:       make(chan struct{}),
 	}
 	disp.state.Store(&dispatchState{})
 	disp.names.Store(&map[string]*nameEntry{})
@@ -209,6 +214,16 @@ func (d *Dispatcher) Collect(event Event) bool {
 // [exporter.WithinClientBounds].
 func (d *Dispatcher) CollectClient(event Event) bool {
 	return d.admit(event, exporter.WithinClientBounds)
+}
+
+// FlushUsage asks the usage exporters to write what was collected before the call, once it reached them, in place of
+// waiting for their own flush interval. Only the exporters whose interval is at most window do: one with a longer
+// interval batches by its own. It never blocks.
+func (d *Dispatcher) FlushUsage(window time.Duration) {
+	select {
+	case d.usageEnded <- window:
+	default: // a request is pending, and it is served after what is in the queue now
+	}
 }
 
 // DropNotPublic counts events that were refused before the queue: they came from a caller without an API key and their
@@ -423,6 +438,10 @@ func (d *Dispatcher) worker(ctx context.Context) {
 		select {
 		case event := <-d.queue:
 			batch = append(batch[:0], event)
+		case window := <-d.usageEnded:
+			d.deliverAndFlushUsage(ctx, batch, window)
+
+			continue
 		case <-d.stop:
 			for {
 				batch = d.fill(batch[:0])
@@ -439,6 +458,29 @@ func (d *Dispatcher) worker(ctx context.Context) {
 		batch = d.fill(batch)
 		d.deliverGuarded(ctx, batch)
 		clear(batch)
+	}
+}
+
+// deliverAndFlushUsage delivers what the queue holds now, which includes the records of the window that ended, and
+// then asks the usage exporters to write. The number is taken first: events that arrive meanwhile do not hold it back.
+func (d *Dispatcher) deliverAndFlushUsage(ctx context.Context, batch []Event, window time.Duration) {
+	for left := len(d.queue); left > 0; left -= len(batch) {
+		batch = d.fill(batch[:0])
+		if len(batch) == 0 {
+			break
+		}
+
+		d.deliverGuarded(ctx, batch)
+		clear(batch)
+	}
+
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	for _, inst := range d.state.Load().active {
+		if inst.eventType == kindUsage && cmp.Or(inst.def.Config.FlushInterval, DefaultUsageWindow) <= window {
+			inst.askFlush()
+		}
 	}
 }
 

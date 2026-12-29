@@ -275,7 +275,7 @@ func assertCheckLine(t *testing.T, logs string) {
 
 	for line := range strings.SplitSeq(logs, "\n") {
 		var rec map[string]any
-		if json.Unmarshal([]byte(line), &rec, jsonkit.Lenient()) != nil || rec["msg"] != "connection check failed" {
+		if json.Unmarshal([]byte(line), &rec, jsonkit.Lenient()) != nil || rec["msg"] != failedLine {
 			continue
 		}
 

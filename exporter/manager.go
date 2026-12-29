@@ -70,6 +70,10 @@ type Manager[T ExportableEvent] interface {
 	// QueuedBytes is the size of the events the queue holds and no exporter has taken (see [EventSize]; it is what the
 	// byte budget counts). A manager that does not measure its events embeds [NoDrops].
 	QueuedBytes() int64
+	// FlushSoon asks for a flush of what is queued, without waiting for it and without waiting for the flush interval:
+	// an exporter that is not bulk, or that pauses after a failed flush, is left alone. The relay calls it when a usage
+	// window ended. A manager that queues nothing embeds [NoDrops].
+	FlushSoon()
 	Start()
 	// Stop stops taking flushes, waits for the flushes in progress and flushes what is queued one last time, all
 	// within ctx, then releases everything the manager started. When ctx ends first it cancels the flushes in
@@ -91,8 +95,8 @@ type StopError struct {
 	Pending int64
 }
 
-// NoDrops is the default of the methods DroppedEvents and QueuedBytes of [Manager] for a manager that never drops an
-// event and does not measure its events. Embed it.
+// NoDrops is the default of the methods DroppedEvents, QueuedBytes and FlushSoon of [Manager] for a manager that never
+// drops an event, does not measure its events and queues none. Embed it.
 type NoDrops struct{}
 
 type exportManager[T ExportableEvent] struct {
@@ -180,6 +184,9 @@ func (NoDrops) QueuedBytes() int64 { return 0 }
 
 // DroppedEvents returns 0.
 func (NoDrops) DroppedEvents() int64 { return 0 }
+
+// FlushSoon does nothing.
+func (NoDrops) FlushSoon() {}
 
 // WithFlushWaitBudget sets the longest a handoff (QueueEvents) waits for a running flush to make room in the store
 // before it drops what does not fit; the default is 200 ms. A test that needs every event kept, whatever the load of
@@ -708,6 +715,15 @@ func (m *exportManager[T]) flush(i int, async, checkProgress bool) {
 			}
 		}
 	})
+}
+
+// FlushSoon flushes each bulk consumer in its background goroutine, see [Manager].
+func (m *exportManager[T]) FlushSoon() {
+	for i := range m.slots {
+		if m.slots[i].exporter.IsBulk() && !m.paused(i) {
+			m.flush(i, true, true)
+		}
+	}
 }
 
 // flushNow flushes the consumer in the calling goroutine. When checkProgress is true (flush

@@ -275,6 +275,9 @@ func (f *fakeManager) DroppedEvents() int64 { return f.dropped.Load() }
 
 func (f *fakeManager) QueuedBytes() int64 { return f.queuedBytes.Load() }
 
+// FlushSoon does nothing: the manager flushes nothing on request.
+func (*fakeManager) FlushSoon() {}
+
 // waitFor waits until the manager recorded n more events than it had at the previous call.
 func (f *fakeManager) waitFor(tb testing.TB, n int) {
 	tb.Helper()

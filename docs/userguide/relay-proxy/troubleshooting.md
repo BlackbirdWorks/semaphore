@@ -27,7 +27,12 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, and each Valkey or Redis connection with `startup: wait` even when nothing uses it yet, and writes one line for it:
 
 - The line comes once, with `attempts` (the number of tries). It says `passed` when a try worked and `failed` when the bound ended. The state lines of the same connection wait for it.
-- A connection that nothing uses is skipped, unless it has `startup: wait`: that one is dialled and checked anyway. A skipped line is at `DEBUG` and counts in the summary.
+- A connection that nothing uses is skipped, unless it has `startup: wait`: that one is dialled and checked anyway.
+  - `startup: skip` is the same as no `startup` key: it never makes the relay dial a connection that nothing uses.
+  - A skipped line is at `DEBUG` and counts in the summary.
+- An exporter uses its `connection` and its `readConnection`. A Valkey or Redis exporter has one line for each, with `use=exporter` and its name.
+  - A connection that segments and an exporter both use has one line for each use.
+  - An S3 connection that only an exporter uses is not checked at start: it counts as skipped, and the first write tells.
 - With `startup: skip` (the default) the check runs in the background. The relay does not wait for it, and a failed check never stops it and never changes `/readyz`.
 - With `skip` only a refused connection, a DNS failure and a timeout are tried again quietly until the bound of the check ends. Any other failure (a reset, `LOADING`) ends the check after one try.
 - With `startup: wait` (Valkey and Redis) every failure that waiting can cure is tried again until `startTimeout`: anything but `auth`, `tls` and `permission` (a command that the ACL of the user forbids, `NOPERM`), so a reset and `LOADING` too. Those three end the start at once.
@@ -64,6 +69,7 @@ level=WARN msg="connection check failed" exporter=usage-out exporterKind=valkey 
 
 - `checked=connect,transactions` (Valkey): the relay connected, logged in and ran `MULTI` and `DISCARD`, which the documented exporter ACL grants. No key is written.
 - `checked=connect` (Redis): the relay connected, logged in and ran `PING`.
+- A `readConnection` that differs from `connection` has its own line with `checked=connect`: the relay connected, logged in and sent `PING`. A user whose ACL refuses `PING` passes.
 - The write commands (`HINCRBY`, `ZADD` and the others) are proven by the first flush, not by the check.
 
 After the start the exporter tells its state changes, never one line per flush:

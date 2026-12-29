@@ -66,9 +66,11 @@ type managed struct {
 	instance *instanceStats
 	logger   *slog.Logger
 	// in is the hand-off: bounded, closed when the instance leaves the set.
-	in       chan Event
-	queue    func([]Event)
-	consumed chan struct{}
+	in chan Event
+	// flushAsked asks the goroutine of the hand-off to have the manager flush what the hand-off holds now.
+	flushAsked chan struct{}
+	queue      func([]Event)
+	consumed   chan struct{}
 	// deadlines are the block deadlines of the events of the batch the hand-off goroutine is queueing, one for each
 	// event (block policy only); the manager reads and shortens them in the same goroutine.
 	deadlines []time.Time
@@ -88,13 +90,16 @@ type managed struct {
 	timedOut  uint64
 	closeOnce sync.Once
 	state     atomic.Int32
-	// eventType is the one type of events the exporter takes.
-	eventType eventKind
 	// finalized says that the counters of the instance were folded in those of its name.
 	finalized atomic.Bool
 	// abandoned says that the drain deadline of the instance passed before its last flush was done, so that the
 	// flush was cancelled: set before the instance finishes, by the goroutine that finishes it.
 	abandoned atomic.Bool
+	// flushOwed says that a flush was asked while events waited in the waiting room: one more is due when it is
+	// empty, see [managed.askFlush].
+	flushOwed atomic.Bool
+	// eventType is the one type of events the exporter takes.
+	eventType eventKind
 	// blocking says that the policy is block: the events of the hand-off carry their deadline.
 	blocking bool
 }
@@ -170,6 +175,7 @@ func newManaged(
 		instance:    def.wrapper().instance,
 		in:          make(chan Event, sizes.handoff),
 		consumed:    make(chan struct{}),
+		flushAsked:  make(chan struct{}, 1),
 		finished:    make(chan struct{}),
 		batch:       sizes.batch,
 		logger:      logctx.From(ctx),
@@ -196,23 +202,70 @@ func (m *managed) run(ctx context.Context) {
 
 	batch := make([]Event, 0, m.batch)
 
-	for event := range m.in {
-		batch = append(batch[:0], event)
-		batch = m.fill(batch)
+	for {
+		select {
+		case event, open := <-m.in:
+			if !open {
+				return
+			}
 
-		if m.blocking {
-			m.deadlines = unstamp(batch, m.deadlines[:0])
-			m.timedOut = 0
+			batch = m.fill(append(batch[:0], event))
+			m.pass(ctx, batch)
+		case <-m.flushAsked:
+			m.passAndFlush(ctx, batch)
+		}
+	}
+}
+
+// pass hands one batch to the manager and counts it.
+func (m *managed) pass(ctx context.Context, batch []Event) {
+	if m.blocking {
+		m.deadlines = unstamp(batch, m.deadlines[:0])
+		m.timedOut = 0
+	}
+
+	// counted once the manager returned: the events are in its store or counted as dropped by it (or, for the block
+	// policy, as a block timeout)
+	if m.queueGuarded(ctx, batch) {
+		m.instance.taken.Add(uint64(len(batch)) - m.timedOut)
+	}
+
+	// the batch lives as long as the hand-off: it must not hold the events that it passed on
+	clear(batch)
+}
+
+// passAndFlush passes on what the hand-off holds now and then asks the manager to flush.
+func (m *managed) passAndFlush(ctx context.Context, batch []Event) {
+	for left := len(m.in); left > 0; left -= len(batch) {
+		batch = m.fill(batch[:0])
+		if len(batch) == 0 {
+			break
 		}
 
-		// counted once the manager returned: the events are in its store or counted as dropped by it (or, for the block
-		// policy, as a block timeout)
-		if m.queueGuarded(ctx, batch) {
-			m.instance.taken.Add(uint64(len(batch)) - m.timedOut)
-		}
+		m.pass(ctx, batch)
+	}
 
-		// the batch lives as long as the hand-off: it must not hold the events that it passed on
-		clear(batch)
+	panicguard.Run(logctx.With(ctx, m.logger), "event exporter flush request", m.mgr.FlushSoon)
+}
+
+// askFlush asks for a flush of the manager after what was offered before the call. It never blocks. What waits in the
+// waiting room of the block policy is flushed once more when the room is empty.
+func (m *managed) askFlush() {
+	// noted before the room is read: a room that empties after this sees it
+	m.flushOwed.Store(true)
+
+	if m.queued.Load() == 0 {
+		m.flushOwed.Store(false) // nothing waits: the request below covers all of it
+	}
+
+	m.signalFlush()
+}
+
+// signalFlush wakes the goroutine of the hand-off for a flush.
+func (m *managed) signalFlush() {
+	select {
+	case m.flushAsked <- struct{}{}:
+	default: // a request is pending, and it is served after what the hand-off holds now
 	}
 }
 
@@ -424,7 +477,8 @@ func (m *managed) parkBatch(events []Event, parkedAt time.Time) {
 	select {
 	case m.parked <- parkedBatch{events: events, deadline: parkedAt.Add(m.pipe.BlockTimeout)}:
 	default:
-		m.queued.Add(-1)
+		// the room may have emptied since the add above: this can be the last of what waited
+		m.unpark()
 		m.instance.blocked.Add(uint64(len(events)))
 		m.name.stats.blocked.Add(uint64(len(events)))
 	}
@@ -459,10 +513,19 @@ func (m *managed) park() {
 		select {
 		case batch := <-m.parked:
 			m.place(batch.events, batch.deadline)
-			m.queued.Add(-1)
+
+			m.unpark()
 		case <-m.retired:
 			return
 		}
+	}
+}
+
+// unpark takes a batch out of the count of the waiting room. Whoever brings it to zero asks for the flush owed.
+func (m *managed) unpark() {
+	// a flush that was asked for while events waited covered only those in the hand-off
+	if m.queued.Add(-1) == 0 && m.flushOwed.CompareAndSwap(true, false) {
+		m.signalFlush()
 	}
 }
 

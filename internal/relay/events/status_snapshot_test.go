@@ -232,3 +232,6 @@ func startSnapshotReader(disp *events.Dispatcher, limit int, stop <-chan struct{
 
 	return reader
 }
+
+// FlushSoon does nothing: the manager flushes nothing on request.
+func (*limitedManager) FlushSoon() {}
