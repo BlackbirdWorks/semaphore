@@ -194,6 +194,8 @@ type pollEnv struct {
 	progress func()
 	// changed (optional) is called after a refresh that swapped the member set of a snapshot segment in, or dropped it.
 	changed func()
+	// share (optional) is what the pass has read already, for the bindings that read the same.
+	share *passShare
 }
 
 // failureNote remembers the last failure of one step of a binding, so that a failure that repeats is reported once
@@ -273,6 +275,17 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 	}
 
 	return out
+}
+
+// takenBy tells whether the next binding may take the resolver over. A store with metadata keeps state of its own in
+// each provider, which only the poll of that provider's binding updates: a resolver that a frozen flag set is on keeps
+// the provider it has, so that the binding of the frozen set goes on polling the one that answers it.
+func (c carriedLookup) takenBy(next *segBinding, binding *Binding) bool {
+	if len(c.frozen) > 0 && binding.Meta != nil {
+		return false
+	}
+
+	return c.servedAs(next)
 }
 
 // servedAs tells whether the binding has the lookups of every binding of a frozen flag set on the resolver, no more
@@ -484,7 +497,7 @@ func (e *Env) bindObject(
 	out.followMeta(defs, binding, segs)
 
 	lookup := carried.lookups[key]
-	if !lookup.servedAs(out) {
+	if !lookup.takenBy(out, binding) {
 		lookup = carriedLookup{} // a flag set that keeps its flags keeps the resolver, with its store settings
 	}
 
@@ -1088,7 +1101,7 @@ func (b *segBinding) pollLookups(
 
 	if versionsDue {
 		call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
-		err = b.res.RefreshVersions(call, b.versioner)
+		err = b.res.RefreshVersions(call, versionerOf(b, env.share))
 
 		cancel()
 		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
@@ -1373,6 +1386,15 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 		env.alive()
 
+		if env.share != nil && env.share.holders[holder] {
+			// another binding of this pass refreshed it: the outcome holds for this one too
+			class := holder.Status().LastError
+			b.refreshed(name, holder, class == snapshot.ClassNone || class == snapshot.ClassMissing, env.now())
+			b.lastClass[name] = class
+
+			continue
+		}
+
 		before, _ := holder.Held()
 
 		call, cancel := segment.WithBudget(ctx, b.pullTimeout)
@@ -1382,6 +1404,10 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 		if after, _ := holder.Held(); after != before && env.changed != nil {
 			env.changed()
+		}
+
+		if env.share != nil {
+			env.share.holders[holder] = true
 		}
 
 		class := holder.Status().LastError
