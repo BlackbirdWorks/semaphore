@@ -26,11 +26,10 @@ func TestStore_ErrorNames(t *testing.T) {
 			fail: func(t *testing.T) error {
 				t.Helper()
 
-				server := newFake(t)
-				reader, err := redisstore.New(server.client)
+				// a server that drops the client, and keeps its port: a closed fake frees its port, which a server of
+				// another test can take before the client has given up dialling it
+				reader, err := redisstore.New(answerWith(t, ""))
 				require.NoError(t, err)
-
-				server.store.Close()
 
 				_, err = reader.LastUsed(t.Context(), "s", []string{"f"})
 
