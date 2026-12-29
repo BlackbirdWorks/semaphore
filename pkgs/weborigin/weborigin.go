@@ -76,10 +76,22 @@ func checkHost(host string) (string, error) {
 	}
 
 	// a browser reads a name whose last label is a number as an IPv4 address, which this one is not
-	_, err = strconv.ParseUint(lower[strings.LastIndexByte(lower, '.')+1:], 10, 64)
-	if err == nil {
+	if isNumber(lower[strings.LastIndexByte(lower, '.')+1:]) {
 		return "", ErrHost
 	}
 
 	return lower, nil
+}
+
+// isNumber says if the URL standard reads a lower case label as a number, of any size: decimal digits, or 0x followed
+// by hexadecimal digits or by nothing.
+func isNumber(label string) bool {
+	digits := "0123456789"
+	if rest, ok := strings.CutPrefix(label, "0x"); ok {
+		label, digits = rest, "0123456789abcdef"
+	} else if label == "" {
+		return false
+	}
+
+	return strings.Trim(label, digits) == ""
 }

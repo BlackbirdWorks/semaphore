@@ -113,7 +113,7 @@ func (c *Config) applyDefaults() {
 func (s *Server) applyDefaults() {
 	s.Shutdown.DrainDelay = orDefault(s.Shutdown.DrainDelay, Delay(0))
 	s.Shutdown.Timeout = orDefault(s.Shutdown.Timeout, Duration(DefaultShutdownTimeout))
-	s.Streams.inFile = StreamLimitsGiven{
+	s.streamsGiven = StreamLimitsGiven{
 		MaxConnections: s.Streams.MaxConnections != nil,
 		ReconnectMin:   s.Streams.ReconnectMin != nil,
 		ReconnectMax:   s.Streams.ReconnectMax != nil,

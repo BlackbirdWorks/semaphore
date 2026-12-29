@@ -30,9 +30,6 @@ type Streams struct {
 	SSE SSEStream `json:"sse,omitzero" validate:"-" yaml:"sse"`
 	// Websocket is the WebSocket change stream, /stream/v1/ws/flag/change, and its old alias /ws/v1/flag/change.
 	Websocket WebsocketStream `json:"websocket,omitzero" validate:"-" yaml:"websocket"`
-
-	// inFile is what the file gave, noted before the defaults fill the same fields.
-	inFile StreamLimitsGiven
 }
 
 // StreamLimitsGiven says which of the settings of [Streams] that have a default the file gives.
@@ -60,8 +57,8 @@ type WebsocketStream struct {
 	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" validate:"-" yaml:"enabled"`
 }
 
-// Given says which of the settings with a default the loaded file gives.
-func (s *Streams) Given() StreamLimitsGiven { return s.inFile }
+// StreamsGiven says which of the settings of server.streams with a default the loaded file gives.
+func (s *Server) StreamsGiven() StreamLimitsGiven { return s.streamsGiven }
 
 // SSEOn says if the SSE change stream is served.
 func (s *Streams) SSEOn() bool { return s.SSE.Enabled }

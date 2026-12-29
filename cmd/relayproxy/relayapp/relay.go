@@ -608,7 +608,7 @@ func newStreams(
 	conf := &cfg.Server.Streams
 	enabled := corehttp.Transports{SSE: conf.SSEOn(), Websocket: conf.WebsocketOn()}
 
-	logStreams(ctx, conf)
+	logStreams(ctx, &cfg.Server)
 	logClientModes(ctx, cfg)
 
 	// the workers outlive the start: only their profiler labels come from ctx
@@ -688,11 +688,12 @@ func logClientModes(ctx context.Context, cfg *bootstrap.Config) {
 
 // logStreams tells which change streams the relay serves, and that the rest of the block has no effect when both are
 // off.
-func logStreams(ctx context.Context, conf *bootstrap.Streams) {
+func logStreams(ctx context.Context, server *bootstrap.Server) {
 	log := logctx.From(ctx)
+	conf := &server.Streams
 	attrs := []slog.Attr{slog.Bool("sse", conf.SSEOn()), slog.Bool("websocket", conf.WebsocketOn())}
 
-	ignored := slog.Any("notApplied", unusedStreamSettings(conf))
+	ignored := slog.Any("notApplied", unusedStreamSettings(server))
 
 	if conf.NoneOn() {
 		log.LogAttrs(
@@ -706,15 +707,16 @@ func logStreams(ctx context.Context, conf *bootstrap.Streams) {
 
 	log.LogAttrs(ctx, slog.LevelInfo, "change streams", attrs...)
 
-	if len(unusedStreamSettings(conf)) > 0 {
+	if len(unusedStreamSettings(server)) > 0 {
 		log.LogAttrs(ctx, slog.LevelWarn,
 			"server.streams settings have no effect: their stream is off or not advertised", ignored)
 	}
 }
 
 // unusedStreamSettings names the settings of server.streams that the file gives and that nothing uses.
-func unusedStreamSettings(conf *bootstrap.Streams) []string {
-	none, given := conf.NoneOn(), conf.Given()
+func unusedStreamSettings(server *bootstrap.Server) []string {
+	conf := &server.Streams
+	none, given := conf.NoneOn(), server.StreamsGiven()
 
 	var names []string
 
