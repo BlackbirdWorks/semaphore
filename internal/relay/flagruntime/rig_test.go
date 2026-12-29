@@ -241,6 +241,16 @@ func (r *rig) reload(cfg *bootstrap.Config) flagruntime.RoundResult {
 	return r.nextRound()
 }
 
+// parsedBootstrap reads a bootstrap file as the relay does: decoded strictly, with the defaults, validated.
+func parsedBootstrap(t *testing.T, text string) *bootstrap.Config {
+	t.Helper()
+
+	cfg, err := bootstrap.Parse([]byte(text), nil, bootstrap.LoadOptions{})
+	require.NoError(t, err)
+
+	return cfg
+}
+
 func bootstrapFromYAML(t *testing.T, text string) *bootstrap.Config {
 	t.Helper()
 

@@ -20,8 +20,9 @@ func TestMetrics_BuildInfo(t *testing.T) {
 	version := "9.9.9"
 
 	metricSrv, err := metric.NewMetrics(metric.MetricsOpts{
-		Version:                   version,
-		EnableBulkMetricFlagNames: false,
+		DisableInProcessEvaluation: false,
+		Version:                    version,
+		EnableBulkMetricFlagNames:  false,
 	})
 	require.NoError(t, err)
 

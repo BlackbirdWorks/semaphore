@@ -138,7 +138,7 @@ func newHeldRig(t *testing.T) *heldRig {
 		urls: map[string]string{
 			nameAPI: fmt.Sprintf(httpLocalhostD, apiPort), nameOps: fmt.Sprintf(httpLocalhostD, monitoringPort),
 		},
-		paths:    map[string]string{nameAPI: "/v1/allflags", nameOps: healthPath},
+		paths:    map[string]string{nameAPI: "/ofrep/v1/evaluate/flags", nameOps: healthPath},
 		outcomes: make(chan error, 2),
 	}
 
@@ -178,7 +178,7 @@ func (r *heldRig) hold(t *testing.T, names ...string) {
 	for _, name := range names {
 		method, body := http.MethodGet, ""
 		if name == nameAPI {
-			method, body = http.MethodPost, `{"evaluationContext":{"key":"u"}}`
+			method, body = http.MethodPost, `{"context":{"targetingKey":"u"}}`
 		}
 
 		req, err := http.NewRequestWithContext(t.Context(), method, r.urls[name]+r.paths[name], strings.NewReader(body))

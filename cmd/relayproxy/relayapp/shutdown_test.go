@@ -263,61 +263,80 @@ func TestShutdownCutsARequestThatOutlivesTheTimeout(t *testing.T) {
 }
 
 // During the drain delay /readyz answers 503 while the API still answers 200, and the timeout starts only after it.
+// The delay is kept whether or not there is a change stream to close over it.
 func TestShutdownKeepsServingDuringTheDrainDelay(t *testing.T) {
 	t.Parallel()
 
-	delays := make(chan time.Duration, 1)
-	release := make(chan struct{})
-	rig := startRelay(t, &rigOptions{
-		extra: drainExtra,
-		drainWait: func(ctx context.Context, delay time.Duration) error {
-			delays <- delay
+	tests := []struct {
+		name       string
+		streamsOff bool
+		wantDelay  time.Duration
+		wantCode   int
+	}{
+		{name: "change streams on", wantDelay: 20 * time.Second},
+		{name: "change streams off", streamsOff: true, wantDelay: 20 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			delays := make(chan time.Duration, 1)
+			release := make(chan struct{})
+			rig := startRelay(t, &rigOptions{
+				extra:      drainExtra,
+				streamsOff: tt.streamsOff,
+				drainWait: func(ctx context.Context, delay time.Duration) error {
+					delays <- delay
+
+					select {
+					case <-release:
+						return nil
+					case <-ctx.Done():
+						return fmt.Errorf("test gate: %w", ctx.Err())
+					}
+				},
+			})
+			rig.awaitGeneration(1)
+
+			t.Cleanup(func() {
+				select {
+				case <-release:
+				default:
+					close(release)
+				}
+			})
+
+			rig.cancel()
 
 			select {
-			case <-release:
-				return nil
-			case <-ctx.Done():
-				return fmt.Errorf("test gate: %w", ctx.Err())
+			case got := <-delays:
+				assert.Equal(t, tt.wantDelay, got)
+			case <-rig.finished:
+				require.FailNow(t, "the relay stopped without the drain delay", rig.stderr.String())
+			case <-time.After(waitBound):
+				require.FailNow(t, "the drain delay did not start")
 			}
-		},
-	})
-	rig.awaitGeneration(1)
 
-	t.Cleanup(func() {
-		select {
-		case <-release:
-		default:
+			status, body := doRequest(t, http.MethodGet, rig.opsURL+readyPath, "", nil)
+			assert.Equal(t, http.StatusServiceUnavailable, status)
+			assert.JSONEq(t, `{"ready":false,"reason":"`+reasonDown+`"}`, body)
+
+			status, value := rig.evaluate(tenantKey)
+			assert.Equal(t, http.StatusOK, status, "the API answers during the drain delay")
+			assert.NotNil(t, value)
+
+			status, body = doRequest(t, http.MethodGet, rig.opsURL+"/livez", "", nil)
+			assert.Equal(t, http.StatusOK, status, "the liveness stays alive while the relay shuts down")
+			assert.JSONEq(t, `{"live":true}`, body)
+
+			assert.Empty(t, rig.timeoutFor, "the timeout of the stop has not started during the drain delay")
+
 			close(release)
-		}
-	})
 
-	rig.cancel()
-
-	select {
-	case got := <-delays:
-		assert.Equal(t, 20*time.Second, got)
-	case <-time.After(waitBound):
-		require.FailNow(t, "the drain delay did not start")
+			assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
+			assert.Equal(t, tt.wantCode, rig.awaitCode())
+		})
 	}
-
-	status, body := doRequest(t, http.MethodGet, rig.opsURL+readyPath, "", nil)
-	assert.Equal(t, http.StatusServiceUnavailable, status)
-	assert.JSONEq(t, `{"ready":false,"reason":"`+reasonDown+`"}`, body)
-
-	status, value := rig.evaluate(tenantKey)
-	assert.Equal(t, http.StatusOK, status, "the API answers during the drain delay")
-	assert.NotNil(t, value)
-
-	status, body = doRequest(t, http.MethodGet, rig.opsURL+"/livez", "", nil)
-	assert.Equal(t, http.StatusOK, status, "the liveness stays alive while the relay shuts down")
-	assert.JSONEq(t, `{"live":true}`, body)
-
-	assert.Empty(t, rig.timeoutFor, "the timeout of the stop has not started during the drain delay")
-
-	close(release)
-
-	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
-	assert.Equal(t, 0, rig.awaitCode())
 }
 
 // A request that is in flight when the shutdown starts finishes after the drain delay, not before: the drain delay does
@@ -452,6 +471,31 @@ func TestShutdownSecondSignalStopsHard(t *testing.T) {
 	log := rig.stderr.String()
 	assert.Contains(t, log, "shutdown: the drain delay was cut short")
 	assert.Contains(t, log, "shutdown: stopped hard")
+}
+
+// A second stop request that finds nothing left to cut is a hard stop all the same: the exit code is not zero.
+func TestShutdownSecondSignalWithNothingToCutExitsOne(t *testing.T) {
+	t.Parallel()
+
+	entered := make(chan struct{})
+	rig := startRelay(t, &rigOptions{
+		extra:             drainExtra,
+		stagesOutliveStop: true,
+		drainWait: func(ctx context.Context, _ time.Duration) error {
+			close(entered)
+			<-ctx.Done()
+
+			return nil
+		},
+	})
+	rig.awaitGeneration(1)
+	rig.cancel()
+	awaitClosed(t, entered, "the drain delay did not start", rig)
+
+	(<-rig.hardStop)()
+
+	assert.Equal(t, 1, rig.awaitCode())
+	assert.Contains(t, rig.stderr.String(), "shutdown: stopped hard")
 }
 
 // The shutdown context ended while a request is in flight (the second signal): the relay stops hard, the log says
@@ -798,6 +842,12 @@ func realSignalCases() []realSignalCase {
 // startSignalRelay runs the relay of the row in a goroutine, on listeners that are open from the start.
 func startSignalRelay(t *testing.T, tt *realSignalCase) *signalRun {
 	t.Helper()
+
+	// a stop signal that arrives after the relay stopped watching must fail the row, not end the test binary: the
+	// test watches both until its end. Registered first, so it is released last.
+	late := make(chan os.Signal, 1)
+	signal.Notify(late, os.Interrupt, syscall.SIGTERM)
+	t.Cleanup(func() { signal.Stop(late) })
 
 	dir := t.TempDir()
 	(&store{t: t, dir: dir}).publish(1)

@@ -88,6 +88,10 @@ type Server struct {
 	VersionHeader *bool `json:"versionHeader,omitempty" validate:"-" yaml:"versionHeader,omitempty"`
 	// HideBanner keeps the banner out of the standard output at start.
 	HideBanner bool `json:"hideBanner,omitzero" validate:"-" yaml:"hideBanner,omitempty"`
+
+	// streamsGiven is what the file gave of Streams, noted before the defaults fill the same fields. It is kept
+	// outside Streams, which a reload compares: only the effective settings count there.
+	streamsGiven StreamLimitsGiven
 }
 
 // Listener is one address the relay listens on.

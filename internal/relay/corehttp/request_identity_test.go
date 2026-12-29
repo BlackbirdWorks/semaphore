@@ -252,8 +252,15 @@ func TestRequestIdentity(t *testing.T) {
 	source := &identitySource{Source: rig.core}
 
 	srv, err := corehttp.New(source, &corehttp.Config{
-		Settings: &api.Settings{MonitoringPort: opsPort, Debug: true}, Streams: rig.streams, Metrics: metrics,
-		Readiness: rig.ready, Logger: logger,
+		Settings: &api.Settings{
+			MonitoringPort:      opsPort,
+			Debug:               true,
+			InProcessEvaluation: true,
+		},
+		Streams:   rig.streams,
+		Metrics:   metrics,
+		Readiness: rig.ready,
+		Logger:    logger,
 	}, api.WithTracing(provider, tracing.New(provider, nil, nil).Propagator))
 	require.NoError(t, err)
 

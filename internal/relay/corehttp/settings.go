@@ -42,6 +42,8 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		ExposeLegacyMetrics:       cfg.Observability.Metrics.LegacyNames,
 		DisableSemaphoreMetadata:  cfg.Evaluation.DisableSemaphoreMetadata,
 		Pprof:                     cfg.Server.Ops.Pprof.Enabled,
+		Swagger:                   cfg.Server.Ops.Swagger.Enabled,
+		MainPublicURL:             cfg.Server.Ops.Swagger.PublicURL,
 		ValidateFlags:             validateFlagsLimits(&cfg.Server.ValidateFlags),
 		EvaluationMaxBodyBytes:    evaluationMaxBodyBytes(&cfg.Server.Evaluation),
 		CollectorMaxBodyBytes:     collectorMaxBodyBytes(&cfg.Server.Collector),

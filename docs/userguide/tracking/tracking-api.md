@@ -8,7 +8,8 @@ a direct HTTP call, as below.
 
 ## Send events
 
-One route takes evaluation events and tracking events: `POST /v1/data/collector` on the client API port. It needs the
+One route takes evaluation events and tracking events: `POST /v1/data/collector` on the client API port,
+served with `server.inProcessEvaluation: true`. It needs the
 API key of a flag set (`X-API-Key`), or no key when a [public flag set](../relay-proxy/public-flag-sets.md) exists.
 The body is JSON with a list of `events`:
 

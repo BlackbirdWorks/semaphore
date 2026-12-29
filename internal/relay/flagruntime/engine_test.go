@@ -45,6 +45,17 @@ flagSets:
 cacheDir: /var/a
 `
 
+// parsedBase is a bootstrap file that passes the validation of a start.
+const parsedBase = `
+version: 2
+auth:
+  adminKeys: [admin-1]
+connections:
+  main: {type: s3, bucket: b, region: r}
+flagSets:
+  sources: [{connection: main}]
+`
+
 // valueNeverLogged stands for a value of a setting that needs a restart (a path, a connection string).
 const valueNeverLogged = "value-that-must-stay-out-of-the-log"
 
@@ -414,6 +425,8 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 		extra       string
 		wantAdmin   []string
 		wantPending []string
+		// parsed edits parsedBase instead, and reads both files as a start does, with the defaults filled in.
+		parsed bool
 	}{
 		{
 			name:      "an added admin key applies live and nothing needs a restart",
@@ -538,6 +551,26 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			wantAdmin: []string{adminOne},
 		},
 		{
+			name:   "stream limits written with their default values are the same as left out",
+			parsed: true,
+			edits: [][2]string{
+				{
+					"connections:",
+					"server:\n  streams: {maxConnections: 10000, reconnectMin: 1s, reconnectMax: 15s}\nconnections:",
+				},
+			},
+			wantAdmin: []string{adminOne},
+		},
+		{
+			name:   "a change of one stream limit from its default is reported",
+			parsed: true,
+			edits: [][2]string{
+				{"connections:", "server:\n  streams: {reconnectMax: 16s}\nconnections:"},
+			},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingServerStreams},
+		},
+		{
 			name: "a change of the client clock setting is reported",
 			edits: [][2]string{
 				{socketLine, socketLine + "\n  allowContextDateTime: false"},
@@ -585,7 +618,12 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			next := bootstrapBase
+			base, load := bootstrapBase, bootstrapFromYAML
+			if tt.parsed {
+				base, load = parsedBase, parsedBootstrap
+			}
+
+			next := base
 
 			for _, edit := range tt.edits {
 				require.Contains(t, next, edit[0], "the edit applies to the base")
@@ -595,13 +633,13 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 
 			next += tt.extra
 
-			rig := newRig(t, flagruntime.Hooks{}, flagruntime.WithInitialBootstrap(bootstrapFromYAML(t, bootstrapBase)))
+			rig := newRig(t, flagruntime.Hooks{}, flagruntime.WithInitialBootstrap(load(t, base)))
 			rig.start()
 
 			rig.feed(content(1, simpleObjs(t, 1)))
 
 			before := rig.holder.Load()
-			res := rig.reload(bootstrapFromYAML(t, next))
+			res := rig.reload(load(t, next))
 
 			after := rig.holder.Load()
 

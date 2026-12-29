@@ -597,7 +597,9 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		}
 	}
 
-	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: opts.bulkNames, Version: ""})
+	metrics, err := metric.NewMetrics(
+		metric.MetricsOpts{EnableBulkMetricFlagNames: opts.bulkNames, Version: "", DisableInProcessEvaluation: false},
+	)
 	require.NoError(tb, err)
 
 	rig.metrics = metrics

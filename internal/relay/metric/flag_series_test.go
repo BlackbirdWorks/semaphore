@@ -22,7 +22,9 @@ const (
 func newMetrics(t *testing.T, bulkNames bool) *metric.Metrics {
 	t.Helper()
 
-	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: bulkNames, Version: ""})
+	metrics, err := metric.NewMetrics(
+		metric.MetricsOpts{EnableBulkMetricFlagNames: bulkNames, Version: "", DisableInProcessEvaluation: false},
+	)
 	require.NoError(t, err)
 
 	return metrics

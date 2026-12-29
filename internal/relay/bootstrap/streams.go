@@ -32,6 +32,11 @@ type Streams struct {
 	Websocket WebsocketStream `json:"websocket,omitzero" validate:"-" yaml:"websocket"`
 }
 
+// StreamLimitsGiven says which of the settings of [Streams] that have a default the file gives.
+type StreamLimitsGiven struct {
+	MaxConnections, ReconnectMin, ReconnectMax bool
+}
+
 // SSEStream is the SSE change stream. An omitted block is off.
 type SSEStream struct {
 	// PublicURL is the public base URL clients use to reach the relay, for example https://flags.example.com: an
@@ -51,6 +56,9 @@ type WebsocketStream struct {
 	// Enabled serves the stream. Default false: neither path is served and nothing runs for them.
 	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" validate:"-" yaml:"enabled"`
 }
+
+// StreamsGiven says which of the settings of server.streams with a default the loaded file gives.
+func (s *Server) StreamsGiven() StreamLimitsGiven { return s.streamsGiven }
 
 // SSEOn says if the SSE change stream is served.
 func (s *Streams) SSEOn() bool { return s.SSE.Enabled }

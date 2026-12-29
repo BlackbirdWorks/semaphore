@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
@@ -61,6 +63,9 @@ const stopTelemetryBound = 3 * time.Second
 
 // errLoopsNotStopped is wrapped by the error of a shutdown whose loops outlived its deadline.
 var errLoopsNotStopped = errors.New("the loops of the relay did not stop")
+
+// errStoppedByRequest is wrapped by the error of a shutdown whose context ended: a second stop request came.
+var errStoppedByRequest = errors.New("a second stop request ended the shutdown")
 
 // errMetricsSetup is wrapped by the error of the metrics that can not be set up.
 var errMetricsSetup = errors.New("impossible to initialize the prometheus metrics")
@@ -487,7 +492,8 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 }
 
 // Shutdown stops the relay in order and returns the errors of the steps. ctx is the shutdown context: it is not
-// derived from the signal context, and ending it (the second signal) stops the relay hard.
+// derived from the signal context, and ending it (the second signal) stops the relay hard: the error then says so,
+// also when nothing was left to cut.
 //
 //  1. the readiness answers 503 shutting-down while the listeners stay open;
 //  2. the drain delay: the relay keeps serving, so that the load balancers stop sending traffic;
@@ -558,6 +564,12 @@ func (r *relay) Shutdown(ctx context.Context) error {
 	// last, with a fresh bound: a collector that does not answer takes nothing from the steps above
 	stopTelemetry(ctx, r.otel)
 
+	// a hard stop is one whatever it found left to cut: with an idle relay every step above can succeed on an ended
+	// context, and the exit code must not depend on which of them noticed
+	if ctx.Err() != nil {
+		errs = append(errs, fmt.Errorf("%w: %w", errStoppedByRequest, context.Cause(ctx)))
+	}
+
 	err := errors.Join(errs...)
 	if err != nil {
 		r.log.LogAttrs(
@@ -579,6 +591,7 @@ func newMetrics(cfg *bootstrap.Config, version string) (*metric.Metrics, error) 
 
 	metrics, err := metric.NewMetrics(metric.MetricsOpts{
 		Version: version, EnableBulkMetricFlagNames: cfg.Observability.Metrics.PerFlagLabels,
+		DisableInProcessEvaluation: !cfg.Server.InProcessEvaluation.Enabled,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
@@ -595,7 +608,8 @@ func newStreams(
 	conf := &cfg.Server.Streams
 	enabled := corehttp.Transports{SSE: conf.SSEOn(), Websocket: conf.WebsocketOn()}
 
-	logStreams(ctx, conf)
+	logStreams(ctx, &cfg.Server)
+	logClientModes(ctx, cfg)
 
 	// the workers outlive the start: only their profiler labels come from ctx
 	streams := corehttp.NewStreamsFor(ctx, enabled, streamOptions(cfg, logctx.From(ctx))...)
@@ -631,23 +645,102 @@ func transports(enabled corehttp.Transports) []stream.Transport {
 	return out
 }
 
+// logClientModes tells, when in-process evaluation is off, which settings of the file are not applied: the limits of
+// the data collector, and the events that no client can send to the exporters.
+func logClientModes(ctx context.Context, cfg *bootstrap.Config) {
+	if cfg.Server.InProcessEvaluation.Enabled {
+		return
+	}
+
+	log := logctx.From(ctx)
+
+	if cfg.Server.Collector != (bootstrap.Collector{}) {
+		log.LogAttrs(ctx, slog.LevelWarn,
+			"server.collector is not applied: server.inProcessEvaluation is off and the data collector is not served")
+	}
+
+	var evaluation, tracking []string
+
+	for name := range cfg.Exporters {
+		switch cfg.Exporters[name].EventType {
+		case events.EventTypeUsage:
+		case events.EventTypeTracking:
+			tracking = append(tracking, name)
+		default:
+			evaluation = append(evaluation, name)
+		}
+	}
+
+	if len(evaluation) > 0 {
+		slices.Sort(evaluation)
+		log.LogAttrs(ctx, slog.LevelInfo,
+			"the data collector is off (server.inProcessEvaluation): the events of the exporters come from the "+
+				"evaluations of the relay only", slog.Any("exporters", evaluation))
+	}
+
+	if len(tracking) > 0 {
+		slices.Sort(tracking)
+		log.LogAttrs(ctx, slog.LevelWarn,
+			"tracking exporters are configured and receive nothing: tracking events arrive only through the data "+
+				"collector, which server.inProcessEvaluation turns on", slog.Any("exporters", tracking))
+	}
+}
+
 // logStreams tells which change streams the relay serves, and that the rest of the block has no effect when both are
 // off.
-func logStreams(ctx context.Context, conf *bootstrap.Streams) {
+func logStreams(ctx context.Context, server *bootstrap.Server) {
 	log := logctx.From(ctx)
+	conf := &server.Streams
 	attrs := []slog.Attr{slog.Bool("sse", conf.SSEOn()), slog.Bool("websocket", conf.WebsocketOn())}
+
+	ignored := slog.Any("notApplied", unusedStreamSettings(server))
 
 	if conf.NoneOn() {
 		log.LogAttrs(
 			ctx,
 			slog.LevelInfo,
-			"change streams are off: server.streams.maxConnections, reconnectMin and reconnectMax have no effect",
-			attrs...)
+			"change streams are off: the other server.streams settings have no effect",
+			append(attrs, ignored)...)
 
 		return
 	}
 
 	log.LogAttrs(ctx, slog.LevelInfo, "change streams", attrs...)
+
+	if len(unusedStreamSettings(server)) > 0 {
+		log.LogAttrs(ctx, slog.LevelWarn,
+			"server.streams settings have no effect: their stream is off or not advertised", ignored)
+	}
+}
+
+// unusedStreamSettings names the settings of server.streams that the file gives and that nothing uses.
+func unusedStreamSettings(server *bootstrap.Server) []string {
+	conf := &server.Streams
+	none, given := conf.NoneOn(), server.StreamsGiven()
+
+	var names []string
+
+	for _, setting := range []struct {
+		name   string
+		unused bool
+	}{
+		{"server.streams.maxConnections", none && given.MaxConnections},
+		{"server.streams.maxConnectionsPerKey", none && conf.MaxConnectionsPerKey != nil},
+		{"server.streams.maxAnonymousConnections", none && conf.MaxAnonymousConnections != nil},
+		{"server.streams.reconnectMin", none && given.ReconnectMin},
+		{"server.streams.reconnectMax", none && given.ReconnectMax},
+		{"server.streams.allowedOrigins", !conf.WebsocketOn() && len(conf.AllowedOrigins) > 0},
+		{
+			"server.streams.sse.inactivityDelaySec",
+			(!conf.SSEOn() || conf.SSE.PublicURL == "") && conf.SSE.InactivityDelaySec != 0,
+		},
+	} {
+		if setting.unused {
+			names = append(names, setting.name)
+		}
+	}
+
+	return names
 }
 
 // streamOptions are the options of the change streams: the cap and the reconnect window of the file (with the

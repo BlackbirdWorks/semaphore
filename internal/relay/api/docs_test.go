@@ -96,7 +96,7 @@ func newDocsServer(t *testing.T, monitoringPort int) (http.Handler, http.Handler
 	flagsetManager := newDefaultFlags(t, nil)
 	conf.flags = flagsetManager
 	t.Cleanup(flagsetManager.Close)
-	srv := newTestServer(t, conf, &service.Services{}, newTestLogger(t).Slog)
+	srv := newTestServer(t, conf, &service.Services{Metrics: newModeMetrics(t)}, newTestLogger(t).Slog)
 
 	return srv.Handler(), srv.OpsHandler()
 }

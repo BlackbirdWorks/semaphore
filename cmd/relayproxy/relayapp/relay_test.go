@@ -191,6 +191,9 @@ type rigOptions struct {
 	listenFails bool
 	// inProcess turns server.inProcessEvaluation on (POST /v1/flag/configuration).
 	inProcess bool
+	// stagesOutliveStop keeps the timeouts of the stop alive when the shutdown context ends, so that every step of a
+	// hard stop succeeds: a relay with nothing left to cut.
+	stagesOutliveStop bool
 	// noOps starts the relay without an ops listener (the rig opens one otherwise).
 	noOps      bool
 	watchDrain bool
@@ -546,6 +549,10 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		},
 		DrainWait: ropts.drainWait,
 		WithTimeout: func(parent context.Context, bound time.Duration) (context.Context, context.CancelFunc) {
+			if ropts.stagesOutliveStop {
+				parent = context.WithoutCancel(parent)
+			}
+
 			bounded, endTimeout := context.WithCancel(parent)
 
 			if ropts.onTimeout != nil {

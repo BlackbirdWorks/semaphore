@@ -3,7 +3,7 @@
 This project was named GO Feature Flag ("GOFF") before it became **Semaphore**. It is an independent derivative of
 `GO Feature Flag` by Thomas Poignant (MIT); see the NOTICE file at the top of the repository.
 
-The wire protocol did not change: standard OpenFeature SDKs and GO Feature Flag OpenFeature providers keep working against the relay proxy without changes.
+The wire protocol did not change: standard OpenFeature SDKs and GO Feature Flag OpenFeature providers keep working against the relay proxy without code changes. Only GO Feature Flag providers need `server.inProcessEvaluation: true`; OFREP providers do not.
 
 - Operator- and client-facing names now use Semaphore names.
 - Legacy names are still accepted (or emitted alongside new ones) unless the table says otherwise.

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -57,6 +59,16 @@ func failed(err error) error {
 	}
 
 	return nil
+}
+
+// refuseDial fails as a dial of a port that nothing listens on does, without using a port.
+func refuseDial(_ context.Context, network, address string) (net.Conn, error) {
+	addr, err := net.ResolveTCPAddr(network, address)
+	if err != nil {
+		return nil, fmt.Errorf("resolve: %w", err)
+	}
+
+	return nil, &net.OpError{Op: "dial", Net: network, Addr: addr, Err: syscall.ECONNREFUSED}
 }
 
 func newFake(t *testing.T) fakeServer {
@@ -275,20 +287,18 @@ func TestStore_ConnectionErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fake, err := valkeyfake.New(t.Context(), now)
-			require.NoError(t, err)
-
-			addr := fake.Addr()
+			// every dial is refused by the dialer of the client: a port that a closed server freed can be taken again
+			// by a server of another test, which would answer the call
+			addr := "127.0.0.1:6379"
 			client := redis.NewUniversalClient(&redis.UniversalOptions{
 				Addrs: []string{addr}, Protocol: 2, DisableIdentity: true, MaxRetries: -1, DialerRetries: 1,
+				Dialer: refuseDial,
 			})
 
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
 			reader, err := redisstore.New(client)
 			require.NoError(t, err)
-
-			fake.Close()
 
 			err = call(reader)
 			require.ErrorIs(t, err, store.ErrUnavailable)

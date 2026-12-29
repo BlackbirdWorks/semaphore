@@ -27,9 +27,11 @@ curl -s -X POST http://localhost:1031/ofrep/v1/evaluate/flags/new-checkout \
 
 ## What a caller without a key can do
 
-- Evaluate the public flags: one flag, all flags, OFREP, and the legacy API.
-- Read their configuration and change hash, and follow their changes on the change streams.
-- Send evaluation events and tracking events to `POST /v1/data/collector`.
+- Evaluate the public flags over OFREP: one flag or all flags.
+- Follow their changes on the change streams that are on.
+- With `server.inProcessEvaluation: true`, use the `/v1` routes:
+  - evaluate the public flags, and read their configuration and change hash;
+  - send evaluation events and tracking events to `POST /v1/data/collector`.
 
 It sees nothing of a flag set that has keys: those flags answer as if they did not exist. It never reaches the admin
 calls.

@@ -9,13 +9,16 @@ import (
 	"github.com/invopop/jsonschema"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
+	"github.com/blackbirdworks/semaphore/pkgs/weborigin"
 )
 
 // The paths of the settings of the server that are checked together.
 const (
-	pathOPSPprof    = "server.ops.pprof.enabled"
-	pathStreamURL   = "server.streams.sse.publicUrl"
-	pathStreamDelay = "server.streams.sse.inactivityDelaySec"
+	pathOPSPprof      = "server.ops.pprof.enabled"
+	pathOPSSwagger    = "server.ops.swagger.enabled"
+	pathOPSSwaggerURL = "server.ops.swagger.publicUrl"
+	pathStreamURL     = "server.streams.sse.publicUrl"
+	pathStreamDelay   = "server.streams.sse.inactivityDelaySec"
 )
 
 // The defaults of the change streams.
@@ -45,8 +48,20 @@ const (
 
 // Ops holds the settings of the ops listener (the listener with the role ops).
 type Ops struct {
+	// Swagger serves the API document and the Swagger UI on the ops listener, never on the api listener.
+	Swagger Swagger `json:"swagger,omitzero" yaml:"swagger,omitempty"`
 	// Pprof serves the Go profiler on the ops listener, never on the api listener.
 	Pprof Pprof `json:"pprof,omitzero" yaml:"pprof,omitempty"`
+}
+
+// Swagger is the API document and the Swagger UI, under /swagger/ of the ops listener.
+type Swagger struct {
+	// PublicURL is the URL clients use to reach the api listener, for example https://flags.example.com: an absolute
+	// http or https URL without credentials, query or fragment. The document names it as the server of the client
+	// operations. It needs Enabled.
+	PublicURL string `json:"publicUrl,omitempty" validate:"-" yaml:"publicUrl,omitempty"`
+	// Enabled needs a listener with the role ops. Default false.
+	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" validate:"-" yaml:"enabled,omitempty"`
 }
 
 // Pprof is the profiler endpoint, under /debug/pprof/ of the ops listener.
@@ -99,6 +114,7 @@ func (v *validator) serverSettings() {
 			"needs a listener with role %s, pprof is never served on the api listener", RoleOps)
 	}
 
+	v.swagger(&server.Ops.Swagger)
 	v.eventStream(&server.Streams.SSE)
 	v.streams(&server.Streams)
 
@@ -244,10 +260,31 @@ func (v *validator) eventStream(stream *SSEStream) {
 
 	before := len(v.errs)
 
-	v.httpURL(pathStreamURL, stream.PublicURL)
+	v.publicURL(pathStreamURL, stream.PublicURL)
 
 	if len(v.errs) == before && strings.ContainsAny(stream.PublicURL, "?#") {
 		v.failf(pathStreamURL, ErrInvalidValue, "a query or a fragment is not allowed")
+	}
+}
+
+func (v *validator) swagger(swagger *Swagger) {
+	if swagger.Enabled && !v.hasOps() {
+		v.failf(pathOPSSwagger, ErrInvalidValue,
+			"needs a listener with role %s, the API document is never served on the api listener", RoleOps)
+	}
+
+	if swagger.PublicURL == "" {
+		return
+	}
+
+	if !swagger.Enabled {
+		v.failf(pathOPSSwaggerURL, ErrInvalidValue, "needs server.ops.swagger.enabled: true")
+	}
+
+	// the origin goes into the content security policy of the Swagger UI page
+	_, err := weborigin.Parse(swagger.PublicURL)
+	if err != nil {
+		v.failf(pathOPSSwaggerURL, ErrInvalidValue, "%s", err)
 	}
 }
 

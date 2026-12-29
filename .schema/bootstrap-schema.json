@@ -3004,6 +3004,9 @@
         },
         "Ops": {
             "properties": {
+                "swagger": {
+                    "$ref": "#/$defs/Swagger"
+                },
                 "pprof": {
                     "$ref": "#/$defs/Pprof"
                 }
@@ -3798,6 +3801,19 @@
                 },
                 "websocket": {
                     "$ref": "#/$defs/WebsocketStream"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
+        "Swagger": {
+            "properties": {
+                "publicUrl": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "default": false
                 }
             },
             "additionalProperties": false,
