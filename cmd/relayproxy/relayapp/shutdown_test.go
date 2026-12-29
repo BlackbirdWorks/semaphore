@@ -454,6 +454,31 @@ func TestShutdownSecondSignalStopsHard(t *testing.T) {
 	assert.Contains(t, log, "shutdown: stopped hard")
 }
 
+// A second stop request that finds nothing left to cut is a hard stop all the same: the exit code is not zero.
+func TestShutdownSecondSignalWithNothingToCutExitsOne(t *testing.T) {
+	t.Parallel()
+
+	entered := make(chan struct{})
+	rig := startRelay(t, &rigOptions{
+		extra:             drainExtra,
+		stagesOutliveStop: true,
+		drainWait: func(ctx context.Context, _ time.Duration) error {
+			close(entered)
+			<-ctx.Done()
+
+			return nil
+		},
+	})
+	rig.awaitGeneration(1)
+	rig.cancel()
+	awaitClosed(t, entered, "the drain delay did not start", rig)
+
+	(<-rig.hardStop)()
+
+	assert.Equal(t, 1, rig.awaitCode())
+	assert.Contains(t, rig.stderr.String(), "shutdown: stopped hard")
+}
+
 // The shutdown context ended while a request is in flight (the second signal): the relay stops hard, the log says
 // what was cut, and the exit code is not zero.
 func TestShutdownContextEndedDuringTheHTTPDrain(t *testing.T) {

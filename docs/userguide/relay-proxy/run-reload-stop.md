@@ -34,7 +34,8 @@ kill -HUP "$(cat relay.pid)"
 
 ## Stop
 
-`SIGTERM` or `SIGINT` starts a graceful shutdown. A second signal stops the relay at once.
+`SIGTERM` or `SIGINT` starts a graceful shutdown. A second signal stops the relay at once, and it exits
+with 1.
 
 1. `/readyz` answers 503 `shutting-down`. The relay keeps serving for `server.shutdown.drainDelay`. Then the change
    streams close and requests in flight finish, within `server.shutdown.timeout`.
