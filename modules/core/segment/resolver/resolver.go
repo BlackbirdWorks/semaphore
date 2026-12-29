@@ -695,14 +695,13 @@ func (r *Resolver) register(
 			continue
 		}
 
-		ok, gen := r.allowed(sst, &decided, now)
+		ok, gen := r.allowed(ctx, sst, &decided, now)
 		if !ok {
 			sst.mu.Unlock()
 
 			obs.ShortCircuited++
 
 			acc.mark(ReasonCircuitOpen)
-			noteRefusal(ctx, sst.brk)
 
 			refusal = ErrCircuitOpen
 
@@ -791,22 +790,31 @@ func newCall(ctx context.Context, timeout, grace time.Duration) *call {
 }
 
 // allowed asks the breaker of the segment once for each call: a probe is one permission for the whole call.
-func (r *Resolver) allowed(sst *segState, decided *[]decision, now time.Time) (bool, uint64) {
+func (r *Resolver) allowed(
+	ctx context.Context, sst *segState, decided *[]decision, now time.Time,
+) (bool, uint64) {
 	if sst.brk == nil {
 		return true, 0
 	}
 
-	for _, d := range *decided {
-		if d.sst == sst {
-			return d.ok, d.gen
+	for _, made := range *decided {
+		if made.sst == sst {
+			if !made.ok {
+				noteRefusal(ctx, sst.brk)
+			}
+
+			return made.ok, made.gen
 		}
 	}
 
 	r.reviveBreaker(sst)
 
-	// a change to half open is told to the observer only, so there is no line to write
-	ok, gen, tr := sst.brk.Allow(now)
-	r.emit(context.Background(), sst, tr, now)
+	ok, gen, change := sst.brk.Allow(now)
+	r.emit(ctx, sst, change, now)
+
+	if !ok {
+		noteRefusal(ctx, sst.brk)
+	}
 
 	*decided = append(*decided, decision{sst: sst, ok: ok, gen: gen})
 
@@ -844,17 +852,17 @@ func (r *Resolver) storeFailed() {
 
 // emit tells the observer of a change of state of a breaker, and writes the line of an opening and of a closing to
 // the logger of ctx. A failed probe writes none: the outage that opened the breaker goes on.
-func (r *Resolver) emit(ctx context.Context, sst *segState, tr breaker.Transition, now time.Time) {
-	if !tr.Changed {
+func (r *Resolver) emit(ctx context.Context, sst *segState, change breaker.Transition, now time.Time) {
+	if !change.Changed {
 		return
 	}
 
 	if r.observer != nil {
-		r.observer.ObserveBreaker(BreakerEvent{Segment: sst.name, From: tr.From, To: tr.To})
+		r.observer.ObserveBreaker(BreakerEvent{Segment: sst.name, From: change.From, To: change.To})
 	}
 
 	switch {
-	case tr.From == breaker.Closed && tr.To == breaker.Open:
+	case change.From == breaker.Closed && change.To == breaker.Open:
 		_, cause := sst.brk.Why()
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
 			"the circuit breaker of a segment opened: its lookups are not sent to the store and follow the onError "+
@@ -862,7 +870,7 @@ func (r *Resolver) emit(ctx context.Context, sst *segState, tr breaker.Transitio
 			slog.String("segment", sst.name), slog.String("connection", r.opts.Connection),
 			slog.String("cause", causeName(cause.TimedOut)),
 			slog.Int("consecutive_failures", cause.Failures), slog.Duration("cooldown", sst.opts.BreakerCooldown))
-	case tr.To == breaker.Closed:
+	case change.To == breaker.Closed:
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo,
 			"the circuit breaker of a segment closed: the store answers its lookups again",
 			slog.String("segment", sst.name), slog.String("connection", r.opts.Connection),

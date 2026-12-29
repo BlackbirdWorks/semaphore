@@ -23,21 +23,21 @@ type refusalKey struct{}
 
 // BreakerRefusal is why a breaker refused the lookups of a call, for the trace span of the call.
 type BreakerRefusal struct {
-	// State is open, or half open while the probe is out.
-	State BreakerState
 	// Failures is the number of consecutive failed calls, failed probes counted.
 	Failures int
+	// State is open, or half open while the probe is out.
+	State BreakerState
 	// TimedOut is true when the last failed call ran out of time, false when the store answered with an error.
 	TimedOut bool
 }
-
-// Cause is "timeout" or "store": what the last failed call met.
-func (r BreakerRefusal) Cause() string { return causeName(r.TimedOut) }
 
 // RefusalNote takes the first refusal of a breaker of the calls whose context carries it ([WithRefusalNote]).
 type RefusalNote struct {
 	first atomic.Pointer[BreakerRefusal]
 }
+
+// Cause is "timeout" or "store": what the last failed call met.
+func (r BreakerRefusal) Cause() string { return causeName(r.TimedOut) }
 
 // WithRefusalNote returns a context whose calls to a resolver note a refusal of a breaker in note.
 func WithRefusalNote(ctx context.Context, note *RefusalNote) context.Context {

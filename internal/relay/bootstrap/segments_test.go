@@ -728,20 +728,20 @@ func TestSegmentsLRU(t *testing.T) {
 func TestSegmentRemovedBreakerKeys(t *testing.T) {
 	t.Parallel()
 
-	const at = "segments.resolver.default."
+	const section = "segments.resolver.default."
 
 	tests := []struct {
 		name string
 		key  string
 		want string
 	}{
-		{name: "failures", key: "breakerFailures: 5", want: "write " + at + "breaker.failures"},
-		{name: "cooldown", key: "breakerCooldown: 10s", want: "write " + at + "breaker.cooldown"},
-		{name: "off", key: "noBreaker: true", want: "write " + at + "breaker.enabled: false"},
-		{name: "on", key: "noBreaker: false", want: "write " + at + "breaker.enabled: true, or remove the key"},
+		{name: "failures", key: "breakerFailures: 5", want: "write " + section + "breaker.failures"},
+		{name: "cooldown", key: "breakerCooldown: 10s", want: "write " + section + "breaker.cooldown"},
+		{name: "breaker off", key: "noBreaker: true", want: "write " + section + "breaker.enabled: false"},
+		{name: "on", key: "noBreaker: false", want: "write " + section + "breaker.enabled: true, or remove the key"},
 		{
 			name: "not a boolean", key: "noBreaker: maybe",
-			want: "write " + at + "breaker.enabled with the opposite value of noBreaker",
+			want: "write " + section + "breaker.enabled with the opposite value of noBreaker",
 		},
 	}
 
@@ -776,7 +776,7 @@ func TestSegmentBreakerObject(t *testing.T) {
 		want breaker
 	}{
 		{name: "omitted", body: "{}", want: defaults},
-		{name: "empty", body: "{breaker: {}}", want: defaults},
+		{name: "an empty object", body: "{breaker: {}}", want: defaults},
 		{
 			name: "every field", body: "{breaker: {enabled: false, failures: 2, cooldown: 3s}}",
 			want: breaker{false, 2, 3 * time.Second},

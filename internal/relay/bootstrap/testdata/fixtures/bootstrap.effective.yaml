@@ -287,15 +287,15 @@ server:
     pprof:
       enabled: true
   streams:
-    sse:
-      enabled: true
-      publicUrl: https://flags.example.com
-      inactivityDelaySec: 120
-    websocket:
-      enabled: true
     maxConnections: 10000
     reconnectMin: 1s
     reconnectMax: 15s
+    sse:
+      publicUrl: https://flags.example.com
+      inactivityDelaySec: 120
+      enabled: true
+    websocket:
+      enabled: true
   validateFlags:
     maxJsonBodySize: 2MiB
     maxYamlBodySize: 128KiB

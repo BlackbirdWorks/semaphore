@@ -3,10 +3,6 @@ package bootstrap
 // Streams limits the change streams (SSE and the legacy WebSocket) of a replica and spreads the reconnections of their
 // clients.
 type Streams struct {
-	// SSE is the SSE change stream, /stream/v1/sse/flag/change.
-	SSE SSEStream `json:"sse,omitzero" validate:"-" yaml:"sse"`
-	// Websocket is the WebSocket change stream, /stream/v1/ws/flag/change, and its old alias /ws/v1/flag/change.
-	Websocket WebsocketStream `json:"websocket,omitzero" validate:"-" yaml:"websocket"`
 	// MaxConnections is the most open change streams of the replica; a stream over it is refused with 503 and a
 	// Retry-After. Default 10000; 0 turns the cap off.
 	MaxConnections *int `json:"maxConnections,omitempty" validate:"-" yaml:"maxConnections,omitempty"`
@@ -30,12 +26,14 @@ type Streams struct {
 	// explicitly, so use it for a public stream that has no cookie or other ambient credential. A request with no
 	// Origin header (a server, a mobile app) is always accepted. Default: only the origin of the relay itself.
 	AllowedOrigins []string `json:"allowedOrigins,omitempty" validate:"-" yaml:"allowedOrigins,omitempty"`
+	// SSE is the SSE change stream, /stream/v1/sse/flag/change.
+	SSE SSEStream `json:"sse,omitzero" validate:"-" yaml:"sse"`
+	// Websocket is the WebSocket change stream, /stream/v1/ws/flag/change, and its old alias /ws/v1/flag/change.
+	Websocket WebsocketStream `json:"websocket,omitzero" validate:"-" yaml:"websocket"`
 }
 
 // SSEStream is the SSE change stream. An omitted block is off.
 type SSEStream struct {
-	// Enabled serves the stream. Default false: the path is not served at all and nothing runs for it.
-	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" validate:"-" yaml:"enabled"`
 	// PublicURL is the public base URL clients use to reach the relay, for example https://flags.example.com: an
 	// absolute http or https URL without credentials, query or fragment. When set, the OFREP bulk evaluation
 	// advertises the stream (OpenFeature ADR-0008), so that a provider subscribes instead of polling. It needs
@@ -44,6 +42,8 @@ type SSEStream struct {
 	// InactivityDelaySec is the delay in seconds after which a client takes the advertised stream as inactive; 0 omits
 	// it.
 	InactivityDelaySec int `json:"inactivityDelaySec,omitzero" jsonschema:"minimum=0" validate:"-" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// Enabled serves the stream. Default false: the path is not served at all and nothing runs for it.
+	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" validate:"-" yaml:"enabled"`
 }
 
 // WebsocketStream is the WebSocket change stream. An omitted block is off.

@@ -336,7 +336,7 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 			continue
 		}
 
-		if w.refuseKey(path, keyNode, valNode, ok) {
+		if w.refuseRemoved(path, keyNode, valNode) || w.refuseKey(path, keyNode, valNode, ok) {
 			continue
 		}
 
@@ -602,12 +602,6 @@ func (w *walker) refuseKey(path string, keyNode, valNode *yaml.Node, known bool)
 
 	valNode = unalias(valNode)
 
-	if why := removedKey(path, keyNode.Value, valNode); why != "" {
-		w.failf(child, keyNode.Line, ErrUnknownKey, "%s", why)
-
-		return true
-	}
-
 	switch {
 	case keyNode.Value == keyStartup && isConnectionPath(path) && valNode.Kind == yaml.ScalarNode &&
 		valNode.Value == retiredStartupFail:
@@ -645,6 +639,18 @@ func (w *walker) refuseKey(path string, keyNode, valNode *yaml.Node, known bool)
 	default:
 		return false
 	}
+
+	return true
+}
+
+// refuseRemoved reports a key that is gone with what to write instead, and says whether it did.
+func (w *walker) refuseRemoved(path string, keyNode, valNode *yaml.Node) bool {
+	why := removedKey(path, keyNode.Value, unalias(valNode))
+	if why == "" {
+		return false
+	}
+
+	w.failf(join(path, keyNode.Value), keyNode.Line, ErrUnknownKey, "%s", why)
 
 	return true
 }

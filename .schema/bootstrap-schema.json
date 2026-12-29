@@ -3456,16 +3456,16 @@
         },
         "SSEStream": {
             "properties": {
-                "enabled": {
-                    "type": "boolean",
-                    "default": false
-                },
                 "publicUrl": {
                     "type": "string"
                 },
                 "inactivityDelaySec": {
                     "type": "integer",
                     "minimum": 0
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "default": false
                 }
             },
             "additionalProperties": false,
@@ -3753,12 +3753,6 @@
         },
         "Streams": {
             "properties": {
-                "sse": {
-                    "$ref": "#/$defs/SSEStream"
-                },
-                "websocket": {
-                    "$ref": "#/$defs/WebsocketStream"
-                },
                 "maxConnections": {
                     "type": "integer",
                     "minimum": 0,
@@ -3785,6 +3779,12 @@
                         "type": "string"
                     },
                     "type": "array"
+                },
+                "sse": {
+                    "$ref": "#/$defs/SSEStream"
+                },
+                "websocket": {
+                    "$ref": "#/$defs/WebsocketStream"
                 }
             },
             "additionalProperties": false,

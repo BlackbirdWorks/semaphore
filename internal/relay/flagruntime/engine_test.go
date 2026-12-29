@@ -518,7 +518,8 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 					"unixSocketPath: /run/a.sock",
 					"unixSocketPath: /run/a.sock\n  hideBanner: true\n  inProcessEvaluation: true\n  ops: {pprof: {enabled: true}}\n" +
 						"  validateFlags: {maxJsonBodySize: 2MiB}\n" +
-						"  streams: {maxConnections: 5, sse: {enabled: true, publicUrl: \"https://f.example.com\"}}\n  collector: {maxBodySize: 32MiB}",
+						"  streams: {maxConnections: 5, sse: {enabled: true, publicUrl: \"https://f.example.com\"}}\n" +
+						"  collector: {maxBodySize: 32MiB}",
 				},
 			},
 			wantAdmin: []string{adminOne},

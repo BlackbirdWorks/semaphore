@@ -101,10 +101,10 @@ type Options struct {
 	// embedder that runs the resolver against a clock of its own (a simulation, a test of its own flow) passes it
 	// here.
 	Now func() time.Time
-	// Default is the settings of the segments that Segments does not name.
-	Default SegmentOptions
 	// Connection (optional) is the name of the connection of the store, for the lines about the breakers.
 	Connection string
+	// Default is the settings of the segments that Segments does not name.
+	Default SegmentOptions
 	// CallTimeout bounds the shared call to the store, which does not depend on the context of any one caller.
 	// Waiters and the overdue check wait DefaultWaitGrace past CallTimeout for the store to finish returning at its
 	// deadline. Zero means DefaultCallTimeout.

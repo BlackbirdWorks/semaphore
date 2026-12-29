@@ -214,8 +214,9 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "credentials in the URL are not allowed, use a secret reference",
 		},
 		{
-			name:    "a stream URL with a query",
-			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true, publicUrl: \"https://flags.example.com/?a=b\"}}\n",
+			name: "a stream URL with a query",
+			doc: settingsBase +
+				"server:\n  streams: {sse: {enabled: true, publicUrl: \"https://flags.example.com/?a=b\"}}\n",
 			wantErr: "a query or a fragment is not allowed",
 		},
 		{

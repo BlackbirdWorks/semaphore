@@ -3,7 +3,7 @@ package resolver_test
 import (
 	"bytes"
 	"context"
-	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"sync"
@@ -25,11 +25,16 @@ type lineBuffer struct {
 	mu  sync.Mutex
 }
 
-func (b *lineBuffer) Write(p []byte) (int, error) {
+func (b *lineBuffer) Write(chunk []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	return b.buf.Write(p)
+	n, err := b.buf.Write(chunk)
+	if err != nil {
+		return n, fmt.Errorf("write a line: %w", err)
+	}
+
+	return n, nil
 }
 
 func (b *lineBuffer) String() string {
@@ -51,7 +56,7 @@ func TestRefusalNote_Refusal(t *testing.T) {
 		want      resolver.BreakerRefusal
 	}{
 		{
-			name: "the store answers with an error", fail: errors.New("boom"), wantCause: "store",
+			name: "the store answers with an error", fail: errStore, wantCause: "store",
 			want: resolver.BreakerRefusal{State: resolver.BreakerOpen, Failures: 2},
 		},
 		{

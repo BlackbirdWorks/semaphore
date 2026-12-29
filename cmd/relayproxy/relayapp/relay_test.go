@@ -156,8 +156,6 @@ type relayRig struct {
 }
 
 type rigOptions struct {
-	// streamsOff leaves the change streams as the file has them: off unless the extra part turns them on.
-	streamsOff   bool
 	stateFS      statedir.FS
 	boundAddress chan string
 	reads        chan string
@@ -198,6 +196,8 @@ type rigOptions struct {
 	watchDrain bool
 	// exporterWindow makes the window of the exporter drain a context that the test ends (rig.windowEnd).
 	exporterWindow bool
+	// streamsOff leaves the change streams as the file has them: off unless the extra part turns them on.
+	streamsOff bool
 }
 
 // heldFS is a cache directory file system whose first rename waits for the test: a write that the disk does not finish.

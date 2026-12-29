@@ -179,11 +179,7 @@ func (r *Resolver) settle(
 			// the call ended because the caller left: it says nothing of the store
 			verdict = breaker.Neutral
 		case callErr != nil:
-			verdict = breaker.Failure
-			if errors.Is(callErr, context.DeadlineExceeded) || errors.Is(callErr, os.ErrDeadlineExceeded) {
-				verdict = breaker.TimedOut
-			}
-
+			verdict = failureOf(callErr)
 			failed = true
 		case res.unknown == res.total:
 			verdict = breaker.Neutral
@@ -203,6 +199,15 @@ func (r *Resolver) settle(
 	}
 
 	return neutral
+}
+
+// failureOf is the outcome of a failed call: an answer with an error, or no answer in time.
+func failureOf(callErr error) breaker.Outcome {
+	if errors.Is(callErr, context.DeadlineExceeded) || errors.Is(callErr, os.ErrDeadlineExceeded) {
+		return breaker.TimedOut
+	}
+
+	return breaker.Failure
 }
 
 // settleOverdue records a failure for each segment of a call that passed its timeout without returning.
