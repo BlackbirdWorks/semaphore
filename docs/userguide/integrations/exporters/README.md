@@ -83,7 +83,7 @@ The relay counts in memory and writes a window when it ends.
   time the write takes.
 - A batching exporter with a longer `flushInterval` sends at its own interval: at most about one window plus its
   `flushInterval` behind.
-- A `kafka`, `kinesis`, `sqs`, `pubsub` or `logs` exporter sends each record on its own at the end of the window,
+- A `kafka`, `kinesis`, `sqs`, `pubsub` or `log` exporter sends each record on its own at the end of the window,
   whatever its `flushInterval` says.
 - A write that fails is tried again as `retry` says. With `retry.onExhausted: keep` (the default) a later flush sends
   it again, so the store is further behind until it answers.

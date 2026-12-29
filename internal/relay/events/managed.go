@@ -477,7 +477,8 @@ func (m *managed) parkBatch(events []Event, parkedAt time.Time) {
 	select {
 	case m.parked <- parkedBatch{events: events, deadline: parkedAt.Add(m.pipe.BlockTimeout)}:
 	default:
-		m.queued.Add(-1)
+		// the room may have emptied since the add above: this can be the last of what waited
+		m.unpark()
 		m.instance.blocked.Add(uint64(len(events)))
 		m.name.stats.blocked.Add(uint64(len(events)))
 	}
@@ -513,13 +514,18 @@ func (m *managed) park() {
 		case batch := <-m.parked:
 			m.place(batch.events, batch.deadline)
 
-			// a flush that was asked for while events waited here covered only those in the hand-off
-			if m.queued.Add(-1) == 0 && m.flushOwed.CompareAndSwap(true, false) {
-				m.signalFlush()
-			}
+			m.unpark()
 		case <-m.retired:
 			return
 		}
+	}
+}
+
+// unpark takes a batch out of the count of the waiting room. Whoever brings it to zero asks for the flush owed.
+func (m *managed) unpark() {
+	// a flush that was asked for while events waited covered only those in the hand-off
+	if m.queued.Add(-1) == 0 && m.flushOwed.CompareAndSwap(true, false) {
+		m.signalFlush()
 	}
 }
 
