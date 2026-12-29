@@ -37,12 +37,24 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 		tally = &resolver.Tally{}
 	}
 
-	var note resolver.RefusalNote
+	callCtx := resolver.WithTally(ctx, tally)
 
-	err := v.Contains(resolver.WithRefusalNote(resolver.WithTally(ctx, tally), &note), lookups)
+	// the note of the refusals is only for the span: a span that records nothing costs none
+	var note *resolver.RefusalNote
+
+	if span.IsRecording() {
+		note = &resolver.RefusalNote{}
+		callCtx = resolver.WithRefusalNote(callCtx, note)
+	}
+
+	err := v.Contains(callCtx, lookups)
 	describeSpan(span, v, lookups, err)
-	describeRefusal(span, &note)
-	describeLimit(span, &note)
+
+	if note != nil {
+		describeRefusal(span, note)
+		describeLimit(span, note)
+	}
+
 	describeStore(evaluation, tally.Counts(), err)
 
 	return err
@@ -92,7 +104,7 @@ func describeSpan(span trace.Span, view *View, lookups []segment.Lookup, err err
 // the connection. The description of a breaker that refused too is kept.
 func describeLimit(span trace.Span, note *resolver.RefusalNote) {
 	connection, limit, capped := note.Limit()
-	if !capped || !span.IsRecording() {
+	if !capped {
 		return
 	}
 
@@ -110,7 +122,7 @@ func describeLimit(span trace.Span, note *resolver.RefusalNote) {
 // it open and the consecutive failed calls.
 func describeRefusal(span trace.Span, note *resolver.RefusalNote) {
 	refusal, refused := note.Refusal()
-	if !refused || !span.IsRecording() {
+	if !refused {
 		return
 	}
 

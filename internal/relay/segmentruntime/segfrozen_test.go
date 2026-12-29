@@ -190,21 +190,24 @@ func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
 		name         string
 		after        string
 		reloads      []string // later files, while the first flag set stays frozen
+		wantLookups  []string // the lookup segments of /info, one for each definition in force
 		wantLoaded   int
 		wantMembers  int
 		wantBreakers int
 	}{
 		{
 			name: "the file is unchanged: the set and the resolver are shared", after: before,
-			wantLoaded: 1, wantMembers: 2, wantBreakers: 1,
+			wantLoaded: 1, wantMembers: 2, wantBreakers: 1, wantLookups: []string{vipName},
 		},
 		{
 			name: "a lookup definition is added: the set is shared and there are two resolvers", after: before + other,
 			wantLoaded: 1, wantMembers: 2, wantBreakers: 2,
+			wantLookups: []string{"beta", vipName},
 		},
 		{
 			name:  "the key of a lookup changes: there are two resolvers",
 			after: before + "    key: else\n", wantLoaded: 1, wantMembers: 2, wantBreakers: 2,
+			wantLookups: []string{vipName, vipName},
 		},
 		{
 			name: "the file changes several times: no resolver piles up", after: before + other,
@@ -212,10 +215,11 @@ func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
 				before + "    key: one\n", before + "    key: two\n", before + other, before + "    key: three\n",
 			},
 			wantLoaded: 1, wantMembers: 2, wantBreakers: 2,
+			wantLookups: []string{vipName, vipName},
 		},
 		{
 			name: "the key of the snapshot changes: two sets are held", after: segHeader + snap + "else\n" + lookup,
-			wantLoaded: 2, wantMembers: 4, wantBreakers: 1,
+			wantLoaded: 2, wantMembers: 4, wantBreakers: 1, wantLookups: []string{vipName},
 		},
 	}
 
@@ -265,6 +269,13 @@ func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
 			assert.Equal(t, tt.wantMembers, status.Connections[0].Members)
 			require.Len(t, status.Breakers, 1)
 			assert.Equal(t, tt.wantBreakers, status.Breakers[0].Open)
+
+			listed := make([]string, 0, len(status.Lookups))
+			for _, lookup := range status.Lookups {
+				listed = append(listed, lookup.Name)
+			}
+
+			assert.Equal(t, tt.wantLookups, listed)
 		})
 	}
 }

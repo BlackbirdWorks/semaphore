@@ -38,11 +38,6 @@ type decision struct {
 	ok      bool
 }
 
-// gatePlace is what one registration got at the gate of the connection: one place for its one call to the store.
-type gatePlace struct {
-	asked, held bool
-}
-
 // flightVerdict is how the wait for one flight ended.
 type flightVerdict uint8
 

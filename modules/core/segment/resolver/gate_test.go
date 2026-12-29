@@ -23,6 +23,21 @@ type capped struct {
 	elapsed *atomic.Int64
 }
 
+// askedStore runs asked when the resolver asks for the reconnects of the store, which it does only for an open
+// breaker: the instant at which a registration asks that breaker.
+type askedStore struct {
+	*fakeStore
+
+	asked func()
+}
+
+// stuckExists is a store whose check of whether segments are loaded does not end until the test lets it.
+type stuckExists struct {
+	*fakeStore
+
+	asked, release chan struct{}
+}
+
 func newCapped(t *testing.T, gate *resolver.Gate, seg *resolver.SegmentOptions) *capped {
 	t.Helper()
 
@@ -246,4 +261,233 @@ func TestGate_Lines(t *testing.T) {
 
 	overload()
 	assert.Equal(t, 2, strings.Count(lines.String(), over), "they begin again")
+}
+
+func (s *askedStore) Capabilities() segment.Capabilities { return segment.Capabilities{Reconnect: s} }
+
+func (s *askedStore) Reconnects() segment.Reconnects {
+	s.asked()
+
+	return segment.Reconnects{}
+}
+
+// A lookup that an open breaker refuses takes no place: a healthy lookup of the connection that comes while that
+// breaker is asked is sent, and no line about the limit is written.
+func TestGate_OpenBreakerHoldsNoPlace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		otherResolver bool
+	}{
+		{name: "another segment of the same flag set"},
+		{name: "a segment of another flag set", otherResolver: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				lines      lineBuffer
+				during     func()
+				asked      bool
+				healthyErr error
+				healthy    = []segment.Lookup{lk(segGamma, idAlice)}
+				gate       = resolver.NewGate("audiences", 1)
+				data       = members(map[string][]string{segBeta: {idAlice}, segGamma: {idAlice}})
+				openStore  = &fakeStore{data: data, failSegments: map[string]bool{segBeta: true}}
+				options    = func() *resolver.Options {
+					return &resolver.Options{Gate: gate, Default: resolver.SegmentOptions{BreakerFailures: 1}}
+				}
+				store = &askedStore{fakeStore: openStore, asked: func() {
+					if during != nil && !asked {
+						asked = true
+
+						during()
+					}
+				}}
+				res   = newResolver(t, store, options())
+				other = res
+			)
+
+			if tt.otherResolver {
+				other = newResolver(t, &fakeStore{data: data}, options())
+			}
+
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&lines, nil)))
+			require.ErrorIs(t, res.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}), errStore)
+
+			during = func() { healthyErr = other.Contains(ctx, healthy) }
+
+			require.ErrorIs(t, res.Contains(ctx, []segment.Lookup{lk(segBeta, "bob")}), resolver.ErrCircuitOpen)
+
+			require.True(t, asked)
+			require.NoError(t, healthyErr)
+			assert.Equal(t, segment.Member, healthy[0].State)
+			assert.NotContains(t, lines.String(), "concurrency limit")
+		})
+	}
+}
+
+// A call that sends nothing holds no place afterwards: the next lookup of a cap of one is sent.
+func TestGate_UnsentCallsHoldNoPlace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		run  func(t *testing.T, rig *capped)
+		name string
+	}{
+		{
+			name: "an open breaker refuses every lookup",
+			run: func(t *testing.T, rig *capped) {
+				t.Helper()
+
+				rig.store.fail = errStore
+				require.ErrorIs(t, rig.begin(t.Context(), t, idAlice)(), errStore)
+
+				rig.store.fail = nil
+
+				err := rig.res.Contains(t.Context(), []segment.Lookup{lk(segBeta, "bob"), lk(segBeta, "carol")})
+				require.ErrorIs(t, err, resolver.ErrCircuitOpen)
+			},
+		},
+		{
+			name: "a lookup that joins a running call",
+			run: func(t *testing.T, rig *capped) {
+				t.Helper()
+
+				end := rig.begin(t.Context(), t, idAlice)
+				joined, err := rig.res.Begin(t.Context(), []segment.Lookup{lk(segBeta, idAlice)})
+				require.NoError(t, err)
+				require.NoError(t, end())
+				require.NoError(t, joined.Wait(t.Context()))
+			},
+		},
+		{
+			name: "a caller that is gone",
+			run: func(t *testing.T, rig *capped) {
+				t.Helper()
+
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+
+				err := rig.res.Contains(ctx, []segment.Lookup{lk(segBeta, "bob")})
+				require.ErrorIs(t, err, resolver.ErrWaiting)
+			},
+		},
+		{
+			name: "a call with nothing left to send",
+			run: func(t *testing.T, rig *capped) {
+				t.Helper()
+
+				require.NoError(t, rig.begin(t.Context(), t, idAlice)())
+				rig.res.SetUnsupportedFormat(segBeta, true)
+				require.NoError(t, rig.res.Contains(t.Context(), []segment.Lookup{lk(segBeta, "bob")}))
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newCapped(t, resolver.NewGate("audiences", 1), &resolver.SegmentOptions{BreakerFailures: 1})
+			rig.store.data = members(map[string][]string{segBeta: {idAlice}, segGamma: {idAlice}})
+
+			tt.run(t, rig)
+
+			healthy := []segment.Lookup{lk(segGamma, idAlice)}
+			flight, err := rig.res.Begin(t.Context(), healthy)
+			require.NoError(t, err)
+			require.NotNil(t, flight, "the lookup is sent")
+			<-rig.store.entered
+
+			rig.store.gate <- struct{}{}
+
+			require.NoError(t, flight.Wait(t.Context()))
+			assert.Equal(t, segment.Member, healthy[0].State)
+		})
+	}
+}
+
+// A refusal of the cap is counted with a reason of its own, not as an error of the store.
+func TestGate_Reason(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		limit int
+		want  uint64
+	}{
+		{name: "over the cap", limit: 1, want: 1},
+		{name: "under the cap", limit: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			counters := &resolver.Counters{}
+			store := betaStore()
+			store.gate, store.entered = make(chan struct{}, 2), make(chan struct{}, 2)
+			res := newResolver(t, store, &resolver.Options{
+				Gate: resolver.NewGate("audiences", tt.limit), Observer: counters,
+				Default: resolver.SegmentOptions{NoCache: true},
+			})
+
+			first, err := res.Begin(t.Context(), []segment.Lookup{lk(segBeta, idAlice)})
+			require.NoError(t, err)
+			<-store.entered
+
+			// both calls are asked while the first is at the store
+			second, err := res.Begin(t.Context(), []segment.Lookup{lk(segBeta, "bob")})
+
+			close(store.gate)
+
+			require.NoError(t, first.Wait(t.Context()))
+
+			if tt.want == 0 {
+				require.NoError(t, err)
+				require.NoError(t, second.Wait(t.Context()))
+			} else {
+				require.ErrorIs(t, err, resolver.ErrOverLimit)
+			}
+
+			reasons := counters.Distribution().Reasons
+			assert.Equal(t, tt.want, reasons[resolver.ReasonConcurrencyLimit])
+			assert.Zero(t, reasons[resolver.ReasonStore])
+			assert.Equal(t, tt.want, counters.Snapshot().ShortCircuited)
+			assert.Equal(t, "concurrency_limit", resolver.ReasonConcurrencyLimit.String())
+		})
+	}
+}
+
+func (s *stuckExists) Capabilities() segment.Capabilities { return segment.Capabilities{Existencer: s} }
+
+func (s *stuckExists) Exists(context.Context, []string) ([]segment.State, error) {
+	s.asked <- struct{}{}
+
+	<-s.release
+
+	return []segment.State{segment.Member}, nil
+}
+
+// The place of a call is free once the store has answered it, not when the resolver is done with the answer.
+func TestGate_PlaceFreeAfterTheStoreReturns(t *testing.T) {
+	t.Parallel()
+
+	store := &stuckExists{fakeStore: betaStore(), asked: make(chan struct{}, 1), release: make(chan struct{})}
+	res := newResolver(t, store, &resolver.Options{Gate: resolver.NewGate("audiences", 1)})
+
+	t.Cleanup(func() { close(store.release) })
+
+	// a segment that the store does not answer for: the resolver then asks whether it is loaded
+	unanswered := []segment.Lookup{lk(segGamma, idAlice)}
+	require.NoError(t, res.Contains(t.Context(), unanswered))
+	<-store.asked
+
+	healthy := []segment.Lookup{lk(segBeta, idAlice)}
+	require.NoError(t, res.Contains(t.Context(), healthy))
+	assert.Equal(t, segment.Member, healthy[0].State)
 }

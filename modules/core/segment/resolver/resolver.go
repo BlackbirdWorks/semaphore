@@ -661,7 +661,6 @@ func (r *Resolver) register(
 	var (
 		refusal error
 		shared  *call
-		place   gatePlace
 	)
 
 	for i := range pend {
@@ -671,25 +670,7 @@ func (r *Resolver) register(
 
 		sst.mu.Lock()
 
-		flt := sst.flights[pnd.key]
-
-		// a flight whose wait deadline passed without an answer is not joined: it is detached, so that a retry
-		// makes a call of its own (the breaker and the overdue bound decide whether it may); the old call, when it
-		// returns, settles only itself
-		if flt != nil && !isDone(flt) && flt.call.waitCtx.Err() != nil {
-			delete(sst.flights, pnd.key)
-
-			flt = nil
-		}
-
-		if flt != nil {
-			sst.joined.Add(1)
-			sst.mu.Unlock()
-
-			pnd.flt = flt
-			obs.Coalesced++
-			acc.coalesced++
-
+		if joinFlight(pnd, obs, acc) {
 			continue
 		}
 
@@ -702,7 +683,14 @@ func (r *Resolver) register(
 			continue
 		}
 
-		if shared == nil && !place.take(r.gate) {
+		// the registration takes one place, for its one call, and only with a lookup that the call will send
+		var gate *Gate
+		if shared == nil {
+			gate = r.gate
+		}
+
+		ok, gen, full := r.allowed(ctx, sst, gate, &decided, now)
+		if full {
 			refusal = r.refuseCapped(ctx, sst, now, obs, acc, refusal)
 
 			sst.mu.Unlock()
@@ -710,7 +698,6 @@ func (r *Resolver) register(
 			continue
 		}
 
-		ok, gen := r.allowed(ctx, sst, &decided, now)
 		if !ok {
 			sst.mu.Unlock()
 
@@ -725,14 +712,46 @@ func (r *Resolver) register(
 
 		if shared == nil {
 			shared = newCall(ctx, r.timeout, DefaultWaitGrace)
+			shared.gate = r.gate
 		}
 
 		openFlight(pnd, shared, gen, obs, acc)
 	}
 
-	r.settlePlace(ctx, &place, shared, now)
+	if shared != nil && r.gate != nil {
+		r.gate.started(r.lineContext(ctx), now)
+	}
 
 	return shared, refusal
+}
+
+// joinFlight joins pnd to the running call for its id, when there is one. It is called with the lock of the segment
+// held and releases it when it joined.
+func joinFlight(pnd *pending, obs *CallObservation, acc *segAcc) bool {
+	sst := pnd.sst
+	flt := sst.flights[pnd.key]
+
+	// a flight whose wait deadline passed without an answer is not joined: it is detached, so that a retry makes a
+	// call of its own (the breaker and the overdue bound decide whether it may); the old call, when it returns,
+	// settles only itself
+	if flt != nil && !isDone(flt) && flt.call.waitCtx.Err() != nil {
+		delete(sst.flights, pnd.key)
+
+		flt = nil
+	}
+
+	if flt == nil {
+		return false
+	}
+
+	sst.joined.Add(1)
+	sst.mu.Unlock()
+
+	pnd.flt = flt
+	obs.Coalesced++
+	acc.coalesced++
+
+	return true
 }
 
 // openFlight makes pnd the leader of a new flight of the call. It is called with the lock of the segment held and
@@ -746,19 +765,6 @@ func openFlight(pnd *pending, shared *call, gen uint64, obs *CallObservation, ac
 	pnd.flt, pnd.leader, pnd.gen = flt, true, gen
 	obs.Misses++
 	acc.misses++
-}
-
-// take asks the gate once, when the registration first needs a call of its own, and reports whether it may make one.
-func (p *gatePlace) take(gate *Gate) bool {
-	if gate == nil {
-		return true
-	}
-
-	if !p.asked {
-		p.asked, p.held = true, gate.tryTake()
-	}
-
-	return p.held
 }
 
 // refuseCapped answers a lookup that needs a call while every place of the connection is taken: it is not sent. The
@@ -781,25 +787,13 @@ func (r *Resolver) refuseCapped(
 
 	noteCapped(ctx, r.gate)
 	r.gate.refused(r.lineContext(ctx), now)
-	acc.mark(ReasonStore)
+	acc.mark(ReasonConcurrencyLimit)
 
 	if refusal != nil {
 		return refusal
 	}
 
 	return ErrOverLimit
-}
-
-// settlePlace tells the gate that the call of a place starts, or gives back a place that no call needs.
-func (r *Resolver) settlePlace(ctx context.Context, place *gatePlace, shared *call, now time.Time) {
-	switch {
-	case !place.held:
-	case shared == nil:
-		r.gate.release()
-	default:
-		shared.gate = r.gate
-		r.gate.started(r.lineContext(ctx), now)
-	}
 }
 
 // lineContext is the context that a line is written with, see [Options.LineContext].
@@ -876,13 +870,19 @@ func newCall(ctx context.Context, timeout, grace time.Duration) *call {
 	}
 }
 
-// allowed asks the breaker of the segment once for each call: a probe is one permission for the whole call.
+// allowed asks the breaker of the segment once for each call: a probe is one permission for the whole call. With a
+// gate, the registration has no place yet: the breaker is asked only while one is free, and its yes takes it. It
+// returns the breaker's yes or no, the generation to report the result with, and whether no place was
+// free, in which case the breaker was not asked.
 func (r *Resolver) allowed(
-	ctx context.Context, sst *segState, decided *[]decision, now time.Time,
-) (bool, uint64) {
-	if sst.brk == nil {
-		return true, 0
-	}
+	ctx context.Context, sst *segState, gate *Gate, decided *[]decision, now time.Time,
+) (bool, uint64, bool) {
+	var (
+		ok      bool
+		gen     uint64
+		refused breaker.Refusal
+		change  breaker.Transition
+	)
 
 	for _, made := range *decided {
 		if made.sst == sst {
@@ -890,16 +890,32 @@ func (r *Resolver) allowed(
 				noteRefusal(ctx, made.refused)
 			}
 
-			return made.ok, made.gen
+			return made.ok, made.gen, false
 		}
 	}
 
-	r.reviveBreaker(sst)
+	if sst.brk != nil {
+		r.reviveBreaker(sst) // it asks the store: not under the lock of the gate
+	}
 
-	var refused breaker.Refusal
+	free := gate.enter(func() bool {
+		if sst.brk == nil {
+			ok = true
+		} else {
+			ok, gen, change = sst.brk.Allow(now, &refused)
+		}
 
-	ok, gen, change := sst.brk.Allow(now, &refused)
-	r.emit(ctx, sst, change, now)
+		return ok
+	})
+	if !free {
+		return false, 0, true
+	}
+
+	if sst.brk == nil {
+		return ok, gen, false
+	}
+
+	r.emit(ctx, sst, change)
 
 	if !ok {
 		noteRefusal(ctx, refused)
@@ -907,7 +923,7 @@ func (r *Resolver) allowed(
 
 	*decided = append(*decided, decision{sst: sst, ok: ok, gen: gen, refused: refused})
 
-	return ok, gen
+	return ok, gen, false
 }
 
 // reviveBreaker lets an open breaker probe at once when the store has opened its lost connection again since the
@@ -941,7 +957,7 @@ func (r *Resolver) storeFailed() {
 
 // emit tells the observer of a change of state of a breaker, and writes the line of an opening and of a closing to
 // the logger of ctx. A failed probe writes none: the outage that opened the breaker goes on.
-func (r *Resolver) emit(ctx context.Context, sst *segState, change breaker.Transition, now time.Time) {
+func (r *Resolver) emit(ctx context.Context, sst *segState, change breaker.Transition) {
 	if !change.Changed {
 		return
 	}
@@ -959,18 +975,18 @@ func (r *Resolver) emit(ctx context.Context, sst *segState, change breaker.Trans
 
 	switch {
 	case opened:
-		_, cause := sst.brk.Why()
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
 			"the circuit breaker of a segment opened: its lookups are not sent to the store and follow the onError "+
 				"of the segment",
 			slog.String("segment", sst.name), slog.String("connection", r.opts.Connection),
-			slog.String("cause", causeName(cause.TimedOut)),
-			slog.Int("consecutive_failures", cause.Failures), slog.Duration("cooldown", sst.opts.BreakerCooldown))
+			slog.String("cause", causeName(change.Cause.TimedOut)),
+			slog.Int("consecutive_failures", change.Cause.Failures),
+			slog.Duration("cooldown", sst.opts.BreakerCooldown))
 	case change.To == breaker.Closed:
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo,
 			"the circuit breaker of a segment closed: the store answers its lookups again",
 			slog.String("segment", sst.name), slog.String("connection", r.opts.Connection),
-			slog.Duration("open_for", sst.brk.SinceTripped(now)))
+			slog.Duration("open_for", change.OpenFor))
 	}
 }
 

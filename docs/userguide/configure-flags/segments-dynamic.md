@@ -551,9 +551,15 @@ segments:
 ```
 
 A call over the limit does not wait and is not sent to the store: its lookups are answered by the `onError` of their
-segment, and the answer says `STORE_ERROR`. Lookups that join a call that is already running do not count, and a
-refusal does not count against the breaker. The relay writes one warning when it starts to refuse, and one information
-line at the first call it lets through 10 seconds or more after the last refusal.
+segment, and the answer says `STORE_ERROR`. Lookups that join a call that is already running do not count, lookups
+that an open breaker refuses take no place, and a refusal does not count against the breaker. The relay writes one
+warning when it starts to refuse, and one information line at the first call it lets through 10 seconds or more after
+the last refusal.
+
+A refusal of the limit is not an error of the store. In the metrics it is
+`semaphore_segment_unknown_total{reason="concurrency_limit"}` (not `reason="store"`), and it also counts in
+`semaphore_segment_lookups_total{result="short_circuited"}`. The span of the refused lookup has the attributes
+`semaphore.segment.concurrency.limit` and `semaphore.segment.concurrency.connection`.
 
 ## Sets and member keys together
 

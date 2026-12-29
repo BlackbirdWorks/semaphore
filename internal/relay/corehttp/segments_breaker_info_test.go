@@ -208,6 +208,7 @@ func TestE2E_LookupOverTheConcurrencyLimitFollowsOnError(t *testing.T) {
 			t.Parallel()
 
 			store := newHungStore(t)
+			lines := &jsonLines{}
 			doc := segHeaderYAML + "  - name: audience\n    connection: audiences\n    mode: lookup\n"
 
 			if tt.onError != "" {
@@ -219,6 +220,7 @@ func TestE2E_LookupOverTheConcurrencyLimitFollowsOnError(t *testing.T) {
 					"timeouts: {connect: 1m, read: 1m, write: 1m}}\n",
 				extra: "segments:\n  resolver:\n    default: {concurrency: {limit: 1}, breaker: {failures: 2}}\n",
 				flags: onErrorFlags, cold: true,
+				logger: slog.New(slog.NewJSONHandler(lines, nil)),
 			})
 			rig.segments = map[string][]byte{segObjectName: []byte(doc)}
 			rig.sets = []flagspec.FlagSet{{
@@ -250,6 +252,18 @@ func TestE2E_LookupOverTheConcurrencyLimitFollowsOnError(t *testing.T) {
 			assert.JSONEq(t, tt.want, string(body))
 			assert.Empty(t, store.held, "the second lookup was not sent")
 			assert.Equal(t, "closed", rig.core.Status().Segments.Sets[setName].Lookups["audience"].Breaker)
+
+			line := lines.find(t, "segment lookups are over the concurrency limit")
+			require.NotNil(t, line, "the line goes to the logger of the relay")
+			assert.Equal(t, "WARN", line["level"])
+			assert.Equal(t, staleConnectionName, line["connection"])
+			assert.Equal(t, "segments", line["component"])
+
+			capped, _ := series(t, rig, "semaphore_segment_unknown_total", "reason", "concurrency_limit")
+			assert.InDelta(t, 1, capped, 0)
+
+			failed, _ := series(t, rig, "semaphore_segment_unknown_total", "reason", "store")
+			assert.Zero(t, failed, "a refusal of the limit is no error of the store")
 		})
 	}
 }

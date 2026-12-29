@@ -51,10 +51,18 @@ func recorded(at time.Duration, res breaker.Outcome, state breaker.State, fails 
 	return step{record: true, at: at, result: res, wantState: state, wantFails: fails}
 }
 
-func changed(s step, from, to breaker.State) step {
-	s.wantTransition = breaker.Transition{From: from, To: to, Changed: true}
+func changed(next step, from, into breaker.State) step {
+	next.wantTransition = breaker.Transition{From: from, To: into, Changed: true}
 
-	return s
+	// a change carries what the breaker knew when it made it; the breakers of these tests opened at the instant base
+	switch {
+	case from == breaker.Closed && into == breaker.Open:
+		next.wantTransition.Cause = breaker.Cause{Failures: next.wantFails, TimedOut: next.result == breaker.TimedOut}
+	case into == breaker.Closed:
+		next.wantTransition.OpenFor = next.at
+	}
+
+	return next
 }
 
 func stale(s step) step {

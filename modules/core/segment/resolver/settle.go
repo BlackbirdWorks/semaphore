@@ -201,7 +201,7 @@ func (r *Resolver) settle(
 
 		// a call that was overdue was counted as a failure when it became overdue: its late result counts once
 		if res.sst.brk != nil && !late {
-			r.emit(ctx, res.sst, res.sst.brk.Record(res.gen, verdict, now), now)
+			r.emit(ctx, res.sst, res.sst.brk.Record(res.gen, verdict, now))
 		}
 	}
 
@@ -236,7 +236,7 @@ func (r *Resolver) settleOverdue(ctx context.Context, leaders []leader, now time
 
 		seen = append(seen, sst)
 
-		r.emit(ctx, sst, sst.brk.Record(leaders[i].gen, breaker.TimedOut, now), now)
+		r.emit(ctx, sst, sst.brk.Record(leaders[i].gen, breaker.TimedOut, now))
 	}
 }
 

@@ -25,6 +25,13 @@ type lineBuffer struct {
 	mu  sync.Mutex
 }
 
+// changeObserver runs changed for each change of state of a breaker, before the line of the change is written.
+type changeObserver struct {
+	*resolver.Counters
+
+	changed func(resolver.BreakerEvent)
+}
+
 func (b *lineBuffer) Write(chunk []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -111,6 +118,79 @@ func TestRefusalNote_Refusal(t *testing.T) {
 
 			assert.Contains(t, lines.String(), "level=INFO msg=\"the circuit breaker of a segment closed")
 			assert.Contains(t, lines.String(), "segment=beta connection=audiences open_for=3s")
+		})
+	}
+}
+
+func (o *changeObserver) ObserveBreaker(ev resolver.BreakerEvent) { o.changed(ev) }
+
+// The line of an opening and of a closing tells of that change, whatever the breaker does before it is written.
+func TestBreakerLinesTellTheirOwnChange(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		want string
+		// on is the state entered by the change whose line is checked
+		on resolver.BreakerState
+	}{
+		{
+			name: "opening, when the breaker has closed and opened again", on: resolver.BreakerOpen,
+			want: "cause=timeout consecutive_failures=1",
+		},
+		{name: "closing, when the breaker has opened again", on: resolver.BreakerClosed, want: "open_for=2s"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				lines   lineBuffer
+				elapsed atomic.Int64
+				once    bool
+				during  func()
+			)
+
+			store := betaStore()
+			observer := &changeObserver{Counters: &resolver.Counters{}, changed: func(ev resolver.BreakerEvent) {
+				if ev.To == tt.on && !once {
+					once = true
+
+					during()
+				}
+			}}
+			res := newResolver(t, store, &resolver.Options{
+				Observer: observer,
+				Default:  resolver.SegmentOptions{BreakerFailures: 1, BreakerCooldown: time.Second, NoCache: true},
+				Now:      func() time.Time { return time.Unix(0, elapsed.Load()).UTC() },
+			})
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&lines, nil)))
+			ask := func(id string, fail error) {
+				store.fail = fail
+				require.ErrorIs(t, res.Contains(ctx, []segment.Lookup{lk(segBeta, id)}), fail)
+			}
+			probe := func() {
+				elapsed.Add(int64(2 * time.Second))
+				ask("probe", nil)
+			}
+			reopen := func() {
+				elapsed.Add(int64(time.Second))
+				ask("again", errStore)
+			}
+
+			if tt.on == resolver.BreakerOpen {
+				during = func() { probe(); reopen() }
+
+				ask(idAlice, context.DeadlineExceeded)
+			} else {
+				during = reopen
+
+				ask(idAlice, context.DeadlineExceeded)
+				probe()
+			}
+
+			assert.Contains(t, lines.String(), tt.want)
 		})
 	}
 }

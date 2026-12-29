@@ -38,6 +38,10 @@ type Outcome uint8
 type Transition struct {
 	From, To State
 	Changed  bool
+	// Cause is what opened the breaker, and OpenFor the time since it left the closed state when it closed again. Both
+	// are of this change, read under the lock that made it: a report sees them whatever the breaker does since.
+	Cause   Cause
+	OpenFor time.Duration
 }
 
 // Refusal is the state and the cause that [Breaker.Allow] refused a call on, read under the lock that refused it.
@@ -171,22 +175,6 @@ func (b *Breaker) Revive() {
 	}
 }
 
-// Why returns the state and what made the breaker leave the closed state.
-func (b *Breaker) Why() (State, Cause) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	return b.state, b.cause()
-}
-
-// SinceTripped is the time at now since the breaker last left the closed state, failed probes included.
-func (b *Breaker) SinceTripped(now time.Time) time.Duration {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	return now.Sub(b.trippedAt)
-}
-
 // Snapshot returns the state and the number of consecutive failures a closed breaker has counted.
 func (b *Breaker) Snapshot() (State, int) {
 	b.mu.Lock()
@@ -228,7 +216,7 @@ func (b *Breaker) recordClosed(res Outcome, now time.Time) Transition {
 			b.timedOut = res == TimedOut
 			b.gen++
 
-			return Transition{From: Closed, To: Open, Changed: true}
+			return Transition{From: Closed, To: Open, Changed: true, Cause: b.cause()}
 		}
 	}
 
@@ -241,7 +229,7 @@ func (b *Breaker) recordProbe(res Outcome, now time.Time) Transition {
 		b.state, b.failures, b.failedProbes, b.probing = Closed, 0, 0, false
 		b.gen++
 
-		return Transition{From: HalfOpen, To: Closed, Changed: true}
+		return Transition{From: HalfOpen, To: Closed, Changed: true, OpenFor: now.Sub(b.trippedAt)}
 	case Failure, TimedOut:
 		b.state, b.openedAt, b.probing, b.revived = Open, now, false, false
 		b.failedProbes++

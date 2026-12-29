@@ -35,8 +35,16 @@ func NewGate(connection string, limit int) *Gate {
 	return &Gate{connection: connection, limit: limit}
 }
 
-// tryTake takes a place for one call, and reports false when all are taken. The caller gives it back with release.
-func (g *Gate) tryTake() bool {
+// enter calls send only while a place is free, and takes the place when send reports that a call is made: one step,
+// so that a place is only ever held by a call that is sent, which gives it back with release. It reports false, and
+// does not call send, when every place is taken. A nil gate only calls send. send runs under the lock of the gate.
+func (g *Gate) enter(send func() bool) bool {
+	if g == nil {
+		send()
+
+		return true
+	}
+
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
@@ -44,7 +52,9 @@ func (g *Gate) tryTake() bool {
 		return false
 	}
 
-	g.running++
+	if send() {
+		g.running++
+	}
 
 	return true
 }
