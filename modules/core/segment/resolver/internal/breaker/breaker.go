@@ -40,6 +40,12 @@ type Transition struct {
 	Changed  bool
 }
 
+// Refusal is the state and the cause that [Breaker.Allow] refused a call on, read under the lock that refused it.
+type Refusal struct {
+	Cause Cause
+	State State
+}
+
 // Cause is what made a breaker open.
 type Cause struct {
 	// Failures is the number of consecutive failed calls, failed probes counted.
@@ -88,28 +94,29 @@ func New(threshold int, cooldown time.Duration) *Breaker {
 }
 
 // Allow reports whether a call may go to the store at the instant now, and the generation to report the result
-// with. An open breaker whose cool-down has passed lets exactly one call through, the probe.
-func (b *Breaker) Allow(now time.Time) (bool, uint64, Transition) {
+// with. An open breaker whose cool-down has passed lets exactly one call through, the probe. For a refused call,
+// refused (optional) is set to the state and the cause it was refused on.
+func (b *Breaker) Allow(now time.Time, refused *Refusal) (bool, uint64, Transition) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+
+	if b.refuses(now) {
+		if refused != nil {
+			*refused = b.refusal()
+		}
+
+		return false, b.gen, Transition{}
+	}
 
 	switch b.state {
 	case Closed:
 		return true, b.gen, Transition{}
 	case Open:
-		if !b.revived && now.Sub(b.openedAt) < b.cooldown {
-			return false, b.gen, Transition{}
-		}
-
 		b.state, b.probing, b.revived = HalfOpen, true, false
 		b.gen++
 
 		return true, b.gen, Transition{From: Open, To: HalfOpen, Changed: true}
 	case HalfOpen:
-		if b.probing {
-			return false, b.gen, Transition{}
-		}
-
 		b.probing = true
 		b.gen++
 
@@ -117,6 +124,18 @@ func (b *Breaker) Allow(now time.Time) (bool, uint64, Transition) {
 	}
 
 	return false, b.gen, Transition{}
+}
+
+// WouldRefuse reports whether Allow would refuse a call at now, and what on. It takes no probe.
+func (b *Breaker) WouldRefuse(now time.Time) (Refusal, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if !b.refuses(now) {
+		return Refusal{}, false
+	}
+
+	return b.refusal(), true
 }
 
 // Record reports the result of a call that Allow let through, with the generation that Allow returned.
@@ -157,7 +176,7 @@ func (b *Breaker) Why() (State, Cause) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	return b.state, Cause{Failures: b.failures + b.failedProbes, TimedOut: b.timedOut}
+	return b.state, b.cause()
 }
 
 // SinceTripped is the time at now since the breaker last left the closed state, failed probes included.
@@ -174,6 +193,26 @@ func (b *Breaker) Snapshot() (State, int) {
 	defer b.mu.Unlock()
 
 	return b.state, b.failures
+}
+
+func (b *Breaker) refuses(now time.Time) bool {
+	switch b.state {
+	case Open:
+		return !b.revived && now.Sub(b.openedAt) < b.cooldown
+	case HalfOpen:
+		return b.probing
+	case Closed:
+	}
+
+	return false
+}
+
+func (b *Breaker) refusal() Refusal {
+	return Refusal{State: b.state, Cause: b.cause()}
+}
+
+func (b *Breaker) cause() Cause {
+	return Cause{Failures: b.failures + b.failedProbes, TimedOut: b.timedOut}
 }
 
 func (b *Breaker) recordClosed(res Outcome, now time.Time) Transition {

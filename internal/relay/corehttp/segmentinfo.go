@@ -36,6 +36,17 @@ func addSegmentInfo(info *model.ConfigInfo, segments *relaycore.SegmentsStatus) 
 			})
 		}
 
+		for _, seg := range segments.Bindings.Lookups {
+			breaker := model.SegmentBreakerInfo{Enabled: seg.BreakerFailures > 0, Failures: seg.BreakerFailures}
+			if breaker.Enabled {
+				breaker.Cooldown = seg.BreakerCooldown.String()
+			}
+
+			bindings.Lookups = append(bindings.Lookups, model.SegmentLookupCacheInfo{
+				Connection: seg.Connection, Name: seg.Name, Entries: seg.Entries, Breaker: breaker,
+			})
+		}
+
 		info.SegmentBindings = bindings
 	}
 

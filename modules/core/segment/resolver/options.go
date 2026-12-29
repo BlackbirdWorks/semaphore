@@ -1,6 +1,7 @@
 package resolver
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -94,6 +95,13 @@ type SegmentOptions struct {
 type Options struct {
 	// Observer (optional) receives the calls and the breaker transitions.
 	Observer Observer
+	// Gate (optional) caps the calls of lookups that run at once. Resolvers that are given one gate share its places.
+	// Nil is no cap.
+	Gate *Gate
+	// LineContext (optional) returns the context that a line of the resolver is written with, from the context of the
+	// call, so that the line goes to the logger that context carries ([logctx.With]). It is asked only when a line
+	// may be written. Nil uses the context of the call.
+	LineContext func(context.Context) context.Context
 	// Segments holds the settings of the named segments. A segment that is not here uses Default.
 	Segments map[string]SegmentOptions
 	// Now (optional) is the clock of the resolver: the age of the cached answers, the cool-down of the breakers and

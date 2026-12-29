@@ -307,6 +307,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `segments.resolver.default.breaker.cooldown` | duration |  |  | restart |  |  |
 | `segments.resolver.default.breaker.enabled` | boolean |  |  | restart |  |  |
 | `segments.resolver.default.breaker.failures` | integer |  |  | restart | at least 1 |  |
+| `segments.resolver.default.concurrency` | object |  |  | restart |  |  |
+| `segments.resolver.default.concurrency.limit` | integer |  |  | restart | at least 0 |  |
 | `segments.resolver.default.normalize` | string |  |  | restart | one of `none`, `trimLower` |  |
 | `segments.resolver.maxIdBytes` | integer |  |  | restart | at least 1 |  |
 | `segments.resolver.maxOverdue` | integer |  |  | restart | at least 1 |  |

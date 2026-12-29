@@ -1469,8 +1469,9 @@ func (b *segBinding) lookupFailing() bool {
 		return true
 	}
 
-	for _, seg := range b.res.Status().Segments {
-		if seg.Breaker == resolver.BreakerOpen {
+	segments := b.res.Status().Segments
+	for name := range segments {
+		if segments[name].Breaker == resolver.BreakerOpen {
 			return true
 		}
 	}

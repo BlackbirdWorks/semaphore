@@ -227,6 +227,8 @@ that changes with time. The stream is an optimisation on top of polling, not a r
 
 ### 1. Start-up
 
+The stream exists only when the bootstrap file turns it on, see [The change stream](#the-change-stream).
+
 Evaluate in bulk (a client-side provider) or evaluate on demand (a server-side provider). Keep the `ETag`. Read
 `eventStreams` from the bulk answer and connect to the first entry of type `sse`. The stream URL is only in the bulk
 answer: a server-side provider that evaluates one flag per call makes one bulk request (any context, `{"context":{}}`

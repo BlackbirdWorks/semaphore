@@ -115,6 +115,21 @@ func TestSegmentConfigErrors(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: "segments.resolver.default.breaker.cooldown", wantLine: 7,
 		},
 		{
+			name:    "negative concurrency limit",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {concurrency: {limit: -1}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "segments.resolver.default.concurrency.limit", wantLine: 7,
+		},
+		{
+			name:    "a misspelled concurrency key",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {concurrency: {max: 1}}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.resolver.default.concurrency.max", wantLine: 7,
+		},
+		{
+			name:    "concurrency that is a number",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {concurrency: 4}\n",
+			wantErr: bootstrap.ErrSyntax, wantPath: "segments.resolver.default.concurrency", wantLine: 7,
+		},
+		{
 			name:    "a misspelled breaker key",
 			doc:     segmentsHead + "segments:\n  resolver:\n    default: {breaker: {failure: 1}}\n",
 			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.resolver.default.breaker.failure", wantLine: 7,

@@ -22,7 +22,8 @@ One page per language, each with the provider package, an install command and a 
 - [Python](sdk-python.md)
 
 For other languages use the OFREP provider listed in the [OpenFeature ecosystem](https://openfeature.dev/ecosystem).
-The browser provider uses the bulk call below and the change stream, see [client caching](client-caching.md).
+The browser provider uses the bulk call below and the change stream, see [client caching](client-caching.md). The stream
+is off until the bootstrap file sets `server.streams.sse.enabled: true` and `server.streams.sse.publicUrl`.
 
 ## With curl
 

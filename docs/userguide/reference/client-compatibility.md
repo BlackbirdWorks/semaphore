@@ -34,6 +34,16 @@ Every client of this table is tested against the relay at the version shown.
 | .NET, GO Feature Flag | `OpenFeature.Providers.GOFeatureFlag` 1.5.0 | `OpenFeature` 2.14.2 | tracking and evaluation events; in process evaluation; flag change | in process evaluation from the bulk configuration | polling: configuration changed event (it names no flag) | `Track`: the event reaches an exporter of event type `tracking` |
 <!-- compatibility-table:end -->
 
+Change notification over a stream works only when the bootstrap file turns a stream on. Both are off by default:
+
+```yaml
+server:
+  streams: {sse: {enabled: true, publicUrl: "https://flags.example.com"}, websocket: {enabled: true}}
+```
+
+The OFREP web provider follows the SSE stream that `sse.publicUrl` advertises. The GO Feature Flag web provider uses
+the WebSocket unless told otherwise, and with `pollingIntervalMs` unset it gets no change without it.
+
 ## Limits
 
 - OFREP has no tracking endpoint: to send tracking events use a GO Feature Flag provider, see [tracking](../tracking/tracking-api.md).

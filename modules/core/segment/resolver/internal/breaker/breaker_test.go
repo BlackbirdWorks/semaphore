@@ -193,7 +193,7 @@ func TestBreaker(t *testing.T) {
 				} else {
 					var gen uint64
 
-					ok, gen, trans = brk.Allow(now)
+					ok, gen, trans = brk.Allow(now, nil)
 					gens = append(gens, gen)
 				}
 
@@ -266,7 +266,7 @@ func TestBreaker_Revive(t *testing.T) {
 			var gen uint64
 
 			for range threshold {
-				_, gen, _ = brk.Allow(base())
+				_, gen, _ = brk.Allow(base(), nil)
 				brk.Record(gen, breaker.Failure, base())
 			}
 
@@ -276,7 +276,7 @@ func TestBreaker_Revive(t *testing.T) {
 
 			var got want
 
-			got.allowedOpen, gen, _ = brk.Allow(base().Add(time.Second))
+			got.allowedOpen, gen, _ = brk.Allow(base().Add(time.Second), nil)
 
 			if got.allowedOpen {
 				outcome := breaker.Failure
@@ -289,7 +289,7 @@ func TestBreaker_Revive(t *testing.T) {
 
 			got.probeState, _ = brk.Snapshot()
 			got.allowedClosed = got.probeState == breaker.Closed
-			got.againAllowed, _, _ = brk.Allow(base().Add(2 * time.Second))
+			got.againAllowed, _, _ = brk.Allow(base().Add(2*time.Second), nil)
 
 			assert.Equal(t, tt.want, got)
 		})

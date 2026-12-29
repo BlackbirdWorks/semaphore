@@ -253,6 +253,8 @@ The stores are `redis` and `valkey` [connections](../relay-proxy/bootstrap-confi
 - `segmentStores`: each connection is `idle`, `connecting`, `connected`, `error` or `closed`.
 - For each flag set, the served dynamic segments by health: `dynamicStates.healthy` and `dynamicStates.storeError` (a
   snapshot that is stale or never loaded counts as `storeError`).
+- `segmentBindings.lookups`: each `lookup` segment with its `connection`, `name`, the number of cached `entries` and the
+  `breaker` in force (`enabled`, `failures`, `cooldown`).
 - `segmentBindings`: the number of live shared bindings (`live`) and, for each connection with snapshot segments, the
   held sets by state (`loaded`, `stale`, `missing`, `neverLoaded`) and `members`, all sets together.
   - A flag set that keeps its last good version looks up its segments as that version defined them (key, layout and

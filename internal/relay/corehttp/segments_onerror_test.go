@@ -55,7 +55,7 @@ func TestE2E_FailedSegmentLookupAnswersByOnErrorAndCountsOnce(t *testing.T) {
 			want: answer(parityDynFlag, false, "TARGETING_MATCH", "off", ""),
 		},
 		{
-			name: "member", onError: "member", flag: parityDynFlag,
+			name: segMember, onError: segMember, flag: parityDynFlag,
 			want: answer(parityDynFlag, true, "TARGETING_MATCH", "on", "audience"),
 		},
 		{

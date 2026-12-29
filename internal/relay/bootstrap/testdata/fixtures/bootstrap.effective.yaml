@@ -266,6 +266,8 @@ segments:
         enabled: true
         failures: 5
         cooldown: 10s
+      concurrency:
+        limit: 0
       normalize: trimLower
 server:
   listeners:

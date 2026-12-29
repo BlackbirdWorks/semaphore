@@ -153,7 +153,10 @@ func lookupStates(view *segmentruntime.View) map[string]SegmentLookupState {
 	sources := view.LookupVersionSources()
 	sdkMetas := view.LookupSDKMeta()
 
-	for name, status := range view.LookupStatus() {
+	statuses := view.LookupStatus()
+	for name := range statuses {
+		status := statuses[name]
+
 		if out == nil {
 			out = map[string]SegmentLookupState{}
 		}

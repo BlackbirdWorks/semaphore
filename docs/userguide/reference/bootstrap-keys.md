@@ -837,6 +837,7 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 | `resolver.default.breaker.enabled` | boolean | `true` | turns the circuit breaker of the `lookup` segments on |
 | `resolver.default.breaker.failures` | integer | `5` | 1 or more; failed calls in a row that open the breaker |
 | `resolver.default.breaker.cooldown` | duration | `10s` | positive; how long it stays open before one probe. A segment writes its own `breaker` keys in its segments file |
+| `resolver.default.concurrency.limit` | integer | `0` (no cap) | 0 or more; lookup calls that run at once on one segment connection, see [Limit on lookup calls](../configure-flags/segments-dynamic.md#limit-on-lookup-calls) |
 | `lru` | object | | the settings that every lookup segment starts from (settings only: there is no switch here). A segment writes its own keys in its segments file and turns its cache off with `enabled: false` |
 
 ### `exporters.<name>`

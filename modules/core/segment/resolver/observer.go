@@ -49,8 +49,8 @@ type CallObservation struct {
 	// lookup of the same call for the same id. Each of them costs no call to the store.
 	Coalesced int
 	// ShortCircuited is the number of lookups that were not sent to the store because the breaker of their segment was
-	// open, or because too many calls were overdue (the Failure of the segment tells which: ReasonCircuitOpen or
-	// ReasonOverdue).
+	// open, because too many calls were overdue, or because every place of the [Gate] was taken (the Failure of the
+	// segment tells which: ReasonCircuitOpen, ReasonOverdue or ReasonStore).
 	ShortCircuited int
 	// NotLoaded is the number not asked because the segment was recently found not loaded.
 	NotLoaded int

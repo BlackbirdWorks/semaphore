@@ -3491,6 +3491,16 @@
             "maxProperties": 1,
             "minProperties": 1
         },
+        "SegmentConcurrency": {
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "SegmentResolver": {
             "properties": {
                 "callTimeout": {
@@ -3533,6 +3543,9 @@
             "properties": {
                 "breaker": {
                     "$ref": "#/$defs/BreakerSettings"
+                },
+                "concurrency": {
+                    "$ref": "#/$defs/SegmentConcurrency"
                 },
                 "normalize": {
                     "type": "string",

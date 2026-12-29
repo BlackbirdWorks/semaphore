@@ -17,6 +17,10 @@ type SegmentStatus struct {
 	Shards     int
 	// Failures is the number of consecutive failed calls counted by a closed breaker.
 	Failures int
+	// BreakerFailures and BreakerCooldown are the settings of the breaker that the segment runs with, both zero when
+	// it has none.
+	BreakerFailures int
+	BreakerCooldown time.Duration
 	// Entries is the number of cached answers.
 	Entries int
 	// HeldMembers is the number of members of the held set, zero when none is held.
@@ -72,6 +76,7 @@ func (r *Resolver) Status() Status {
 
 		if sst.brk != nil {
 			seg.Breaker, seg.Failures = sst.brk.Snapshot()
+			seg.BreakerFailures, seg.BreakerCooldown = sst.opts.BreakerFailures, sst.opts.BreakerCooldown
 		}
 
 		seg.CacheOff = sst.cache == nil

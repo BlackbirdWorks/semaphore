@@ -31,6 +31,9 @@ var (
 	// ErrCircuitOpen is returned when the breaker of a segment is open: the lookups are Unknown and the store was
 	// not called.
 	ErrCircuitOpen = errors.New("resolver: circuit open")
+	// ErrOverLimit is returned when every place of the [Gate] of the connection is taken: the lookups that needed a
+	// call of their own are Unknown and the store was not called.
+	ErrOverLimit = errors.New("resolver: over the concurrency limit of the connection")
 	// ErrWaiting is wrapped, with the error of the context, when the context of a caller (or the shared call)
 	// ended while it waited for the store. The lookups it waited for are Unknown; the shared call goes on for the
 	// other callers until its own timeout.
@@ -72,6 +75,8 @@ type call struct {
 	ctx     context.Context //nolint:containedctx // the context of one shared call, passed to the store
 	waitCtx context.Context //nolint:containedctx // ends DefaultWaitGrace after ctx, for waiters and overdue timer
 	cancel  context.CancelFunc
+	// gate holds the place of the call until it is over, nil when there is no cap
+	gate *Gate
 }
 
 // flight is one lookup that a caller has sent to the store; the other callers that ask the same wait on it.
@@ -112,6 +117,7 @@ type segState struct {
 // for concurrent use.
 type Resolver struct {
 	observer       Observer
+	gate           *Gate
 	stopErr        error
 	inner          atomic.Pointer[providerRef]
 	states         atomic.Pointer[map[string]*segState]
@@ -293,7 +299,7 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 
 	res := &Resolver{
 		opts: *opts, observer: opts.Observer, timeout: opts.CallTimeout, maxID: opts.MaxIDBytes,
-		maxOver: opts.MaxOverdue, now: opts.Now,
+		maxOver: opts.MaxOverdue, now: opts.Now, gate: opts.Gate,
 	}
 	if res.now == nil {
 		res.now = clock.Mono
@@ -655,6 +661,7 @@ func (r *Resolver) register(
 	var (
 		refusal error
 		shared  *call
+		place   gatePlace
 	)
 
 	for i := range pend {
@@ -695,6 +702,14 @@ func (r *Resolver) register(
 			continue
 		}
 
+		if shared == nil && !place.take(r.gate) {
+			refusal = r.refuseCapped(ctx, sst, now, obs, acc, refusal)
+
+			sst.mu.Unlock()
+
+			continue
+		}
+
 		ok, gen := r.allowed(ctx, sst, &decided, now)
 		if !ok {
 			sst.mu.Unlock()
@@ -712,16 +727,88 @@ func (r *Resolver) register(
 			shared = newCall(ctx, r.timeout, DefaultWaitGrace)
 		}
 
-		flt = &flight{done: make(chan struct{}), call: shared, epoch: sst.epoch.Load()}
-		sst.flights[pnd.key] = flt
-		sst.mu.Unlock()
-
-		pnd.flt, pnd.leader, pnd.gen = flt, true, gen
-		obs.Misses++
-		acc.misses++
+		openFlight(pnd, shared, gen, obs, acc)
 	}
 
+	r.settlePlace(ctx, &place, shared, now)
+
 	return shared, refusal
+}
+
+// openFlight makes pnd the leader of a new flight of the call. It is called with the lock of the segment held and
+// releases it.
+func openFlight(pnd *pending, shared *call, gen uint64, obs *CallObservation, acc *segAcc) {
+	sst := pnd.sst
+	flt := &flight{done: make(chan struct{}), call: shared, epoch: sst.epoch.Load()}
+	sst.flights[pnd.key] = flt
+	sst.mu.Unlock()
+
+	pnd.flt, pnd.leader, pnd.gen = flt, true, gen
+	obs.Misses++
+	acc.misses++
+}
+
+// take asks the gate once, when the registration first needs a call of its own, and reports whether it may make one.
+func (p *gatePlace) take(gate *Gate) bool {
+	if gate == nil {
+		return true
+	}
+
+	if !p.asked {
+		p.asked, p.held = true, gate.tryTake()
+	}
+
+	return p.held
+}
+
+// refuseCapped answers a lookup that needs a call while every place of the connection is taken: it is not sent. The
+// breaker of its segment only says whether it refuses, so that no probe is spent on a call that does not happen. A
+// refusal of the cap counts for no breaker. It returns what the registration has refused so far: an open breaker wins
+// over the cap.
+func (r *Resolver) refuseCapped(
+	ctx context.Context, sst *segState, now time.Time, obs *CallObservation, acc *segAcc, refusal error,
+) error {
+	obs.ShortCircuited++
+
+	if sst.brk != nil {
+		if refused, ok := sst.brk.WouldRefuse(now); ok {
+			noteRefusal(ctx, refused)
+			acc.mark(ReasonCircuitOpen)
+
+			return ErrCircuitOpen
+		}
+	}
+
+	noteCapped(ctx, r.gate)
+	r.gate.refused(r.lineContext(ctx), now)
+	acc.mark(ReasonStore)
+
+	if refusal != nil {
+		return refusal
+	}
+
+	return ErrOverLimit
+}
+
+// settlePlace tells the gate that the call of a place starts, or gives back a place that no call needs.
+func (r *Resolver) settlePlace(ctx context.Context, place *gatePlace, shared *call, now time.Time) {
+	switch {
+	case !place.held:
+	case shared == nil:
+		r.gate.release()
+	default:
+		shared.gate = r.gate
+		r.gate.started(r.lineContext(ctx), now)
+	}
+}
+
+// lineContext is the context that a line is written with, see [Options.LineContext].
+func (r *Resolver) lineContext(ctx context.Context) context.Context {
+	if r.opts.LineContext == nil {
+		return ctx
+	}
+
+	return r.opts.LineContext(ctx)
 }
 
 // skip handles the lookups that need no call: an unsupported format, an answer that the cache has since the first look,
@@ -800,7 +887,7 @@ func (r *Resolver) allowed(
 	for _, made := range *decided {
 		if made.sst == sst {
 			if !made.ok {
-				noteRefusal(ctx, sst.brk)
+				noteRefusal(ctx, made.refused)
 			}
 
 			return made.ok, made.gen
@@ -809,14 +896,16 @@ func (r *Resolver) allowed(
 
 	r.reviveBreaker(sst)
 
-	ok, gen, change := sst.brk.Allow(now)
+	var refused breaker.Refusal
+
+	ok, gen, change := sst.brk.Allow(now, &refused)
 	r.emit(ctx, sst, change, now)
 
 	if !ok {
-		noteRefusal(ctx, sst.brk)
+		noteRefusal(ctx, refused)
 	}
 
-	*decided = append(*decided, decision{sst: sst, ok: ok, gen: gen})
+	*decided = append(*decided, decision{sst: sst, ok: ok, gen: gen, refused: refused})
 
 	return ok, gen
 }
@@ -861,8 +950,15 @@ func (r *Resolver) emit(ctx context.Context, sst *segState, change breaker.Trans
 		r.observer.ObserveBreaker(BreakerEvent{Segment: sst.name, From: change.From, To: change.To})
 	}
 
+	opened := change.From == breaker.Closed && change.To == breaker.Open
+	if !opened && change.To != breaker.Closed {
+		return
+	}
+
+	ctx = r.lineContext(ctx)
+
 	switch {
-	case change.From == breaker.Closed && change.To == breaker.Open:
+	case opened:
 		_, cause := sst.brk.Why()
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
 			"the circuit breaker of a segment opened: its lookups are not sent to the store and follow the onError "+
@@ -945,7 +1041,8 @@ func (r *Resolver) refuseOversized(
 	ctx context.Context, sst *segState, obs *CallObservation, acc *segAcc, length int,
 ) segment.State {
 	if sst.oversize.Due() {
-		sst.oversize.Write(ctx, logctx.From(ctx), sst.name, length, r.maxID)
+		lines := r.lineContext(ctx)
+		sst.oversize.Write(lines, logctx.From(lines), sst.name, length, r.maxID)
 	}
 
 	return refuse(obs, acc, ReasonOversized)

@@ -42,6 +42,7 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 	err := v.Contains(resolver.WithRefusalNote(resolver.WithTally(ctx, tally), &note), lookups)
 	describeSpan(span, v, lookups, err)
 	describeRefusal(span, &note)
+	describeLimit(span, &note)
 	describeStore(evaluation, tally.Counts(), err)
 
 	return err
@@ -84,6 +85,24 @@ func describeSpan(span trace.Span, view *View, lookups []segment.Lookup, err err
 		attribute.Int("semaphore.segment.lookups", len(lookups)),
 		attribute.Int("semaphore.segment.unanswered", unanswered),
 		attribute.String("semaphore.segment.result", result),
+	)
+}
+
+// describeLimit marks the span of a batch of which the concurrency cap of a connection refused lookups: the cap and
+// the connection. The description of a breaker that refused too is kept.
+func describeLimit(span trace.Span, note *resolver.RefusalNote) {
+	connection, limit, capped := note.Limit()
+	if !capped || !span.IsRecording() {
+		return
+	}
+
+	if _, open := note.Refusal(); !open {
+		span.SetStatus(codes.Error, "segment lookup concurrency limit")
+	}
+
+	span.SetAttributes(
+		attribute.Int("semaphore.segment.concurrency.limit", limit),
+		attribute.String("semaphore.segment.concurrency.connection", connection),
 	)
 }
 

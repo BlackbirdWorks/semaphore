@@ -123,6 +123,27 @@ func (r *streamSwitchRow) assertDelivers(t *testing.T, rig *relayRig) {
 	}
 }
 
+// assertStreamsUnknown checks that a stream that is off answers like any unknown route, and that the bulk answer
+// advertises none.
+func assertStreamsUnknown(t *testing.T, rig *relayRig) {
+	t.Helper()
+
+	wantStatus, unknown := get(t, rig.url+"/no/such/route?apiKey="+tenantKey, nil)
+	require.Equal(t, http.StatusNotFound, wantStatus)
+
+	for _, path := range []string{ssePath, wsPath, legacyWSPath} {
+		_, body := get(t, rig.url+path+"?apiKey="+tenantKey, nil)
+		assert.Equal(t, unknown, body, path)
+	}
+
+	status, body := doRequest(t, http.MethodPost, rig.url+ofrepBulkPath,
+		`{"context":{"targetingKey":"alice"}}`,
+		http.Header{headerContentType: {mimeJSON}, "Authorization": {"Bearer " + tenantKey}})
+	require.Equal(t, http.StatusOK, status, body)
+	assert.Contains(t, body, `"flags"`)
+	assert.NotContains(t, body, "eventStreams")
+}
+
 // A change stream that is switched off has no route and nothing runs for it: no worker, no series, no log claim; the
 // other one delivers a change end to end.
 func TestRunStreamSwitches(t *testing.T) {
@@ -154,6 +175,10 @@ func TestRunStreamSwitches(t *testing.T) {
 			rig.awaitGeneration(1)
 
 			tt.assertNothingRuns(t, rig)
+
+			if tt.name == "defaults" {
+				assertStreamsUnknown(t, rig)
+			}
 
 			// the start log tells that the rest of the block has no effect when both are off
 			assert.Equal(t, tt.lanes() == 0, strings.Contains(rig.stderr.String(), "have no effect"))

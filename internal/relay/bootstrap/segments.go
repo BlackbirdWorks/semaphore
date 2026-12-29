@@ -60,8 +60,17 @@ type SegmentTuning struct {
 	// Breaker is the circuit breaker of the lookup segments (a segment overrides the keys it writes in its segments
 	// file). Default: on, 5 failures, 10s.
 	Breaker flagspec.BreakerSettings `json:"breaker,omitzero" validate:"-" yaml:"breaker"`
+	// Concurrency caps the lookup calls that run at once on one segment connection. Default: no cap.
+	Concurrency SegmentConcurrency `json:"concurrency,omitzero" yaml:"concurrency"`
 	// Normalize is none (default) or trimLower, applied to the ids before the cache and the store.
 	Normalize string `json:"normalize,omitempty" validate:"omitempty,oneof=none trimLower" yaml:"normalize,omitempty"`
+}
+
+// SegmentConcurrency is the cap on the lookup calls of one segment connection.
+type SegmentConcurrency struct {
+	// Limit is the number of lookup calls that may run at once on one connection; a call over it does not wait and its
+	// lookups follow the onError of their segment. 0, the default, is no cap.
+	Limit *int `json:"limit,omitempty" validate:"omitempty,min=0" yaml:"limit,omitempty"`
 }
 
 func (s *Segments) applyDefaults() {
@@ -81,6 +90,8 @@ func (s *Segments) applyDefaults() {
 	}
 
 	applyBreakerDefaults(&def.Breaker)
+
+	def.Concurrency.Limit = orDefault(def.Concurrency.Limit, 0)
 }
 
 func applyBreakerDefaults(breaker *flagspec.BreakerSettings) {

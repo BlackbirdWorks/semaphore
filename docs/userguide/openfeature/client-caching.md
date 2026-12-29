@@ -28,6 +28,14 @@ A change to a flag that does not alter the answer for this context keeps the tag
 A client can listen for changes instead of polling. The relay sends one event on a server-sent events (SSE) stream
 when the flags of the flag set change. A WebSocket stream also exists.
 
+Both streams are off by default: without a setting their paths answer `404` and a client gets no change notice. Turn
+on the ones your clients use in the bootstrap file:
+
+```yaml
+server:
+  streams: {sse: {enabled: true}, websocket: {enabled: true}}
+```
+
 | Transport | Path |
 |---|---|
 | Server-sent events | `/stream/v1/sse/flag/change` |

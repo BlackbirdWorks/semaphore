@@ -24,10 +24,19 @@ type segmentResult struct {
 	unknown int
 }
 
+// leave gives the place of the call back, once. Only the goroutine of the call uses it after it started.
+func (c *call) leave() {
+	if c.gate != nil {
+		c.gate.release()
+		c.gate = nil
+	}
+}
+
 // run is the shared call to the store.
 func (r *Resolver) run(shared *call, leaders []leader) {
 	defer r.wg.Done()
 	defer shared.cancel()
+	defer shared.leave() // a panic of the resolver itself frees the place too
 
 	if panicguard.Call(shared.ctx, "segment resolver run", func() {
 		r.runGuarded(shared, leaders)
@@ -82,6 +91,9 @@ func (r *Resolver) runGuarded(shared *call, leaders []leader) {
 	}
 
 	callErr := r.call(shared.ctx, sub)
+
+	// the call is over: its place is free before a waiter has its answer
+	shared.leave()
 
 	late := r.disarm(state, stop, fired)
 

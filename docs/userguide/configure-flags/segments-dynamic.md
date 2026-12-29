@@ -534,7 +534,26 @@ segments:
 
 When a breaker opens the relay writes a warning, and one information line when it closes. With traces on, the
 `segmentLookups` span of a refused lookup has an error status and says the state of the breaker, what opened it
-(`timeout` or `store`) and the failed calls in a row.
+(`timeout` or `store`) and the failed calls in a row. `/info` shows the breaker of each `lookup` segment as it runs,
+under `segmentBindings.lookups`.
+
+## Limit on lookup calls
+
+`segments.resolver.default.concurrency.limit` caps the lookup calls that run at once on one segment connection. It is
+off by default (`0` or unset), and there is no setting for one segment.
+
+```yaml
+# bootstrap file
+segments:
+  resolver:
+    default:
+      concurrency: {limit: 64}
+```
+
+A call over the limit does not wait and is not sent to the store: its lookups are answered by the `onError` of their
+segment, and the answer says `STORE_ERROR`. Lookups that join a call that is already running do not count, and a
+refusal does not count against the breaker. The relay writes one warning when it starts to refuse, and one information
+line at the first call it lets through 10 seconds or more after the last refusal.
 
 ## Sets and member keys together
 

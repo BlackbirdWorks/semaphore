@@ -1778,6 +1778,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "lookups": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentLookupCacheInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "snapshots": {
             "items": {
               "$ref": "#/components/schemas/SegmentSnapshotInfo"
@@ -1790,6 +1799,25 @@
         },
         "required": [
           "live"
+        ],
+        "type": "object"
+      },
+      "SegmentBreakerInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "cooldown": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "failures": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled"
         ],
         "type": "object"
       },
@@ -1857,6 +1885,31 @@
         "required": [
           "static",
           "dynamic"
+        ],
+        "type": "object"
+      },
+      "SegmentLookupCacheInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "breaker": {
+            "$ref": "#/components/schemas/SegmentBreakerInfo"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "entries": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection",
+          "name",
+          "breaker",
+          "entries"
         ],
         "type": "object"
       },

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/breaker"
 )
 
 const (
@@ -31,9 +32,15 @@ type Inflight struct {
 
 // decision is what the breaker of a segment said to this call.
 type decision struct {
-	sst *segState
-	gen uint64
-	ok  bool
+	sst     *segState
+	gen     uint64
+	refused breaker.Refusal
+	ok      bool
+}
+
+// gatePlace is what one registration got at the gate of the connection: one place for its one call to the store.
+type gatePlace struct {
+	asked, held bool
 }
 
 // flightVerdict is how the wait for one flight ended.
