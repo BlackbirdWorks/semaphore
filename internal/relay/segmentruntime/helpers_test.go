@@ -3,10 +3,12 @@ package segmentruntime_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -85,4 +87,19 @@ func segObj(body string) flagruntime.Object { return obj(flagruntime.KindSegment
 // viewsOf is what the relay hands to the loop: the dynamic segment views of the runtime that the holder serves now.
 func viewsOf(holder *flagruntime.Holder) func() []*segmentruntime.View {
 	return func() []*segmentruntime.View { return holder.Load().SegmentViews() }
+}
+
+// patient gives env a call deadline of an hour, where the test names none. The default (two seconds) and the lookup
+// bound of a binding are real time: a loaded machine misses them, and the lookup of a store that would have answered
+// comes back unknown. A test of a deadline sets its own, in a bubble.
+func patient(env *segmentruntime.Env) *segmentruntime.Env {
+	if env.Resolver == nil {
+		env.Resolver = &bootstrap.SegmentResolver{}
+	}
+
+	if env.Resolver.CallTimeout == nil {
+		env.Resolver.CallTimeout = durationOf(time.Hour)
+	}
+
+	return env
 }
