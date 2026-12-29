@@ -652,7 +652,7 @@ func (r *Resolver) state(name string) *segState {
 // belong to (nil when there is none). The cache is looked at again under the lock of the registration: an answer
 // that was filled since the first look costs no second call.
 func (r *Resolver) register(
-	ctx context.Context, pend []pending, now time.Time, obs *CallObservation, accs *segAccs,
+	ctx context.Context, pend []pending, now time.Time, obs *CallObservation, accs *segAccs, line *gateLine,
 ) (*call, error) {
 	var memo [4]decision
 
@@ -691,7 +691,7 @@ func (r *Resolver) register(
 
 		ok, gen, full := r.allowed(ctx, sst, gate, &decided, now)
 		if full {
-			refusal = r.refuseCapped(ctx, sst, now, obs, acc, refusal)
+			refusal = r.refuseCapped(ctx, sst, now, obs, acc, refusal, line)
 
 			sst.mu.Unlock()
 
@@ -719,7 +719,8 @@ func (r *Resolver) register(
 	}
 
 	if shared != nil && r.gate != nil {
-		r.gate.started(r.lineContext(ctx), now)
+		// never over a line of refusals of this registration: those are of the same instant
+		*line = max(*line, r.gate.started(now))
 	}
 
 	return shared, refusal
@@ -773,6 +774,7 @@ func openFlight(pnd *pending, shared *call, gen uint64, obs *CallObservation, ac
 // over the cap.
 func (r *Resolver) refuseCapped(
 	ctx context.Context, sst *segState, now time.Time, obs *CallObservation, acc *segAcc, refusal error,
+	line *gateLine,
 ) error {
 	obs.ShortCircuited++
 
@@ -786,7 +788,9 @@ func (r *Resolver) refuseCapped(
 	}
 
 	noteCapped(ctx, r.gate)
-	r.gate.refused(r.lineContext(ctx), now)
+
+	*line = max(*line, r.gate.refused(now))
+
 	acc.mark(ReasonConcurrencyLimit)
 
 	if refusal != nil {
@@ -1101,11 +1105,18 @@ func (r *Resolver) prepare(
 		return nil, nil, fmt.Errorf("%w: %w", ErrWaiting, ctx.Err())
 	}
 
-	shared, refusal := r.register(ctx, pend, now, obs, accs)
+	var line gateLine
+
+	shared, refusal := r.register(ctx, pend, now, obs, accs, &line)
 	if shared != nil {
 		obs.StoreCalls = 1 // the only call to the store that this caller makes: one batch for all its misses
 
 		r.start(shared, pend)
+	}
+
+	// after the locks of the segments and of the gate, and after the call is on its way
+	if line != gateSilent {
+		r.gate.tell(r.lineContext(ctx), line)
 	}
 
 	for i := range pend {

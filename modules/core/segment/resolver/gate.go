@@ -13,6 +13,18 @@ import (
 // steady overload calls start and are refused in turn, which is one state, told once.
 const gateQuiet = 10 * time.Second
 
+const (
+	// gateSilent is no change of state, so no line.
+	gateSilent gateLine = iota
+	// gateOver is the beginning of the refusals.
+	gateOver
+	// gateWithin is their end.
+	gateWithin
+)
+
+// gateLine is the line that a change of state of a [Gate] is due.
+type gateLine uint8
+
 // Gate caps the calls of lookups to the store that run at once. One gate is shared by the resolvers of one
 // connection (see [Options.Gate]). Nothing waits at it: the lookups that would need a call over the cap are Unknown
 // with [ErrOverLimit]. It is safe for concurrent use. A nil gate is no cap.
@@ -66,37 +78,51 @@ func (g *Gate) release() {
 	g.running--
 }
 
-// refused notes a call that got no place: the first one since the refusals were over is told.
-func (g *Gate) refused(ctx context.Context, now time.Time) {
+// refused notes a call that got no place. It returns [gateOver] for the first one since the refusals were over. It
+// writes nothing: the caller writes the line with no lock held, see tell.
+func (g *Gate) refused(now time.Time) gateLine {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	g.refusedAt = now
 
 	if g.refusing {
-		return
+		return gateSilent
 	}
 
 	g.refusing = true
 
-	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
-		"segment lookups are over the concurrency limit of the connection: the excess is not sent to the store and "+
-			"follows the onError of its segment",
-		slog.String("connection", g.connection), slog.Int("limit", g.limit))
+	return gateOver
 }
 
-// started notes a call that goes to the store: the first one a quiet period after the last refusal ends them.
-func (g *Gate) started(ctx context.Context, now time.Time) {
+// started notes a call that goes to the store. It returns [gateWithin] when the call ends the refusals: the first one
+// a quiet period after the last of them.
+func (g *Gate) started(now time.Time) gateLine {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	if !g.refusing || now.Sub(g.refusedAt) < gateQuiet {
-		return
+		return gateSilent
 	}
 
 	g.refusing = false
 
-	logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo,
-		"segment lookups are within the concurrency limit of the connection again",
-		slog.String("connection", g.connection), slog.Int("limit", g.limit))
+	return gateWithin
+}
+
+// tell writes the line of a change. It is called with no lock of the gate or of a segment held: a slow log writer
+// holds up no other lookup.
+func (g *Gate) tell(ctx context.Context, line gateLine) {
+	switch line {
+	case gateOver:
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
+			"segment lookups are over the concurrency limit of the connection: the excess is not sent to the store and "+
+				"follows the onError of its segment",
+			slog.String("connection", g.connection), slog.Int("limit", g.limit))
+	case gateWithin:
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo,
+			"segment lookups are within the concurrency limit of the connection again",
+			slog.String("connection", g.connection), slog.Int("limit", g.limit))
+	case gateSilent:
+	}
 }

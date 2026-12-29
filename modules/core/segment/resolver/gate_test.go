@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,6 +22,12 @@ type capped struct {
 	res     *resolver.Resolver
 	store   *fakeStore
 	elapsed *atomic.Int64
+}
+
+// stuckWriter is a log sink that does not return from the write of one kind of line until the test lets it.
+type stuckWriter struct {
+	entered, release chan struct{}
+	stuck            string
 }
 
 // askedStore runs asked when the resolver asks for the reconnects of the store, which it does only for an open
@@ -116,6 +123,9 @@ func TestGate_Limit(t *testing.T) {
 				require.NoError(t, first())
 			} else {
 				end := rig.begin(t.Context(), t, "bob")
+
+				// either parked call may take either token: both calls get one before the test waits for one of them
+				rig.store.gate <- struct{}{}
 
 				require.NoError(t, first())
 				require.NoError(t, end())
@@ -261,6 +271,81 @@ func TestGate_Lines(t *testing.T) {
 
 	overload()
 	assert.Equal(t, 2, strings.Count(lines.String(), over), "they begin again")
+}
+
+// Write keeps the first line with stuck in it from ending until release is closed.
+func (w *stuckWriter) Write(chunk []byte) (int, error) {
+	if strings.Contains(string(chunk), w.stuck) {
+		w.entered <- struct{}{}
+
+		<-w.release
+	}
+
+	return len(chunk), nil
+}
+
+// A log writer that is stuck on a line of the limit holds up no other lookup: no lock is held while it is written.
+func TestGate_StuckLineHoldsUpNoLookup(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		stuck string
+		// ends is true for the line of the end of the refusals
+		ends bool
+	}{
+		{name: "the refusals begin", stuck: "over the concurrency limit"},
+		{name: "the refusals are over", stuck: "within the concurrency limit", ends: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			writer := &stuckWriter{stuck: tt.stuck, entered: make(chan struct{}, 1), release: make(chan struct{})}
+			release := sync.OnceFunc(func() { close(writer.release) })
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(writer, nil)))
+			rig := newCapped(t, resolver.NewGate("audiences", 1), &resolver.SegmentOptions{})
+
+			t.Cleanup(release)
+
+			first := rig.begin(t.Context(), t, idAlice)
+			ask := func(ctx context.Context, id string) error {
+				return rig.res.Contains(ctx, []segment.Lookup{lk(segBeta, id)})
+			}
+			told := make(chan error, 1)
+
+			if tt.ends {
+				require.ErrorIs(t, ask(t.Context(), "bob"), resolver.ErrOverLimit)
+				require.NoError(t, first())
+				rig.elapsed.Add(int64(time.Minute))
+
+				go func() { told <- ask(ctx, "carol") }()
+
+				<-writer.entered
+				<-rig.store.entered // the call of the line is on its way to the store
+
+				require.ErrorIs(t, ask(t.Context(), "dave"), resolver.ErrOverLimit)
+
+				rig.store.gate <- struct{}{}
+
+				release()
+				require.NoError(t, <-told)
+
+				return
+			}
+
+			go func() { told <- ask(ctx, "bob") }()
+
+			<-writer.entered
+
+			require.ErrorIs(t, ask(t.Context(), "carol"), resolver.ErrOverLimit)
+			require.NoError(t, first())
+
+			release()
+			require.ErrorIs(t, <-told, resolver.ErrOverLimit)
+		})
+	}
 }
 
 func (s *askedStore) Capabilities() segment.Capabilities { return segment.Capabilities{Reconnect: s} }
