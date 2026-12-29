@@ -254,6 +254,10 @@ The stores are `redis` and `valkey` [connections](../relay-proxy/bootstrap-confi
   snapshot that is stale or never loaded counts as `storeError`).
 - `segmentBindings`: the number of live shared bindings (`live`) and, for each connection with snapshot segments, the
   held sets by state (`loaded`, `stale`, `missing`, `neverLoaded`) and `members`, all sets together.
+  - A flag set that keeps its last good version looks up its segments as that version defined them (key, layout and
+    the rest), also when another flag set follows a newer version of the same segments file.
+  - A held set that both use is counted once. When the two definitions of a segment differ, the relay holds two sets
+    and counts both, with their members.
 
 The metrics are in [probes](probes.md).
 

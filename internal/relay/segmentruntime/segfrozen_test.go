@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,12 +65,33 @@ func TestBuilder_Build_FrozenSetKeepsLookupSettings(t *testing.T) {
 	const keyed = segHeader + "  - name: audience\n    connection: audiences\n    mode: lookup\n    key: custom\n" +
 		"  - name: gamma\n    connection: audiences\n    mode: lookup\n"
 
+	const (
+		audience = "  - name: audience\n    connection: audiences\n    mode: lookup\n    key: "
+		gamma    = "  - name: gamma\n    connection: audiences\n    mode: lookup\n"
+		rekeyed  = segHeader + audience + "else\n" + gamma
+		removed  = segHeader + gamma
+		retuned  = segHeader + audience + "custom\n" + gamma + "    key: other\n"
+	)
+
 	tests := []struct {
 		name      string
 		first     string   // the first file in the last rounds
 		second    []string // the second file in each of the last rounds, empty when it is gone
 		wantState segment.State
+		wantOther segment.State // of the flag set that follows the files, zero when it is not asked
 	}{
+		{
+			name: "the key of the definition changes", first: staticOther, second: []string{rekeyed},
+			wantState: segment.Member, wantOther: segment.NotMember,
+		},
+		{
+			name: "the key changes after a change of another definition", first: staticOther,
+			second: []string{retuned, rekeyed}, wantState: segment.Member, wantOther: segment.NotMember,
+		},
+		{
+			name: "the definition is removed from its file", first: staticOther, second: []string{removed},
+			wantState: segment.Member,
+		},
 		{name: "the first file is unchanged", first: staticOther, second: []string{keyed}, wantState: segment.Member},
 		{
 			name: "the first file starts to define the name", first: staticTaker, second: []string{keyed},
@@ -86,7 +108,9 @@ func TestBuilder_Build_FrozenSetKeepsLookupSettings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := segmenttest.NewMemorySource(map[string][]string{"custom": {memberAlice, memberBob}})
+			source := segmenttest.NewMemorySource(map[string][]string{
+				"custom": {memberAlice, memberBob}, "else": {},
+			})
 			builder := viewBuilder(t, keyedBinder{source: source})
 			valid := flagspec.FlagSet{
 				Name: "a", Sources: src("f1"), SegmentSources: src(segObject, segTwo), APIKeys: []string{keyA},
@@ -107,12 +131,13 @@ func TestBuilder_Build_FrozenSetKeepsLookupSettings(t *testing.T) {
 
 				return buildAndCommit(t, builder, content(gen, all))
 			}
-			ask := func(built *flagruntime.Built, id string) segment.State {
+			askSet := func(built *flagruntime.Built, set, id string) segment.State {
 				lookups := []segment.Lookup{{Segment: audienceSegmentName, ID: id}}
-				require.NoError(t, built.Runtime.FlagSets["a"].Segments.View.Contains(t.Context(), lookups))
+				require.NoError(t, built.Runtime.FlagSets[set].Segments.View.Contains(t.Context(), lookups))
 
 				return lookups[0].State
 			}
+			ask := func(built *flagruntime.Built, id string) segment.State { return askSet(built, "a", id) }
 
 			require.Equal(t, segment.Member, ask(round(1, staticOther, keyed, valid), memberAlice))
 			last := round(2, staticOther, keyed, invalid)
@@ -123,6 +148,95 @@ func TestBuilder_Build_FrozenSetKeepsLookupSettings(t *testing.T) {
 
 			require.Equal(t, flagruntime.StateDegraded, last.Runtime.FlagSets["a"].State)
 			assert.Equal(t, tt.wantState, ask(last, memberBob))
+
+			if tt.wantOther != segment.Unknown {
+				assert.Equal(t, tt.wantOther, askSet(last, "c", memberBob), "the valid flag set follows the file")
+			}
+		})
+	}
+}
+
+// downBinder is a store whose lookups fail and whose sets load.
+type downBinder struct{ source *segmenttest.MemorySource }
+
+type downProvider struct{}
+
+func (b downBinder) Bind(string, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
+	return &segmentruntime.Binding{Provider: downProvider{}, Source: b.source}, nil
+}
+
+func (downProvider) Capabilities() segment.Capabilities { return segment.Capabilities{} }
+
+func (downProvider) Contains(context.Context, []segment.Lookup) error { return errStoreDown }
+
+// A flag set that keeps its flags and one that follows the file each hold a binding after the file changed: what they
+// share is counted once, and what differs is two.
+func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
+	t.Parallel()
+
+	const (
+		snap   = "  - name: audience\n    connection: audiences\n    key: "
+		lookup = "  - name: vip\n    connection: audiences\n    mode: lookup\n"
+		other  = "  - name: beta\n    connection: audiences\n    mode: lookup\n"
+		before = segHeader + snap + "custom\n" + lookup
+	)
+
+	tests := []struct {
+		name         string
+		after        string
+		wantLoaded   int
+		wantMembers  int
+		wantBreakers int
+	}{
+		{
+			name: "a definition is added: the set and the resolver are shared", after: before + other,
+			wantLoaded: 1, wantMembers: 2, wantBreakers: 1,
+		},
+		{
+			name: "the key of the snapshot changes: two sets are held", after: segHeader + snap + "else\n" + lookup,
+			wantLoaded: 2, wantMembers: 4, wantBreakers: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice, memberBob}})
+			builder := viewBuilder(t, downBinder{source: source})
+			valid := flagspec.FlagSet{
+				Name: "a", Sources: src("f1"), SegmentSources: src(segObject), APIKeys: []string{keyA},
+			}
+			invalid := flagspec.FlagSet{Name: "a", SegmentSources: src(segObject), APIKeys: []string{keyA}}
+			other := valid
+			other.Name, other.APIKeys = "c", []string{"key-b"}
+			round := func(gen uint64, file string, set flagspec.FlagSet) *flagruntime.Built {
+				built := buildAndCommit(t, builder, content(gen, objs{
+					"f1": obj(flagruntime.KindFlags, []byte(viewFlagsYAML)), segObject: segObj(file),
+					setsName: setsObj(t, set, other),
+				}))
+
+				for _, name := range []string{"a", "c"} {
+					view := built.Runtime.FlagSets[name].Segments.View
+					require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(int64(gen)*60, 0)))
+
+					for range 10 {
+						//nolint:errcheck // the store is down on purpose: the failures open the breaker
+						_ = view.Contains(t.Context(), []segment.Lookup{{Segment: "vip", ID: memberAlice}})
+					}
+				}
+
+				return built
+			}
+
+			round(1, before, valid)
+			status := round(2, tt.after, invalid).Runtime.SegmentBindings()
+
+			require.Len(t, status.Connections, 1)
+			assert.Equal(t, tt.wantLoaded, status.Connections[0].Loaded)
+			assert.Equal(t, tt.wantMembers, status.Connections[0].Members)
+			require.Len(t, status.Breakers, 1)
+			assert.Equal(t, tt.wantBreakers, status.Breakers[0].Open)
 		})
 	}
 }

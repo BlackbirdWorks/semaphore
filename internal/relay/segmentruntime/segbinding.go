@@ -151,6 +151,44 @@ type carriedHolder struct {
 // each segment, the object of the segment (its cache, breaker and version) when the definition of the segment changed.
 type carriedLookup struct {
 	res *resolver.Resolver
+	// frozen is the identity of each segment that a flag set which keeps the flags it had asks res about. Such a
+	// resolver is taken over only by a binding that serves each of them the same way: any other would change, under
+	// that flag set, what it looks up.
+	frozen map[string]string
+}
+
+// servedAs tells whether a binding with these identities serves every segment of a frozen flag set as it is.
+func (c carriedLookup) servedAs(ids map[string]string) bool {
+	for name, id := range c.frozen {
+		if ids[name] != id {
+			return false
+		}
+	}
+
+	return true
+}
+
+// frozenIdentities is what the views ask res about: the identity of each of those segments.
+func frozenIdentities(views []*View, res *resolver.Resolver) map[string]string {
+	out := map[string]string{}
+
+	for _, view := range views {
+		if view == nil {
+			continue
+		}
+
+		for _, group := range view.groups {
+			if group.bind.res != res {
+				continue
+			}
+
+			for _, name := range group.lookups {
+				out[name] = group.bind.ids[name]
+			}
+		}
+	}
+
+	return out
 }
 
 type bound struct {
@@ -242,7 +280,7 @@ func defIdentity(def *flagspec.SegmentDefinition, lookupLayout segment.Layout) s
 // is still a snapshot definition with the same identity, or a connection that still has definitions. What nobody
 // references is not kept: a set that was not refreshed for a while must not come back as it was. It keeps no reference
 // to the previous cache.
-func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}) *carry {
+func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}, frozen []*View) *carry {
 	out := &carry{holders: map[string]carriedHolder{}, lookups: map[bindKey]carriedLookup{}}
 	if prev == nil {
 		return out
@@ -263,16 +301,17 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 		}
 
 		if _, still := keys[key]; still && held.b.res != nil {
-			out.lookups[key] = carriedLookup{res: held.b.res}
+			out.lookups[key] = carriedLookup{res: held.b.res, frozen: frozenIdentities(frozen, held.b.res)}
 		}
 	}
 
 	return out
 }
 
-// NewCache groups the definitions of a document that the relay can serve. It binds nothing.
+// NewCache groups the definitions of a document that the relay can serve. It binds nothing. frozen are the views of
+// the flag sets that keep the flags they had: what they look up stays as it is, whatever the document says now.
 func NewCache(
-	env *Env, doc *flagspec.SegmentsDocument, rejected map[string]struct{}, prev *Cache,
+	env *Env, doc *flagspec.SegmentsDocument, rejected map[string]struct{}, prev *Cache, frozen []*View,
 ) *Cache {
 	if !env.Enabled() {
 		return nil
@@ -316,7 +355,7 @@ func NewCache(
 		}
 	}
 
-	cache.carry = carryOf(prev, snapshots, keys)
+	cache.carry = carryOf(prev, snapshots, keys, frozen)
 
 	return cache
 }
@@ -441,13 +480,18 @@ func (e *Env) bindObject(
 	out.arm(segs, binding)
 	out.followMeta(defs, binding, segs)
 
+	lookup := carried.lookups[key]
+	if !lookup.servedAs(out.ids) {
+		lookup = carriedLookup{} // a flag set that keeps its flags keeps the resolver, with its store settings
+	}
+
 	out.build(
 		e,
 		binding,
 		key,
 		segs,
 		values,
-		&buildCarry{holders: reuse, lookup: carried.lookups[key], missing: snapMissing},
+		&buildCarry{holders: reuse, lookup: lookup, missing: snapMissing},
 	)
 
 	return out, nil
