@@ -95,6 +95,66 @@ func TestSegmentConfigErrors(t *testing.T) {
 			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.resolver.default.noCache", wantLine: 7,
 		},
 		{
+			name:    "zero breaker failures",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {breaker: {failures: 0}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "segments.resolver.default.breaker.failures", wantLine: 7,
+		},
+		{
+			name:    "negative breaker failures",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {breaker: {failures: -1}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "segments.resolver.default.breaker.failures", wantLine: 7,
+		},
+		{
+			name:    "zero breaker cooldown",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {breaker: {cooldown: 0s}}\n",
+			wantErr: bootstrap.ErrInvalidDuration, wantPath: "segments.resolver.default.breaker.cooldown", wantLine: 7,
+		},
+		{
+			name:    "negative breaker cooldown",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {breaker: {cooldown: -1s}}\n",
+			wantErr: bootstrap.ErrInvalidDuration, wantPath: "segments.resolver.default.breaker.cooldown", wantLine: 7,
+		},
+		{
+			name:    "negative concurrency limit",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {concurrency: {limit: -1}}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "segments.resolver.default.concurrency.limit", wantLine: 7,
+		},
+		{
+			name:    "a misspelled concurrency key",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {concurrency: {max: 1}}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.resolver.default.concurrency.max", wantLine: 7,
+		},
+		{
+			name:    "concurrency that is a number",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {concurrency: 4}\n",
+			wantErr: bootstrap.ErrSyntax, wantPath: "segments.resolver.default.concurrency", wantLine: 7,
+		},
+		{
+			name:    "a misspelled breaker key",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {breaker: {failure: 1}}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.resolver.default.breaker.failure", wantLine: 7,
+		},
+		{
+			name:    "breaker that is a word",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {breaker: off}\n",
+			wantErr: bootstrap.ErrSyntax, wantPath: "segments.resolver.default.breaker", wantLine: 7,
+		},
+		{
+			name:    "the removed breakerFailures key",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {breakerFailures: 5}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.resolver.default.breakerFailures", wantLine: 7,
+		},
+		{
+			name:    "the removed breakerCooldown key",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {breakerCooldown: 10s}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.resolver.default.breakerCooldown", wantLine: 7,
+		},
+		{
+			name:    "the removed noBreaker key",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {noBreaker: true}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.resolver.default.noBreaker", wantLine: 7,
+		},
+		{
 			name:    "zero max overdue",
 			doc:     segmentsHead + "segments:\n  resolver: {maxOverdue: 0}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "segments.resolver.maxOverdue", wantLine: 6,
@@ -286,9 +346,9 @@ func TestSegmentDefaults(t *testing.T) {
 	assert.Equal(t, flagspec.Duration(bootstrap.DefaultSegmentNegativeTTL), *got.LRU.NegativeTTL)
 	assert.Equal(t, bootstrap.DefaultSegmentMaxEntries, *got.LRU.MaxEntries)
 	assert.Equal(t, bootstrap.DefaultSegmentShards, *got.LRU.Shards)
-	assert.Equal(t, bootstrap.Duration(bootstrap.DefaultSegmentBreakerCooldown), *res.Default.BreakerCooldown)
-	assert.Equal(t, bootstrap.DefaultSegmentBreakerFailures, *res.Default.BreakerFailures)
-	assert.False(t, *res.Default.NoBreaker)
+	assert.Equal(t, flagspec.Duration(bootstrap.DefaultSegmentBreakerCooldown), *res.Default.Breaker.Cooldown)
+	assert.Equal(t, bootstrap.DefaultSegmentBreakerFailures, *res.Default.Breaker.Failures)
+	assert.True(t, *res.Default.Breaker.Enabled)
 	assert.Equal(t, bootstrap.PipeliningAuto, cfg.Connections["v"].Valkey.Pipelining)
 }
 
@@ -675,6 +735,83 @@ func TestSegmentsLRU(t *testing.T) {
 			require.NotNil(t, got.Shards)
 			assert.Equal(t, tt.wantEntries, *got.MaxEntries)
 			assert.Equal(t, tt.wantShards, *got.Shards)
+		})
+	}
+}
+
+// Each removed flat key of the breaker is refused with the key to write instead.
+func TestSegmentRemovedBreakerKeys(t *testing.T) {
+	t.Parallel()
+
+	const section = "segments.resolver.default."
+
+	tests := []struct {
+		name string
+		key  string
+		want string
+	}{
+		{name: "failures", key: "breakerFailures: 5", want: "write " + section + "breaker.failures"},
+		{name: "cooldown", key: "breakerCooldown: 10s", want: "write " + section + "breaker.cooldown"},
+		{name: "breaker off", key: "noBreaker: true", want: "write " + section + "breaker.enabled: false"},
+		{name: "on", key: "noBreaker: false", want: "write " + section + "breaker.enabled: true, or remove the key"},
+		{
+			name: "not a boolean", key: "noBreaker: maybe",
+			want: "write " + section + "breaker.enabled with the opposite value of noBreaker",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := segmentsHead + "segments:\n  resolver:\n    default: {" + tt.key + "}\n"
+			_, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+
+			require.ErrorIs(t, err, bootstrap.ErrUnknownKey)
+			assert.ErrorContains(t, err, tt.want)
+		})
+	}
+}
+
+// Each key of the breaker object is read, and a key left out takes its default.
+func TestSegmentBreakerObject(t *testing.T) {
+	t.Parallel()
+
+	type breaker struct {
+		enabled  bool
+		failures int
+		cooldown time.Duration
+	}
+
+	defaults := breaker{true, bootstrap.DefaultSegmentBreakerFailures, bootstrap.DefaultSegmentBreakerCooldown}
+
+	tests := []struct {
+		name string
+		body string
+		want breaker
+	}{
+		{name: "omitted", body: "{}", want: defaults},
+		{name: "an empty object", body: "{breaker: {}}", want: defaults},
+		{
+			name: "every field", body: "{breaker: {enabled: false, failures: 2, cooldown: 3s}}",
+			want: breaker{false, 2, 3 * time.Second},
+		},
+		{
+			name: "one field", body: "{breaker: {failures: 1}}",
+			want: breaker{true, 1, bootstrap.DefaultSegmentBreakerCooldown},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := segmentsHead + "segments:\n  resolver:\n    default: " + tt.body + "\n"
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.NoError(t, err)
+
+			got := cfg.EffectiveResolver().Default.Breaker
+			assert.Equal(t, tt.want, breaker{*got.Enabled, *got.Failures, got.Cooldown.Std()})
 		})
 	}
 }

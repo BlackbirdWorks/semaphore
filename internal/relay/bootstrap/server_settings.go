@@ -14,8 +14,8 @@ import (
 // The paths of the settings of the server that are checked together.
 const (
 	pathOPSPprof    = "server.ops.pprof.enabled"
-	pathStreamURL   = "server.ofrepEventStream.baseUrl"
-	pathStreamDelay = "server.ofrepEventStream.inactivityDelaySec"
+	pathStreamURL   = "server.streams.sse.publicUrl"
+	pathStreamDelay = "server.streams.sse.inactivityDelaySec"
 )
 
 // The defaults of the change streams.
@@ -53,16 +53,6 @@ type Ops struct {
 type Pprof struct {
 	// Enabled needs a listener with the role ops. Default false.
 	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" validate:"-" yaml:"enabled,omitempty"`
-}
-
-// OFREPEventStream makes the OFREP bulk evaluation advertise the endpoint of the flag changes (OpenFeature ADR-0008),
-// so that a provider subscribes instead of polling. It is on when BaseURL is set.
-type OFREPEventStream struct {
-	// BaseURL is the public base URL clients use to reach the relay, for example https://flags.example.com: an
-	// absolute http or https URL without credentials, query or fragment. Empty means off.
-	BaseURL string `json:"baseUrl,omitempty" validate:"-" yaml:"baseUrl,omitempty"`
-	// InactivityDelaySec is the delay in seconds after which a client takes the stream as inactive; 0 omits it.
-	InactivityDelaySec int `json:"inactivityDelaySec,omitzero" jsonschema:"minimum=0" validate:"-" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 
 // ValidateFlags are the limits of the body of POST /admin/v1/flags/validate, by format.
@@ -109,14 +99,8 @@ func (v *validator) serverSettings() {
 			"needs a listener with role %s, pprof is never served on the api listener", RoleOps)
 	}
 
-	v.eventStream(&server.OFREPEventStream)
+	v.eventStream(&server.Streams.SSE)
 	v.streams(&server.Streams)
-
-	if !server.Streams.SSEOn() && server.OFREPEventStream.BaseURL != "" {
-		v.failf(pathStreamURL, ErrInvalidValue,
-			"must not be set while server.streams.sse is false: the answers would point clients at a stream that "+
-				"is not served")
-	}
 
 	v.collector(&server.Collector)
 	v.configSync()
@@ -243,20 +227,26 @@ func (v *validator) streamShares(streams *Streams) {
 }
 
 // eventStream checks the event stream. The URL may carry credentials: it is never part of an error.
-func (v *validator) eventStream(stream *OFREPEventStream) {
+func (v *validator) eventStream(stream *SSEStream) {
 	if stream.InactivityDelaySec < 0 {
 		v.failf(pathStreamDelay, ErrInvalidValue, "expected zero or more seconds")
 	}
 
-	if stream.BaseURL == "" {
+	if stream.PublicURL == "" {
 		return
+	}
+
+	if !stream.Enabled {
+		v.failf(pathStreamURL, ErrInvalidValue,
+			"must not be set while server.streams.sse.enabled is not true, as the answers would point clients at a "+
+				"stream that is not served: set server.streams.sse.enabled: true, or remove publicUrl")
 	}
 
 	before := len(v.errs)
 
-	v.httpURL(pathStreamURL, stream.BaseURL)
+	v.httpURL(pathStreamURL, stream.PublicURL)
 
-	if len(v.errs) == before && strings.ContainsAny(stream.BaseURL, "?#") {
+	if len(v.errs) == before && strings.ContainsAny(stream.PublicURL, "?#") {
 		v.failf(pathStreamURL, ErrInvalidValue, "a query or a fragment is not allowed")
 	}
 }

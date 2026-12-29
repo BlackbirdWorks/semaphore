@@ -23,6 +23,15 @@ func (v *validator) segments() {
 
 		v.failf("segments.lru."+problem.Key, sentinel, "%s", problem.Reason)
 	}
+
+	for _, problem := range v.cfg.Segments.Resolver.Default.Breaker.Problems() {
+		sentinel := ErrInvalidValue
+		if problem.Key == flagspec.BreakerKeyCooldown {
+			sentinel = ErrInvalidDuration
+		}
+
+		v.failf("segments.resolver.default.breaker."+problem.Key, sentinel, "%s", problem.Reason)
+	}
 }
 
 // lookupTimeoutOf is the lookup timeout of a connection with the default applied.

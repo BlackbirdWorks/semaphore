@@ -70,13 +70,15 @@ func TestSettingsFrom(t *testing.T) {
 		{
 			name: "one api listener",
 			cfg:  listeners(bootstrap.Listener{Name: roleAPI, Address: ":1031", Role: bootstrap.RoleAPI}),
-			want: api.Settings{Version: "v", AllowContextDateTime: true, Mode: api.ServerModeHTTP, Port: 1031,
+			want: api.Settings{DisableSSE: true, DisableWebsocket: true,
+				Version: "v", AllowContextDateTime: true, Mode: api.ServerModeHTTP, Port: 1031,
 				Telemetry: opentelemetry.Settings{Version: "v"}},
 		},
 		{
 			name: "api with h2c, legacy metrics, tracing and metadata",
 			cfg:  withTelemetry,
-			want: api.Settings{
+			want: api.Settings{DisableSSE: true, DisableWebsocket: true,
+
 				Version:                  "v",
 				AllowContextDateTime:     true,
 				Mode:                     api.ServerModeHTTP,
@@ -94,7 +96,8 @@ func TestSettingsFrom(t *testing.T) {
 			cfg: listeners(bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI,
 				Protocols: []string{bootstrap.ProtocolHTTP1, bootstrap.ProtocolH2},
 				TLS:       &bootstrap.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: bootstrap.TLSVersion12}}),
-			want: api.Settings{Version: "v", AllowContextDateTime: true, Mode: api.ServerModeHTTP, Port: 1,
+			want: api.Settings{DisableSSE: true, DisableWebsocket: true,
+				Version: "v", AllowContextDateTime: true, Mode: api.ServerModeHTTP, Port: 1,
 				TLS:       &api.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: tls.VersionTLS12, HTTP2: true},
 				Telemetry: opentelemetry.Settings{Version: "v"}},
 		},
@@ -104,7 +107,8 @@ func TestSettingsFrom(t *testing.T) {
 				bootstrap.Listener{Name: roleAPI, Address: ":1", Role: bootstrap.RoleAPI},
 				bootstrap.Listener{Name: roleOps, Address: ":2", Role: bootstrap.RoleOps,
 					TLS: &bootstrap.TLS{CertFile: tlsCert, KeyFile: tlsKey, MinVersion: bootstrap.TLSVersion13}}),
-			want: api.Settings{
+			want: api.Settings{DisableSSE: true, DisableWebsocket: true,
+
 				Version:              "v",
 				AllowContextDateTime: true,
 				Mode:                 api.ServerModeHTTP,
@@ -120,7 +124,8 @@ func TestSettingsFrom(t *testing.T) {
 			cfg: listeners(
 				bootstrap.Listener{Name: roleAPI, Address: "0.0.0.0:1", Role: bootstrap.RoleAPI},
 				bootstrap.Listener{Name: roleOps, Address: "0.0.0.0:2", Role: bootstrap.RoleOps}),
-			want: api.Settings{
+			want: api.Settings{DisableSSE: true, DisableWebsocket: true,
+
 				Version:              "v",
 				AllowContextDateTime: true,
 				Mode:                 api.ServerModeHTTP,
@@ -136,7 +141,8 @@ func TestSettingsFrom(t *testing.T) {
 			cfg: listeners(
 				bootstrap.Listener{Name: roleAPI, Address: "0.0.0.0:1", Role: bootstrap.RoleAPI},
 				bootstrap.Listener{Name: roleOps, Address: opsAddress, Role: bootstrap.RoleOps}),
-			want: api.Settings{
+			want: api.Settings{DisableSSE: true, DisableWebsocket: true,
+
 				Version:              "v",
 				AllowContextDateTime: true,
 				Mode:                 api.ServerModeHTTP,
@@ -167,7 +173,8 @@ func TestSettingsFrom(t *testing.T) {
 		{
 			name: "a unix socket with a mode",
 			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath, UnixSocketMode: "0600"}},
-			want: api.Settings{
+			want: api.Settings{DisableSSE: true, DisableWebsocket: true,
+
 				Version:              "v",
 				AllowContextDateTime: true,
 				Mode:                 api.ServerModeUnixSocket,
@@ -179,7 +186,8 @@ func TestSettingsFrom(t *testing.T) {
 		{
 			name: "a unix socket with mode zero keeps zero",
 			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath, UnixSocketMode: "000"}},
-			want: api.Settings{
+			want: api.Settings{DisableSSE: true, DisableWebsocket: true,
+
 				Version:              "v",
 				AllowContextDateTime: true,
 				Mode:                 api.ServerModeUnixSocket,
@@ -191,7 +199,8 @@ func TestSettingsFrom(t *testing.T) {
 		{
 			name: "a unix socket without a mode has the default mode",
 			cfg:  bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath}},
-			want: api.Settings{
+			want: api.Settings{DisableSSE: true, DisableWebsocket: true,
+
 				Version:              "v",
 				AllowContextDateTime: true,
 				Mode:                 api.ServerModeUnixSocket,
@@ -204,7 +213,8 @@ func TestSettingsFrom(t *testing.T) {
 			name: "a unix socket and an ops listener",
 			cfg: bootstrap.Config{Server: bootstrap.Server{UnixSocketPath: sockPath,
 				Listeners: []bootstrap.Listener{{Name: roleOps, Address: opsAddress, Role: bootstrap.RoleOps}}}},
-			want: api.Settings{
+			want: api.Settings{DisableSSE: true, DisableWebsocket: true,
+
 				Version:              "v",
 				AllowContextDateTime: true,
 				Mode:                 api.ServerModeUnixSocket,
@@ -335,15 +345,17 @@ func TestSettingsFromServerSettings(t *testing.T) {
 		{
 			name: "event stream advertised", wantStream: true,
 			server: bootstrap.Server{
-				Listeners:        []bootstrap.Listener{apiOnly},
-				OFREPEventStream: bootstrap.OFREPEventStream{BaseURL: streamBase, InactivityDelaySec: 30},
+				Listeners: []bootstrap.Listener{apiOnly},
+				Streams: bootstrap.Streams{SSE: bootstrap.SSEStream{
+					Enabled: true, PublicURL: streamBase, InactivityDelaySec: 30,
+				}},
 			},
 		},
 		{
 			name: "event stream with a URL that is not valid", wantErr: true,
 			server: bootstrap.Server{
-				Listeners:        []bootstrap.Listener{apiOnly},
-				OFREPEventStream: bootstrap.OFREPEventStream{BaseURL: "ftp://x"},
+				Listeners: []bootstrap.Listener{apiOnly},
+				Streams:   bootstrap.Streams{SSE: bootstrap.SSEStream{Enabled: true, PublicURL: "ftp://x"}},
 			},
 		},
 		{

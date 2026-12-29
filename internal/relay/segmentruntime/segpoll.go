@@ -91,6 +91,9 @@ type passRunner struct {
 type BindingsStatus struct {
 	// Connections is the state of the held sets of each connection, sorted by name.
 	Connections []ConnectionSnapshots `json:"connections,omitempty"`
+	// Lookups is the answer cache of each lookup segment and the breaker settings in force, sorted by connection and
+	// name; one that flag sets share is listed once.
+	Lookups []LookupCache `json:"lookups,omitempty"`
 	// Breakers is the number of segments whose circuit breaker is open or half open, for each connection that has
 	// lookup segments, sorted by name.
 	Breakers []ConnectionBreakers `json:"breakers,omitempty"`
@@ -494,8 +497,9 @@ func breakerCounts(bindings []*segBinding) []ConnectionBreakers {
 			byConn[b.connection] = counts
 		}
 
-		for _, seg := range b.res.Status().Segments {
-			switch seg.Breaker {
+		segments := b.res.Status().Segments
+		for name := range segments {
+			switch segments[name].Breaker {
 			case resolver.BreakerOpen:
 				counts.Open++
 			case resolver.BreakerHalfOpen:
@@ -566,6 +570,7 @@ func Bindings(views []*View) BindingsStatus {
 	out := BindingsStatus{Live: len(bindings)}
 	byConn := map[string]*ConnectionSnapshots{}
 
+	out.Lookups = lookupCaches(bindings)
 	out.Breakers = breakerCounts(bindings)
 	out.UnsupportedFormat = formatCounts(bindings)
 

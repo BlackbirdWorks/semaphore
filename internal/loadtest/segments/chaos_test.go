@@ -84,7 +84,7 @@ type SegmentHeldState struct {
 // failure count so that the breaker does not hide the timeouts they measure.
 func chaosResolver(breakerFailures int) string {
 	return fmt.Sprintf("segments:\n  lru: {ttl: 5m, negativeTtl: 5m}\n  resolver:\n    callTimeout: 1s\n"+
-		"    default: {breakerFailures: %d, breakerCooldown: 500ms}\n", breakerFailures)
+		"    default: {breaker: {failures: %d, cooldown: 500ms}}\n", breakerFailures)
 }
 
 // startChaos (called by tests that do not run in parallel: the tests measure time against the timeouts, so none runs

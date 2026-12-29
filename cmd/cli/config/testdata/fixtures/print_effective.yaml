@@ -39,6 +39,10 @@ server:
     maxConnections: 10000
     reconnectMin: 1s
     reconnectMax: 15s
+    sse:
+      enabled: false
+    websocket:
+      enabled: false
 observability:
   logging:
     level: debug

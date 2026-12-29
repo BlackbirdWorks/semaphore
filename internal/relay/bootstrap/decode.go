@@ -336,7 +336,7 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 			continue
 		}
 
-		if w.refuseKey(path, keyNode, valNode, ok) {
+		if w.refuseRemoved(path, keyNode, valNode) || w.refuseKey(path, keyNode, valNode, ok) {
 			continue
 		}
 
@@ -382,6 +382,14 @@ func (w *walker) failNotMapping(path string, node *yaml.Node, t reflect.Type) {
 	if isStoreRetry(t) {
 		w.failf(path, node.Line, ErrSyntax,
 			"expected a mapping: write retry: {} or retry: {attempts: 3, backoff: 50ms}, or leave retry out")
+
+		return
+	}
+
+	if t == reflect.TypeFor[SSEStream]() || t == reflect.TypeFor[WebsocketStream]() {
+		w.failf(path, node.Line, ErrSyntax,
+			"expected a mapping, the true or false form is removed: write %s: {enabled: true} or {enabled: false}",
+			path[strings.LastIndexByte(path, '.')+1:])
 
 		return
 	}
@@ -633,6 +641,53 @@ func (w *walker) refuseKey(path string, keyNode, valNode *yaml.Node, known bool)
 	}
 
 	return true
+}
+
+// refuseRemoved reports a key that is gone with what to write instead, and says whether it did.
+func (w *walker) refuseRemoved(path string, keyNode, valNode *yaml.Node) bool {
+	why := removedKey(path, keyNode.Value, unalias(valNode))
+	if why == "" {
+		return false
+	}
+
+	w.failf(join(path, keyNode.Value), keyNode.Line, ErrUnknownKey, "%s", why)
+
+	return true
+}
+
+// removedKey says what to write instead of a key that is gone, empty for any other key.
+func removedKey(path, key string, value *yaml.Node) string {
+	const tuning = "segments.resolver.default"
+
+	switch {
+	case path == "server" && key == "ofrepEventStream":
+		return "\"ofrepEventStream\" is removed: write server.streams.sse.publicUrl (and inactivityDelaySec beside " +
+			"it), with server.streams.sse.enabled: true"
+	case path != tuning:
+		return ""
+	case key == "breakerFailures":
+		return "\"breakerFailures\" is removed: write " + tuning + ".breaker.failures"
+	case key == "breakerCooldown":
+		return "\"breakerCooldown\" is removed: write " + tuning + ".breaker.cooldown"
+	case key == "noBreaker":
+		return "\"noBreaker\" is removed: write " + tuning + "." + noBreakerReplacement(value)
+	default:
+		return ""
+	}
+}
+
+// noBreakerReplacement is what takes the place of noBreaker, which said the opposite of breaker.enabled.
+func noBreakerReplacement(value *yaml.Node) string {
+	var off bool
+
+	switch {
+	case value.Kind != yaml.ScalarNode || value.Tag != tagBool || value.Decode(&off) != nil:
+		return "breaker.enabled with the opposite value of noBreaker"
+	case off:
+		return "breaker.enabled: false"
+	default:
+		return "breaker.enabled: true, or remove the key"
+	}
 }
 
 // unalias is the node that an alias stands for: a value written as an alias of an anchor is judged by it.

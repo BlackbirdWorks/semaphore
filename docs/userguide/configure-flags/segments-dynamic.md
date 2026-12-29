@@ -409,6 +409,7 @@ Checked against what:
 | `version.value` | string | none | A version written in the definition. Not with `version.key` |
 | `version.interval` | duration | `5s` | How often the version is read. 100ms to 24h. Needs `version.key` |
 | `lru` | object | see below | Cache of a `lookup` segment |
+| `breaker` | object | see below | Circuit breaker of a `lookup` segment |
 
 Without `key`, the set is `semaphore:segment:{<name>}` for Redis and Valkey, and a collection with the segment name for
 MongoDB.
@@ -498,6 +499,67 @@ segments:
 | `shards` | integer | `16` | Number of locks. 1 or more |
 | `enabled` | bool | `true` | Only in a segment `lru`: `false` turns the cache off |
 | `hold` | bool | `true` | Only in a segment `lru`: `false` never holds the set whole, see [Sets and member keys together](#sets-and-member-keys-together) |
+
+## Circuit breaker of lookup segments
+
+After a number of failed calls in a row the relay stops asking the store about a `lookup` segment for a while: the
+lookups are answered by `onError` at once. Then one call goes through, and if it succeeds the breaker closes.
+`segments.resolver.default.breaker` in the bootstrap file sets it for every `lookup` segment. A segment definition can
+override any key of it with its own `breaker` key; a key it leaves out is taken from the bootstrap file.
+
+```yaml
+# bootstrap file
+segments:
+  resolver:
+    default:
+      breaker: {enabled: true, failures: 5, cooldown: 10s}
+```
+
+```yaml
+# segments file
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - name: beta
+    connection: audiences
+    mode: lookup
+    breaker: {failures: 3, cooldown: 30s}
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | bool | `true` | `false` turns the breaker off |
+| `failures` | integer | `5` | 1 or more: failed calls in a row that open it |
+| `cooldown` | duration | `10s` | how long it stays open before one probe |
+
+When a breaker opens the relay writes a warning, and one information line when it closes. With traces on, the
+`segmentLookups` span of a refused lookup has an error status and says the state of the breaker, what opened it
+(`timeout` or `store`) and the failed calls in a row. `/info` shows the breaker of each `lookup` segment as it runs,
+under `segmentBindings.lookups`.
+
+## Limit on lookup calls
+
+`segments.resolver.default.concurrency.limit` caps the lookup calls that run at once on one segment connection. It is
+off by default (`0` or unset), and there is no setting for one segment.
+
+```yaml
+# bootstrap file
+segments:
+  resolver:
+    default:
+      concurrency: {limit: 64}
+```
+
+A call over the limit does not wait and is not sent to the store: its lookups are answered by the `onError` of their
+segment, and the answer says `STORE_ERROR`. Lookups that join a call that is already running do not count, lookups
+that an open breaker refuses take no place, and a refusal does not count against the breaker. The relay writes one
+warning when it starts to refuse, and one information line at the first call it lets through 10 seconds or more after
+the last refusal.
+
+A refusal of the limit is not an error of the store. In the metrics it is
+`semaphore_segment_unknown_total{reason="concurrency_limit"}` (not `reason="store"`), and it also counts in
+`semaphore_segment_lookups_total{result="short_circuited"}`. The span of the refused lookup has the attributes
+`semaphore.segment.concurrency.limit` and `semaphore.segment.concurrency.connection`.
 
 ## Sets and member keys together
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -36,8 +37,24 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 		tally = &resolver.Tally{}
 	}
 
-	err := v.Contains(resolver.WithTally(ctx, tally), lookups)
+	callCtx := resolver.WithTally(ctx, tally)
+
+	// the note of the refusals is only for the span: a span that records nothing costs none
+	var note *resolver.RefusalNote
+
+	if span.IsRecording() {
+		note = &resolver.RefusalNote{}
+		callCtx = resolver.WithRefusalNote(callCtx, note)
+	}
+
+	err := v.Contains(callCtx, lookups)
 	describeSpan(span, v, lookups, err)
+
+	if note != nil {
+		describeRefusal(span, note)
+		describeLimit(span, note)
+	}
+
 	describeStore(evaluation, tally.Counts(), err)
 
 	return err
@@ -80,6 +97,40 @@ func describeSpan(span trace.Span, view *View, lookups []segment.Lookup, err err
 		attribute.Int("semaphore.segment.lookups", len(lookups)),
 		attribute.Int("semaphore.segment.unanswered", unanswered),
 		attribute.String("semaphore.segment.result", result),
+	)
+}
+
+// describeLimit marks the span of a batch of which the concurrency cap of a connection refused lookups: the cap and
+// the connection. The description of a breaker that refused too is kept.
+func describeLimit(span trace.Span, note *resolver.RefusalNote) {
+	connection, limit, capped := note.Limit()
+	if !capped {
+		return
+	}
+
+	if _, open := note.Refusal(); !open {
+		span.SetStatus(codes.Error, "segment lookup concurrency limit")
+	}
+
+	span.SetAttributes(
+		attribute.Int("semaphore.segment.concurrency.limit", limit),
+		attribute.String("semaphore.segment.concurrency.connection", connection),
+	)
+}
+
+// describeRefusal marks the span of a batch of which a breaker refused lookups: the state of the breaker, what made
+// it open and the consecutive failed calls.
+func describeRefusal(span trace.Span, note *resolver.RefusalNote) {
+	refusal, refused := note.Refusal()
+	if !refused {
+		return
+	}
+
+	span.SetStatus(codes.Error, "segment breaker open")
+	span.SetAttributes(
+		attribute.String("semaphore.segment.breaker.state", strings.ReplaceAll(refusal.State.String(), "-", "_")),
+		attribute.String("semaphore.segment.breaker.cause", refusal.Cause()),
+		attribute.Int("semaphore.segment.breaker.consecutive_failures", refusal.Failures),
 	)
 }
 

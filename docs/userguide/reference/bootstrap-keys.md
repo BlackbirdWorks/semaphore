@@ -49,7 +49,6 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.unixSocketMode` | restart | `server.unixSocketMode` |
 | `server.shutdown` | restart | `server.shutdown` |
 | `server.ops` | restart | `server.ops` |
-| `server.ofrepEventStream` | restart | `server.ofrepEventStream` |
 | `server.streams` | restart | `server.streams` |
 | `server.validateFlags` | restart | `server.validateFlags` |
 | `server.collector` | restart | `server.collector` |
@@ -224,10 +223,10 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.inProcessEvaluation.maxInlinedFlagBytes` | size | `256KiB` | most bytes that the segments of one flag write into its rules, at most `4MiB` |
 | `server.inProcessEvaluation.maxInlinedFlagSetBytes` | size | `8MiB` | most bytes that the segments of all the flags of one flag set write into their rules, 1 byte to `64MiB`; the flags past it, in the order of their keys, are served in the refused form |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
-| `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
-| `server.ofrepEventStream.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |
-| `server.streams.sse` | boolean | `true` | `false` serves no SSE change stream; `server.ofrepEventStream.baseUrl` must then be unset |
-| `server.streams.websocket` | boolean | `true` | `false` serves no WebSocket change stream and no `/ws/v1/flag/change` alias |
+| `server.streams.sse.enabled` | boolean | `false` | serves the SSE change stream |
+| `server.streams.sse.publicUrl` | string | none (not advertised) | absolute `http` or `https` URL, no credentials, query or fragment; needs `enabled: true` |
+| `server.streams.sse.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |
+| `server.streams.websocket.enabled` | boolean | `false` | serves the WebSocket change stream and its `/ws/v1/flag/change` alias |
 | `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off; see [Change stream limits](stream-limits.md) |
 | `server.streams.maxConnectionsPerKey` | integer | half of `maxConnections`, at least `1`; `0` (no limit) when `maxConnections` is `0` | most streams one API key may hold; `0` turns the limit off |
 | `server.streams.maxAnonymousConnections` | integer | a quarter of `maxConnections`, at least `1`; `0` (no limit) when `maxConnections` is `0` | most streams all callers without an API key may hold together; `0` turns the limit off |
@@ -254,10 +253,11 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - The shutdown settings are described in [Shutdown](#shutdown).
 - `server.ops.pprof.enabled` serves the Go profiler under `/debug/pprof/` on the `ops` listener and never on the `api`
   listener; see Profiling. With no `ops` listener the validation refuses it.
-- `server.ofrepEventStream.baseUrl` is the public base URL clients use to reach the relay. When it is set, the OFREP bulk
+- `server.streams.sse.publicUrl` is the public base URL clients use to reach the relay. When it is set, the OFREP bulk
   evaluation advertises the flag change stream (`/stream/v1/sse/flag/change`) in `eventStreams`, with the API key of the
-  caller in the URL, so that a provider subscribes instead of polling. `inactivityDelaySec` is the delay after which a
-  client takes the stream as inactive; `0` leaves it out.
+  caller in the URL, so that a provider subscribes instead of polling. The key in the query of that URL appears in the
+  access logs of proxies in front of the relay. `inactivityDelaySec` is the delay after which a client takes the stream
+  as inactive; `0` leaves it out.
 - `server.validateFlags.*` limit the body of `POST /admin/v1/flags/validate` by format. A larger body gets a `413`.
 - `server.collector.maxBodySize` limits the body of `POST /v1/data/collector`. A larger body gets a `413` and nothing of it
   is queued. The default holds the largest batch an official provider sends (10000 events, up to twice that after a
@@ -271,7 +271,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - `server.collector.maxEvents` limits the number of events in one request. A request with more events gets a `413` and
   nothing of it is queued. The default (`20000`) refuses no official provider: it sends at most 10000 pending events, and
   twice that after a failed flush.
-- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector`, `server.hideBanner`, `server.versionHeader`, `server.allowContextDateTime` or `server.configSync` on `SIGHUP` is listed
+- A change of `server.ops`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector`, `server.hideBanner`, `server.versionHeader`, `server.allowContextDateTime` or `server.configSync` on `SIGHUP` is listed
   in `pendingRestart` (`server.ops`, ...) and applies after a restart. `server.versionHeader: false` stops the version headers on every listener (default true), and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
 
@@ -834,10 +834,11 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 | `lru.negativeTtl` | duration | `5s` | a positive duration; how long a non-member is cached |
 | `lru.maxEntries` | integer | `10000` | 1 or more |
 | `lru.shards` | integer | `16` | 1 or more |
-| `resolver.default.breakerFailures` | integer | `5` | 1 or more |
-| `resolver.default.breakerCooldown` | duration | `10s` | positive |
+| `resolver.default.breaker.enabled` | boolean | `true` | turns the circuit breaker of the `lookup` segments on |
+| `resolver.default.breaker.failures` | integer | `5` | 1 or more; failed calls in a row that open the breaker |
+| `resolver.default.breaker.cooldown` | duration | `10s` | positive; how long it stays open before one probe. A segment writes its own `breaker` keys in its segments file |
+| `resolver.default.concurrency.limit` | integer | `0` (no cap) | 0 or more; lookup calls that run at once on one segment connection, see [Limit on lookup calls](../configure-flags/segments-dynamic.md#limit-on-lookup-calls) |
 | `lru` | object | | the settings that every lookup segment starts from (settings only: there is no switch here). A segment writes its own keys in its segments file and turns its cache off with `enabled: false` |
-| `resolver.default.noBreaker` | boolean | `false` | |
 
 ### `exporters.<name>`
 
@@ -1013,7 +1014,9 @@ server:
   hideBanner: false
   ops:
     pprof: {enabled: true}
-  ofrepEventStream: {baseUrl: "https://flags.example.com", inactivityDelaySec: 120}
+  streams:
+    sse: {enabled: true, publicUrl: "https://flags.example.com", inactivityDelaySec: 120}
+    websocket: {enabled: true}
   validateFlags: {maxJsonBodySize: 2MiB, maxYamlBodySize: 128KiB, maxTomlBodySize: 128KiB}
 observability:
   logging: {level: info, format: json}
@@ -1137,5 +1140,5 @@ segments:
     shutdownGrace: 5s
     maxOverdue: 8
     maxIdBytes: 512
-    default: {normalize: trimLower, breakerFailures: 5, breakerCooldown: 10s}
+    default: {normalize: trimLower, breaker: {enabled: true, failures: 5, cooldown: 10s}}
 ```

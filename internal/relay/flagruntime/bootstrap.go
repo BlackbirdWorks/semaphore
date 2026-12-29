@@ -29,7 +29,6 @@ const (
 	SettingEvaluation         = "evaluation"
 	SettingSegments           = "segments"
 	SettingServerOps          = "server.ops"
-	SettingServerEventStream  = "server.ofrepEventStream"
 	SettingServerStreams      = "server.streams"
 	SettingServerValidate     = "server.validateFlags"
 	SettingServerCollector    = "server.collector"
@@ -104,8 +103,6 @@ func rules() []rule {
 		restartRule("server.shutdown", SettingServerShutdown,
 			differs(func(c *bootstrap.Config) any { return c.Server.Shutdown })),
 		restartRule("server.ops", SettingServerOps, differs(func(c *bootstrap.Config) any { return c.Server.Ops })),
-		restartRule("server.ofrepEventStream", SettingServerEventStream,
-			differs(func(c *bootstrap.Config) any { return c.Server.OFREPEventStream })),
 		restartRule("server.streams", SettingServerStreams,
 			differs(func(c *bootstrap.Config) any { return c.Server.Streams })),
 		restartRule("server.validateFlags", SettingServerValidate,

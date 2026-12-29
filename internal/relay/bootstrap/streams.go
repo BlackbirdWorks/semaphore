@@ -3,12 +3,6 @@ package bootstrap
 // Streams limits the change streams (SSE and the legacy WebSocket) of a replica and spreads the reconnections of their
 // clients.
 type Streams struct {
-	// SSE serves the SSE change stream, /stream/v1/sse/flag/change. Default true. Off, the path is not served at all
-	// and nothing runs for it; server.ofrepEventStream.baseUrl must then be unset.
-	SSE *bool `json:"sse,omitempty" validate:"-" yaml:"sse,omitempty"`
-	// Websocket serves the WebSocket change stream, /stream/v1/ws/flag/change, and its old alias
-	// /ws/v1/flag/change. Default true. Off, neither path is served and nothing runs for them.
-	Websocket *bool `json:"websocket,omitempty" validate:"-" yaml:"websocket,omitempty"`
 	// MaxConnections is the most open change streams of the replica; a stream over it is refused with 503 and a
 	// Retry-After. Default 10000; 0 turns the cap off.
 	MaxConnections *int `json:"maxConnections,omitempty" validate:"-" yaml:"maxConnections,omitempty"`
@@ -32,13 +26,37 @@ type Streams struct {
 	// explicitly, so use it for a public stream that has no cookie or other ambient credential. A request with no
 	// Origin header (a server, a mobile app) is always accepted. Default: only the origin of the relay itself.
 	AllowedOrigins []string `json:"allowedOrigins,omitempty" validate:"-" yaml:"allowedOrigins,omitempty"`
+	// SSE is the SSE change stream, /stream/v1/sse/flag/change.
+	SSE SSEStream `json:"sse,omitzero" validate:"-" yaml:"sse"`
+	// Websocket is the WebSocket change stream, /stream/v1/ws/flag/change, and its old alias /ws/v1/flag/change.
+	Websocket WebsocketStream `json:"websocket,omitzero" validate:"-" yaml:"websocket"`
 }
 
-// SSEOn says if the SSE change stream is served: it is unless sse is false.
-func (s *Streams) SSEOn() bool { return s.SSE == nil || *s.SSE }
+// SSEStream is the SSE change stream. An omitted block is off.
+type SSEStream struct {
+	// PublicURL is the public base URL clients use to reach the relay, for example https://flags.example.com: an
+	// absolute http or https URL without credentials, query or fragment. When set, the OFREP bulk evaluation
+	// advertises the stream (OpenFeature ADR-0008), so that a provider subscribes instead of polling. It needs
+	// Enabled. Empty means not advertised.
+	PublicURL string `json:"publicUrl,omitempty" validate:"-" yaml:"publicUrl,omitempty"`
+	// InactivityDelaySec is the delay in seconds after which a client takes the advertised stream as inactive; 0 omits
+	// it.
+	InactivityDelaySec int `json:"inactivityDelaySec,omitzero" jsonschema:"minimum=0" validate:"-" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// Enabled serves the stream. Default false: the path is not served at all and nothing runs for it.
+	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" validate:"-" yaml:"enabled"`
+}
 
-// WebsocketOn says if the WebSocket change stream is served: it is unless websocket is false.
-func (s *Streams) WebsocketOn() bool { return s.Websocket == nil || *s.Websocket }
+// WebsocketStream is the WebSocket change stream. An omitted block is off.
+type WebsocketStream struct {
+	// Enabled serves the stream. Default false: neither path is served and nothing runs for them.
+	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" validate:"-" yaml:"enabled"`
+}
+
+// SSEOn says if the SSE change stream is served.
+func (s *Streams) SSEOn() bool { return s.SSE.Enabled }
+
+// WebsocketOn says if the WebSocket change stream is served.
+func (s *Streams) WebsocketOn() bool { return s.Websocket.Enabled }
 
 // NoneOn says that both change streams are off, so that the other settings of the block have no effect.
 func (s *Streams) NoneOn() bool { return !s.SSEOn() && !s.WebsocketOn() }

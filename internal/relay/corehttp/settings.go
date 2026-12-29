@@ -68,11 +68,11 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 	}
 
 	stream, streamErr := ofrep.NewEventStream(
-		cfg.Server.OFREPEventStream.BaseURL,
-		cfg.Server.OFREPEventStream.InactivityDelaySec,
+		cfg.Server.Streams.SSE.PublicURL,
+		cfg.Server.Streams.SSE.InactivityDelaySec,
 	)
 	if streamErr != nil {
-		return api.Settings{}, fmt.Errorf("server.ofrepEventStream: %w", streamErr)
+		return api.Settings{}, fmt.Errorf("server.streams.sse: %w", streamErr)
 	}
 
 	settings.OfrepEventStream = stream

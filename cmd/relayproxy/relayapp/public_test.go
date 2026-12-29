@@ -505,7 +505,7 @@ func TestRunAppliesTheStreamAndValidateSettings(t *testing.T) {
 	t.Parallel()
 
 	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n" +
-		"server:\n  ofrepEventStream: {baseUrl: \"https://flags.example.com\", inactivityDelaySec: 45}\n" +
+		"server:\n  streams: {sse: {enabled: true, publicUrl: \"https://flags.example.com\", inactivityDelaySec: 45}}\n" +
 		"  validateFlags: {maxJsonBodySize: 1KiB}\n"})
 	rig.awaitGeneration(1)
 

@@ -29,6 +29,9 @@ const (
 	ReasonTimeout
 	// ReasonUnsupportedFormat means the segment's metadata specifies an unsupported format, so lookups are not sent.
 	ReasonUnsupportedFormat
+	// ReasonConcurrencyLimit means every place of the [Gate] of the connection was taken, so the lookups were not sent.
+	// The store did not fail.
+	ReasonConcurrencyLimit
 )
 
 // MaxObservedSegments is the number of segments of one call that are reported one by one.
@@ -49,8 +52,9 @@ type CallObservation struct {
 	// lookup of the same call for the same id. Each of them costs no call to the store.
 	Coalesced int
 	// ShortCircuited is the number of lookups that were not sent to the store because the breaker of their segment was
-	// open, or because too many calls were overdue (the Failure of the segment tells which: ReasonCircuitOpen or
-	// ReasonOverdue).
+	// open, because too many calls were overdue, or because every place of the [Gate] was taken (the Failure of the
+	// segment tells which: ReasonCircuitOpen, ReasonOverdue or
+	// ReasonConcurrencyLimit).
 	ShortCircuited int
 	// NotLoaded is the number not asked because the segment was recently found not loaded.
 	NotLoaded int
@@ -151,6 +155,8 @@ func (r Reason) String() string {
 		return "timeout"
 	case ReasonUnsupportedFormat:
 		return "unsupported_format"
+	case ReasonConcurrencyLimit:
+		return "concurrency_limit"
 	}
 
 	return "invalid_reason"

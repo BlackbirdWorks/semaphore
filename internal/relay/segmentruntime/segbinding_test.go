@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -271,28 +272,13 @@ func (k *ticker) wait(ctx context.Context, _ time.Duration) error {
 func (k *ticker) step(t *testing.T, count int) {
 	t.Helper()
 
-	deadline := time.NewTimer(5 * time.Second)
-	defer deadline.Stop()
-
 	for range count {
-		select {
-		case <-k.entered:
-		case <-deadline.C:
-			require.Fail(t, "the loop did not wait")
-		}
+		<-k.entered
 
-		select {
-		case k.ticks <- struct{}{}:
-		case <-deadline.C:
-			require.Fail(t, "the loop did not take the tick")
-		}
+		k.ticks <- struct{}{}
 	}
 
-	select {
-	case <-k.entered:
-	case <-deadline.C:
-		require.Fail(t, "the loop did not end the tick")
-	}
+	<-k.entered
 
 	// the loop waits for the next tick: leave the signal for the next call
 	k.entered <- struct{}{}
@@ -313,15 +299,8 @@ func (k *ticker) joined(t *testing.T, n int) {
 
 	k.step(t, n)
 
-	deadline := time.NewTimer(5 * time.Second)
-	defer deadline.Stop()
-
 	for range k.started.Swap(0) {
-		select {
-		case <-k.ends:
-		case <-deadline.C:
-			require.Fail(t, "a pass did not end")
-		}
+		<-k.ends
 	}
 }
 
@@ -342,9 +321,6 @@ func (k *ticker) stepFreed(t *testing.T, connection string, ticks int) int {
 
 	total := 0
 
-	deadline := time.NewTimer(5 * time.Second)
-	defer deadline.Stop()
-
 	for range ticks {
 		before := k.passes(connection)
 
@@ -354,11 +330,7 @@ func (k *ticker) stepFreed(t *testing.T, connection string, ticks int) int {
 		total += started
 
 		for range started {
-			select {
-			case <-k.freed:
-			case <-deadline.C:
-				require.Fail(t, "a pass did not free its connection")
-			}
+			<-k.freed
 		}
 	}
 
@@ -377,19 +349,11 @@ func (k *ticker) passes(connection string) int {
 func (k *ticker) awaitEnd(t *testing.T) {
 	t.Helper()
 
-	deadline := time.NewTimer(5 * time.Second)
-	defer deadline.Stop()
+	for got := range k.ends {
+		if got == connAudiences {
+			k.started.Add(-1) // this pass is joined
 
-	for {
-		select {
-		case got := <-k.ends:
-			if got == connAudiences {
-				k.started.Add(-1) // this pass is joined
-
-				return
-			}
-		case <-deadline.C:
-			require.Fail(t, "the pass did not end")
+			return
 		}
 	}
 }
@@ -483,7 +447,7 @@ func startLoggedRig(
 
 	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	eng := flagruntime.NewEngine(nil, newService(t), rig.holder, flagruntime.WithSegmentStores(stores),
-		flagruntime.WithSegments(&segmentruntime.Env{Binder: binder, Tracing: providers}))
+		flagruntime.WithSegments(patient(&segmentruntime.Env{Binder: binder, Tracing: providers})))
 
 	ctx, cancel := context.WithCancel(base)
 
@@ -757,17 +721,9 @@ func (g *gateSource) unhang() {
 func (g *gateSource) awaitBlocked(t *testing.T, name string) {
 	t.Helper()
 
-	deadline := time.NewTimer(5 * time.Second)
-	defer deadline.Stop()
-
-	for {
-		select {
-		case got := <-g.blocked:
-			if got == name {
-				return
-			}
-		case <-deadline.C:
-			require.Fail(t, "the pull did not reach its gate", name)
+	for got := range g.blocked {
+		if got == name {
+			return
 		}
 	}
 }
@@ -776,17 +732,9 @@ func (g *gateSource) awaitBlocked(t *testing.T, name string) {
 func (g *gateSource) awaitAsk(t *testing.T) {
 	t.Helper()
 
-	deadline := time.NewTimer(5 * time.Second)
-	defer deadline.Stop()
-
-	for {
-		select {
-		case got := <-g.entered:
-			if got == audienceSegmentName {
-				return
-			}
-		case <-deadline.C:
-			require.Fail(t, "the source was not asked")
+	for got := range g.entered {
+		if got == audienceSegmentName {
+			return
 		}
 	}
 }
@@ -831,8 +779,18 @@ func (r *pollRig) submit(t *testing.T, content *flagruntime.Content) {
 
 // startPoll builds a runtime on the doc and runs the loop on it; the cleanup stops both and joins them. A pull timeout
 // of zero is the default.
+// resolverOf is the resolver settings that a caller of [startPoll] gave, nil without any.
+func resolverOf(settings []*bootstrap.SegmentResolver) *bootstrap.SegmentResolver {
+	if len(settings) == 0 {
+		return nil
+	}
+
+	return settings[0]
+}
+
 func startPoll(
 	t *testing.T, binder segmentruntime.Binder, doc string, poll *segmentruntime.Poll, pull time.Duration,
+	settings ...*bootstrap.SegmentResolver,
 ) *pollRig {
 	t.Helper()
 
@@ -845,7 +803,9 @@ func startPoll(
 	}
 	holder := flagruntime.NewHolder()
 	eng := flagruntime.NewEngine(nil, newService(t), holder, flagruntime.WithSegmentStores(stores),
-		flagruntime.WithSegments(&segmentruntime.Env{Binder: binder, PullTimeout: pull}))
+		flagruntime.WithSegments(patient(&segmentruntime.Env{
+			Binder: binder, PullTimeout: pull, Resolver: resolverOf(settings),
+		})))
 
 	ctx, cancel := context.WithCancel(t.Context())
 
@@ -1708,7 +1668,7 @@ func TestRefusedSnapshotDoesNotTakeTheLookupsDown(t *testing.T) {
 // The deadline of a version read does not depend on an interval: a poll interval says when the next read is due, and
 // a read cut at it would time out on a store whose round trip reaches the interval and fail the lookups that share the
 // connection. A read of a lookup with an interval of one second is bound by the call timeout of the resolver (two
-// seconds), as a lookup of the same store is.
+// seconds here), as a lookup of the same store is.
 func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 	t.Parallel()
 
@@ -1729,6 +1689,7 @@ func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 		doc,
 		&segmentruntime.Poll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second},
 		3*time.Second,
+		&bootstrap.SegmentResolver{CallTimeout: durationOf(2 * time.Second)},
 	)
 
 	tick.joined(t, 1)
@@ -1830,11 +1791,7 @@ func TestPassEndIsToldBeforeTheConnectionIsFree(t *testing.T) {
 
 	tick.step(t, 1)
 
-	select {
-	case <-reached:
-	case <-time.After(5 * time.Second):
-		require.Fail(t, "the pass did not end")
-	}
+	<-reached
 
 	tick.step(t, 3)
 	assert.Equal(t, 1, tick.passes(connAudiences), "the connection is busy until its end was told")

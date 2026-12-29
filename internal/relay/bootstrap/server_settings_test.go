@@ -59,6 +59,8 @@ type serverSettingsRow struct {
 	wantMax        int
 	wantPprof      bool
 	wantHide       bool
+	wantSSE        bool
+	wantWebsocket  bool
 }
 
 // The settings that returned with the relay: the file is strict, the errors name the path, and the defaults are the
@@ -71,7 +73,7 @@ func TestServerSettings(t *testing.T) {
 			name: "everything set", wantPprof: true, wantHide: true,
 			doc: settingsBase + opsListeners +
 				"  hideBanner: true\n  ops: {pprof: {enabled: true}}\n" +
-				"  ofrepEventStream: {baseUrl: \"https://flags.example.com/base\", inactivityDelaySec: 30}\n" +
+				"  streams: {sse: {enabled: true, publicUrl: \"https://flags.example.com/base\", inactivityDelaySec: 30}}\n" +
 				"  validateFlags: {maxJsonBodySize: 2MiB, maxYamlBodySize: 100KiB, maxTomlBodySize: 1500B}\n",
 			wantStreamURL: "https://flags.example.com/base", wantDelay: 30,
 			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
@@ -201,32 +203,65 @@ func TestServerSettings(t *testing.T) {
 		},
 		{
 			name:    "a stream URL that is not http",
-			doc:     settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"ftp://flags.example.com\"}\n",
-			wantErr: "server.ofrepEventStream.baseUrl (line 7): invalid value: expected an http or https URL",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true, publicUrl: \"ftp://flags.example.com\"}}\n",
+			wantErr: "server.streams.sse.publicUrl (line 7): invalid value: expected an http or https URL",
 		},
 		{
 			name: "a stream URL with credentials",
-			doc: settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"https://user:" + testsecret.Decode(
+			doc: settingsBase + "server:\n  streams: {sse: {enabled: true, publicUrl: \"https://user:" + testsecret.Decode(
 				"cHc=",
-			) + "@flags.example.com\"}\n",
+			) + "@flags.example.com\"}}\n",
 			wantErr: "credentials in the URL are not allowed, use a secret reference",
 		},
 		{
-			name:    "a stream URL with a query",
-			doc:     settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"https://flags.example.com/?a=b\"}\n",
+			name: "a stream URL with a query",
+			doc: settingsBase +
+				"server:\n  streams: {sse: {enabled: true, publicUrl: \"https://flags.example.com/?a=b\"}}\n",
 			wantErr: "a query or a fragment is not allowed",
 		},
 		{
 			name: "a stream URL with the SSE stream off",
-			doc: settingsBase + "server:\n  streams: {sse: false}\n" +
-				"  ofrepEventStream: {baseUrl: \"https://flags.example.com\"}\n",
-			wantErr: "server.ofrepEventStream.baseUrl (line 8): invalid value: must not be set while " +
-				"server.streams.sse is false",
+			doc:  settingsBase + "server:\n  streams: {sse: {enabled: false, publicUrl: \"https://flags.example.com\"}}\n",
+			wantErr: "server.streams.sse.publicUrl (line 7): invalid value: must not be set while " +
+				"server.streams.sse.enabled is not true, as the answers would point clients at a stream that is not " +
+				"served: set server.streams.sse.enabled: true, or remove publicUrl",
+		},
+		{
+			name:    "a stream URL with enabled left out",
+			doc:     settingsBase + "server:\n  streams: {sse: {publicUrl: \"https://flags.example.com\"}}\n",
+			wantErr: "set server.streams.sse.enabled: true, or remove publicUrl",
 		},
 		{
 			name:    "a negative inactivity delay",
-			doc:     settingsBase + "server:\n  ofrepEventStream: {inactivityDelaySec: -1}\n",
-			wantErr: "server.ofrepEventStream.inactivityDelaySec (line 7): invalid value: expected zero or more seconds",
+			doc:     settingsBase + "server:\n  streams: {sse: {inactivityDelaySec: -1}}\n",
+			wantErr: "server.streams.sse.inactivityDelaySec (line 7): invalid value: expected zero or more seconds",
+		},
+		{
+			name: "the removed ofrepEventStream key",
+			doc:  settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"https://flags.example.com\"}\n",
+			wantErr: "server.ofrepEventStream (line 7): unknown key: \"ofrepEventStream\" is removed: write " +
+				"server.streams.sse.publicUrl",
+		},
+		{
+			name: "the removed true form of sse",
+			doc:  settingsBase + "server:\n  streams: {sse: true}\n",
+			wantErr: "server.streams.sse (line 7): invalid YAML: expected a mapping, the true or false form is removed: " +
+				"write sse: {enabled: true}",
+		},
+		{
+			name:    "the removed false form of websocket",
+			doc:     settingsBase + "server:\n  streams: {websocket: false}\n",
+			wantErr: "write websocket: {enabled: true} or {enabled: false}",
+		},
+		{
+			name:    "an unknown key under sse",
+			doc:     settingsBase + "server:\n  streams: {sse: {enable: true}}\n",
+			wantErr: bootstrap.ErrUnknownKey.Error(),
+		},
+		{
+			name:    "an unknown key under websocket",
+			doc:     settingsBase + "server:\n  streams: {websocket: {publicUrl: x}}\n",
+			wantErr: bootstrap.ErrUnknownKey.Error(),
 		},
 		{
 			name:    "a size that is a bare number",
@@ -262,6 +297,19 @@ func TestServerSettings_Streams(t *testing.T) {
 			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
 		},
 		{
+			name: "each stream object is read", wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, websocket: {enabled: true}}\n",
+			wantSSE: true, wantWebsocket: true,
+		},
+		{
+			name: "an omitted object is off", wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+			doc: settingsBase + "server:\n  streams: {sse: {enabled: true}}\n", wantSSE: true,
+		},
+		{
+			name: "a stream without enabled is off", wantMax: bootstrap.DefaultMaxStreams,
+			wantWindow: defaultWindow, doc: settingsBase + "server:\n  streams: {sse: {}, websocket: {}}\n",
+		},
+		{
 			name: "the change streams: a cap and a reconnect window", wantMax: 500, wantWindow: "2s-30s",
 			doc: settingsBase + "server:\n  streams: {maxConnections: 500, reconnectMin: 2s, reconnectMax: 30s}\n",
 		},
@@ -277,39 +325,40 @@ func TestServerSettings_Streams(t *testing.T) {
 		},
 		{
 			name:    "a negative cap",
-			doc:     settingsBase + "server:\n  streams: {maxConnections: -1}\n",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, maxConnections: -1}\n",
 			wantErr: "server.streams.maxConnections (line 7): invalid value: expected zero (no cap) or more",
 		},
 		{
 			name:    "a negative limit per key",
-			doc:     settingsBase + "server:\n  streams: {maxConnectionsPerKey: -1}\n",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, maxConnectionsPerKey: -1}\n",
 			wantErr: "server.streams.maxConnectionsPerKey (line 7): invalid value: expected zero (no limit) or more",
 		},
 		{
 			name:    "a negative limit for the callers without a key",
-			doc:     settingsBase + "server:\n  streams: {maxAnonymousConnections: -1}\n",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, maxAnonymousConnections: -1}\n",
 			wantErr: "server.streams.maxAnonymousConnections (line 7): invalid value: expected zero (no limit) or more",
 		},
 		{
 			name:       "the limits per key and anonymous, and the allowed origins, are read",
+			wantSSE:    true,
 			wantMax:    500,
 			wantWindow: defaultWindow,
-			doc: settingsBase + "server:\n  streams: {maxConnections: 500, maxConnectionsPerKey: 100, " +
+			doc: settingsBase + "server:\n  streams: {sse: {enabled: true}, maxConnections: 500, maxConnectionsPerKey: 100, " +
 				"maxAnonymousConnections: 0, allowedOrigins: [\"https://app.example\"]}\n",
 		},
 		{
 			name:    "a reconnect window above ten minutes",
-			doc:     settingsBase + "server:\n  streams: {reconnectMax: 11m}\n",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, reconnectMax: 11m}\n",
 			wantErr: "server.streams.reconnectMax (line 7): invalid value: expected at most 10m0s",
 		},
 		{
 			name:    "a lower end above the upper end",
-			doc:     settingsBase + "server:\n  streams: {reconnectMin: 20s, reconnectMax: 5s}\n",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, reconnectMin: 20s, reconnectMax: 5s}\n",
 			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
 		},
 		{
 			name:    "one stream off and a bad window is still refused",
-			doc:     settingsBase + "server:\n  streams: {sse: false, reconnectMin: 20s, reconnectMax: 5s}\n",
+			doc:     settingsBase + "server:\n  streams: {websocket: {enabled: true}, reconnectMin: 20s, reconnectMax: 5s}\n",
 			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
 		},
 		{
@@ -317,7 +366,7 @@ func TestServerSettings_Streams(t *testing.T) {
 			wantMax:    bootstrap.DefaultMaxStreams,
 			wantWindow: "20s-5s",
 			doc: settingsBase +
-				"server:\n  streams: {sse: false, websocket: false, reconnectMin: 20s, reconnectMax: 5s}\n",
+				"server:\n  streams: {sse: {enabled: false}, websocket: {enabled: false}, reconnectMin: 20s, reconnectMax: 5s}\n",
 		},
 		{
 			name:    "an unknown key under streams",
@@ -355,8 +404,11 @@ func runServerSettings(t *testing.T, tests []serverSettingsRow) {
 				tt.wantWindow,
 				cfg.Server.Streams.ReconnectMin.String()+"-"+cfg.Server.Streams.ReconnectMax.String(),
 			)
-			assert.Equal(t, tt.wantStreamURL, cfg.Server.OFREPEventStream.BaseURL)
-			assert.Equal(t, tt.wantDelay, cfg.Server.OFREPEventStream.InactivityDelaySec)
+			assert.Equal(t, tt.wantSSE || tt.wantStreamURL != "", cfg.Server.Streams.SSEOn())
+			assert.Equal(t, tt.wantWebsocket, cfg.Server.Streams.WebsocketOn())
+
+			assert.Equal(t, tt.wantStreamURL, cfg.Server.Streams.SSE.PublicURL)
+			assert.Equal(t, tt.wantDelay, cfg.Server.Streams.SSE.InactivityDelaySec)
 			assert.Equal(t, tt.wantJSON, sizeOf(cfg.Server.ValidateFlags.MaxJSONBodySize))
 			assert.Equal(t, tt.wantYAML, sizeOf(cfg.Server.ValidateFlags.MaxYAMLBodySize))
 			assert.Equal(t, tt.wantTOML, sizeOf(cfg.Server.ValidateFlags.MaxTOMLBodySize))

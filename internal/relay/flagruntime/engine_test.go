@@ -517,8 +517,9 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 				{
 					"unixSocketPath: /run/a.sock",
 					"unixSocketPath: /run/a.sock\n  hideBanner: true\n  inProcessEvaluation: true\n  ops: {pprof: {enabled: true}}\n" +
-						"  ofrepEventStream: {baseUrl: \"https://f.example.com\"}\n  validateFlags: {maxJsonBodySize: 2MiB}\n" +
-						"  streams: {maxConnections: 5}\n  collector: {maxBodySize: 32MiB}",
+						"  validateFlags: {maxJsonBodySize: 2MiB}\n" +
+						"  streams: {maxConnections: 5, sse: {enabled: true, publicUrl: \"https://f.example.com\"}}\n" +
+						"  collector: {maxBodySize: 32MiB}",
 				},
 			},
 			wantAdmin: []string{adminOne},
@@ -526,11 +527,15 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 				flagruntime.SettingServerCollector,
 				flagruntime.SettingServerHideBanner,
 				flagruntime.SettingServerInProcess,
-				flagruntime.SettingServerEventStream,
 				flagruntime.SettingServerOps,
 				flagruntime.SettingServerStreams,
 				flagruntime.SettingServerValidate,
 			},
+		},
+		{
+			name:      "streams written as not enabled are the same as left out",
+			edits:     [][2]string{{socketLine, socketLine + "\n  streams: {sse: {enabled: false}, websocket: {}}"}},
+			wantAdmin: []string{adminOne},
 		},
 		{
 			name: "a change of the client clock setting is reported",

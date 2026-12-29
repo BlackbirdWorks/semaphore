@@ -79,7 +79,7 @@ func (b *failBinder) Bind(
 	source := segmenttest.NewMemorySource(nil)
 
 	return &segmentruntime.Binding{
-		Provider: b.stores[connection], Versioner: source, Source: source, LookupBound: time.Second,
+		Provider: b.stores[connection], Versioner: source, Source: source,
 	}, nil
 }
 
@@ -119,7 +119,7 @@ func TestViewContains_OneConnectionFailsTheOthersAnswer(t *testing.T) {
 				"c0": {Kind: kindRedis, Capabilities: bothStore()}, "c1": {Kind: kindRedis, Capabilities: bothStore()},
 			}
 			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
-				SegmentStores: table, Segments: &segmentruntime.Env{Binder: &failBinder{stores: stores}},
+				SegmentStores: table, Segments: patient(&segmentruntime.Env{Binder: &failBinder{stores: stores}}),
 			})
 			built, err := builder.Build(t.Context(), viewContent(t, doc))
 			require.NoError(t, err)
@@ -162,7 +162,7 @@ func (b *absentBinder) Bind(
 	source := segmenttest.NewMemorySource(nil)
 
 	return &segmentruntime.Binding{
-		Provider: b.stores[connection], Versioner: source, Source: source, LookupBound: time.Second,
+		Provider: b.stores[connection], Versioner: source, Source: source,
 	}, nil
 }
 
@@ -192,7 +192,7 @@ func TestViewContains_AbsentSurvivesTheBatchOfTwoConnections(t *testing.T) {
 				"c0": {Kind: kindRedis, Capabilities: bothStore()}, "c1": {Kind: kindRedis, Capabilities: bothStore()},
 			}
 			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
-				SegmentStores: table, Segments: &segmentruntime.Env{Binder: &absentBinder{stores: stores}},
+				SegmentStores: table, Segments: patient(&segmentruntime.Env{Binder: &absentBinder{stores: stores}}),
 			})
 			built, err := builder.Build(t.Context(), viewContent(t, doc))
 			require.NoError(t, err)
@@ -240,7 +240,7 @@ func (b *clientBinder) Bind(
 	source := segmenttest.NewMemorySource(nil)
 
 	return &segmentruntime.Binding{
-		Provider: b.stores[connection], Versioner: source, Source: source, LookupBound: time.Second,
+		Provider: b.stores[connection], Versioner: source, Source: source,
 	}, nil
 }
 
@@ -260,7 +260,7 @@ func TestView_Fetch_EveryConnectionKeepsTheSpanAndTheContext(t *testing.T) {
 	env := &segmentruntime.Env{
 		Binder: &clientBinder{stores: stores}, Traced: true, Tracing: tracing.Providers{TracerProvider: provider},
 	}
-	view := multiViewEnv(t, 3, env)
+	view := multiViewEnv(t, 3, patient(env))
 
 	ctx, request := provider.Tracer("test").Start(
 		context.WithValue(t.Context(), loggerKey{}, "request logger"), "request",
@@ -356,6 +356,9 @@ func TestViewContains_NoGoroutineAfterACancelMidWait(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown, segment.Unknown}, statesOf(lookups))
+
+		// a waiter that told its end may not have exited yet: wait until every goroutine left is blocked
+		synctest.Wait()
 		assert.LessOrEqual(t, goroutinesLabeled(`"leakcheck":"midwait"`), conns, "no waiter is left, only the calls")
 
 		time.Sleep(2 * bound)

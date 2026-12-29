@@ -81,6 +81,9 @@ type SegmentDefinition struct { //nolint:govet // fieldalignment: the field orde
 	// LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. `lru:` with no
 	// value (null) is the same as leaving it out.
 	LRU *SegmentLRU `json:"lru,omitzero" yaml:"lru,omitempty"`
+	// Breaker is the circuit breaker of a lookup segment: each key written overrides
+	// segments.resolver.default.breaker of the bootstrap file.
+	Breaker *BreakerSettings `json:"breaker,omitzero" yaml:"breaker,omitempty"`
 }
 
 // SegmentVersion is the version of a dynamic segment: the publisher bumps Value, or the writer of the members
@@ -229,6 +232,7 @@ func validateStatic(probs *problems, owner entry, path string, seg *SegmentDefin
 	}{
 		{"mode", seg.Mode != ""}, {"key", seg.Key != ""}, {"layout", seg.Layout != ""},
 		{"missingKey", seg.MissingKey != ""}, {"version", seg.Version != nil}, {"lru", seg.LRU != nil},
+		{"breaker", seg.Breaker != nil},
 	} {
 		if field.set {
 			probs.addf(
@@ -330,6 +334,22 @@ func validateDynamic(probs *problems, owner entry, path string, seg *SegmentDefi
 
 	validateVersion(probs, owner, path+".version", seg.Version)
 	validateLRU(probs, owner, path+".lru", seg.LRU, mode)
+	validateBreaker(probs, owner, path+".breaker", seg.Breaker, mode)
+}
+
+func validateBreaker(probs *problems, owner entry, path string, breaker *BreakerSettings, mode string) {
+	if breaker == nil {
+		return
+	}
+
+	if mode != SegmentModeLookup {
+		probs.addf(owner, CodeInvalidValue, path,
+			"applies to lookup mode only: a snapshot segment holds its set in memory")
+	}
+
+	for _, problem := range breaker.Problems() {
+		probs.addf(owner, CodeInvalidValue, path+"."+problem.Key, "%s", problem.Reason)
+	}
 }
 
 func validateVersion(probs *problems, owner entry, path string, version *SegmentVersion) {

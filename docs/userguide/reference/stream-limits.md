@@ -14,6 +14,7 @@ flagSets:
     - {connection: control, prefix: flagsets/}
 server:
   streams:
+    sse: {enabled: true}
     maxConnections: 5000
     reconnectMin: 2s
     reconnectMax: 30s
@@ -23,6 +24,8 @@ server:
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
+| `server.streams.sse.enabled` | boolean | `false` | serves the SSE change stream |
+| `server.streams.websocket.enabled` | boolean | `false` | serves the WebSocket change stream |
 | `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off, or a positive number |
 | `server.streams.reconnectMin` | duration | `1s` | `0s` up to `reconnectMax` |
 | `server.streams.reconnectMax` | duration | `15s` | `0s` turns the hint off, at most `10m` |
