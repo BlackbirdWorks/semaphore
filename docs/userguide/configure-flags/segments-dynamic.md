@@ -409,6 +409,7 @@ Checked against what:
 | `version.value` | string | none | A version written in the definition. Not with `version.key` |
 | `version.interval` | duration | `5s` | How often the version is read. 100ms to 24h. Needs `version.key` |
 | `lru` | object | see below | Cache of a `lookup` segment |
+| `breaker` | object | see below | Circuit breaker of a `lookup` segment |
 
 Without `key`, the set is `semaphore:segment:{<name>}` for Redis and Valkey, and a collection with the segment name for
 MongoDB.
@@ -498,6 +499,42 @@ segments:
 | `shards` | integer | `16` | Number of locks. 1 or more |
 | `enabled` | bool | `true` | Only in a segment `lru`: `false` turns the cache off |
 | `hold` | bool | `true` | Only in a segment `lru`: `false` never holds the set whole, see [Sets and member keys together](#sets-and-member-keys-together) |
+
+## Circuit breaker of lookup segments
+
+After a number of failed calls in a row the relay stops asking the store about a `lookup` segment for a while: the
+lookups are answered by `onError` at once. Then one call goes through, and if it succeeds the breaker closes.
+`segments.resolver.default.breaker` in the bootstrap file sets it for every `lookup` segment. A segment definition can
+override any key of it with its own `breaker` key; a key it leaves out is taken from the bootstrap file.
+
+```yaml
+# bootstrap file
+segments:
+  resolver:
+    default:
+      breaker: {enabled: true, failures: 5, cooldown: 10s}
+```
+
+```yaml
+# segments file
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - name: beta
+    connection: audiences
+    mode: lookup
+    breaker: {failures: 3, cooldown: 30s}
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | bool | `true` | `false` turns the breaker off |
+| `failures` | integer | `5` | 1 or more: failed calls in a row that open it |
+| `cooldown` | duration | `10s` | how long it stays open before one probe |
+
+When a breaker opens the relay writes a warning, and one information line when it closes. With traces on, the
+`segmentLookups` span of a refused lookup has an error status and says the state of the breaker, what opened it
+(`timeout` or `store`) and the failed calls in a row.
 
 ## Sets and member keys together
 

@@ -54,13 +54,14 @@ event: message
 The event says that something changed, not what. The client evaluates again. After a reconnect it sends the last `id`
 as the `Last-Event-ID` header to learn about changes it missed. `lastModified` is a Unix time in seconds (UTC).
 
-The OFREP browser provider needs no code for this: when the bootstrap file sets `server.ofrepEventStream.baseUrl`, the
+The OFREP browser provider needs no code for this: when the bootstrap file sets `server.streams.sse.publicUrl`, the
 bulk reply names the stream in `eventStreams` and the provider follows it.
 
 ```yaml
 # bootstrap file
 server:
-  ofrepEventStream: {baseUrl: "https://flags.example.com"}
+  streams:
+    sse: {enabled: true, publicUrl: "https://flags.example.com"}
 ```
 
 ## Polling
@@ -81,8 +82,9 @@ All in the bootstrap file, under `server`:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `ofrepEventStream.baseUrl` | none (off) | public URL of the relay; turns on `eventStreams` in the bulk reply |
-| `ofrepEventStream.inactivityDelaySec` | `0` (not sent) | seconds after which a client takes the stream as inactive |
+| `streams.sse.enabled` | `false` | serves the SSE change stream |
+| `streams.sse.publicUrl` | none | public URL of the relay; adds `eventStreams` to the bulk reply. The URL it names carries the caller's API key in its query, so the key appears in the access logs of proxies in front of the relay |
+| `streams.sse.inactivityDelaySec` | `0` (not sent) | seconds after which a client takes the stream as inactive |
 | `streams.maxConnections` | `10000` | most open streams on one relay, `0` is no limit; more get `503` |
 | `streams.reconnectMin` | `1s` | shortest `retry:` hint sent to a client |
 | `streams.reconnectMax` | `15s` | longest `retry:` hint, `0s` sends none |

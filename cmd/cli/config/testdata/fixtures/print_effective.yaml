@@ -36,6 +36,10 @@ server:
     drainDelay: 0s
     timeout: 15s
   streams:
+    sse:
+      enabled: false
+    websocket:
+      enabled: false
     maxConnections: 10000
     reconnectMin: 1s
     reconnectMax: 15s

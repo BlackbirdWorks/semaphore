@@ -30,7 +30,7 @@ const (
 
 	// The clock of this package is frozen: no breaker (its cooldown is read from the clock) and cached answers that
 	// never expire, so only the version key can change an answer.
-	resolverSection = "segments:\n  resolver:\n    callTimeout: 1s\n    default: {noBreaker: true}\n"
+	resolverSection = "segments:\n  resolver:\n    callTimeout: 1s\n    default: {breaker: {enabled: false}}\n"
 )
 
 var errNotOK = errors.New("the status is not 200")

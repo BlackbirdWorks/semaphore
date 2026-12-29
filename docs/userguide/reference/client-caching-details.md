@@ -6,7 +6,7 @@ conditional endpoints, and the change stream. [What is not there yet](#what-is-n
 
 The exchanges below use the flag set `web` of [getting started with a file store](../relay-proxy/getting-started.md), with
 two flags: `checkout-banner` (static) and `holiday-promo` (with an `experimentation` window). The flag set serves the API
-key `<your-api-key>`, and the relay advertises its stream with `server.ofrepEventStream.baseUrl`. Header names are
+key `<your-api-key>`, and the relay advertises its stream with `server.streams.sse.publicUrl`. Header names are
 case-insensitive: the relay writes `Etag`, an SDK must read it in any case.
 
 ## What the relay sends
@@ -94,9 +94,10 @@ The relay has two streams of flag changes, both `GET`:
 - `/stream/v1/ws/flag/change`: a WebSocket, kept for the GO Feature Flag web provider (the older path `/ws/v1/flag/change`
   is a deprecated alias). Its message names the flags that were `added`, `updated` and `deleted`.
 
-Both are authenticated with the API key in the `apiKey` query parameter (the `X-API-Key` header is not read on a stream:
+Each is served only when the operator turns it on (`server.streams.sse.enabled`, `server.streams.websocket.enabled`;
+both are off by default). Both are authenticated with the API key in the `apiKey` query parameter (the `X-API-Key` header is not read on a stream:
 the answer is `401`). A relay with no evaluation keys serves the streams without a key. Only a relay with
-`server.ofrepEventStream.baseUrl` set advertises a stream: the bulk response then has an `eventStreams` entry with that
+`server.streams.sse.publicUrl` set advertises a stream: the bulk response then has an `eventStreams` entry with that
 URL, the key of the request included (none when the request had none), and the `inactivityDelaySec` that the operator
 configured (left out when it is `0`):
 
@@ -338,7 +339,7 @@ an event. Then stop polling at the fast rate.
 
 ### 5. Poll only, with no stream
 
-A client that cannot hold a connection (or a relay without `server.ofrepEventStream`: then `eventStreams` is absent)
+A client that cannot hold a connection (or a relay without `server.streams.sse.publicUrl`: then `eventStreams` is absent)
 runs step 2 on its own, with the interval as the only bound of staleness. The same request, the same `304`. A server-side
 provider with no stream has no event to end an entry: it gives every cached single result a maximum age and re-evaluates
 after it, even when the marker is present. For a client

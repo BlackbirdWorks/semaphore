@@ -289,7 +289,8 @@ segments:
   lru: {ttl: 30s, negativeTtl: 5s}
   resolver:
     callTimeout: 2s
-    default: {breakerFailures: 5}
+    default:
+      breaker: {enabled: true, failures: 5, cooldown: 10s}
 ```
 
 ## Pages

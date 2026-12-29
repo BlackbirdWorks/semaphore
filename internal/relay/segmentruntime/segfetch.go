@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -36,8 +37,11 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 		tally = &resolver.Tally{}
 	}
 
-	err := v.Contains(resolver.WithTally(ctx, tally), lookups)
+	var note resolver.RefusalNote
+
+	err := v.Contains(resolver.WithRefusalNote(resolver.WithTally(ctx, tally), &note), lookups)
 	describeSpan(span, v, lookups, err)
+	describeRefusal(span, &note)
 	describeStore(evaluation, tally.Counts(), err)
 
 	return err
@@ -80,6 +84,22 @@ func describeSpan(span trace.Span, view *View, lookups []segment.Lookup, err err
 		attribute.Int("semaphore.segment.lookups", len(lookups)),
 		attribute.Int("semaphore.segment.unanswered", unanswered),
 		attribute.String("semaphore.segment.result", result),
+	)
+}
+
+// describeRefusal marks the span of a batch of which a breaker refused lookups: the state of the breaker, what made
+// it open and the consecutive failed calls.
+func describeRefusal(span trace.Span, note *resolver.RefusalNote) {
+	refusal, refused := note.Refusal()
+	if !refused || !span.IsRecording() {
+		return
+	}
+
+	span.SetStatus(codes.Error, "segment breaker open")
+	span.SetAttributes(
+		attribute.String("semaphore.segment.breaker.state", strings.ReplaceAll(refusal.State.String(), "-", "_")),
+		attribute.String("semaphore.segment.breaker.cause", refusal.Cause()),
+		attribute.Int("semaphore.segment.breaker.consecutive_failures", refusal.Failures),
 	)
 }
 

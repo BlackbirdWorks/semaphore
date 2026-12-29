@@ -24,6 +24,8 @@ const (
 	// Neutral means the store replied without error and could not tell (a set that is not loaded): it says nothing
 	// about the health of the store.
 	Neutral
+	// TimedOut is a [Failure] because no answer came in time.
+	TimedOut
 )
 
 // State is the state of the circuit breaker of a segment.
@@ -38,18 +40,30 @@ type Transition struct {
 	Changed  bool
 }
 
+// Cause is what made a breaker open.
+type Cause struct {
+	// Failures is the number of consecutive failed calls, failed probes counted.
+	Failures int
+	// TimedOut is true when the last failure ran out of time.
+	TimedOut bool
+}
+
 // Breaker counts consecutive failed calls. It is safe for concurrent use. Every change of state starts a new
 // generation: a call carries the generation it was allowed in, and a result of an older generation (a call that
 // started before the breaker opened and finishes while it is half-open) is ignored.
 type Breaker struct {
 	openedAt  time.Time
+	trippedAt time.Time // when it left closed: a failed probe moves openedAt only
 	mu        sync.Mutex
 	threshold int
 	failures  int
-	cooldown  time.Duration
-	gen       uint64
-	state     State
-	probing   bool
+	// failedProbes counts the probes that failed since it left closed
+	failedProbes int
+	cooldown     time.Duration
+	gen          uint64
+	state        State
+	probing      bool
+	timedOut     bool
 	// revived is true when an open breaker may probe before the cool-down has passed, see Revive.
 	revived bool
 }
@@ -138,6 +152,22 @@ func (b *Breaker) Revive() {
 	}
 }
 
+// Why returns the state and what made the breaker leave the closed state.
+func (b *Breaker) Why() (State, Cause) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.state, Cause{Failures: b.failures + b.failedProbes, TimedOut: b.timedOut}
+}
+
+// SinceTripped is the time at now since the breaker last left the closed state, failed probes included.
+func (b *Breaker) SinceTripped(now time.Time) time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return now.Sub(b.trippedAt)
+}
+
 // Snapshot returns the state and the number of consecutive failures a closed breaker has counted.
 func (b *Breaker) Snapshot() (State, int) {
 	b.mu.Lock()
@@ -152,10 +182,11 @@ func (b *Breaker) recordClosed(res Outcome, now time.Time) Transition {
 		b.failures = 0
 	case Neutral:
 		// not a failure and not a proof of health
-	case Failure:
+	case Failure, TimedOut:
 		b.failures++
 		if b.failures >= b.threshold {
-			b.state, b.openedAt, b.revived = Open, now, false
+			b.state, b.openedAt, b.trippedAt, b.revived = Open, now, now, false
+			b.timedOut = res == TimedOut
 			b.gen++
 
 			return Transition{From: Closed, To: Open, Changed: true}
@@ -168,12 +199,14 @@ func (b *Breaker) recordClosed(res Outcome, now time.Time) Transition {
 func (b *Breaker) recordProbe(res Outcome, now time.Time) Transition {
 	switch res {
 	case Success:
-		b.state, b.failures, b.probing = Closed, 0, false
+		b.state, b.failures, b.failedProbes, b.probing = Closed, 0, 0, false
 		b.gen++
 
 		return Transition{From: HalfOpen, To: Closed, Changed: true}
-	case Failure:
+	case Failure, TimedOut:
 		b.state, b.openedAt, b.probing, b.revived = Open, now, false, false
+		b.failedProbes++
+		b.timedOut = res == TimedOut
 		b.gen++
 
 		return Transition{From: HalfOpen, To: Open, Changed: true}

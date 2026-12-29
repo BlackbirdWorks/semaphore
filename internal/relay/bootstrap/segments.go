@@ -55,14 +55,11 @@ type SegmentResolver struct {
 	Default SegmentTuning `json:"default,omitzero" yaml:"default"`
 }
 
-// SegmentTuning is the breaker settings of the segments. An unset value takes the default.
+// SegmentTuning is the breaker and normalization settings of the segments. An unset value takes the default.
 type SegmentTuning struct {
-	// BreakerCooldown is how long the breaker stays open. Default 10s.
-	BreakerCooldown *Duration `json:"breakerCooldown,omitempty" validate:"-" yaml:"breakerCooldown,omitempty"`
-	// BreakerFailures is the number of consecutive failed calls that open the breaker. Default 5.
-	BreakerFailures *int `json:"breakerFailures,omitempty" validate:"omitempty,min=1" yaml:"breakerFailures,omitempty"`
-	// NoBreaker turns the breaker off.
-	NoBreaker *bool `json:"noBreaker,omitempty" validate:"-" yaml:"noBreaker,omitempty"`
+	// Breaker is the circuit breaker of the lookup segments (a segment overrides the keys it writes in its segments
+	// file). Default: on, 5 failures, 10s.
+	Breaker flagspec.BreakerSettings `json:"breaker,omitzero" validate:"-" yaml:"breaker"`
 	// Normalize is none (default) or trimLower, applied to the ids before the cache and the store.
 	Normalize string `json:"normalize,omitempty" validate:"omitempty,oneof=none trimLower" yaml:"normalize,omitempty"`
 }
@@ -83,9 +80,13 @@ func (s *Segments) applyDefaults() {
 		def.Normalize = NormalizeNone
 	}
 
-	def.BreakerCooldown = orDefault(def.BreakerCooldown, Duration(DefaultSegmentBreakerCooldown))
-	def.BreakerFailures = orDefault(def.BreakerFailures, DefaultSegmentBreakerFailures)
-	def.NoBreaker = orDefault(def.NoBreaker, false)
+	applyBreakerDefaults(&def.Breaker)
+}
+
+func applyBreakerDefaults(breaker *flagspec.BreakerSettings) {
+	breaker.Enabled = orDefault(breaker.Enabled, true)
+	breaker.Failures = orDefault(breaker.Failures, DefaultSegmentBreakerFailures)
+	breaker.Cooldown = orDefault(breaker.Cooldown, flagspec.Duration(DefaultSegmentBreakerCooldown))
 }
 
 func applyLRUDefaults(lru *flagspec.LRUSettings) {

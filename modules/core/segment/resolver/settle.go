@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -70,7 +71,7 @@ func (r *Resolver) runGuarded(shared *call, leaders []leader) {
 		defer close(fired)
 
 		state.Expire(func() {
-			r.settleOverdue(leaders, r.now())
+			r.settleOverdue(shared.ctx, leaders, r.now())
 			r.overdue.Add(1)
 		})
 	})
@@ -95,7 +96,7 @@ func (r *Resolver) runGuarded(shared *call, leaders []leader) {
 
 	now := r.now()
 
-	neutral := r.settle(leaders, sub, callErr, now, late)
+	neutral := r.settle(shared.ctx, leaders, sub, callErr, now, late)
 
 	defer r.confirmNotLoaded(shared.ctx, neutral, now) // after the answers are delivered: it holds nobody back
 
@@ -145,6 +146,7 @@ func deliver(leaders []leader, sub []segment.Lookup, callErr error, now time.Tim
 // segment is not loaded: that is neither a success nor a failure of the store, and the segment is not asked again
 // for a while.
 func (r *Resolver) settle(
+	ctx context.Context,
 	leaders []leader,
 	sub []segment.Lookup,
 	callErr error,
@@ -178,6 +180,10 @@ func (r *Resolver) settle(
 			verdict = breaker.Neutral
 		case callErr != nil:
 			verdict = breaker.Failure
+			if errors.Is(callErr, context.DeadlineExceeded) || errors.Is(callErr, os.ErrDeadlineExceeded) {
+				verdict = breaker.TimedOut
+			}
+
 			failed = true
 		case res.unknown == res.total:
 			verdict = breaker.Neutral
@@ -187,7 +193,7 @@ func (r *Resolver) settle(
 
 		// a call that was overdue was counted as a failure when it became overdue: its late result counts once
 		if res.sst.brk != nil && !late {
-			r.emit(res.sst, res.sst.brk.Record(res.gen, verdict, now))
+			r.emit(ctx, res.sst, res.sst.brk.Record(res.gen, verdict, now), now)
 		}
 	}
 
@@ -200,7 +206,7 @@ func (r *Resolver) settle(
 }
 
 // settleOverdue records a failure for each segment of a call that passed its timeout without returning.
-func (r *Resolver) settleOverdue(leaders []leader, now time.Time) {
+func (r *Resolver) settleOverdue(ctx context.Context, leaders []leader, now time.Time) {
 	r.storeFailed()
 
 	var seen []*segState
@@ -213,7 +219,7 @@ func (r *Resolver) settleOverdue(leaders []leader, now time.Time) {
 
 		seen = append(seen, sst)
 
-		r.emit(sst, sst.brk.Record(leaders[i].gen, breaker.Failure, now))
+		r.emit(ctx, sst, sst.brk.Record(leaders[i].gen, breaker.TimedOut, now), now)
 	}
 }
 

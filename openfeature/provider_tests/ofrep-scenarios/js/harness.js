@@ -132,7 +132,10 @@ function bootstrapText(port, opsPort, store, opts) {
   if (opts.stream || opts.streamBaseUrl) {
     // the base URL a client is told to open the stream at: the relay itself, or the balancer in front of it
     const baseUrl = opts.streamBaseUrl || `http://127.0.0.1:${port}`;
-    text = text.replace('server:\n', `server:\n  ofrepEventStream: {baseUrl: "${baseUrl}", inactivityDelaySec: 120}\n`);
+    text = text.replace(
+      'sse: {enabled: true}',
+      `sse: {enabled: true, publicUrl: "${baseUrl}", inactivityDelaySec: 120}`,
+    );
   }
   if (opts.adminKeys && opts.adminKeys.length > 0) {
     text += `auth:\n  adminKeys: [${opts.adminKeys.join(', ')}]\n`;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"strings"
@@ -701,6 +702,7 @@ func (r *Resolver) register(
 			obs.ShortCircuited++
 
 			acc.mark(ReasonCircuitOpen)
+			noteRefusal(ctx, sst.brk)
 
 			refusal = ErrCircuitOpen
 
@@ -802,8 +804,9 @@ func (r *Resolver) allowed(sst *segState, decided *[]decision, now time.Time) (b
 
 	r.reviveBreaker(sst)
 
+	// a change to half open is told to the observer only, so there is no line to write
 	ok, gen, tr := sst.brk.Allow(now)
-	r.emit(sst, tr)
+	r.emit(context.Background(), sst, tr, now)
 
 	*decided = append(*decided, decision{sst: sst, ok: ok, gen: gen})
 
@@ -839,9 +842,31 @@ func (r *Resolver) storeFailed() {
 	}
 }
 
-func (r *Resolver) emit(sst *segState, tr breaker.Transition) {
-	if tr.Changed && r.observer != nil {
+// emit tells the observer of a change of state of a breaker, and writes the line of an opening and of a closing to
+// the logger of ctx. A failed probe writes none: the outage that opened the breaker goes on.
+func (r *Resolver) emit(ctx context.Context, sst *segState, tr breaker.Transition, now time.Time) {
+	if !tr.Changed {
+		return
+	}
+
+	if r.observer != nil {
 		r.observer.ObserveBreaker(BreakerEvent{Segment: sst.name, From: tr.From, To: tr.To})
+	}
+
+	switch {
+	case tr.From == breaker.Closed && tr.To == breaker.Open:
+		_, cause := sst.brk.Why()
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
+			"the circuit breaker of a segment opened: its lookups are not sent to the store and follow the onError "+
+				"of the segment",
+			slog.String("segment", sst.name), slog.String("connection", r.opts.Connection),
+			slog.String("cause", causeName(cause.TimedOut)),
+			slog.Int("consecutive_failures", cause.Failures), slog.Duration("cooldown", sst.opts.BreakerCooldown))
+	case tr.To == breaker.Closed:
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo,
+			"the circuit breaker of a segment closed: the store answers its lookups again",
+			slog.String("segment", sst.name), slog.String("connection", r.opts.Connection),
+			slog.Duration("open_for", sst.brk.SinceTripped(now)))
 	}
 }
 

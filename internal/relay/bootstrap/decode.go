@@ -386,6 +386,14 @@ func (w *walker) failNotMapping(path string, node *yaml.Node, t reflect.Type) {
 		return
 	}
 
+	if t == reflect.TypeFor[SSEStream]() || t == reflect.TypeFor[WebsocketStream]() {
+		w.failf(path, node.Line, ErrSyntax,
+			"expected a mapping, the true or false form is removed: write %s: {enabled: true} or {enabled: false}",
+			path[strings.LastIndexByte(path, '.')+1:])
+
+		return
+	}
+
 	w.failf(path, node.Line, ErrSyntax, "expected a mapping")
 }
 
@@ -594,6 +602,12 @@ func (w *walker) refuseKey(path string, keyNode, valNode *yaml.Node, known bool)
 
 	valNode = unalias(valNode)
 
+	if why := removedKey(path, keyNode.Value, valNode); why != "" {
+		w.failf(child, keyNode.Line, ErrUnknownKey, "%s", why)
+
+		return true
+	}
+
 	switch {
 	case keyNode.Value == keyStartup && isConnectionPath(path) && valNode.Kind == yaml.ScalarNode &&
 		valNode.Value == retiredStartupFail:
@@ -633,6 +647,41 @@ func (w *walker) refuseKey(path string, keyNode, valNode *yaml.Node, known bool)
 	}
 
 	return true
+}
+
+// removedKey says what to write instead of a key that is gone, empty for any other key.
+func removedKey(path, key string, value *yaml.Node) string {
+	const tuning = "segments.resolver.default"
+
+	switch {
+	case path == "server" && key == "ofrepEventStream":
+		return "\"ofrepEventStream\" is removed: write server.streams.sse.publicUrl (and inactivityDelaySec beside " +
+			"it), with server.streams.sse.enabled: true"
+	case path != tuning:
+		return ""
+	case key == "breakerFailures":
+		return "\"breakerFailures\" is removed: write " + tuning + ".breaker.failures"
+	case key == "breakerCooldown":
+		return "\"breakerCooldown\" is removed: write " + tuning + ".breaker.cooldown"
+	case key == "noBreaker":
+		return "\"noBreaker\" is removed: write " + tuning + "." + noBreakerReplacement(value)
+	default:
+		return ""
+	}
+}
+
+// noBreakerReplacement is what takes the place of noBreaker, which said the opposite of breaker.enabled.
+func noBreakerReplacement(value *yaml.Node) string {
+	var off bool
+
+	switch {
+	case value.Kind != yaml.ScalarNode || value.Tag != tagBool || value.Decode(&off) != nil:
+		return "breaker.enabled with the opposite value of noBreaker"
+	case off:
+		return "breaker.enabled: false"
+	default:
+		return "breaker.enabled: true, or remove the key"
+	}
 }
 
 // unalias is the node that an alias stands for: a value written as an alias of an anchor is judged by it.

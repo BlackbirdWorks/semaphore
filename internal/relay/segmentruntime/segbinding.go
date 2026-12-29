@@ -518,6 +518,10 @@ func (b *segBinding) addLookupDef(
 	segs map[string]resolver.SegmentOptions, values map[string]string,
 ) {
 	opts := env.tuning(def.LRU)
+	if def.Breaker != nil {
+		applyBreaker(&opts, def.Breaker)
+	}
+
 	opts.Identity = id
 	// a segment without a cache has no entries that a version could invalidate: its version key is not read
 	opts.Versioned = readsVersionKey(def, opts.NoCache, binding)

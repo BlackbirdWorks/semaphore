@@ -129,11 +129,17 @@ func TestRunStreamSwitches(t *testing.T) {
 	t.Parallel()
 
 	tests := []streamSwitchRow{
-		{name: "defaults", wantSSE: true, wantWS: true},
-		{name: "explicit on", streams: "    sse: true\n    websocket: true\n", wantSSE: true, wantWS: true},
-		{name: "sse off", streams: "    sse: false\n", wantWS: true},
-		{name: "websocket off", streams: "    websocket: false\n", wantSSE: true},
-		{name: "both off", streams: "    sse: false\n    websocket: false\n    maxConnections: 5\n"},
+		{name: "defaults"},
+		{
+			name: "both on", streams: "    sse: {enabled: true}\n    websocket: {enabled: true}\n",
+			wantSSE: true, wantWS: true,
+		},
+		{name: "websocket alone", streams: "    websocket: {enabled: true}\n", wantWS: true},
+		{name: "sse alone", streams: "    sse: {enabled: true}\n", wantSSE: true},
+		{
+			name:    "both off",
+			streams: "    sse: {enabled: false}\n    websocket: {enabled: false}\n    maxConnections: 5\n",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -144,7 +150,7 @@ func TestRunStreamSwitches(t *testing.T) {
 				extra = "server:\n  streams:\n" + tt.streams
 			}
 
-			rig := startRelay(t, &rigOptions{extra: extra, inProcess: true})
+			rig := startRelay(t, &rigOptions{extra: extra, inProcess: true, streamsOff: true})
 			rig.awaitGeneration(1)
 
 			tt.assertNothingRuns(t, rig)
@@ -157,8 +163,8 @@ func TestRunStreamSwitches(t *testing.T) {
 	}
 }
 
-// The OFREP answers advertise the stream: with the SSE stream off, a base URL is a start error that names both
-// settings; with the websocket off, the base URL is fine.
+// The OFREP answers advertise the stream: with the SSE stream off, a public URL is a start error that names both
+// settings.
 func TestRunRefusesAnEventStreamWithoutSSE(t *testing.T) {
 	t.Parallel()
 
@@ -169,12 +175,12 @@ func TestRunRefusesAnEventStreamWithoutSSE(t *testing.T) {
 	}{
 		{
 			name:     "sse off",
-			extra:    "server:\n  ofrepEventStream: {baseUrl: \"https://flags.example.com\"}\n  streams: {sse: false}\n",
+			extra:    "server:\n  streams: {sse: {publicUrl: \"https://flags.example.com\"}}\n",
 			wantExit: 1,
 		},
 		{
-			name:  "websocket off",
-			extra: "server:\n  ofrepEventStream: {baseUrl: \"https://flags.example.com\"}\n  streams: {websocket: false}\n",
+			name:  "sse on",
+			extra: "server:\n  streams: {sse: {enabled: true, publicUrl: \"https://flags.example.com\"}}\n",
 		},
 	}
 	for _, tt := range tests {
@@ -190,8 +196,8 @@ func TestRunRefusesAnEventStreamWithoutSSE(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantExit, rig.awaitCode())
-			assert.Contains(t, rig.stderr.String(), "server.ofrepEventStream.baseUrl")
-			assert.Contains(t, rig.stderr.String(), "server.streams.sse is false")
+			assert.Contains(t, rig.stderr.String(), "server.streams.sse.publicUrl")
+			assert.Contains(t, rig.stderr.String(), "server.streams.sse.enabled is not true")
 		})
 	}
 }

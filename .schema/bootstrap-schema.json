@@ -140,6 +140,22 @@
                 "repositorySlug"
             ]
         },
+        "BreakerSettings": {
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "failures": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "cooldown": {
+                    "$ref": "#/$defs/Duration"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "ByteSize": {
             "type": "string",
             "pattern": "^(\\d+ ?[bB]?|\\d+(\\.\\d+)? ?[kKmMgGtT]i?[bB]?)$",
@@ -2971,19 +2987,6 @@
                 "kind"
             ]
         },
-        "OFREPEventStream": {
-            "properties": {
-                "baseUrl": {
-                    "type": "string"
-                },
-                "inactivityDelaySec": {
-                    "type": "integer",
-                    "minimum": 0
-                }
-            },
-            "additionalProperties": false,
-            "type": "object"
-        },
         "Observability": {
             "properties": {
                 "logging": {
@@ -3451,6 +3454,23 @@
                 "type"
             ]
         },
+        "SSEStream": {
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "default": false
+                },
+                "publicUrl": {
+                    "type": "string"
+                },
+                "inactivityDelaySec": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "Secret": {
             "properties": {
                 "fromEnv": {
@@ -3511,15 +3531,8 @@
         },
         "SegmentTuning": {
             "properties": {
-                "breakerCooldown": {
-                    "$ref": "#/$defs/Duration"
-                },
-                "breakerFailures": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "noBreaker": {
-                    "type": "boolean"
+                "breaker": {
+                    "$ref": "#/$defs/BreakerSettings"
                 },
                 "normalize": {
                     "type": "string",
@@ -3580,9 +3593,6 @@
                 },
                 "ops": {
                     "$ref": "#/$defs/Ops"
-                },
-                "ofrepEventStream": {
-                    "$ref": "#/$defs/OFREPEventStream"
                 },
                 "streams": {
                     "$ref": "#/$defs/Streams"
@@ -3744,10 +3754,10 @@
         "Streams": {
             "properties": {
                 "sse": {
-                    "type": "boolean"
+                    "$ref": "#/$defs/SSEStream"
                 },
                 "websocket": {
-                    "type": "boolean"
+                    "$ref": "#/$defs/WebsocketStream"
                 },
                 "maxConnections": {
                     "type": "integer",
@@ -4019,6 +4029,16 @@
                 },
                 "io": {
                     "$ref": "#/$defs/Duration"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
+        "WebsocketStream": {
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "default": false
                 }
             },
             "additionalProperties": false,

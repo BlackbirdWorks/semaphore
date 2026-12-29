@@ -56,7 +56,7 @@ Etag: "266-44a9224b2be19d48459c617726c385b89e97c0f9"
 {"flags":[{"key":"banner-text","value":"Sale","reason":"STATIC","variant":"short"},{"key":"new-checkout","value":true,"reason":"STATIC","variant":"enabled"}],"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1031/stream/v1/sse/flag/change?apiKey=<your-api-key>"}]}
 ```
 
-The `eventStreams` entry appears only when `server.ofrepEventStream.baseUrl` is set in the bootstrap file, see
+The `eventStreams` entry appears only when `server.streams.sse.publicUrl` is set in the bootstrap file, see
 [client caching](client-caching.md). Its URL holds the API key, so treat it as a secret.
 
 ## The `reason` of an answer

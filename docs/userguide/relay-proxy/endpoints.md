@@ -147,9 +147,10 @@ flag set.
 Send the key in `X-API-Key` or as a bearer token. A browser `EventSource` cannot set headers: use the `apiKey` query
 parameter. A server-sent event carries an `id`. After a reconnect, send it as `Last-Event-ID`.
 
-### Switch a transport off
+### Switch a transport on
 
-A relay whose clients only poll can serve no stream at all. Each transport has a switch, on by default:
+Both transports are off unless you turn them on: a relay whose clients only poll serves no stream at all. Each
+transport has a block of its own:
 
 <!-- full-example -->
 ```yaml
@@ -161,14 +162,18 @@ flagSets:
     - {connection: control, prefix: flagsets/}
 server:
   streams:
-    websocket: false
+    sse: {enabled: true}
+    websocket: {enabled: false}
 ```
 
 A transport that is off has no route: its paths answer `404` like any unknown path, the OpenAPI document does not list
-them and the relay starts nothing for it (no worker, no metric series). `websocket: false` also removes the old
-`/ws/v1/flag/change` path. With `sse: false`, `server.ofrepEventStream.baseUrl` must not be set, because the OFREP
-answers would point clients at a stream that is not served: the relay refuses to start. With both off, `maxConnections`,
-`reconnectMin` and `reconnectMax` have no effect, and the start log says so. Restart the relay to change a switch.
+them and the relay starts nothing for it (no worker, no metric series). The WebSocket switch also covers the
+`/ws/v1/flag/change` path. `sse.publicUrl` makes the OFREP bulk answers advertise the SSE stream, so it needs
+`sse.enabled: true`: without it the relay refuses to start. With both off, `maxConnections`, `reconnectMin` and
+`reconnectMax` have no effect, and the start log says so. Restart the relay to change a switch.
+
+The advertised URL carries the caller's API key in its query, so the key appears in the access logs of proxies in front
+of the relay.
 
 ### Limits for each caller
 
@@ -187,6 +192,7 @@ flagSets:
     - {connection: control, prefix: flagsets/}
 server:
   streams:
+    sse: {enabled: true}
     maxConnections: 10000
     maxConnectionsPerKey: 8000
     maxAnonymousConnections: 500
