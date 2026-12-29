@@ -19,6 +19,8 @@ import (
 )
 
 const (
+	// learnTries bounds the search for a key in a slot that no scanned master serves.
+	learnTries = 1 << 16
 	// scriptArgs is how many arguments the apply script takes before the members.
 	scriptArgs = 3
 	// stageArgs is how many arguments the stage script takes before the members.
@@ -408,83 +410,12 @@ func (s *Store) EachKey(ctx context.Context, prefix string, userVisit func(keys 
 
 	view := func(ctx context.Context) (string, error) { return s.slotView(ctx, nodes, prefix) }
 
-	return segmentadmin.ScanSlots(ctx, view, func() error { return scanNodes(ctx, nodes, prefix, visit) })
-}
-
-// slotView is who serves which slots, as the masters say themselves, see [segmentadmin.SlotMap].
-func (s *Store) slotView(ctx context.Context, nodes []masterNode, prefix string) (string, error) {
-	var slots segmentadmin.SlotMap
-
-	// a prefix with a hash tag keeps every one of its keys in one slot: only its owner has to be scanned
-	err := guardedCall(ctx, "slot of the prefix", func() error {
-		slot := s.slotOf(prefix)
-		if s.slotOf(prefix+"{0}") == slot && s.slotOf(prefix+"{1}") == slot {
-			slots.Need(slot)
-		}
-
-		return nil
-	})
+	err = segmentadmin.ScanSlots(ctx, view, func() error { return scanNodes(ctx, nodes, prefix, visit) })
 	if err != nil {
-		return "", err
+		return fmt.Errorf("scan the cluster: %w", err)
 	}
 
-	for _, node := range nodes {
-		err := guardedCall(ctx, "slots of node "+node.name, func() error {
-			reply, replyErr := node.client.Do(ctx, node.client.B().ClusterNodes().Build()).ToString()
-			if replyErr != nil {
-				return storeErr("CLUSTER NODES", replyErr)
-			}
-
-			slots.Add(node.name, reply)
-
-			return nil
-		})
-		if err != nil {
-			return "", err
-		}
-	}
-
-	view, err := slots.View()
-	if err != nil {
-		if panicErr := guardedCall(ctx, "learning the slots", func() error {
-			s.learn(ctx, &slots, prefix)
-
-			return nil
-		}); panicErr != nil {
-			return "", panicErr
-		}
-
-		return "", fmt.Errorf("slots of the cluster: %w", err)
-	}
-
-	return view, nil
-}
-
-// learnTries bounds the search for a key in a slot that no scanned master serves.
-const learnTries = 1 << 16
-
-func (s *Store) slotOf(key string) int {
-	cmd := s.client.B().Exists().Key(key).Build()
-
-	return int(cmd.Slot())
-}
-
-// learn makes the client learn a master that it does not know yet (a replica that was promoted), which a SCAN never
-// does: it asks for a key under the prefix in a slot that no scanned master serves, and the redirect tells the client
-// the owner. The reply does not matter.
-func (s *Store) learn(ctx context.Context, slots *segmentadmin.SlotMap, prefix string) {
-	for i := range learnTries {
-		key := prefix
-		if i > 0 {
-			key += "{" + strconv.Itoa(i) + "}"
-		}
-
-		if !slots.Covers(s.slotOf(key)) {
-			s.client.Do(ctx, s.client.B().Exists().Key(key).Build())
-
-			return
-		}
-	}
+	return nil
 }
 
 // scanNodes reads the keys of every node.
@@ -922,4 +853,78 @@ func (s *Store) masters(ctx context.Context) ([]masterNode, error) {
 	}
 
 	return nodes, nil
+}
+
+// slotView is who serves which slots, as the masters say themselves, see [segmentadmin.SlotMap].
+func (s *Store) slotView(ctx context.Context, nodes []masterNode, prefix string) (string, error) {
+	var slots segmentadmin.SlotMap
+
+	// a prefix with a hash tag keeps every one of its keys in one slot: only its owner has to be scanned
+	err := guardedCall(ctx, "slot of the prefix", func() error {
+		slot := s.slotOf(prefix)
+		if s.slotOf(prefix+"{0}") == slot && s.slotOf(prefix+"{1}") == slot {
+			slots.Need(slot)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	for _, node := range nodes {
+		err = guardedCall(ctx, "slots of node "+node.name, func() error {
+			reply, replyErr := node.client.Do(ctx, node.client.B().ClusterNodes().Build()).ToString()
+			if replyErr != nil {
+				return storeErr("CLUSTER NODES", replyErr)
+			}
+
+			slots.Add(node.name, reply)
+
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+	}
+
+	view, viewErr := slots.View()
+	if viewErr != nil {
+		learnErr := guardedCall(ctx, "learning the slots", func() error {
+			s.learn(ctx, &slots, prefix)
+
+			return nil
+		})
+		if learnErr != nil {
+			return "", learnErr
+		}
+
+		return "", fmt.Errorf("slots of the cluster: %w", viewErr)
+	}
+
+	return view, nil
+}
+
+func (s *Store) slotOf(key string) int {
+	cmd := s.client.B().Exists().Key(key).Build()
+
+	return int(cmd.Slot())
+}
+
+// learn makes the client learn a master that it does not know yet (a replica that was promoted), which a SCAN never
+// does: it asks for a key under the prefix in a slot that no scanned master serves, and the redirect tells the client
+// the owner. The reply does not matter.
+func (s *Store) learn(ctx context.Context, slots *segmentadmin.SlotMap, prefix string) {
+	for i := range learnTries {
+		key := prefix
+		if i > 0 {
+			key += "{" + strconv.Itoa(i) + "}"
+		}
+
+		if !slots.Covers(s.slotOf(key)) {
+			s.client.Do(ctx, s.client.B().Exists().Key(key).Build())
+
+			return
+		}
+	}
 }

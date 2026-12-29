@@ -70,7 +70,7 @@ func TestBuilder_Build_FrozenSetProviderStaysPolled(t *testing.T) {
 	}{
 		{name: "the lookups stay the same", later: []string{lookup + static}, want: segment.Member},
 		{
-			name: "the resolvers split after a change that kept the lookups",
+			name:  "the resolvers split after a change that kept the lookups",
 			later: []string{lookup + static, lookup + added}, want: segment.Member,
 		},
 		{name: "the resolvers split at the freeze", later: []string{lookup + added}, want: segment.Member},

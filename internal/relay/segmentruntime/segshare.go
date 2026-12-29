@@ -5,7 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 )
 
@@ -36,10 +35,10 @@ func newPassShare() *passShare {
 	return &passShare{versions: map[readID]readToken{}, holders: map[*snapshot.Holder]bool{}}
 }
 
-// Version implements [segment.Versioner]. A version that comes from the metadata of the writer is not remembered: each
-// provider reads its own.
+// Version implements the versioner of the segment store. A version that comes from the metadata of the writer is not
+// remembered: each provider reads its own.
 func (v sharedVersioner) Version(ctx context.Context, name string) (string, error) {
-	if !v.bind.versionKeys[name] {
+	if v.share == nil || !v.bind.versionKeys[name] {
 		return v.bind.versioner.Version(ctx, name) //nolint:wrapcheck // the caller reports it as its own read
 	}
 
@@ -52,15 +51,6 @@ func (v sharedVersioner) Version(ctx context.Context, name string) (string, erro
 	v.share.versions[key] = readToken{token: token, err: err}
 
 	return token, err //nolint:wrapcheck // the caller reports it as its own read
-}
-
-// versionerOf is the versioner of a pass: the one of the binding when the pass shares nothing.
-func versionerOf(b *segBinding, share *passShare) segment.Versioner {
-	if share == nil || b.versioner == nil {
-		return b.versioner
-	}
-
-	return sharedVersioner{bind: b, share: share}
 }
 
 // sharesVersionKey reports whether both bindings read a version key that they declare the same way.

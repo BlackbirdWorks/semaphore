@@ -55,13 +55,13 @@ func (m *SlotMap) Add(node, reply string) {
 				continue
 			}
 
-			from, to, ranged := strings.Cut(slots, "-")
+			from, until, ranged := strings.Cut(slots, "-")
 			if !ranged {
-				to = from
+				until = from
 			}
 
 			first, errFirst := strconv.Atoi(from)
-			last, errLast := strconv.Atoi(to)
+			last, errLast := strconv.Atoi(until)
 
 			if errFirst == nil && errLast == nil {
 				m.covered += last - first + 1

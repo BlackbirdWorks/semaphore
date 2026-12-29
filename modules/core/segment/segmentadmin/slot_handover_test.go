@@ -17,7 +17,10 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
 )
 
-func valkeyClusterStore(t *testing.T, addr string) segmentadmin.Store {
+// keyScan is the scan of the keys of a store.
+type keyScan func(ctx context.Context, prefix string, visit func(keys []string) error) error
+
+func valkeyClusterScan(t *testing.T, addr string) keyScan {
 	t.Helper()
 
 	client, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{addr}, DisableCache: true})
@@ -26,16 +29,16 @@ func valkeyClusterStore(t *testing.T, addr string) segmentadmin.Store {
 	store := valkeyadmin.New(client)
 	t.Cleanup(store.Close)
 
-	return store
+	return store.EachKey
 }
 
-func redisClusterStore(t *testing.T, addr string) segmentadmin.Store {
+func redisClusterScan(t *testing.T, addr string) keyScan {
 	t.Helper()
 
 	store := redisadmin.New(redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{addr}, MaxRetries: -1}))
 	t.Cleanup(store.Close)
 
-	return store
+	return store.EachKey
 }
 
 // TestReadScan_slotsMove pins that a scan of the keys of a cluster during which a slot changes its owner, or with a
@@ -45,11 +48,12 @@ func TestReadScan_slotsMove(t *testing.T) {
 
 	// the shares of the first two of three masters, and the same with the slot 5461 moved from the first to the second
 	const (
-		first, second             = "0-5461", "5462-10922"
-		firstAfter, secondAfter   = "0-5460", "5461-10922"
+		first, second            = "0-5461", "5462-10922"
+		firstAfter, secondAfter  = "0-5460", "5461-10922"
 		migrating, neverCovering = "0-5461 [93->-node1]", "0-100"
 	)
 
+	whole := []string{"p:a", "p:b", "p:c"}
 	flapping := func(a, b string) []string {
 		return []string{a, b, a, b, a, b, a}
 	}
@@ -60,11 +64,11 @@ func TestReadScan_slotsMove(t *testing.T) {
 		views   [2][]string // of the first two masters, one for each read of the slots
 		want    []string
 	}{
-		{name: "the slots stay", want: []string{"p:a", "p:b", "p:c"}},
+		{name: "the slots stay", want: whole},
 		{
 			name:  "a slot moves during one scan",
 			views: [2][]string{{first, firstAfter}, {second, secondAfter}},
-			want:  []string{"p:a", "p:b", "p:c"},
+			want:  whole,
 		},
 		{
 			name:    "a slot moves during every scan",
@@ -78,8 +82,8 @@ func TestReadScan_slotsMove(t *testing.T) {
 		},
 	}
 
-	stores := map[string]func(*testing.T, string) segmentadmin.Store{
-		"valkey": valkeyClusterStore, "redis": redisClusterStore,
+	stores := map[string]func(*testing.T, string) keyScan{
+		"valkey": valkeyClusterScan, "redis": redisClusterScan,
 	}
 
 	for kind, open := range stores {
@@ -88,12 +92,12 @@ func TestReadScan_slotsMove(t *testing.T) {
 				t.Parallel()
 
 				nodes := admintest.StartStubCluster(t, 3)
-				for i, key := range []string{"p:a", "p:b", "p:c"} {
+				for i, key := range whole {
 					_, err := nodes[i].Seed(t.Context(), key, []string{"m"}, 0)
 					require.NoError(t, err)
 				}
 
-				store := open(t, nodes[0].Addr())
+				eachKey := open(t, nodes[0].Addr())
 				for i, views := range tt.views {
 					nodes[i].SlotViews(views...)
 				}
@@ -103,7 +107,7 @@ func TestReadScan_slotsMove(t *testing.T) {
 				err := segmentadmin.ReadScan(t.Context(), func() error {
 					got = nil
 
-					return store.EachKey(context.WithoutCancel(t.Context()), "p:", func(page []string) error {
+					return eachKey(context.WithoutCancel(t.Context()), "p:", func(page []string) error {
 						got = append(got, page...)
 
 						return nil

@@ -466,6 +466,7 @@ func slotView(ctx context.Context, client *redis.ClusterClient) (string, error) 
 		var replyErr error
 
 		name := node.Options().Addr
+
 		panicErr := panicguard.Call(ctx, "slots of node "+name, func() {
 			var reply string
 

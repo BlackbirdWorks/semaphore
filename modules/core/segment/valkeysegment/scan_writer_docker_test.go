@@ -21,8 +21,12 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-// writerHandOverMembers is more than one page of the scan of a writer.
-const writerHandOverMembers = 30_000
+const (
+	// writerHandOverMembers is more than one page of the scan of a writer.
+	writerHandOverMembers = 30_000
+	// memberPrefix is the prefix of a keys layout: its hash tag keeps every member key in one slot.
+	memberPrefix = "member:{keys}:"
+)
 
 // midWriterScan is a store that runs move once, after the first page of the first scan.
 type midWriterScan struct {
@@ -49,9 +53,6 @@ func (m *midWriterScan) Scan(ctx context.Context, ref *store.Ref, page func(ids 
 
 	return nil
 }
-
-// memberPrefix is the prefix of a keys layout: its hash tag keeps every member key in one slot.
-const memberPrefix = "member:{keys}:"
 
 // seedReplicatedKeys writes one key for each id and waits for the replica.
 func seedReplicatedKeys(t *testing.T, client valkey.Client, ids []string) {

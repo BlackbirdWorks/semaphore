@@ -182,6 +182,7 @@ func TestRunSegmentVersions_frozenBesideValidReadsOnce(t *testing.T) {
 			step(2 * interval)
 
 			from := reads.of(audienceSegmentName)
+
 			step(tt.intervals * interval)
 
 			assert.Equal(t, tt.wantReads, reads.of(audienceSegmentName)-from)

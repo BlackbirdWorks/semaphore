@@ -1101,7 +1101,7 @@ func (b *segBinding) pollLookups(
 
 	if versionsDue {
 		call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
-		err = b.res.RefreshVersions(call, versionerOf(b, env.share))
+		err = b.res.RefreshVersions(call, sharedVersioner{bind: b, share: env.share})
 
 		cancel()
 		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
@@ -1386,12 +1386,7 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 		env.alive()
 
-		if env.share != nil && env.share.holders[holder] {
-			// another binding of this pass refreshed it: the outcome holds for this one too
-			class := holder.Status().LastError
-			b.refreshed(name, holder, class == snapshot.ClassNone || class == snapshot.ClassMissing, env.now())
-			b.lastClass[name] = class
-
+		if b.takeRefresh(name, holder, env) {
 			continue
 		}
 
@@ -1428,6 +1423,19 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 	}
 
 	return errs
+}
+
+// takeRefresh takes over the outcome of the refresh that another binding of this pass did of the holder, if one did.
+func (b *segBinding) takeRefresh(name string, holder *snapshot.Holder, env *pollEnv) bool {
+	if env.share == nil || !env.share.holders[holder] {
+		return false
+	}
+
+	class := holder.Status().LastError
+	b.refreshed(name, holder, class == snapshot.ClassNone || class == snapshot.ClassMissing, env.now())
+	b.lastClass[name] = class
+
+	return true
 }
 
 // refreshed records the outcome of a refresh: a refresh that worked clears the overdue mark of the holder.
