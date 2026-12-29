@@ -1,6 +1,7 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"slices"
@@ -26,6 +27,9 @@ type UsageEmitterConfig struct {
 	// runtime. A record that is refused (a full queue, a dispatcher that shut down) keeps its count in the ledger for
 	// the next window.
 	Collect func(Event) bool
+	// Queued, when not nil, is called after a window handed records to Collect, with the length of the window: the
+	// [Dispatcher.FlushUsage] of the runtime.
+	Queued func(window time.Duration)
 	// Now is the clock of the dates of a window; nil reads [clock.Now]. The length of a window is elapsed time.
 	Now func() time.Time
 	// Ticks ends a window at each value received, in place of the window length: the clock of the windows for a
@@ -40,13 +44,16 @@ type UsageEmitterConfig struct {
 type UsageEmitter struct {
 	ledger  *usage.Ledger
 	collect func(Event) bool
+	queued  func(time.Duration)
 	now     func() time.Time
 	ticks   <-chan time.Time
 	logger  *slog.Logger
 	cancel  context.CancelFunc
 	done    chan struct{}
 	// window is the length of the window in nanoseconds, the smallest flush interval of the exporters of usage records.
-	window  atomic.Int64
+	window atomic.Int64
+	// period is the length of the window that the loop runs with, zero before Start.
+	period  atomic.Int64
 	mu      sync.Mutex
 	stopped bool
 }
@@ -69,6 +76,7 @@ func NewUsageEmitter(cfg *UsageEmitterConfig) *UsageEmitter {
 	return &UsageEmitter{
 		ledger:  cfg.Ledger,
 		collect: cfg.Collect,
+		queued:  cfg.Queued,
 		now:     cfg.Now,
 		ticks:   cfg.Ticks,
 		logger:  nilguard.LoggerOrDiscard(cfg.Logger),
@@ -84,14 +92,19 @@ func (e *UsageEmitter) SetWindow(window time.Duration) {
 }
 
 // Flush ends the window now: the counts of the flags that were used go to the exporters, and the ones the exporters
-// refuse (a full queue) stay in the ledger for the next window. It does nothing while no exporter takes usage records.
-func (e *UsageEmitter) Flush() { e.FlushTo(e.collect) }
+// refuse (a full queue) stay in the ledger for the next window. When records were taken, the exporters are asked to
+// write them now. It does nothing while no exporter takes usage records.
+func (e *UsageEmitter) Flush() {
+	if e.FlushTo(e.collect) > 0 && e.queued != nil {
+		e.queued(time.Duration(cmp.Or(e.period.Load(), e.window.Load())))
+	}
+}
 
 // FlushTo ends the window now like [UsageEmitter.Flush], and hands the records to deliver (which reports whether it
-// took one) in place of the exporters' queue. The loop keeps running.
-func (e *UsageEmitter) FlushTo(deliver func(Event) bool) {
+// took one) in place of the exporters' queue. It returns the number taken. The loop keeps running.
+func (e *UsageEmitter) FlushTo(deliver func(Event) bool) int {
 	if !e.ledger.Enabled() {
-		return
+		return 0
 	}
 
 	queued := 0
@@ -126,6 +139,8 @@ func (e *UsageEmitter) FlushTo(deliver func(Event) bool) {
 
 		next++
 	}
+
+	return queued
 }
 
 // Start runs the loop of the windows; the end of ctx or [UsageEmitter.Stop] ends it. It does nothing when the loop runs
@@ -142,7 +157,10 @@ func (e *UsageEmitter) Start(ctx context.Context) {
 	e.cancel = cancel
 	e.done = make(chan struct{})
 
-	go e.run(loopCtx, e.done)
+	period := cmp.Or(time.Duration(max(e.window.Load(), 0)), DefaultUsageWindow)
+	e.period.Store(int64(period))
+
+	go e.run(loopCtx, period, e.done)
 }
 
 // Stop ends the loop, waits for it, and ends the last window: the counts of the answers that were served since the last
@@ -174,13 +192,10 @@ func (e *UsageEmitter) date() time.Time {
 }
 
 // run ends a window at each tick until ctx ends.
-func (e *UsageEmitter) run(ctx context.Context, done chan<- struct{}) {
+func (e *UsageEmitter) run(ctx context.Context, period time.Duration, done chan<- struct{}) {
 	defer close(done)
 
-	cfg := &poller.Config{Ticks: e.ticks, Interval: time.Duration(e.window.Load())}
-	if cfg.Interval <= 0 {
-		cfg.Interval = DefaultUsageWindow
-	}
+	cfg := &poller.Config{Ticks: e.ticks, Interval: period}
 
 	err := poller.Run(ctx, cfg, func(context.Context) error {
 		e.Flush()

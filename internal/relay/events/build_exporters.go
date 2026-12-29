@@ -80,6 +80,8 @@ type builtExporter struct {
 	usageLost LostFunc
 	// check is the startup check of the connection of the exporter; nil when the kind has none.
 	check *Check
+	// readCheck is the startup check of the readConnection of a usage exporter; nil when it has none of its own.
+	readCheck *Check
 }
 
 // LostFunc tells the usage increments that an exporter lost for good since it was built.
@@ -119,6 +121,9 @@ type ExporterDef struct {
 	UsageLost LostFunc
 	// Check is the startup check of the connection of the exporter; nil for a kind that has none.
 	Check *Check
+	// ReadCheck is the startup check of the connection the usage routes read through, when it is not the one of the
+	// exporter; nil otherwise.
+	ReadCheck *Check
 	// Pipeline is the behaviour of the queue of the exporter. The zero value keeps the behaviour of a definition
 	// that has none.
 	Pipeline Pipeline
@@ -317,6 +322,7 @@ func (b Builder) exporter(
 	def.ReadOnly = built.readOnly
 	def.UsageLost = built.usageLost
 	def.Check = built.check
+	def.ReadCheck = built.readCheck
 	def.quietWhileChecking()
 
 	return def, nil
