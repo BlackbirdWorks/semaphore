@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/net/idna"
 )
@@ -63,6 +64,11 @@ func checkHost(host string) (string, error) {
 	addr, err := netip.ParseAddr(host)
 	if err == nil && addr.Is4() {
 		return host, nil
+	}
+
+	// refused before lower-casing, which maps some other letters to ASCII ones (the Kelvin sign to k)
+	if strings.ContainsFunc(host, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		return "", ErrHost
 	}
 
 	lower := strings.ToLower(host)

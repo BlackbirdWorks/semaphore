@@ -47,6 +47,8 @@ func TestParse(t *testing.T) {
 		{name: "trailing dot", raw: "http://example.com.", wantErr: weborigin.ErrHost},
 		{name: "leading hyphen", raw: "http://-a.example.com", wantErr: weborigin.ErrHost},
 		{name: "encoded letters", raw: "http://b%C3%BCcher.example", wantErr: weborigin.ErrHost},
+		{name: "Kelvin sign in the host", raw: "http://\u212A.com", wantErr: weborigin.ErrHost},
+		{name: "dotted capital I in the host", raw: "http://\u0130.com", wantErr: weborigin.ErrHost},
 		{name: "empty port", raw: "http://relay:", wantErr: weborigin.ErrPort},
 		{name: "port zero", raw: "http://relay:0", wantErr: weborigin.ErrPort},
 		{name: "two colons", raw: "http://a:b:80", wantErr: weborigin.ErrURL},
