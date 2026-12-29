@@ -478,10 +478,15 @@ func ConnectionNames(views []*View) []string {
 func breakerCounts(bindings []*segBinding) []ConnectionBreakers {
 	byConn := map[string]*ConnectionBreakers{}
 
+	// bindings of two generations may share a resolver: it is counted once
+	counted := map[*resolver.Resolver]struct{}{}
+
 	for _, b := range bindings {
-		if b.res == nil {
+		if _, seen := counted[b.res]; seen || b.res == nil {
 			continue
 		}
+
+		counted[b.res] = struct{}{}
 
 		counts := byConn[b.connection]
 		if counts == nil {
@@ -564,6 +569,10 @@ func Bindings(views []*View) BindingsStatus {
 	out.Breakers = breakerCounts(bindings)
 	out.UnsupportedFormat = formatCounts(bindings)
 
+	// bindings of two generations may share a holder (a flag set that keeps its flags beside one that follows the file):
+	// one held set is counted once
+	counted := map[*snapshot.Holder]struct{}{}
+
 	for _, b := range bindings {
 		if len(b.holders) == 0 {
 			continue
@@ -576,6 +585,12 @@ func Bindings(views []*View) BindingsStatus {
 		}
 
 		for _, held := range b.holders {
+			if _, seen := counted[held]; seen {
+				continue
+			}
+
+			counted[held] = struct{}{}
+
 			status := held.Status()
 			conn.Members += status.Members
 

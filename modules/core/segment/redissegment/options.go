@@ -86,6 +86,12 @@ type Options struct {
 	// slot of its key, as a cluster client may route a read to a replica. Set it for DeploymentCluster, with the
 	// cluster client.
 	Primaries PrimaryFinder
+	// Node (optional) is the node client behind the client, for DeploymentStandalone and DeploymentSentinel. With it,
+	// all pages of a snapshot scan are read on one connection of its pool, so a connection that is replaced between two
+	// pages ends the scan: its cursor means nothing to another server. [Dial] and [Universal.Describe] set it. Without
+	// it the pages of such a client go out on whatever connection its pool gives. A cluster needs no Node: the node
+	// client of the primary comes from Primaries.
+	Node *redis.Client
 	// Sockets (optional) is what the client reports of its timeouts. With it, New refuses a client that ignores the
 	// deadline of the context or has a socket timeout that is negative or too short, see [MinSocketTimeout]. Nil
 	// means no check: the caller made the client.
