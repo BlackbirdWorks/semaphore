@@ -50,6 +50,7 @@ type serverSettingsRow struct {
 	wantErr        string
 	wantStreamURL  string
 	wantWindow     string
+	wantSwaggerURL string
 	wantDelay      int
 	wantJSON       int64
 	wantYAML       int64
@@ -61,6 +62,7 @@ type serverSettingsRow struct {
 	wantHide       bool
 	wantSSE        bool
 	wantWebsocket  bool
+	wantSwagger    bool
 }
 
 // The settings that returned with the relay: the file is strict, the errors name the path, and the defaults are the
@@ -195,6 +197,31 @@ func TestServerSettings(t *testing.T) {
 			doc:  settingsBase + "server:\n  ops: {pprof: {enabled: true}}\n",
 			wantErr: "server.ops.pprof.enabled (line 7): invalid value: needs a listener with role ops, " +
 				"pprof is never served on the api listener",
+		},
+		{
+			name: "swagger is off by default", doc: settingsBase + opsListeners,
+			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+		},
+		{
+			name: "swagger with the public URL of the api listener", wantSwagger: true,
+			doc: settingsBase + opsListeners +
+				"  ops: {swagger: {enabled: true, publicUrl: \"https://flags.example.com\"}}\n",
+			wantSwaggerURL: "https://flags.example.com",
+			wantMax:        bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+		},
+		{
+			name: "a swagger public URL that is not absolute",
+			doc: settingsBase + opsListeners +
+				"  ops: {swagger: {enabled: true, publicUrl: \"flags.example.com\"}}\n",
+			wantErr: "expected an http or https URL",
+		},
+		{
+			name: "a swagger public URL with credentials",
+			doc: settingsBase + opsListeners +
+				"  ops: {swagger: {enabled: true, publicUrl: \"https://user:" + testsecret.Decode(
+				"cHc=",
+			) + "@flags.example.com\"}}\n",
+			wantErr: "server.ops.swagger.publicUrl (line 10): invalid value: credentials in the URL are not allowed",
 		},
 		{
 			name:    "swagger needs an ops listener",
@@ -408,6 +435,8 @@ func runServerSettings(t *testing.T, tests []serverSettingsRow) {
 
 			assert.Equal(t, tt.wantPprof, cfg.Server.Ops.Pprof.Enabled)
 			assert.Equal(t, tt.wantHide, cfg.Server.HideBanner)
+			assert.Equal(t, tt.wantSwagger, cfg.Server.Ops.Swagger.Enabled)
+			assert.Equal(t, tt.wantSwaggerURL, cfg.Server.Ops.Swagger.PublicURL)
 			assert.Equal(t, tt.wantMax, *cfg.Server.Streams.MaxConnections)
 			assert.Equal(
 				t,

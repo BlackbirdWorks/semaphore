@@ -3004,11 +3004,11 @@
         },
         "Ops": {
             "properties": {
-                "pprof": {
-                    "$ref": "#/$defs/Pprof"
-                },
                 "swagger": {
                     "$ref": "#/$defs/Swagger"
+                },
+                "pprof": {
+                    "$ref": "#/$defs/Pprof"
                 }
             },
             "additionalProperties": false,
