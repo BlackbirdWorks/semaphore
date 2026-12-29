@@ -44,6 +44,7 @@ export default withMermaid({
   base,
   title: 'Semaphore',
   description: 'Self-hosted feature flag relay proxy and Go engine with OpenFeature OFREP support',
+  appearance: 'dark',
   cleanUrls: true,
   lastUpdated: true,
   srcDir: 'userguide',
@@ -75,6 +76,7 @@ export default withMermaid({
   },
 
   markdown: {
+    theme: 'github-dark',
     config(md) {
       const defaultCodeInline = md.renderer.rules.code_inline;
       md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
@@ -132,11 +134,25 @@ export default withMermaid({
   },
 
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg?v=2` }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg?v=4` }],
+    ['link', { rel: 'preconnect', href: 'https://fonts.googleapis.com' }],
+    ['link', { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' }],
+    [
+      'link',
+      {
+        rel: 'stylesheet',
+        href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap',
+      },
+    ],
+    [
+      'script',
+      {},
+      `try{const m=localStorage.getItem('semaphore_motion_pref');if(m==='paused'||m==='active'){document.documentElement.dataset.motion=m}}catch{}`,
+    ],
   ],
 
   themeConfig: {
-    logo: '/logo.svg?v=2',
+    logo: '/logo.svg?v=4',
 
     search: {
       provider: 'local',
