@@ -714,7 +714,7 @@ func (w *WebsocketBroker) Close(ctx context.Context) error {
 	return nil
 }
 
-// Linger implements [WebsocketService]. It is called while a close of the service is running it or before it, so that
+// Linger implements [WebsocketService]. Call it before the connection leaves the service, so that
 // [WebsocketBroker.Close] sees it.
 func (w *WebsocketBroker) Linger() func() {
 	left := make(chan struct{})
@@ -1195,8 +1195,8 @@ func (w *WebsocketBroker) dropClientAsync(client *wsClient, reason *atomic.Uint6
 
 		return
 	case client.writing:
-		// the close ends the write; it runs apart, one goroutine for this client, and the connection does not take the
-		// turn of the write that is running, so it does not wait for it
+		// the close ends the write: the connection waits a short time for the turn of the running write and closes the
+		// socket under a stuck one, so it runs apart, one goroutine for this client
 		client.closeRequested = true
 		client.mu.Unlock()
 

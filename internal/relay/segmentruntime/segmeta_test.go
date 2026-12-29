@@ -230,11 +230,14 @@ func (b *metaBinder) Bind(
 }
 
 // newest is the provider of the binding that was bound last.
-func (b *metaBinder) newest() *metaSource {
+// failOlderReads makes the next read of the metadata fail for the provider of every binding but the newest.
+func (b *metaBinder) failOlderReads() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	return b.forked[len(b.forked)-1]
+	for _, older := range b.forked[:len(b.forked)-1] {
+		older.failNextRead()
+	}
 }
 
 func snapDef(extra string) string {

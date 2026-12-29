@@ -121,6 +121,8 @@ type segBinding struct {
 	accelRunning   atomic.Bool
 	versioned      bool
 	metaLookups    bool
+	// metaFailed is true when the read of the metadata of the running pass failed.
+	metaFailed bool
 	// ownVersions is true when the versioner acts on what it reads, so it reads each version itself.
 	ownVersions bool
 }
@@ -1235,6 +1237,7 @@ func (b *segBinding) refreshMeta(ctx context.Context) []error {
 	cancel()
 
 	b.inspectMeta(ctx, err)
+	b.metaFailed = err != nil
 
 	if err == nil {
 		b.metaErr.clear()
@@ -1427,9 +1430,10 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 // takeRefresh takes over the outcome of the refresh that another binding of this pass did of the holder, if one did.
 // A set that follows the metadata of the writer is refreshed by each binding, after it has read the metadata: the
-// refresh that another binding did may have run before the provider of the held set read it. With no version (no
-// metadata item) that refresh pulled the members whole, so it is not done twice; one that failed is not taken over,
-// as it may have failed on a read of the metadata that this binding has since made again.
+// refresh that another binding did may have used an older read than the one this binding made. It is taken over when
+// it worked and either there is no version (no metadata item: it pulled the members whole, so it is not done twice) or
+// the read of this binding failed (its own refresh could only fail). One that failed is not taken over, as it may have
+// failed on a read of the metadata that this binding has since made again.
 func (b *segBinding) takeRefresh(name string, holder *snapshot.Holder, env *pollEnv) bool {
 	if env.share == nil || !env.share.holders[holder] {
 		return false
@@ -1439,7 +1443,7 @@ func (b *segBinding) takeRefresh(name string, holder *snapshot.Holder, env *poll
 	class := status.LastError
 	worked := class == snapshot.ClassNone || class == snapshot.ClassMissing
 
-	if b.sources[name] == VersionFromSDK && (status.Version != "" || !worked) {
+	if b.sources[name] == VersionFromSDK && (!worked || status.Version != "" && !b.metaFailed) {
 		return false
 	}
 

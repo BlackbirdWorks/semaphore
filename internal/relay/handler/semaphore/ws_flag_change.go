@@ -30,13 +30,13 @@ const writeDeadline = 10 * time.Second
 // closeFrameDeadline is the time the network gets to take the close frame.
 const closeFrameDeadline = 500 * time.Millisecond
 
-// closeHold is how long a connection is read after the close frame of the relay, for the close of the client: a socket
-// that is closed with input it has not read sends a reset, and the client then never sees the close frame.
-const closeHold = 500 * time.Millisecond
+// defaultCloseHold is how long a connection is read after the close frame of the relay, for the close of the client: a
+// socket that is closed with input it has not read sends a reset, and the client then never sees the close frame.
+const defaultCloseHold = 500 * time.Millisecond
 
-// closeTurnWait is how long Close waits for a write in progress to end, so that the close frame follows it. A write
-// that takes longer is stuck: the socket is closed under it.
-const closeTurnWait = 20 * time.Millisecond
+// defaultCloseTurnWait is how long Close waits for a write in progress to end, so that the close frame follows it. A
+// write that takes longer is stuck: the socket is closed under it.
+const defaultCloseTurnWait = 20 * time.Millisecond
 
 // maxDiscardBytes is the most input that is read and dropped after the close for an over-long message (1009).
 const maxDiscardBytes = 64 << 10
@@ -75,6 +75,8 @@ type threadSafeConn struct {
 	// and returns the function that ends the hold.
 	release func() func()
 	done    func()
+	// turnWait and holdFor are the bounds of the close, see [WithCloseBounds].
+	turnWait, holdFor time.Duration
 	// mu guards the end of the connection and its read deadline.
 	mu      sync.Mutex
 	holding bool // the close frame is sent: the socket waits for the close of the client
@@ -100,13 +102,28 @@ type WSFlagChange struct {
 	allowedOrigins []string
 	// pingInterval is the keep-alive ping period; defaults to defaultPingInterval.
 	pingInterval time.Duration
+	// closeTurnWait and closeHold are the bounds of the close, see [WithCloseBounds].
+	closeTurnWait, closeHold time.Duration
 }
 
 // WSOption configures a WSFlagChange.
 type WSOption func(*WSFlagChange)
 
-func newThreadSafeConn(conn writeConn, release func() func()) *threadSafeConn {
-	return &threadSafeConn{conn: conn, turn: make(chan struct{}, 1), release: release}
+// CloseBoundsError reports bounds of [WithCloseBounds] that are not positive.
+type CloseBoundsError struct {
+	TurnWait, Hold time.Duration
+}
+
+// Error implements error.
+func (e *CloseBoundsError) Error() string {
+	return fmt.Sprintf("websocket close bounds must be positive: turn wait %v, hold %v", e.TurnWait, e.Hold)
+}
+
+func newThreadSafeConn(conn writeConn, release func() func(), turnWait, hold time.Duration) *threadSafeConn {
+	return &threadSafeConn{
+		conn: conn, turn: make(chan struct{}, 1), release: release,
+		turnWait: turnWait, holdFor: hold,
+	}
 }
 
 // WritePrepared satisfies stream.WebsocketConnector (used by BroadcastFlagChanges): it sends the message that the
@@ -122,8 +139,8 @@ func (c *threadSafeConn) WritePrepared(msg *websocket.PreparedMessage, timeout t
 
 // Close tells the client that the relay ends the connection (a close frame): the relay does it when the access of the
 // client ends, a write is stuck, or the relay stops. It does not close the socket then: the handler reads it for the
-// close of the client for at most closeHold and closes it (see finish), so Close does not wait for the client. A
-// connection that cannot take the frame (a write is stuck, or it is broken) is closed at once.
+// close of the client for at most the hold of [WithCloseBounds] and closes it (see finish), so Close does not wait for
+// the client. A connection that cannot take the frame (a write is stuck, or it is broken) is closed at once.
 func (c *threadSafeConn) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -146,12 +163,13 @@ func (c *threadSafeConn) Close() error {
 	return nil
 }
 
-// sendClose writes the close frame 1001 and reports whether the connection took it.
+// sendClose writes the close frame 1001 and reports whether the connection has a close frame: this one, or one that was
+// sent before it (the library sends 1009 itself, and answers the close of the client).
 func (c *threadSafeConn) sendClose() bool {
 	select {
 	case c.turn <- struct{}{}:
 	default:
-		timer := time.NewTimer(closeTurnWait)
+		timer := time.NewTimer(c.turnWait)
 		defer timer.Stop()
 
 		select {
@@ -168,7 +186,9 @@ func (c *threadSafeConn) sendClose() bool {
 
 	message := websocket.FormatCloseMessage(websocket.CloseGoingAway, "")
 
-	return c.conn.WriteControl(websocket.CloseMessage, message, deadline) == nil
+	err := c.conn.WriteControl(websocket.CloseMessage, message, deadline)
+
+	return err == nil || errors.Is(err, websocket.ErrCloseSent)
 }
 
 // hold starts the wait for the close of the client after a close frame that was not sent by Close (1009).
@@ -186,7 +206,7 @@ func (c *threadSafeConn) holdLocked() {
 	c.holding = true
 
 	//nolint:forbidigo,errcheck // runtime poller clock; best-effort deadline update
-	_ = c.conn.SetReadDeadline(time.Now().Add(closeHold))
+	_ = c.conn.SetReadDeadline(time.Now().Add(c.holdFor))
 
 	c.done = c.release()
 }
@@ -205,23 +225,8 @@ func (c *threadSafeConn) extendReadDeadline(timeout time.Duration) {
 	_ = c.conn.SetReadDeadline(time.Now().Add(timeout))
 }
 
-// finish ends the connection when its handler returns, and closes the socket. A handler that ends the connection
-// before it reads it (ended true: the access of the client ended) tells the client first and waits here for its close.
-func (c *threadSafeConn) finish(conn *websocket.Conn, ended bool) {
-	if ended {
-		//nolint:errcheck // best-effort close during teardown or error rollback
-		_ = c.Close()
-
-		c.mu.Lock()
-		holding := c.holding
-		c.mu.Unlock()
-
-		for holding {
-			_, _, err := conn.ReadMessage()
-			holding = err == nil
-		}
-	}
-
+// finish ends the connection when its handler returns, and closes the socket.
+func (c *threadSafeConn) finish(conn *websocket.Conn) {
 	c.mu.Lock()
 	c.over = true
 	done := c.done
@@ -297,26 +302,39 @@ func WithAllowedOrigins(origins []string) WSOption {
 	}
 }
 
+// WithCloseBounds sets the bounds of the close of a connection: turnWait is how long the close waits for a write in
+// progress to end, so that the close frame follows it (default 20ms), and hold how long the connection is read after
+// the close frame for the close of the client (default 500ms). Both must be positive. The relay uses the defaults.
+func WithCloseBounds(turnWait, hold time.Duration) WSOption {
+	return func(f *WSFlagChange) { f.closeTurnWait, f.closeHold = turnWait, hold }
+}
+
 // NewWsFlagChange is the constructor to create a new controller to handle websocket
-// request to be notified about flag changes.
+// request to be notified about flag changes. It fails with a [*CloseBoundsError] for bounds that are not positive.
 func NewWsFlagChange(
 	websocketService stream.WebsocketService,
 	flagsetManager service.FlagSetResolver,
 	opts ...WSOption,
-) *WSFlagChange {
+) (*WSFlagChange, error) {
 	handler := &WSFlagChange{
 		websocketService: websocketService,
 		flagsetManager:   flagsetManager,
 		pingInterval:     defaultPingInterval,
+		closeTurnWait:    defaultCloseTurnWait,
+		closeHold:        defaultCloseHold,
 	}
 
 	for _, opt := range opts {
 		opt(handler)
 	}
 
+	if handler.closeTurnWait <= 0 || handler.closeHold <= 0 {
+		return nil, &CloseBoundsError{TurnWait: handler.closeTurnWait, Hold: handler.closeHold}
+	}
+
 	handler.upgrader = websocket.Upgrader{CheckOrigin: handler.checkOrigin, WriteBufferSize: writeBufferBytes}
 
-	return handler
+	return handler, nil
 }
 
 // LegacyHandler is the entry point for the websocket endpoint to get notified when a flag has been edited.
@@ -353,8 +371,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// concurrent writer.
 	safeConn := f.newConn(r.Context(), conn)
 
-	ended := false
-	defer func() { safeConn.finish(conn, ended) }()
+	defer safeConn.finish(conn)
 
 	if apiKey == "" {
 		f.websocketService.RegisterAnonymous(safeConn, flagsetName)
@@ -367,7 +384,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// Re-check after registration so a withdrawal or revocation racing with setup closes the connection.
 	current, nameErr := f.flagsetManager.FlagSetName(apiKey)
 	if nameErr != nil || current != flagsetName {
-		ended = true
+		turnAway(r.Context(), conn, safeConn)
 
 		return nil
 	}
@@ -375,7 +392,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	if apiKey != "" {
 		// from here a revocation reaches the connection, and until here no change did: it receives its changes now
 		if !f.websocketService.Activate(safeConn) {
-			ended = true
+			turnAway(r.Context(), conn, safeConn)
 
 			return nil
 		}
@@ -441,9 +458,18 @@ func (f *WSFlagChange) newConn(ctx context.Context, conn *websocket.Conn) *threa
 		}
 
 		return done
-	})
+	}, f.closeTurnWait, f.closeHold)
 
 	return safeConn
+}
+
+// turnAway ends a connection whose access ended while it was set up: the client is told while the connection is still
+// registered (so the close of the service waits for it), then read for its close.
+func turnAway(ctx context.Context, conn *websocket.Conn, safeConn *threadSafeConn) {
+	//nolint:errcheck // best-effort close during teardown or error rollback
+	_ = safeConn.Close()
+
+	readUntilClosed(ctx, conn, safeConn)
 }
 
 // readUntilClosed reads conn until it ends: the read is needed to process control messages like pongs and close

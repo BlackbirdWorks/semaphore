@@ -34,7 +34,7 @@ func serveWS(t *testing.T, opts ...semaphore.WSOption) (string, string) {
 	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(t.Context()) })
 
-	ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), opts...)
+	ctrl := newWsFlagChange(t, svc, newDefaultFlagsetMgr(), opts...)
 	mux := http.NewServeMux()
 	mux.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
 
@@ -217,7 +217,7 @@ func TestWSFlagChange_Handler_sameOriginScheme(t *testing.T) {
 			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(t.Context()) })
 
-			ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr())
+			ctrl := newWsFlagChange(t, svc, newDefaultFlagsetMgr())
 			mux := http.NewServeMux()
 			mux.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
 

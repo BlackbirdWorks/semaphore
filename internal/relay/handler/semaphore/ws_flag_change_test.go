@@ -184,7 +184,7 @@ func Test_websocket_flag_change(t *testing.T) {
 				}
 			}()
 
-			ctrl := semaphore.NewWsFlagChange(websocketService, newDefaultFlagsetMgr())
+			ctrl := newWsFlagChange(t, websocketService, newDefaultFlagsetMgr())
 			e := http.NewServeMux()
 			e.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
 
@@ -303,7 +303,7 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 		}
 	}()
 
-	ctrl := semaphore.NewWsFlagChange(websocketService, newDefaultFlagsetMgr())
+	ctrl := newWsFlagChange(t, websocketService, newDefaultFlagsetMgr())
 	e := http.NewServeMux()
 	e.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
 
@@ -418,7 +418,7 @@ func Test_websocket_legacy_handler(t *testing.T) {
 		}
 	}()
 
-	ctrl := semaphore.NewWsFlagChange(websocketService, newDefaultFlagsetMgr())
+	ctrl := newWsFlagChange(t, websocketService, newDefaultFlagsetMgr())
 	e := http.NewServeMux()
 	e.Handle(getWsV1Route, helper.Handle(ctrl.LegacyHandler, false))
 
@@ -496,7 +496,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
-			ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
+			ctrl := newWsFlagChange(t, websocketService, flagsetMgr)
 			e := http.NewServeMux()
 			e.Handle("GET /ws", helper.Handle(tt.handler(ctrl), false))
 
@@ -637,7 +637,7 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 				isDefault: false,
 				err:       errNoFlagSetAssociated,
 			}
-			ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
+			ctrl := newWsFlagChange(t, websocketService, flagsetMgr)
 			e := http.NewServeMux()
 			e.Handle("GET /ws", helper.Handle(tt.handler(ctrl), false))
 
@@ -674,7 +674,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 	defer func() { _ = websocketService.Close(context.Background()) }()
 
 	flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
-	ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
+	ctrl := newWsFlagChange(t, websocketService, flagsetMgr)
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", helper.Handle(ctrl.Handler, false))
 
@@ -774,7 +774,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, wantKey: knownKey}
-			ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
+			ctrl := newWsFlagChange(t, websocketService, flagsetMgr)
 			ends := make(chan context.CancelFunc, 1)
 
 			mux := http.NewServeMux()
@@ -906,7 +906,7 @@ func wsServer(
 ) (*websocket.Conn, <-chan struct{}) {
 	t.Helper()
 
-	ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), opts...)
+	ctrl := newWsFlagChange(t, svc, newDefaultFlagsetMgr(), opts...)
 	finished := make(chan struct{})
 	mux := http.NewServeMux()
 

@@ -79,7 +79,7 @@ func idleWebsocketRun(b *testing.B) (int, func()) {
 	b.Helper()
 
 	broker := stream.NewWebsocketBroker()
-	ctrl := semaphore.NewWsFlagChange(broker, newDefaultFlagsetMgr())
+	ctrl := newWsFlagChange(b, broker, newDefaultFlagsetMgr())
 	mux := http.NewServeMux()
 	mux.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
 

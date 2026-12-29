@@ -2,9 +2,15 @@ package semaphore_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -30,6 +37,22 @@ type withdrawnFlagSets struct {
 	service.FlagSetResolver
 
 	asked atomic.Bool
+}
+
+// orderedBroker records the order in which the handler makes the close of the service wait for a connection and
+// takes the connection out of the service.
+type orderedBroker struct {
+	stream.WebsocketService
+
+	calls []string
+	mu    sync.Mutex
+}
+
+// onClosing runs a function once, inside the log call of the handler for the end of a read.
+type onClosing struct {
+	slog.Handler
+
+	run func()
 }
 
 func (w *withdrawnFlagSets) FlagSetName(apiKey string) (string, error) {
@@ -45,16 +68,124 @@ func (w *withdrawnFlagSets) FlagSetName(apiKey string) (string, error) {
 	return name, nil
 }
 
+func (o *orderedBroker) Linger() func() {
+	o.record("linger")
+
+	return o.WebsocketService.Linger()
+}
+
+func (o *orderedBroker) Deregister(c stream.WebsocketConnector) {
+	o.record("deregister")
+	o.WebsocketService.Deregister(c)
+}
+
+func (o *orderedBroker) record(call string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	o.calls = append(o.calls, call)
+}
+
+func (o *orderedBroker) first() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return slices.Concat(o.calls, []string{""})[0]
+}
+
+func (onClosing) Enabled(context.Context, slog.Level) bool { return true }
+
+func (o onClosing) Handle(_ context.Context, record slog.Record) error { //nolint:gocritic // slog.Handler signature
+	if record.Message == "closing websocket connection" {
+		o.run()
+	}
+
+	return nil
+}
+
+// newWsFlagChange is [semaphore.NewWsFlagChange] for options that are valid.
+func newWsFlagChange(
+	tb testing.TB, broker stream.WebsocketService, sets service.FlagSetResolver, opts ...semaphore.WSOption,
+) *semaphore.WSFlagChange {
+	tb.Helper()
+
+	ctrl, err := semaphore.NewWsFlagChange(broker, sets, opts...)
+	require.NoError(tb, err)
+
+	return ctrl
+}
+
+// closeServer serves the WebSocket stream behind the stream limiter and returns a client of it.
+func closeServer(
+	t *testing.T, limiter *stream.Limiter, ctrl *semaphore.WSFlagChange, logger *slog.Logger,
+) *websocket.Conn {
+	t.Helper()
+
+	handler := middleware.StreamLimiter(limiter, stream.TransportWebsocket, service.APIKeys{})(
+		helper.Handle(ctrl.Handler, false))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r.WithContext(logctx.With(r.Context(), logger)))
+	}))
+	t.Cleanup(srv.Close)
+
+	url := "ws" + strings.TrimPrefix(srv.URL, fixtures.KindHTTP) + fixtures.WebsocketFlagChangePath
+	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	//nolint:errcheck // best-effort cleanup in test teardown
+	t.Cleanup(func() { _ = conn.Close() })
+
+	return conn
+}
+
+func drainStreams(t *testing.T, limiter *stream.Limiter, _ *websocket.Conn) {
+	t.Helper()
+	require.NoError(t, limiter.Drain(t.Context(), time.Nanosecond,
+		func(context.Context, time.Duration) error { return nil }))
+}
+
+// writeMore sends after the relay ended the stream: the writes are taken, a closed socket would answer with a reset.
+// Many writes, so that a reset of an earlier one fails a later one.
+func writeMore(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+
+	for range 500 {
+		require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte("more")))
+	}
+}
+
+// readToClose reads conn until the close frame of the relay, answering the pings that wait ahead of it. It returns the
+// code of the frame and the errors of the pongs.
+func readToClose(t *testing.T, conn *websocket.Conn) (int, error) {
+	t.Helper()
+
+	var pongErrs []error
+
+	conn.SetPingHandler(func(data string) error {
+		pongErrs = append(pongErrs, conn.WriteControl(websocket.PongMessage, []byte(data), time.Time{}))
+
+		return nil
+	})
+
+	var readErr error
+	for readErr == nil {
+		_, _, readErr = conn.ReadMessage()
+	}
+
+	var closed *websocket.CloseError
+
+	require.ErrorAs(t, readErr, &closed)
+
+	return closed.Code, errors.Join(pongErrs...)
+}
+
 // A client that has not read for a while when the relay ends its connection still reads the close frame: the socket is
-// not closed under what the client sends next. The stream slot and the connection are given up before that.
+// not closed under what the client sends next. The stream slot and the connection are given up before that. The bounds
+// of the close are so long that time decides nothing: each row ends on what the client does.
 func TestWSFlagChange_Handler_close(t *testing.T) {
 	t.Parallel()
 
-	drain := func(t *testing.T, limiter *stream.Limiter, _ *websocket.Conn) {
-		t.Helper()
-		require.NoError(t, limiter.Drain(t.Context(), time.Nanosecond,
-			func(context.Context, time.Duration) error { return nil }))
-	}
 	tooLong := func(t *testing.T, _ *stream.Limiter, conn *websocket.Conn) {
 		t.Helper()
 		require.NoError(t, conn.WriteMessage(websocket.TextMessage, make([]byte, overLong)))
@@ -66,13 +197,26 @@ func TestWSFlagChange_Handler_close(t *testing.T) {
 	tests := []struct {
 		end       func(t *testing.T, limiter *stream.Limiter, conn *websocket.Conn)
 		name      string
+		wantFirst string
 		wantCode  int
 		withdrawn bool
+		// discards: the relay drops what the client sends unread, so it ends when the client closes its socket
+		discards bool
+		// revoked: the access of the client ends between the close frame of the library and the wait for the client
+		revoked bool
 	}{
-		{name: "the drain of the shutdown", end: drain, wantCode: websocket.CloseGoingAway},
-		{name: "a message over the limit", end: tooLong, wantCode: websocket.CloseMessageTooBig},
+		{name: "the drain of the shutdown", end: drainStreams, wantCode: websocket.CloseGoingAway},
+		{name: "a message over the limit", end: tooLong, discards: true, wantCode: websocket.CloseMessageTooBig},
+		{
+			name: "a message over the limit, then the access ends", end: tooLong, discards: true, revoked: true,
+			wantCode: websocket.CloseMessageTooBig,
+		},
 		{
 			name: "the access ended while the connection was set up", withdrawn: true, end: none,
+			wantCode: websocket.CloseGoingAway,
+		},
+		{
+			name: "a message over the limit after the access ended", withdrawn: true, end: tooLong, discards: true,
 			wantCode: websocket.CloseGoingAway,
 		},
 	}
@@ -82,6 +226,7 @@ func TestWSFlagChange_Handler_close(t *testing.T) {
 			t.Parallel()
 
 			broker := stream.NewWebsocketBroker()
+			ordered := &orderedBroker{WebsocketService: broker}
 			limiter := stream.NewLimiter()
 
 			var sets service.FlagSetResolver = newDefaultFlagsetMgr()
@@ -89,18 +234,19 @@ func TestWSFlagChange_Handler_close(t *testing.T) {
 				sets = &withdrawnFlagSets{FlagSetResolver: sets}
 			}
 
-			ctrl := semaphore.NewWsFlagChange(broker, sets, semaphore.WithPingInterval(5*time.Millisecond))
-			srv := httptest.NewServer(middleware.StreamLimiter(limiter, stream.TransportWebsocket, service.APIKeys{})(
-				helper.Handle(ctrl.Handler, false)))
-			t.Cleanup(srv.Close)
+			revoke := sync.OnceFunc(func() {
+				if !tt.revoked {
+					return
+				}
 
-			url := "ws" + strings.TrimPrefix(srv.URL, fixtures.KindHTTP) + fixtures.WebsocketFlagChangePath
-			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
-			require.NoError(t, err)
-			require.NoError(t, resp.Body.Close())
+				for _, closer := range broker.DisconnectFlagSet(fixtures.FlagsetDefault) {
+					closer()
+				}
+			})
 
-			//nolint:errcheck // best-effort cleanup in test teardown
-			t.Cleanup(func() { _ = conn.Close() })
+			ctrl := newWsFlagChange(t, ordered, sets, semaphore.WithPingInterval(5*time.Millisecond),
+				semaphore.WithCloseBounds(time.Hour, time.Hour))
+			conn := closeServer(t, limiter, ctrl, slog.New(onClosing{run: revoke}))
 
 			if !tt.withdrawn {
 				require.Eventually(t, func() bool { return broker.Connections() == 1 }, 5*time.Second, time.Millisecond)
@@ -112,31 +258,16 @@ func TestWSFlagChange_Handler_close(t *testing.T) {
 			require.Eventually(t, func() bool { return limiter.Open() == 0 && broker.Connections() == 0 },
 				5*time.Second, time.Millisecond)
 
-			// what the client sends now is taken: a closed socket would answer with a reset
-			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte("first")))
-			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte("second")))
+			writeMore(t, conn)
 
-			var pongErrs []error
+			code, pongErr := readToClose(t, conn)
 
-			conn.SetPingHandler(func(data string) error {
-				pongErrs = append(pongErrs,
-					conn.WriteControl(websocket.PongMessage, []byte(data), time.Time{}))
+			assert.Equal(t, tt.wantCode, code)
+			assert.Equal(t, "linger", ordered.first())
+			require.NoError(t, pongErr)
 
-				return nil
-			})
-
-			var readErr error
-			for readErr == nil {
-				_, _, readErr = conn.ReadMessage()
-			}
-
-			var closed *websocket.CloseError
-
-			require.ErrorAs(t, readErr, &closed)
-			assert.Equal(t, tt.wantCode, closed.Code)
-
-			for _, pongErr := range pongErrs {
-				require.NoError(t, pongErr)
+			if tt.discards {
+				require.NoError(t, conn.Close())
 			}
 
 			require.NoError(t, broker.Close(t.Context()))
@@ -144,18 +275,62 @@ func TestWSFlagChange_Handler_close(t *testing.T) {
 	}
 }
 
-// The close of the service waits for a connection that is read for the close of its client, and no longer than its
-// context allows.
-func TestWebsocketBroker_Linger(t *testing.T) {
+// The wait for the close of the client ends at its bound, whatever the client does.
+func TestWSFlagChange_Handler_closeHold(t *testing.T) {
 	t.Parallel()
 
+	// guard is far over every bound of a row: it ends a row whose relay does not close the socket
+	const guard = 30 * time.Second
+
+	// silent reads the close frame, answers nothing and then sees the relay close the socket
+	silent := func(t *testing.T, conn *websocket.Conn) {
+		t.Helper()
+
+		conn.SetPingHandler(func(string) error { return nil })
+		conn.SetCloseHandler(func(int, string) error { return nil })
+
+		var readErr error
+		for readErr == nil {
+			_, _, readErr = conn.ReadMessage()
+		}
+
+		var closed *websocket.CloseError
+
+		require.ErrorAs(t, readErr, &closed)
+		assert.Equal(t, websocket.CloseGoingAway, closed.Code)
+
+		ctx, cancel := context.WithTimeout(t.Context(), guard)
+		defer cancel()
+
+		//nolint:errcheck // the guard: it ends the read below, which then fails
+		stop := context.AfterFunc(ctx, func() { _ = conn.NetConn().Close() })
+		defer stop()
+
+		_, err := io.Copy(io.Discard, conn.NetConn())
+		assert.NoError(t, err, "the relay did not close the socket")
+	}
+	// talking sends pongs, which move the read deadline of a connection that is not in its wait, until a write fails
+	talking := func(t *testing.T, conn *websocket.Conn) {
+		t.Helper()
+
+		ctx, cancel := context.WithTimeout(t.Context(), guard)
+		defer cancel()
+
+		var err error
+		for err == nil && ctx.Err() == nil {
+			err = conn.WriteControl(websocket.PongMessage, nil, time.Time{})
+		}
+
+		assert.Error(t, err, "the relay did not close the socket")
+	}
+
 	tests := []struct {
-		wantErr error
-		name    string
-		leave   bool
+		client    func(t *testing.T, conn *websocket.Conn)
+		name      string
+		wantConns int
 	}{
-		{name: "a connection that is done does not hold the close", leave: true},
-		{name: "the end of the context cuts the wait", wantErr: context.Canceled},
+		{name: "a client that never answers", client: silent},
+		{name: "a client that keeps sending", client: talking},
 	}
 
 	for _, tt := range tests {
@@ -163,19 +338,57 @@ func TestWebsocketBroker_Linger(t *testing.T) {
 			t.Parallel()
 
 			broker := stream.NewWebsocketBroker()
-			done := broker.Linger()
-			t.Cleanup(done)
+			limiter := stream.NewLimiter()
+			ctrl := newWsFlagChange(t, broker, newDefaultFlagsetMgr(),
+				semaphore.WithCloseBounds(time.Hour, 100*time.Millisecond))
+			conn := closeServer(t, limiter, ctrl, slog.New(slog.DiscardHandler))
 
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
+			require.Eventually(t, func() bool { return broker.Connections() == 1 }, 5*time.Second, time.Millisecond)
 
-			if tt.leave {
-				done()
-			} else {
-				cancel()
+			drainStreams(t, limiter, conn)
+			tt.client(t, conn)
+
+			assert.Equal(t, tt.wantConns, broker.Connections())
+			require.NoError(t, broker.Close(t.Context()))
+		})
+	}
+}
+
+func TestNewWsFlagChange(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr  error
+		name     string
+		wantText string
+		opts     []semaphore.WSOption
+	}{
+		{name: "the default bounds"},
+		{name: "bounds that are set", opts: []semaphore.WSOption{semaphore.WithCloseBounds(1, 1)}},
+		{
+			name: "no turn wait", opts: []semaphore.WSOption{semaphore.WithCloseBounds(0, time.Second)},
+			wantErr:  &semaphore.CloseBoundsError{Hold: time.Second},
+			wantText: "websocket close bounds must be positive: turn wait 0s, hold 1s",
+		},
+		{
+			name: "a negative hold", opts: []semaphore.WSOption{semaphore.WithCloseBounds(time.Second, -1)},
+			wantErr:  &semaphore.CloseBoundsError{TurnWait: time.Second, Hold: -1},
+			wantText: "websocket close bounds must be positive: turn wait 1s, hold -1ns",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl, err := semaphore.NewWsFlagChange(stream.NewWebsocketBroker(), newDefaultFlagsetMgr(), tt.opts...)
+
+			assert.Equal(t, tt.wantErr, err)
+			assert.Equal(t, tt.wantErr == nil, ctrl != nil)
+
+			if tt.wantText != "" {
+				assert.EqualError(t, err, tt.wantText)
 			}
-
-			assert.ErrorIs(t, broker.Close(ctx), tt.wantErr)
 		})
 	}
 }

@@ -50,6 +50,12 @@ server:
   - A window of `0s` sends no `retry:` field and `Retry-After: 1`.
 - A refused client still evaluates and polls as before: only the push of changes waits.
 
+## Closing a WebSocket
+
+- When the relay closes a WebSocket (shutdown, revoked access, a message over the limit), it sends a close frame, then
+  waits up to 500 ms for the answer before it closes the socket. The stream no longer counts against the limits then.
+- Exception: a connection with a stuck write (over 20 ms) or a broken one is closed at once, with no close frame.
+
 ## Shutdown
 
 - With `server.shutdown.drainDelay` set, the relay refuses new streams from the start of the delay and closes the open
@@ -57,8 +63,6 @@ server:
 - A client closed during the delay can reconnect to the same replica while the load balancer still routes there. It gets
   `503` and retries.
 - With no drain delay all streams close together, at the stop.
-- A WebSocket client gets a close frame, then the relay waits up to 500 ms for its answer before it closes the socket.
-  The stream no longer counts against the limits during that wait.
 
 ## Clients that cannot keep up
 
