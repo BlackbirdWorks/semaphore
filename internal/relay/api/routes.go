@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/danielgtaylor/huma/v2"
@@ -36,6 +38,9 @@ type routeSet struct {
 	// patterns are the routes of the mux (method and path, as registered), in the order of the registration.
 	patterns []string
 }
+
+// documentedPort is the port of the main listener that the committed API document names.
+const documentedPort = 1031
 
 // discardWriter drops the response.
 type discardWriter struct{ header http.Header }
@@ -91,6 +96,33 @@ func mergeOpenAPI(dst, src *huma.OpenAPI) {
 	for name, schema := range src.Components.Schemas.Map() {
 		if _, ok := known[name]; !ok {
 			known[name] = schema
+		}
+	}
+}
+
+// locateOperations says where the operations of the main listener are served, as the Swagger UI would call them on
+// the ops listener: each names the public URL of the main listener as its server, or the main listener in its
+// description when the setting is not there. The paths that the ops listener serves too are left alone.
+func (s *Server) locateOperations(client, ops *huma.OpenAPI) {
+	where := "port " + strconv.Itoa(s.settings.Port)
+	if s.settings.Mode == ServerModeUnixSocket {
+		where = "unix socket"
+	}
+
+	for path, item := range client.Paths {
+		if _, both := ops.Paths[path]; both {
+			continue
+		}
+
+		for _, operation := range []*huma.Operation{item.Get, item.Post} {
+			switch {
+			case operation == nil:
+			case s.settings.MainPublicURL != "":
+				operation.Servers = []*huma.Server{{URL: s.settings.MainPublicURL}}
+			default:
+				operation.Description = strings.TrimSpace(operation.Description +
+					"\n\nServed by the main listener (" + where + "), not by the ops listener.")
+			}
 		}
 	}
 }
@@ -240,6 +272,7 @@ func (s *Server) initRoutes() error {
 		// and host an ingress serves it with.
 		ops.api.OpenAPI().Info.Version = s.settings.Version
 		// one document describes the whole API: the operations of both listeners, served by the ops listener.
+		s.locateOperations(client.api.OpenAPI(), ops.api.OpenAPI())
 		mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
 		primeDocs(ops)
 	}
@@ -250,20 +283,13 @@ func (s *Server) initRoutes() error {
 	return nil
 }
 
-// addClientRoutes registers the endpoints a client SDK calls: the evaluation (GO Feature Flag and OFREP), the data
-// collector and the streams of flag changes.
+// addClientRoutes registers the endpoints a client SDK calls: the OFREP evaluation, always, then the routes of GO
+// Feature Flag when in-process evaluation is on, and the streams of flag changes that are on.
 func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.ResolvingKeyAuth) {
 	api := routes.api
 	debug := s.settings.Debug
 
-	// the controllers
 	providers := s.tracingProviders()
-	traced := semaphore.WithTracing(providers)
-	exposed := semaphore.WithExposeErrors(debug)
-	dateOption := semaphore.WithAllowContextDateTime(s.settings.AllowContextDateTime)
-	bodyLimit := semaphore.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes)
-	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit, dateOption, exposed)
-	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit, exposed, dateOption)
 	s.configGate = configsync.NewGate().
 		WithMinInterval(s.settings.ConfigSyncMinInterval).
 		WithTelemetry(s.logger, providers)
@@ -278,12 +304,40 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		ofrep.WithExposeErrors(debug),
 		ofrep.WithAllowContextDateTime(s.settings.AllowContextDateTime),
 	)
+	if s.settings.InProcessEvaluation {
+		s.addGoFeatureFlagRoutes(routes, userAuth)
+	}
+
+	// /ofrep/v1: OpenFeature Remote Evaluation Protocol
+	routes.raw(
+		optionalKey(userAuth, operationOFREPBulk(api)),
+		"/ofrep/v1/evaluate/flags",
+		userAuth.Resolved(cFlagEvalOFREP.BulkEvaluateResolved, debug),
+	)
+	routes.raw(optionalKey(userAuth, operationOFREPEval(api)), "/ofrep/v1/evaluate/flags/{flagKey}",
+		userAuth.Resolved(cFlagEvalOFREP.EvaluateResolved, debug))
+
+	s.addStreamRoutes(routes, userAuth.KeyAuth)
+}
+
+// addGoFeatureFlagRoutes registers the routes of GO Feature Flag, which are not part of OFREP: the evaluation, the
+// flag change, the data collector and the flag configuration. Their handlers and limits are built here only.
+func (s *Server) addGoFeatureFlagRoutes(routes *routeSet, userAuth middleware.ResolvingKeyAuth) {
+	api := routes.api
+	debug := s.settings.Debug
+	traced := semaphore.WithTracing(s.tracingProviders())
+	exposed := semaphore.WithExposeErrors(debug)
+	dateOption := semaphore.WithAllowContextDateTime(s.settings.AllowContextDateTime)
+	bodyLimit := semaphore.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes)
+
+	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit, dateOption, exposed)
+	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit, exposed, dateOption)
 	cEvalDataCollector := semaphore.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).
 		WithLogEnabled(s.logger.Enabled).
 		WithMaxInFlightBytes(s.settings.CollectorMaxInFlightBytes)
 	cFlagChangeAPI := semaphore.NewAPIFlagChange(s.flagSets())
-	// /v1: the evaluation API
+
 	op := optionalKey(userAuth, operationAllFlags(api))
 	routes.raw(op, "/v1/allflags", userAuth.Resolved(cAllFlags.HandlerResolved, debug))
 	op = optionalKey(userAuth, operationFlagEval(api))
@@ -303,20 +357,7 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		userAuth.HumaKeyOnlyValidated(etag.Policy{}),
 	)
 
-	if s.settings.InProcessEvaluation {
-		s.addFlagConfigurationRoute(routes, userAuth, traced, exposed)
-	}
-
-	// /ofrep/v1: OpenFeature Remote Evaluation Protocol
-	routes.raw(
-		optionalKey(userAuth, operationOFREPBulk(api)),
-		"/ofrep/v1/evaluate/flags",
-		userAuth.Resolved(cFlagEvalOFREP.BulkEvaluateResolved, debug),
-	)
-	routes.raw(optionalKey(userAuth, operationOFREPEval(api)), "/ofrep/v1/evaluate/flags/{flagKey}",
-		userAuth.Resolved(cFlagEvalOFREP.EvaluateResolved, debug))
-
-	s.addStreamRoutes(routes, userAuth.KeyAuth)
+	s.addFlagConfigurationRoute(routes, userAuth, traced, exposed)
 }
 
 // addStreamRoutes registers the streams of flag changes that are on: the SSE, the websocket and its legacy alias. A
@@ -519,6 +560,7 @@ func OpenAPI() (*huma.OpenAPI, error) {
 
 	ops := srv.newRouteSet(true)
 	srv.addOpsRoutes(ops, userAuth)
+	srv.locateOperations(client.api.OpenAPI(), ops.api.OpenAPI())
 	mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
 
 	return ops.api.OpenAPI(), nil
@@ -542,7 +584,7 @@ func OpenAPIJSON() ([]byte, error) {
 
 // documentedSettings are the settings of the server that describes every endpoint.
 func documentedSettings() Settings {
-	return Settings{Pprof: true, Swagger: true, InProcessEvaluation: true}
+	return Settings{Pprof: true, Swagger: true, InProcessEvaluation: true, Port: documentedPort}
 }
 
 // collectorLimit is the largest body of the data collector: the setting, or the default when it is not set.
@@ -598,8 +640,7 @@ func (s *Server) addUsageRoutes(routes *routeSet, adminAuth middleware.KeyAuth) 
 }
 
 // addFlagConfigurationRoute registers POST /v1/flag/configuration, which the in-process providers of GO Feature Flag
-// read: it is not part of OFREP, so the route exists only when server.inProcessEvaluation is on. The body is bounded
-// like the other bodies of the API.
+// read. The body is bounded like the other bodies of the API.
 func (s *Server) addFlagConfigurationRoute(
 	routes *routeSet, userAuth middleware.ResolvingKeyAuth, traced, exposed semaphore.Option,
 ) {
