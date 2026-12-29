@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -239,6 +240,8 @@ type usedKey struct {
 type Writer struct {
 	store    Store
 	segments map[string]*segment
+	// counting holds the name of each segment whose count of the members has not returned.
+	counting sync.Map
 	cfg      config
 }
 
@@ -280,7 +283,7 @@ func WithSwapShare(share float64) Option { return func(c *config) { c.swapShare 
 // WithCountBudget sets the time of the count of the members that goes into the metadata. The count takes at most
 // bound (default 3 s, more than zero), and ends reserve (default 4 s, zero or more) before the 10 s of the steps that
 // follow a change are over, so that the metadata write keeps that time. A count that does not end in time is left
-// out of the metadata.
+// out of the metadata, also when the store ignores the context (the call does not wait for it).
 func WithCountBudget(bound, reserve time.Duration) Option {
 	return func(c *config) { c.countBound, c.countReserve = bound, reserve }
 }

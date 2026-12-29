@@ -176,7 +176,10 @@ ACL SETUSER segwriter on ><password> ~semaphore:segment:* ~{semaphore:segment:* 
 - `+cluster|...` and `+role` are for a cluster client, `+script|load` for the Valkey client only.
 - `+cluster|nodes` is used by reads of a `keys` layout on a cluster. Without it:
   - `stat`, the difference (`import`, `sync`) and the member listing fail with a permission error, before any write.
-  - `add`, `remove` and `bump` succeed. The metadata is written without a member count.
+  - `add` and `remove` succeed. The metadata of their change has no member count; a run that changes nothing, with no
+    change left pending, writes none.
+  - `bump` succeeds too and writes no count, but on a `lookup` segment without `version.key` it is refused unless a
+    change is pending or no record exists (see [Commands](#commands)).
 - A command that the ACL refuses, also inside a script (`+persist` and `+del` of the swap script, for example), is
   reported as "the user of the store may not run the command", followed by the text of the server that names the
   command. Add the command to the user; running the import again does not help. The swap script runs the commands that
@@ -221,7 +224,10 @@ ACL SETUSER segwriter on ><password> ~semaphore:segment:* ~{semaphore:segment:* 
   the layout has no index of its members. Keep a `keys` segment in a database of its own when it is large.
 - On a cluster, a read of a `keys` layout fails while a slot migrates, or when the owners of the slots change during it
   (after 3 tries). A command that needs the read to plan its changes writes nothing: call again.
-  - `add`, `remove` and `bump` need no such read: they succeed, and the metadata has no member count.
+  - `add`, `remove` and `bump` need no such read. The metadata they write has no member count.
+  - A run of `add` or `remove` that changes nothing, with no change left pending, writes no metadata.
+  - `bump` is refused on a `lookup` segment without `version.key` when nothing is pending and the record exists (see
+    [Commands](#commands)).
   - A proxy or serverless service whose `CLUSTER NODES` does not name the server's own slots cannot be checked: the
     reads fail with an error that says so. Use the `set` layout, or connect to the cluster itself instead of the
     proxy.

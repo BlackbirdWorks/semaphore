@@ -8,6 +8,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -149,15 +150,43 @@ func (r *run) memberCount(ctx context.Context) count {
 		return r.known()
 	}
 
-	cctx, cancel := r.writer.countContext(ctx)
-	defer cancel()
+	return r.writer.boundedCount(ctx, r.seg.ref)
+}
 
-	n, more, err := r.writer.store.Count(cctx, &r.seg.ref, statLimit)
-	if err != nil {
+// boundedCount counts the members within [Writer.countContext], and does not wait for a store that ignores the context
+// (a go-redis client without ContextTimeoutEnabled blocked on a socket): the count is then unknown, and the count that
+// is left behind ends when the store returns. Until it does, no other count of the segment starts, so at most one of
+// each segment is ever left behind.
+func (w *Writer) boundedCount(ctx context.Context, ref store.Ref) count {
+	if _, running := w.counting.LoadOrStore(ref.Name, struct{}{}); running {
 		return count{}
 	}
 
-	return count{n: n, ok: !more}
+	cctx, cancel := w.countContext(ctx)
+	defer cancel()
+
+	done := make(chan count, 1)
+
+	go func() {
+		var counted count
+
+		//nolint:errcheck // a panic is logged by the guard, and leaves the count unknown
+		_ = panicguard.Call(cctx, "count of the members of a segment", func() {
+			n, more, err := w.store.Count(cctx, &ref, statLimit)
+			counted = count{n: n, ok: err == nil && !more}
+		})
+
+		w.counting.Delete(ref.Name)
+
+		done <- counted
+	}()
+
+	select {
+	case counted := <-done:
+		return counted
+	case <-cctx.Done():
+		return count{}
+	}
 }
 
 // countContext bounds the count of the members inside the budget of ctx (see [WithCountBudget]): a slow count, which

@@ -216,7 +216,8 @@ type Reader interface {
 	// Contains tells for each id whether it is a member, in one round trip.
 	Contains(ctx context.Context, ref *Ref, ids []string) ([]bool, error)
 	// Count counts the members. It may stop at limit: more is true when it did, and count is then at least limit;
-	// otherwise count is exact. A missing segment has none.
+	// otherwise count is exact. A missing segment has none. It should end with ctx: a writer does not wait longer, and
+	// a Count that goes on runs beside the writer's next calls.
 	Count(ctx context.Context, ref *Ref, limit int) (count int64, more bool, err error)
 	// Value reads the version key; ok is false when it does not exist.
 	Value(ctx context.Context, key string) (value string, ok bool, err error)

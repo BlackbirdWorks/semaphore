@@ -2,7 +2,9 @@ package admintest_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"testing"
@@ -84,6 +86,20 @@ func scriptedEpochs(ctx context.Context, node *admintest.Stub, client *redis.Cli
 	third, err := ownSlots(ctx, client)
 
 	return first + "|" + second + "|" + third, err
+}
+
+// heldScan tells whether a SCAN on an open connection ends with the timeout of its read, not with another error.
+func heldScan(ctx context.Context, _ *admintest.Stub, client *redis.Client) (string, error) {
+	err := client.Ping(ctx).Err() // the connection stays in the pool: the SCAN does not dial
+	if err != nil {
+		return "", fmt.Errorf("ping: %w", err)
+	}
+
+	_, _, err = client.WithTimeout(10*time.Millisecond).Scan(ctx, 0, "*", 10).Result()
+
+	var netErr net.Error
+
+	return strconv.FormatBool(errors.As(err, &netErr) && netErr.Timeout()), nil
 }
 
 func handedOverPage(ctx context.Context, node *admintest.Stub, client *redis.Client) (string, error) {
@@ -200,11 +216,7 @@ func TestStartStubCluster(t *testing.T) {
 		},
 		{
 			name: "a held SCAN is not answered", nodes: 1, hold: true, want: "true",
-			ask: func(ctx context.Context, _ *admintest.Stub, client *redis.Client) (string, error) {
-				_, _, err := client.WithTimeout(10*time.Millisecond).Scan(ctx, 0, "*", 10).Result()
-
-				return strconv.FormatBool(err != nil), nil
-			},
+			ask: heldScan,
 		},
 		{
 			name: "a hand over ends the connection of one later page", nodes: 1, want: "true false",

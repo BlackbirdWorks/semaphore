@@ -3,6 +3,9 @@ package segments_test
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,12 +22,23 @@ import (
 type stuckCount struct {
 	*segmentstest.Memory
 
-	countEnd time.Time
+	countEnd chan time.Time // the deadline of the count, buffered: the writer may not wait for the count
 	left     time.Duration
 }
 
+// deafCount is a store whose count of the members does not look at its context, as a go-redis client without
+// ContextTimeoutEnabled that waits on a socket: it ends only when the test releases it, and then fails or panics.
+type deafCount struct {
+	*segmentstest.Memory
+
+	release chan struct{}
+	counts  atomic.Int64
+	panics  bool
+}
+
 func (s *stuckCount) Count(ctx context.Context, _ *store.Ref, _ int) (int64, bool, error) {
-	s.countEnd, _ = ctx.Deadline()
+	deadline, _ := ctx.Deadline()
+	s.countEnd <- deadline
 
 	<-ctx.Done()
 
@@ -35,7 +49,7 @@ func (s *stuckCount) WriteMeta(
 	ctx context.Context, lease *store.Lease, key string, meta *store.MetaWrite,
 ) (int64, error) {
 	writeEnd, _ := ctx.Deadline()
-	s.left = writeEnd.Sub(s.countEnd)
+	s.left = writeEnd.Sub(<-s.countEnd)
 
 	version, err := s.Memory.WriteMeta(ctx, lease, key, meta)
 	if err != nil {
@@ -43,6 +57,23 @@ func (s *stuckCount) WriteMeta(
 	}
 
 	return version, nil
+}
+
+func (s *deafCount) Count(ctx context.Context, ref *store.Ref, limit int) (int64, bool, error) {
+	s.counts.Add(1)
+
+	if s.panics {
+		panic("count")
+	}
+
+	<-s.release
+
+	count, more, err := s.Memory.Count(ctx, ref, limit)
+	if err != nil {
+		return 0, false, fmt.Errorf("count: %w", err)
+	}
+
+	return count, more, nil
 }
 
 // TestWriter_slowCount pins that a count of the members that does not finish leaves the metadata write its time: the
@@ -127,7 +158,7 @@ func TestWriter_slowCount(t *testing.T) {
 			mem.Seed(tt.ref, "a")
 
 			defs := append(definitions(), segments.Definition{Name: segFlat, Key: flatKey})
-			backend := &stuckCount{Memory: mem}
+			backend := &stuckCount{Memory: mem, countEnd: make(chan time.Time, 1)}
 			writer, err := segments.New(backend, defs, segments.WithCountBudget(tt.bound, tt.reserve))
 			require.NoError(t, err)
 
@@ -139,6 +170,89 @@ func TestWriter_slowCount(t *testing.T) {
 			assert.Equal(t, tt.wantMembers, hash["members"])
 			assert.Equal(t, int64(1), rep.MetaWritten)
 			assert.GreaterOrEqual(t, backend.left, tt.wantLeft)
+		})
+	}
+}
+
+// TestWriter_deafCount pins that a count that ignores its context does not hold a call past the bound of the count:
+// the metadata is written without a count, and no second count of the segment starts while the first one runs.
+func TestWriter_deafCount(t *testing.T) {
+	t.Parallel()
+
+	const (
+		segFlat  = "flat"
+		flatMeta = "semaphore:segment:{flat}:meta"
+		short    = 20 * time.Millisecond
+	)
+
+	flat := &store.Ref{Name: segFlat, Key: "audiences:flat", Layout: store.LayoutSet}
+
+	tests := []struct {
+		name        string
+		wantMembers string
+		wantVersion string
+		calls       int
+		wantCounts  int64
+		panics      bool
+	}{
+		{name: "the call ends at the bound", calls: 1, wantCounts: 1, wantVersion: "1"},
+		{name: "one count of a segment at a time", calls: 3, wantCounts: 1, wantVersion: "3"},
+		{name: "a panic of the count leaves it unknown", panics: true, calls: 2, wantCounts: 2, wantVersion: "2"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			mem.Seed(flat, "a")
+
+			backend := &deafCount{Memory: mem, release: make(chan struct{}), panics: tt.panics}
+			release := sync.OnceFunc(func() { close(backend.release) })
+			t.Cleanup(release)
+
+			defs := append(definitions(), segments.Definition{Name: segFlat, Key: flat.Key})
+			writer, err := segments.New(backend, defs, segments.WithCountBudget(short, time.Second))
+			require.NoError(t, err)
+
+			ctx := instantCtx(t)
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				for i := range tt.calls {
+					_, addErr := writer.Add(ctx, segFlat, []string{strconv.Itoa(i)})
+					assert.NoError(t, addErr)
+				}
+			}()
+
+			require.Eventually(t, func() bool {
+				select {
+				case <-done:
+					return true
+				default:
+					return false
+				}
+			}, 5*time.Second, time.Millisecond, "the count held the call")
+
+			hash := mem.Hash(flatMeta)
+			assert.Equal(t, tt.wantVersion, hash[versionID])
+			assert.Equal(t, tt.wantMembers, hash["members"])
+			assert.Equal(t, tt.wantCounts, backend.counts.Load())
+
+			if tt.panics {
+				return
+			}
+
+			release()
+
+			// the count that was left behind has returned: the segment is counted again
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				_, bumpErr := writer.Bump(ctx, segFlat)
+				assert.NoError(c, bumpErr)
+				assert.Equal(c, strconv.Itoa(1+tt.calls), mem.Hash(flatMeta)["members"])
+			}, 5*time.Second, time.Millisecond)
 		})
 	}
 }

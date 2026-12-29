@@ -8,6 +8,9 @@
 // takes it on trust. Give it a client that is instrumented (the redisotel package of go-redis) and every command is a
 // client span.
 //
+// Set ContextTimeoutEnabled: without it a command that waits on the socket ends at the ReadTimeout of the client (not
+// at all with -1), not at the deadline of the writer. Only the count of the members for the metadata is bounded anyway.
+//
 // It was verified against a single Redis node (and a single Valkey node). A cluster and a sentinel set are not tested:
 // the key layout is built for a cluster (the lock, the set and the metadata of a segment share a slot), but no run has
 // proven it.
