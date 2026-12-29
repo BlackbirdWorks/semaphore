@@ -120,6 +120,8 @@ type segBinding struct {
 	accelRunning   atomic.Bool
 	versioned      bool
 	metaLookups    bool
+	// ownVersions is true when the versioner acts on what it reads, so it reads each version itself.
+	ownVersions bool
 }
 
 // Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -194,6 +196,8 @@ type pollEnv struct {
 	progress func()
 	// changed (optional) is called after a refresh that swapped the member set of a snapshot segment in, or dropped it.
 	changed func()
+	// share (optional) is what the pass has read already, for the bindings that read the same.
+	share *passShare
 }
 
 // failureNote remembers the last failure of one step of a binding, so that a failure that repeats is reported once
@@ -273,6 +277,17 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 	}
 
 	return out
+}
+
+// takenBy tells whether the next binding may take the resolver over. A store with metadata keeps state of its own in
+// each provider, which only the poll of that provider's binding updates: a resolver that a frozen flag set is on keeps
+// the provider it has, so that the binding of the frozen set goes on polling the one that answers it.
+func (c carriedLookup) takenBy(next *segBinding, binding *Binding) bool {
+	if len(c.frozen) > 0 && binding.Meta != nil {
+		return false
+	}
+
+	return c.servedAs(next)
 }
 
 // servedAs tells whether the binding has the lookups of every binding of a frozen flag set on the resolver, no more
@@ -484,7 +499,7 @@ func (e *Env) bindObject(
 	out.followMeta(defs, binding, segs)
 
 	lookup := carried.lookups[key]
-	if !lookup.servedAs(out) {
+	if !lookup.takenBy(out, binding) {
 		lookup = carriedLookup{} // a flag set that keeps its flags keeps the resolver, with its store settings
 	}
 
@@ -786,7 +801,7 @@ func (b *segBinding) reuseResolver(
 		}
 	}
 
-	b.res, b.versioner = prev.res, binding.Versioner
+	b.res, b.versioner, b.ownVersions = prev.res, binding.Versioner, binding.VersionerKeepsState
 	b.versioned = b.versioned && binding.Versioner != nil
 }
 
@@ -816,7 +831,7 @@ func (b *segBinding) openResolver(
 		res.SetVersion(name, value)
 	}
 
-	b.res, b.versioner = res, binding.Versioner
+	b.res, b.versioner, b.ownVersions = res, binding.Versioner, binding.VersionerKeepsState
 	b.versioned = b.versioned && binding.Versioner != nil
 }
 
@@ -1088,7 +1103,7 @@ func (b *segBinding) pollLookups(
 
 	if versionsDue {
 		call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
-		err = b.res.RefreshVersions(call, b.versioner)
+		err = b.res.RefreshVersions(call, sharedVersioner{bind: b, share: env.share})
 
 		cancel()
 		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
@@ -1373,6 +1388,10 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 		env.alive()
 
+		if b.takeRefresh(name, holder, env) {
+			continue
+		}
+
 		before, _ := holder.Held()
 
 		call, cancel := segment.WithBudget(ctx, b.pullTimeout)
@@ -1382,6 +1401,10 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 		if after, _ := holder.Held(); after != before && env.changed != nil {
 			env.changed()
+		}
+
+		if env.share != nil {
+			env.share.holders[holder] = true
 		}
 
 		class := holder.Status().LastError
@@ -1402,6 +1425,30 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 	}
 
 	return errs
+}
+
+// takeRefresh takes over the outcome of the refresh that another binding of this pass did of the holder, if one did.
+// A set that follows the metadata of the writer is refreshed by each binding, after it has read the metadata: the
+// refresh that another binding did may have run before the provider of the held set read it. With no version (no
+// metadata item) that refresh pulled the members whole, so it is not done twice; one that failed is not taken over,
+// as it may have failed on a read of the metadata that this binding has since made again.
+func (b *segBinding) takeRefresh(name string, holder *snapshot.Holder, env *pollEnv) bool {
+	if env.share == nil || !env.share.holders[holder] {
+		return false
+	}
+
+	status := holder.Status()
+	class := status.LastError
+	worked := class == snapshot.ClassNone || class == snapshot.ClassMissing
+
+	if b.sources[name] == VersionFromSDK && (status.Version != "" || !worked) {
+		return false
+	}
+
+	b.refreshed(name, holder, worked, env.now())
+	b.lastClass[name] = class
+
+	return true
 }
 
 // refreshed records the outcome of a refresh: a refresh that worked clears the overdue mark of the holder.

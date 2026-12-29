@@ -105,7 +105,8 @@ func (w *Writer) lookupKey(seg *segment, id string) (string, bool, bool) {
 
 // Members iterates over the member ids of the segment with a cursor (SSCAN for a set, SCAN for member keys: never
 // SMEMBERS or KEYS), a page at a time, so memory stays bounded whatever the size. The error, if any, ends the
-// iteration as its last item. A member may come twice when the segment changes during the scan. Stop the iteration
+// iteration as its last item. A member may come twice when the segment changes during the scan, and when a scan that
+// was interrupted (a failover, a moved slot, a lost connection) starts again. Stop the iteration
 // with break; the scan stops with it.
 //
 // Errors: [ErrUnknownSegment], [ErrStore].
@@ -118,14 +119,16 @@ func (w *Writer) Members(ctx context.Context, name string) iter.Seq2[string, err
 			return
 		}
 
-		err = w.store.Scan(ctx, &seg.ref, func(ids []string) error {
-			for _, id := range ids {
-				if !yield(id, nil) {
-					return errStopped
+		err = segmentadmin.ReadScan(ctx, func() error {
+			return w.store.Scan(ctx, &seg.ref, func(ids []string) error {
+				for _, id := range ids {
+					if !yield(id, nil) {
+						return errStopped
+					}
 				}
-			}
 
-			return nil
+				return nil
+			})
 		})
 		if err != nil && !errors.Is(err, errStopped) {
 			yield("", fmt.Errorf("read the members: %w", err))

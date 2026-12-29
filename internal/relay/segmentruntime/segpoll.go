@@ -212,7 +212,7 @@ func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
 		known = live
 
 		for _, name := range slices.Sorted(maps.Keys(due)) {
-			run.start(ctx, name, due[name], byConn[name], now)
+			run.start(ctx, name, joinShared(due[name], byConn[name], now), byConn[name], now)
 		}
 
 		for _, name := range slices.Sorted(maps.Keys(byConn)) {
@@ -325,6 +325,7 @@ func (r *passRunner) start(
 			now:      func() time.Time { return time.Unix(0, r.clock.Load()) },
 			progress: func() { state.since.Store(r.clock.Load()) },
 			changed:  r.poll.OnSnapshot,
+			share:    newPassShare(),
 		}
 
 		for _, b := range list {

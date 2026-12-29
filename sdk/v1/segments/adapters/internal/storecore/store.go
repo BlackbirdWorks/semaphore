@@ -491,14 +491,19 @@ func (s *Store) countKeys(ctx context.Context, ref *store.Ref, limit int) (int64
 		return 0, false, err
 	}
 
-	counter := segmentadmin.NewKeyCounter(limit)
+	var counter *segmentadmin.KeyCounter
 
-	err = s.backend.EachKey(ctx, ref.Key, func(found []string) error {
-		if counter.Add(memberIDs(ref, &keys, found)) {
-			return errCounted
-		}
+	// an interrupted scan is counted again from the start
+	err = segment.ReadScan(ctx, func() error {
+		counter = segmentadmin.NewKeyCounter(limit)
 
-		return nil
+		return s.backend.EachKey(ctx, ref.Key, func(found []string) error {
+			if counter.Add(memberIDs(ref, &keys, found)) {
+				return errCounted
+			}
+
+			return nil
+		})
 	})
 	if err != nil && !errors.Is(err, errCounted) {
 		return int64(counter.Count()), counter.More(), fmt.Errorf("count: %w", err)

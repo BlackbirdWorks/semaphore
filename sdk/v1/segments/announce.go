@@ -4,11 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"sync/atomic"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+const (
+	msgCountAbandoned = "stopped waiting for the count of the members of a segment: its member count stays unknown"
+	msgCountSkipped   = "skipped the count of the members of a segment: an earlier count has not returned"
 )
 
 // partial is the end of a call that stopped after a batch was sent: the relays are told and the metadata is written
@@ -136,22 +145,90 @@ func (r *run) known() count {
 
 // memberCount is the number of members after the call for the metadata: a keys layout segment is known from the diff
 // of a call that went through, or else counted up to a limit and left unknown above it (and after a call whose replies
-// were lost). A set is counted by the store in the step that writes the metadata when it can (see [Writer.writeMeta]).
-func (r *run) memberCount(ctx context.Context) (count, error) {
+// were lost). A count that cannot be made is unknown too: the change is written, and its record must not depend on a
+// whole read of the keys (a slot of a cluster that migrates, a user that may not run CLUSTER NODES). A store that is
+// down fails the metadata write that follows. A set is counted by the store in the step that writes the metadata when
+// it can (see [Writer.writeMeta]).
+func (r *run) memberCount(ctx context.Context) count {
 	if r.seg.ref.Layout == LayoutKeys && r.out.diffed {
 		if r.out.unsure {
-			return count{}, nil // the confirmed changes may be less than the real ones: no count is better than a wrong one
+			return count{} // the confirmed changes may be less than the real ones: no count is better than a wrong one
 		}
 
-		return r.known(), nil
+		return r.known()
 	}
 
-	n, more, err := r.writer.store.Count(ctx, &r.seg.ref, statLimit)
-	if err != nil {
-		return count{}, fmt.Errorf("count the members: %w", err)
+	return r.writer.boundedCount(ctx, r.seg.ref)
+}
+
+// boundedCount counts the members within [Writer.countContext], and does not wait for a store that ignores the context
+// (a go-redis client without ContextTimeoutEnabled blocked on a socket): the count is then unknown, and the count that
+// is left behind ends when the store returns. Until it does, no other count of the segment starts, so at most one of
+// each segment is ever left behind. A warning tells that the writer stopped waiting, and one more, only once for a
+// count that is left behind, that a later count was skipped.
+func (w *Writer) boundedCount(ctx context.Context, ref store.Ref) count {
+	// the value tells whether a skipped count was already logged for the count that runs
+	skipLogged, running := w.counting.LoadOrStore(ref.Name, new(atomic.Bool))
+	if running {
+		if logged, ok := skipLogged.(*atomic.Bool); ok && logged.CompareAndSwap(false, true) {
+			logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, msgCountSkipped, w.countAttrs(ref.Name)...)
+		}
+
+		return count{}
 	}
 
-	return count{n: n, ok: !more}, nil
+	cctx, cancel := w.countContext(ctx)
+	defer cancel()
+
+	done := make(chan count, 1)
+
+	go func() {
+		var counted count
+
+		//nolint:errcheck // a panic is logged by the guard, and leaves the count unknown
+		_ = panicguard.Call(cctx, "count of the members of a segment", func() {
+			n, more, err := w.store.Count(cctx, &ref, statLimit)
+			counted = count{n: n, ok: err == nil && !more}
+		})
+
+		w.counting.Delete(ref.Name)
+
+		done <- counted
+	}()
+
+	select {
+	case counted := <-done:
+		return counted
+	case <-cctx.Done():
+	}
+
+	select {
+	case counted := <-done: // it returned as the bound ran out: nothing was left behind
+		return counted
+	default:
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, msgCountAbandoned, w.countAttrs(ref.Name)...)
+
+		return count{}
+	}
+}
+
+// countAttrs are the attributes of the warnings of [Writer.boundedCount]: they name no member and no value.
+func (w *Writer) countAttrs(name string) []slog.Attr {
+	return []slog.Attr{slog.String("segment", name), slog.Duration("bound", w.cfg.countBound)}
+}
+
+// countContext bounds the count of the members inside the budget of ctx (see [WithCountBudget]): a slow count, which
+// then stays unknown, leaves the metadata write its time.
+func (w *Writer) countContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	deadline, _ := ctx.Deadline() // every metadata write is on a context of [finishTimeout]
+
+	reserved, stop := context.WithDeadline(ctx, deadline.Add(-w.cfg.countReserve))
+	cctx, cancel := context.WithTimeout(reserved, w.cfg.countBound)
+
+	return cctx, func() {
+		cancel()
+		stop()
+	}
 }
 
 // countAtWrite tells whether the store can count the members of the segment in the step that writes the metadata: a set
@@ -178,11 +255,7 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	case r.countAtWrite():
 		write.CountSet = &r.seg.ref
 	default:
-		members, err := r.memberCount(ctx)
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
-		}
-
+		members := r.memberCount(ctx)
 		write.Members, write.HasMembers = members.n, members.ok
 	}
 

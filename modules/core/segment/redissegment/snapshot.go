@@ -57,12 +57,17 @@ func (p *Provider) readerOf(ctx context.Context, key string) (Client, error) {
 
 // scanConnOf returns the one connection that all pages of a scan of key go out on, and what gives it back: a cursor
 // only means something to the server that returned it. It is a connection of the node of the key, which follows no
-// redirect and reports a lost connection instead of going on with another one. A client of which no node is known (see
-// Options.Node) is used as it is.
+// redirect and reports a lost connection instead of going on with another one. The node is Options.Node, or the client
+// itself when it is a node client; any other client is used as it is.
 //
 //nolint:ireturn // the Client interface is what the provider sends its commands through
 func (p *Provider) scanConnOf(ctx context.Context, key string) (Client, func(), error) {
 	node := p.node
+	if node == nil {
+		if client, ok := p.client.(*redis.Client); ok {
+			node = client // a node client that the caller passed without naming it
+		}
+	}
 
 	if p.primaries != nil {
 		primary, err := p.primaryOf(ctx, key)
