@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
@@ -14,6 +16,15 @@ import (
 // error of the [Store] then wraps [segment.ErrScanInterrupted]. The end of ctx is never an interruption.
 func Interrupted(ctx context.Context, pages int, redirected bool) bool {
 	return ctx.Err() == nil && (pages > 0 || redirected)
+}
+
+// Lost tells whether a page failed with the connection instead of with a reply of the server. A scan pins one
+// connection, which the client does not replace for it: after an outage the pool may still hand out a dead one, even
+// for the first page, and only a new start gets another.
+func Lost(err error) bool {
+	_, network := errors.AsType[net.Error](err)
+
+	return network || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // ReadScan is [segment.ReadScan]: the caller of a scan of a [Store] runs one whole read in it, and again from the start

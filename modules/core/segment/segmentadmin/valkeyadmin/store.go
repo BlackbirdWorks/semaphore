@@ -88,7 +88,7 @@ func storeErr(command string, err error) error {
 
 // scanErr is the failure of a page of a scan, see [segmentadmin.Interrupted].
 func scanErr(ctx context.Context, pages int, redirected bool, command string, err error) error {
-	if !segmentadmin.Interrupted(ctx, pages, redirected) {
+	if !segmentadmin.Interrupted(ctx, pages, redirected || segmentadmin.Lost(err)) {
 		return storeErr(command, err)
 	}
 
