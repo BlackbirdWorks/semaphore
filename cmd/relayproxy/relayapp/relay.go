@@ -64,6 +64,9 @@ const stopTelemetryBound = 3 * time.Second
 // errLoopsNotStopped is wrapped by the error of a shutdown whose loops outlived its deadline.
 var errLoopsNotStopped = errors.New("the loops of the relay did not stop")
 
+// errStoppedByRequest is wrapped by the error of a shutdown whose context ended: a second stop request came.
+var errStoppedByRequest = errors.New("a second stop request ended the shutdown")
+
 // errMetricsSetup is wrapped by the error of the metrics that can not be set up.
 var errMetricsSetup = errors.New("impossible to initialize the prometheus metrics")
 
@@ -489,7 +492,8 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 }
 
 // Shutdown stops the relay in order and returns the errors of the steps. ctx is the shutdown context: it is not
-// derived from the signal context, and ending it (the second signal) stops the relay hard.
+// derived from the signal context, and ending it (the second signal) stops the relay hard: the error then says so,
+// also when nothing was left to cut.
 //
 //  1. the readiness answers 503 shutting-down while the listeners stay open;
 //  2. the drain delay: the relay keeps serving, so that the load balancers stop sending traffic;
@@ -559,6 +563,12 @@ func (r *relay) Shutdown(ctx context.Context) error {
 
 	// last, with a fresh bound: a collector that does not answer takes nothing from the steps above
 	stopTelemetry(ctx, r.otel)
+
+	// a hard stop is one whatever it found left to cut: with an idle relay every step above can succeed on an ended
+	// context, and the exit code must not depend on which of them noticed
+	if ctx.Err() != nil {
+		errs = append(errs, fmt.Errorf("%w: %w", errStoppedByRequest, context.Cause(ctx)))
+	}
 
 	err := errors.Join(errs...)
 	if err != nil {
