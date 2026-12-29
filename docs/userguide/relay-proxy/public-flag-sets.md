@@ -29,7 +29,7 @@ curl -s -X POST http://localhost:1031/ofrep/v1/evaluate/flags/new-checkout \
 
 - Evaluate the public flags: one flag, all flags, OFREP, and the legacy API.
 - Read their configuration and change hash, and follow their changes on the change streams.
-- Send evaluation events and tracking events to `POST /v1/data/collector`.
+- Send evaluation events and tracking events to `POST /v1/data/collector` (with `server.inProcessEvaluation: true`).
 
 It sees nothing of a flag set that has keys: those flags answer as if they did not exist. It never reaches the admin
 calls.

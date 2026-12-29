@@ -197,6 +197,16 @@ func TestServerSettings(t *testing.T) {
 				"pprof is never served on the api listener",
 		},
 		{
+			name:    "swagger needs an ops listener",
+			doc:     settingsBase + "server:\n  ops: {swagger: {enabled: true}}\n",
+			wantErr: "server.ops.swagger.enabled (line 7): invalid value: needs a listener with role ops",
+		},
+		{
+			name:    "a swagger public URL needs swagger",
+			doc:     settingsBase + "server:\n  ops: {swagger: {publicUrl: \"https://flags.example.com\"}}\n",
+			wantErr: "needs server.ops.swagger.enabled: true",
+		},
+		{
 			name:    "an unknown key under ops",
 			doc:     settingsBase + "server:\n  ops: {pprof: {enable: true}}\n",
 			wantErr: bootstrap.ErrUnknownKey.Error(),

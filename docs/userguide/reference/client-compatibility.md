@@ -1,7 +1,8 @@
 # Client compatibility
 
 Use the official OpenFeature providers: the OFREP providers and the GO Feature Flag providers. Point them at the relay
-base URL, and pass an [API key](../relay-proxy/bootstrap-config.md) in the `X-API-Key` header if the flag set has one.
+base URL. The GO Feature Flag providers need `server.inProcessEvaluation: true`, see
+[endpoints](../relay-proxy/endpoints.md). Pass an [API key](../relay-proxy/bootstrap-config.md) in the `X-API-Key` header if the flag set has one.
 
 ```js
 import { OpenFeature } from '@openfeature/server-sdk';

@@ -223,6 +223,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.inProcessEvaluation.maxInlinedFlagBytes` | size | `256KiB` | most bytes that the segments of one flag write into its rules, at most `4MiB` |
 | `server.inProcessEvaluation.maxInlinedFlagSetBytes` | size | `8MiB` | most bytes that the segments of all the flags of one flag set write into their rules, 1 byte to `64MiB`; the flags past it, in the order of their keys, are served in the refused form |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
+| `server.ops.swagger.enabled` | boolean | `false` | serves the OpenAPI document and Swagger UI under `/swagger/` of the ops listener; needs a listener with `role: ops` |
+| `server.ops.swagger.publicUrl` | URL | none | where clients reach the api listener; the document names it for the client operations; needs `enabled: true` |
 | `server.streams.sse.enabled` | boolean | `false` | serves the SSE change stream |
 | `server.streams.sse.publicUrl` | string | none (not advertised) | absolute `http` or `https` URL, no credentials, query or fragment; needs `enabled: true` |
 | `server.streams.sse.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |
@@ -272,8 +274,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
   nothing of it is queued. The default (`20000`) refuses no official provider: it sends at most 10000 pending events, and
   twice that after a failed flush.
 - A change of `server.ops`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector`, `server.hideBanner`, `server.versionHeader`, `server.allowContextDateTime` or `server.configSync` on `SIGHUP` is listed
-  in `pendingRestart` (`server.ops`, ...) and applies after a restart. `server.versionHeader: false` stops the version headers on every listener (default true), and there is no
-  Swagger UI: the OpenAPI document of the relay is enough.
+  in `pendingRestart` (`server.ops`, ...) and applies after a restart. `server.versionHeader: false` stops the version headers on every listener (default true).
 
 ### TLS and HTTP/2
 

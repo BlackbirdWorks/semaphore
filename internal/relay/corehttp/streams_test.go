@@ -515,7 +515,10 @@ func TestServer_CollectorCountsOnlyAcceptedEvents(t *testing.T) {
 	rig := newV2(t)
 
 	source := &capped{Core: rig.core, budget: 2}
-	srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{}, Streams: rig.streams})
+	srv, err := corehttp.New(
+		source,
+		&corehttp.Config{Settings: &api.Settings{InProcessEvaluation: true}, Streams: rig.streams},
+	)
 	require.NoError(t, err)
 
 	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
@@ -585,7 +588,10 @@ func TestServer_CollectorCountsOnlyIngestedFeatureEvents(t *testing.T) {
 	rig := newV2(t)
 
 	source := &capped{Core: rig.core, budget: 1}
-	srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{}, Streams: rig.streams})
+	srv, err := corehttp.New(
+		source,
+		&corehttp.Config{Settings: &api.Settings{InProcessEvaluation: true}, Streams: rig.streams},
+	)
 	require.NoError(t, err)
 
 	valid := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +

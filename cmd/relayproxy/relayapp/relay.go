@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
@@ -579,6 +581,7 @@ func newMetrics(cfg *bootstrap.Config, version string) (*metric.Metrics, error) 
 
 	metrics, err := metric.NewMetrics(metric.MetricsOpts{
 		Version: version, EnableBulkMetricFlagNames: cfg.Observability.Metrics.PerFlagLabels,
+		DisableInProcessEvaluation: !cfg.Server.InProcessEvaluation.Enabled,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
@@ -596,6 +599,7 @@ func newStreams(
 	enabled := corehttp.Transports{SSE: conf.SSEOn(), Websocket: conf.WebsocketOn()}
 
 	logStreams(ctx, conf)
+	logClientModes(ctx, cfg)
 
 	// the workers outlive the start: only their profiler labels come from ctx
 	streams := corehttp.NewStreamsFor(ctx, enabled, streamOptions(cfg, logctx.From(ctx))...)
@@ -629,6 +633,39 @@ func transports(enabled corehttp.Transports) []stream.Transport {
 	}
 
 	return out
+}
+
+// logClientModes tells, when in-process evaluation is off, which settings of the file are not applied: the limits of
+// the data collector, and the events that no client can send to the exporters.
+func logClientModes(ctx context.Context, cfg *bootstrap.Config) {
+	if cfg.Server.InProcessEvaluation.Enabled {
+		return
+	}
+
+	log := logctx.From(ctx)
+
+	if cfg.Server.Collector != (bootstrap.Collector{}) {
+		log.LogAttrs(ctx, slog.LevelWarn,
+			"server.collector is not applied: server.inProcessEvaluation is off and the data collector is not served")
+	}
+
+	var names []string
+
+	for name := range cfg.Exporters {
+		if cfg.Exporters[name].EventType != events.EventTypeUsage {
+			names = append(names, name)
+		}
+	}
+
+	if len(names) == 0 {
+		return
+	}
+
+	slices.Sort(names)
+	log.LogAttrs(ctx, slog.LevelInfo,
+		"the data collector is off (server.inProcessEvaluation): the events of the exporters come from the "+
+			"evaluations of the relay only",
+		slog.Any("exporters", names))
 }
 
 // logStreams tells which change streams the relay serves, and that the rest of the block has no effect when both are

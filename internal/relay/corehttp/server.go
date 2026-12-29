@@ -62,7 +62,10 @@ func New(src Source, cfg *Config, opts ...api.Option) (api.Server, error) {
 
 	metrics := cfg.Metrics
 	if metrics == nil {
-		made, err := metric.NewMetrics()
+		made, err := metric.NewMetrics(metric.MetricsOpts{
+			Version: "", EnableBulkMetricFlagNames: false,
+			DisableInProcessEvaluation: cfg.Settings != nil && !cfg.Settings.InProcessEvaluation,
+		})
 		if err != nil {
 			return api.Server{}, fmt.Errorf("making the metrics: %w", err)
 		}

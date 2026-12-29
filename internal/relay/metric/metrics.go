@@ -54,6 +54,9 @@ type MetricsOpts struct {
 	Version string
 	// enables per-flag metrics for bulk evaluation endpoints
 	EnableBulkMetricFlagNames bool
+	// DisableInProcessEvaluation leaves out the series of the data collector and of the flag configuration, for a
+	// relay that does not serve those routes.
+	DisableInProcessEvaluation bool //exhaustruct:optional // most callers serve every route
 }
 
 // Metrics is a struct containing all custom prometheus metrics.
@@ -251,14 +254,13 @@ func registerMetricCollectors(
 	reg *prometheus.Registry,
 	counters *metricCounters,
 	counterVecs metricCounterVecs,
-	version string,
+	opts *MetricsOpts,
 ) error {
 	metricToRegister := []prometheus.Collector{
 		counterVecs.flagEvaluationCounter,
 		counters.allFlagCounter,
 		counters.bulkNotModifiedCounter,
 		counterVecs.allFlagCounterWithFlag,
-		counters.collectEvalDataCounter,
 		counters.flagChange,
 		counters.flagCreateCounter,
 		counters.flagDeleteCounter,
@@ -271,12 +273,15 @@ func registerMetricCollectors(
 		counterVecs.validateFlagsCounterVec,
 		counterVecs.tlsCertExpiry,
 		counterVecs.httpPanics,
-		counters.flagConfigurationCounter,
 		counters.getManifestCounter,
 		counters.tlsReloadFailureCounter,
-		versioncollector.NewCollector(SubSystem, versionOptions(version)...),
+		versioncollector.NewCollector(SubSystem, versionOptions(opts.Version)...),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		collectors.NewGoCollector(),
+	}
+
+	if !opts.DisableInProcessEvaluation {
+		metricToRegister = append(metricToRegister, counters.collectEvalDataCounter, counters.flagConfigurationCounter)
 	}
 
 	// register all the metric in the custom registry
@@ -306,7 +311,7 @@ func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 	counters := newMetricCounters()
 	counterVecs := newMetricCounterVecs()
 
-	err := registerMetricCollectors(customRegistry, &counters, counterVecs, metricsOpts.Version)
+	err := registerMetricCollectors(customRegistry, &counters, counterVecs, metricsOpts)
 	if err != nil {
 		return &Metrics{}, err
 	}

@@ -31,6 +31,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
+// documentedPort is the port of the main listener that the committed API document names.
+const documentedPort = 1031
+
 // routeSet is the router of one listener and the huma API that describes and serves its operations.
 type routeSet struct {
 	api huma.API
@@ -38,9 +41,6 @@ type routeSet struct {
 	// patterns are the routes of the mux (method and path, as registered), in the order of the registration.
 	patterns []string
 }
-
-// documentedPort is the port of the main listener that the committed API document names.
-const documentedPort = 1031
 
 // discardWriter drops the response.
 type discardWriter struct{ header http.Header }
@@ -304,6 +304,7 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		ofrep.WithExposeErrors(debug),
 		ofrep.WithAllowContextDateTime(s.settings.AllowContextDateTime),
 	)
+
 	if s.settings.InProcessEvaluation {
 		s.addGoFeatureFlagRoutes(routes, userAuth)
 	}

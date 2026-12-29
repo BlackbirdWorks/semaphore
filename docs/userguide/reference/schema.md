@@ -348,6 +348,9 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.ops` | object |  |  | restart |  |  |
 | `server.ops.pprof` | object |  |  | restart |  |  |
 | `server.ops.pprof.enabled` | boolean |  | `false` | restart |  |  |
+| `server.ops.swagger` | object |  |  | restart |  |  |
+| `server.ops.swagger.enabled` | boolean |  | `false` | restart |  |  |
+| `server.ops.swagger.publicUrl` | string |  |  | restart |  |  |
 | `server.shutdown` | object |  |  | restart |  |  |
 | `server.shutdown.drainDelay` | duration |  | `0s` | restart |  |  |
 | `server.shutdown.timeout` | duration |  | `15s` | restart |  |  |

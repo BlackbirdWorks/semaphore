@@ -14,29 +14,40 @@ keys needs none, see [public flag sets](public-flag-sets.md). A wrong key answer
 
 ## Main listener
 
+The main listener serves OFREP, the health and the probes. Two switches add more routes:
+
+| Setting | Routes it serves | Default |
+|---|---|---|
+| none | OFREP, health and probes | always |
+| `server.inProcessEvaluation: true` | the GO Feature Flag routes | off |
+| `server.streams.sse.enabled: true`, `server.streams.websocket.enabled: true` | the [change streams](#change-streams) | off |
+
+A route that is off answers `404`, like any path that does not exist.
+
 "Key" is the API key of the flag set (none needed when the flag set is public).
 
-| Method and path | Use | Auth |
-|---|---|---|
-| `POST /ofrep/v1/evaluate/flags/{key}` | OFREP evaluation of one flag | Key |
-| `POST /ofrep/v1/evaluate/flags` | OFREP evaluation of all flags | Key |
-| `POST /v1/feature/{flag_key}/eval` | Evaluate one flag (legacy API) | Key |
-| `POST /v1/allflags` | Evaluate all flags (legacy API) | Key |
-| `POST /v1/data/collector` | Send evaluation and tracking events to the exporters | Key |
-| `GET /v1/flag/change` | Hash of the current flags, for cheap change detection (legacy API) | Key |
-| `POST /v1/flag/configuration` | The current flag configuration, for in-process providers of GO Feature Flag (legacy API, off by default) | Key |
-| `GET /health`, `/livez`, `/readyz`, `/startupz` | Health and probes | None |
+| Method and path | Use | Auth | Served |
+|---|---|---|---|
+| `POST /ofrep/v1/evaluate/flags/{key}` | OFREP evaluation of one flag | Key | always |
+| `POST /ofrep/v1/evaluate/flags` | OFREP evaluation of all flags | Key | always |
+| `GET /health`, `/livez`, `/readyz`, `/startupz` | Health and probes | None | always |
+| `POST /v1/feature/{flag_key}/eval` | Evaluate one flag | Key | in-process evaluation |
+| `POST /v1/allflags` | Evaluate all flags | Key | in-process evaluation |
+| `POST /v1/data/collector` | Send evaluation and tracking events to the exporters | Key | in-process evaluation |
+| `GET /v1/flag/change` | Hash of the current flags, for cheap change detection | Key | in-process evaluation |
+| `POST /v1/flag/configuration` | The flag configuration, for in-process providers | Key | in-process evaluation |
 
-The legacy API is the one of the earlier relay proxy that existing clients call. New clients use OFREP.
-
-`POST /v1/flag/configuration` hands the flags with their targeting rules to the in-process providers of GO Feature Flag.
-It is not part of OFREP, so the relay proxy does not serve it unless you turn it on (a request gets the `404` of any
-route that is not there). Its body is at most 1 MiB.
+GO Feature Flag providers use the `/v1` routes, so set this for them:
 
 ```yaml
 server:
   inProcessEvaluation: true
 ```
+
+- New clients use OFREP and need no switch.
+- `POST /v1/flag/configuration` hands the flags with their targeting rules to the client. Its body is at most 1 MiB.
+- With the switch off, `server.collector` is not applied, and exporters get the events of the relay's own evaluations
+  only. The start log says both.
 
 `inProcessEvaluation` is a boolean, or an object that also sets the bounds of the segments that the answer writes into the
 rules (see [in-process providers](#in-process-providers)):
@@ -127,7 +138,7 @@ besides the headers every browser can read.
 
 ## Event collector
 
-`POST /v1/data/collector` takes the events that a client or an SDK sends. The relay keeps an evaluation event only when
+`POST /v1/data/collector` is served with `server.inProcessEvaluation: true`. It takes the events that a client or an SDK sends. The relay keeps an evaluation event only when
 its flag is one of the flags of the flag set of the caller (the flag set of its API key, or the public flag set when it
 sends none). It drops the other evaluation events, counts them in `semaphore_events_dropped_total{reason="not_public"}`,
 and does not count them in `ingestedContentCount` of the answer. The answer is the same whether the flag exists in
@@ -252,6 +263,7 @@ and `If-None-Match` work as before.
 | `GET /metrics` | Prometheus metrics, when `observability.metrics.enabled` is true | None |
 | `GET /openfeature/v0/manifest` | OpenFeature flag manifest for tooling | Key |
 | `GET /debug/pprof/` | Go profiler, when `server.ops.pprof.enabled` is true | None |
+| `GET /swagger/index.html` | [API document and Swagger UI](#swagger), when `server.ops.swagger.enabled` is true | None |
 | `GET /health`, `/livez`, `/readyz`, `/startupz` | The same probes as on the main listener | None |
 
 Keep the ops listener on a private address: `/info` and `/metrics` need no key. See [security](security.md).
@@ -274,6 +286,27 @@ curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" http://localhost:1032/admin
 curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" -H 'Content-Type: application/yaml' \
   --data-binary @checkout.yaml http://localhost:1032/admin/v1/flags/validate
 ```
+
+## Swagger
+
+The ops listener can serve the OpenAPI document and a Swagger UI. The main listener never serves them.
+
+```yaml
+server:
+  listeners:
+    - {name: api, address: ":1031"}
+    - {name: ops, address: "127.0.0.1:1032", role: ops}
+  ops:
+    swagger:
+      enabled: true
+      publicUrl: https://flags.example.com   # where clients reach the main listener
+```
+
+- The document lists the routes that are on.
+- With `publicUrl`, "Try it out" sends client operations to that address. Without it, their descriptions name the main
+  listener, and "Try it out" on them answers `404`.
+- The main listener accepts browser calls from any origin, so no other setting is needed. Send the API key as usual.
+- An ops page served over HTTPS can not call a plain HTTP `publicUrl`: the browser blocks it.
 
 ## Limits
 
