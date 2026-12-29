@@ -316,6 +316,14 @@ server:
 - The main listener accepts browser calls from any origin, so no other setting is needed. Send the API key as usual.
 - An ops page served over HTTPS can not call a plain HTTP `publicUrl`: the browser blocks it.
 
+Accepted `publicUrl` forms, for example `https://flags.example.com:8443`:
+
+- `http` or `https`, then a DNS name or an IPv4 address, then an optional port from 1 to 65535 and an optional path.
+- A name holds ASCII letters, digits, hyphens and dots, with no dot at the end. Write an internationalised name in
+  punycode (`xn--...`).
+- Refused: an IPv6 address, an underscore, `user:<password>@`, a query and a fragment.
+  - Why: the address goes into the page's content security policy, which can not name them or must not hold them.
+
 ## Limits
 
 - Without an `ops` listener, ops paths on the main port answer `404`.

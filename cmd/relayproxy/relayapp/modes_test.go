@@ -12,6 +12,9 @@ import (
 const (
 	noteCollectorOff = "server.collector is not applied"
 	noteExporters    = "the data collector is off"
+	noteCap          = "server.streams.maxConnections"
+	noteReconnectMin = "server.streams.reconnectMin"
+	noteReconnectMax = "server.streams.reconnectMax"
 	noteOrigins      = "server.streams.allowedOrigins"
 	noteDelay        = "server.streams.sse.inactivityDelaySec"
 	noteTracking     = "tracking exporters are configured and receive nothing"
@@ -127,6 +130,15 @@ func TestRunStreamSettingNotes(t *testing.T) {
 				noteOrigins, noteDelay,
 			},
 		},
+		{
+			name:        "cap and reconnect window with both off",
+			streams:     "    maxConnections: 5\n    reconnectMin: 1s\n    reconnectMax: 2s\n",
+			wantIgnored: []string{noteCap, noteReconnectMin, noteReconnectMax},
+		},
+		{
+			name:    "sse with a public URL uses the inactivity delay",
+			streams: "    sse: {enabled: true, inactivityDelaySec: 30, publicUrl: \"https://flags.example.com\"}\n",
+		},
 		{name: "websocket uses them all", streams: given + "    websocket: {enabled: true}\n"},
 	}
 	for _, tt := range tests {
@@ -139,6 +151,7 @@ func TestRunStreamSettingNotes(t *testing.T) {
 			logged := rig.stderr.String()
 
 			for _, name := range []string{
+				noteCap, noteReconnectMin, noteReconnectMax,
 				"server.streams.maxConnectionsPerKey", "server.streams.maxAnonymousConnections",
 				noteOrigins, noteDelay,
 			} {

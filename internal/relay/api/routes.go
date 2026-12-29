@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/weborigin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
@@ -78,12 +79,10 @@ func (rs *routeSet) routes() []string {
 	return out
 }
 
-func (s *Server) newRouteSet(docs bool) *routeSet {
-	set := &routeSet{mux: http.NewServeMux()}
-	if docs {
-		set.docsOrigin = originOf(s.settings.MainPublicURL)
-	}
-
+// newRouteSet builds an empty route set. docsOrigin is the origin of the main listener, which the Swagger UI page may
+// call, empty for none.
+func (s *Server) newRouteSet(docs bool, docsOrigin string) *routeSet {
+	set := &routeSet{mux: http.NewServeMux(), docsOrigin: docsOrigin}
 	// what no route serves, a request with a method that the route does not serve included, is a 404.
 	set.Handle("/", helper.Handle(func(http.ResponseWriter, *http.Request) error { return helper.ErrNotFound },
 		s.settings.Debug))
@@ -256,7 +255,7 @@ func (s *Server) initRoutes() error {
 		return err
 	}
 
-	client := s.newRouteSet(false)
+	client := s.newRouteSet(false, "")
 	s.addClientRoutes(client, userAuth)
 	s.addHealthRoutes(client)
 
@@ -274,7 +273,17 @@ func (s *Server) initRoutes() error {
 		return nil
 	}
 
-	ops := s.newRouteSet(s.settings.Swagger)
+	var docsOrigin string
+
+	if s.settings.Swagger && s.settings.MainPublicURL != "" {
+		// the origin goes into the content security policy of the Swagger UI page
+		docsOrigin, err = weborigin.Parse(s.settings.MainPublicURL)
+		if err != nil {
+			return fmt.Errorf("reading the public URL of the main listener: %w", err)
+		}
+	}
+
+	ops := s.newRouteSet(s.settings.Swagger, docsOrigin)
 	s.addOpsRoutes(ops, userAuth)
 
 	if s.settings.Swagger {
@@ -566,11 +575,11 @@ func OpenAPI() (*huma.OpenAPI, error) {
 		return nil, err
 	}
 
-	client := srv.newRouteSet(false)
+	client := srv.newRouteSet(false, "")
 	srv.addClientRoutes(client, userAuth)
 	srv.addHealthRoutes(client)
 
-	ops := srv.newRouteSet(true)
+	ops := srv.newRouteSet(true, "")
 	srv.addOpsRoutes(ops, userAuth)
 	// this server has no metrics to serve: the committed document describes their route all the same
 	ops.api.OpenAPI().AddOperation(operationMetrics())

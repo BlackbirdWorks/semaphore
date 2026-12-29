@@ -224,7 +224,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.inProcessEvaluation.maxInlinedFlagSetBytes` | size | `8MiB` | most bytes that the segments of all the flags of one flag set write into their rules, 1 byte to `64MiB`; the flags past it, in the order of their keys, are served in the refused form |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ops.swagger.enabled` | boolean | `false` | serves the OpenAPI document and Swagger UI under `/swagger/` of the ops listener; needs a listener with `role: ops` |
-| `server.ops.swagger.publicUrl` | string | none | where clients reach the api listener; the document names it for the client operations; needs `enabled: true` |
+| `server.ops.swagger.publicUrl` | string | none | where clients reach the api listener; the document names it for the client operations; needs `enabled: true`; `http` or `https`, a DNS name or IPv4 address, see [endpoints](../relay-proxy/endpoints.md#swagger) |
 | `server.streams.sse.enabled` | boolean | `false` | serves the SSE change stream |
 | `server.streams.sse.publicUrl` | string | none (not advertised) | absolute `http` or `https` URL, no credentials, query or fragment; needs `enabled: true` |
 | `server.streams.sse.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |

@@ -9,6 +9,7 @@ import (
 	"github.com/invopop/jsonschema"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
+	"github.com/blackbirdworks/semaphore/pkgs/weborigin"
 )
 
 // The paths of the settings of the server that are checked together.
@@ -280,18 +281,10 @@ func (v *validator) swagger(swagger *Swagger) {
 		v.failf(pathOPSSwaggerURL, ErrInvalidValue, "needs server.ops.swagger.enabled: true")
 	}
 
-	before := len(v.errs)
-
-	v.publicURL(pathOPSSwaggerURL, swagger.PublicURL)
-
-	// the host goes into the content security policy of the Swagger UI page: no wildcard and no separator of a policy
-	parsed, err := url.Parse(swagger.PublicURL)
-	if err == nil && strings.ContainsAny(parsed.Host, "*;,'") {
-		v.failf(pathOPSSwaggerURL, ErrInvalidValue, "expected a host name or address")
-	}
-
-	if len(v.errs) == before && strings.ContainsAny(swagger.PublicURL, "?#") {
-		v.failf(pathOPSSwaggerURL, ErrInvalidValue, "a query or a fragment is not allowed")
+	// the origin goes into the content security policy of the Swagger UI page
+	_, err := weborigin.Parse(swagger.PublicURL)
+	if err != nil {
+		v.failf(pathOPSSwaggerURL, ErrInvalidValue, "%s", err)
 	}
 }
 

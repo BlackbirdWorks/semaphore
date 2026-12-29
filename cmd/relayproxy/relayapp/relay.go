@@ -704,7 +704,7 @@ func logStreams(ctx context.Context, conf *bootstrap.Streams) {
 
 // unusedStreamSettings names the settings of server.streams that the file gives and that nothing uses.
 func unusedStreamSettings(conf *bootstrap.Streams) []string {
-	none := conf.NoneOn()
+	none, given := conf.NoneOn(), conf.Given()
 
 	var names []string
 
@@ -712,11 +712,11 @@ func unusedStreamSettings(conf *bootstrap.Streams) []string {
 		name   string
 		unused bool
 	}{
-		{"server.streams.maxConnections", none && conf.MaxConnections != nil},
+		{"server.streams.maxConnections", none && given.MaxConnections},
 		{"server.streams.maxConnectionsPerKey", none && conf.MaxConnectionsPerKey != nil},
 		{"server.streams.maxAnonymousConnections", none && conf.MaxAnonymousConnections != nil},
-		{"server.streams.reconnectMin", none && conf.ReconnectMin != nil},
-		{"server.streams.reconnectMax", none && conf.ReconnectMax != nil},
+		{"server.streams.reconnectMin", none && given.ReconnectMin},
+		{"server.streams.reconnectMax", none && given.ReconnectMax},
 		{"server.streams.allowedOrigins", !conf.WebsocketOn() && len(conf.AllowedOrigins) > 0},
 		{
 			"server.streams.sse.inactivityDelaySec",

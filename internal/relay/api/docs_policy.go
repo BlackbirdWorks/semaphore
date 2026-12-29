@@ -3,7 +3,6 @@ package api
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 )
 
@@ -18,16 +17,6 @@ type policyWriter struct {
 	http.ResponseWriter
 
 	connect string
-}
-
-// originOf is the origin (scheme://host[:port]) of an absolute URL, empty for no URL.
-func originOf(raw string) string {
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return ""
-	}
-
-	return parsed.Scheme + "://" + parsed.Host
 }
 
 // connectAlso lets the page of next send requests to origin, the public URL of the main listener, next to its own

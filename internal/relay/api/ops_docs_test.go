@@ -1,37 +1,67 @@
 package api_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/weborigin"
 )
 
 // The Swagger UI page of the ops listener may call its own origin and the origin of the public URL, nothing else.
 func TestServer_SwaggerPagePolicy(t *testing.T) {
 	t.Parallel()
 
+	// the whole policy of the page, %s being the sources of connect-src
+	const policy = "default-src 'none'; " +
+		"base-uri 'none'; " +
+		"connect-src %s; " +
+		"form-action 'none'; " +
+		"frame-ancestors 'none'; " +
+		"img-src data:; " +
+		"sandbox allow-same-origin allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads; " +
+		"script-src https://unpkg.com/swagger-ui-dist@5.34.0/swagger-ui-bundle.js " +
+		"'sha256-gRya58TMnKTH/Tne/zBInjBwFUxL66aMDYvPuAX0lNY='; " +
+		"style-src https://unpkg.com/swagger-ui-dist@5.34.0/swagger-ui.css"
+
 	tests := []struct {
-		name        string
-		publicURL   string
-		wantConnect string
+		name      string
+		publicURL string
+		want      string
 	}{
-		{name: "no public URL", wantConnect: "connect-src 'self'"},
+		{name: "no public URL", want: fmt.Sprintf(policy, "'self'")},
 		{
-			name:        "public URL",
-			publicURL:   "https://flags.example.com",
-			wantConnect: "connect-src 'self' https://flags.example.com",
+			name: "default port left out", publicURL: "https://flags.example.com",
+			want: fmt.Sprintf(policy, "'self' https://flags.example.com"),
 		},
 		{
-			name:        "public URL with a port and a path",
-			publicURL:   "http://flags.example.com:8443/base/",
-			wantConnect: "connect-src 'self' http://flags.example.com:8443",
+			name: "default port written", publicURL: "https://flags.example.com:443",
+			want: fmt.Sprintf(policy, "'self' https://flags.example.com:443"),
+		},
+		{
+			name: "explicit port and a path", publicURL: "http://flags.example.com:8443/base",
+			want: fmt.Sprintf(policy, "'self' http://flags.example.com:8443"),
+		},
+		{
+			name: "upper case is lowered", publicURL: "HTTPS://Flags.Example.COM",
+			want: fmt.Sprintf(policy, "'self' https://flags.example.com"),
+		},
+		{
+			name: "slash at the end", publicURL: "https://flags.example.com/",
+			want: fmt.Sprintf(policy, "'self' https://flags.example.com"),
+		},
+		{
+			name: "IPv4 address", publicURL: "http://192.0.2.10:1031",
+			want: fmt.Sprintf(policy, "'self' http://192.0.2.10:1031"),
 		},
 	}
 	for _, tt := range tests {
@@ -52,17 +82,40 @@ func TestServer_SwaggerPagePolicy(t *testing.T) {
 			rec := httptest.NewRecorder()
 			srv.OpsHandler().ServeHTTP(rec,
 				httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/swagger/index.html", http.NoBody))
-			assert.Equal(t, http.StatusOK, rec.Code)
 
-			var connect []string
+			res := rec.Result()
+			require.NoError(t, res.Body.Close())
 
-			for directive := range strings.SplitSeq(rec.Header().Get("Content-Security-Policy"), ";") {
-				if directive = strings.TrimSpace(directive); strings.HasPrefix(directive, "connect-src") {
-					connect = append(connect, directive)
-				}
-			}
+			assert.Equal(t, http.StatusOK, res.StatusCode)
+			assert.Equal(t, []string{tt.want}, res.Header.Values("Content-Security-Policy"))
+		})
+	}
+}
 
-			assert.Equal(t, []string{tt.wantConnect}, connect)
+// A public URL that the policy of the page cannot carry stops the server from being built.
+func TestNew_SwaggerPublicURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr   error
+		name      string
+		publicURL string
+	}{
+		{name: "zone with sources", publicURL: "http://[::1%25%20https:%20]", wantErr: weborigin.ErrIPv6},
+		{name: "separator in the host", publicURL: "https://a;b", wantErr: weborigin.ErrHost},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conf := testConfig(t)
+			conf.settings.Swagger = true
+			conf.settings.MonitoringPort = 18080
+			conf.settings.MainPublicURL = tt.publicURL
+
+			_, err := api.New(&conf.settings, service.NewAPIKeysFrom(conf.keys),
+				&service.Services{Metrics: newModeMetrics(t)}, newTestLogger(t).Slog)
+			require.ErrorIs(t, err, tt.wantErr)
 		})
 	}
 }

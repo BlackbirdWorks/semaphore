@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/weborigin"
 )
 
 const settingsBase = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n"
@@ -210,20 +211,6 @@ func TestServerSettings(t *testing.T) {
 			wantMax:        bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
 		},
 		{
-			name: "a swagger public URL that is not absolute",
-			doc: settingsBase + opsListeners +
-				"  ops: {swagger: {enabled: true, publicUrl: \"flags.example.com\"}}\n",
-			wantErr: "expected an http or https URL",
-		},
-		{
-			name: "a swagger public URL with credentials",
-			doc: settingsBase + opsListeners +
-				"  ops: {swagger: {enabled: true, publicUrl: \"https://user:" + testsecret.Decode(
-				"cHc=",
-			) + "@flags.example.com\"}}\n",
-			wantErr: "server.ops.swagger.publicUrl (line 10): invalid value: credentials in the URL are not allowed",
-		},
-		{
 			name:    "swagger needs an ops listener",
 			doc:     settingsBase + "server:\n  ops: {swagger: {enabled: true}}\n",
 			wantErr: "server.ops.swagger.enabled (line 7): invalid value: needs a listener with role ops",
@@ -232,11 +219,6 @@ func TestServerSettings(t *testing.T) {
 			name:    "a swagger public URL needs swagger",
 			doc:     settingsBase + "server:\n  ops: {swagger: {publicUrl: \"https://flags.example.com\"}}\n",
 			wantErr: "needs server.ops.swagger.enabled: true",
-		},
-		{
-			name:    "a swagger public URL with a wildcard host",
-			doc:     settingsBase + opsListeners + "  ops: {swagger: {enabled: true, publicUrl: \"https://*.example.com\"}}\n",
-			wantErr: "server.ops.swagger.publicUrl (line 10): invalid value: expected a host name or address",
 		},
 		{
 			name:    "an unknown key under ops",
@@ -414,6 +396,99 @@ func TestServerSettings_Streams(t *testing.T) {
 			name:    "an unknown key under streams",
 			doc:     settingsBase + "server:\n  streams: {maxConnection: 5}\n",
 			wantErr: bootstrap.ErrUnknownKey.Error(),
+		},
+	})
+}
+
+// A public URL of the Swagger settings that the content security policy of the page cannot carry is refused.
+func TestServerSettings_SwaggerURL(t *testing.T) {
+	t.Parallel()
+
+	const swaggerURLErr = "server.ops.swagger.publicUrl (line 10): invalid value: "
+
+	swaggerURL := func(url string) string {
+		return settingsBase + opsListeners + "  ops: {swagger: {enabled: true, publicUrl: \"" + url + "\"}}\n"
+	}
+
+	runServerSettings(t, []serverSettingsRow{
+		{
+			name: "a swagger public URL that is not absolute",
+			doc: settingsBase + opsListeners +
+				"  ops: {swagger: {enabled: true, publicUrl: \"flags.example.com\"}}\n",
+			wantErr: "expected an http or https URL",
+		},
+		{
+			name: "a swagger public URL with credentials",
+			doc: settingsBase + opsListeners +
+				"  ops: {swagger: {enabled: true, publicUrl: \"https://user:" + testsecret.Decode(
+				"cHc=",
+			) + "@flags.example.com\"}}\n",
+			wantErr: swaggerURLErr + weborigin.ErrUserInfo.Error(),
+		},
+		{
+			name:    "a swagger public URL with an IPv6 zone",
+			doc:     swaggerURL("http://[::1%25%20https:%20]"),
+			wantErr: swaggerURLErr + weborigin.ErrIPv6.Error(),
+		},
+		{
+			name:    "a swagger public URL with an IPv6 address",
+			doc:     swaggerURL("http://[::1]:8080"),
+			wantErr: swaggerURLErr + weborigin.ErrIPv6.Error(),
+		},
+		{
+			name:    "a swagger public URL with a space",
+			doc:     swaggerURL("https://a b.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrURL.Error(),
+		},
+		{
+			name:    "a swagger public URL with an encoded space",
+			doc:     swaggerURL("https://a%20b.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrURL.Error(),
+		},
+		{
+			name:    "a swagger public URL with a semicolon",
+			doc:     swaggerURL("https://a;b.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with a comma",
+			doc:     swaggerURL("https://a,b.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with a quote",
+			doc:     swaggerURL("https://a'b.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with a wildcard",
+			doc:     swaggerURL("https://*.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with an underscore",
+			doc:     swaggerURL("https://my_host"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL that is not ASCII",
+			doc:     swaggerURL("https://bücher.example"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with a port only",
+			doc:     swaggerURL("http://:8080"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with a port out of range",
+			doc:     swaggerURL("https://flags.example.com:65536"),
+			wantErr: swaggerURLErr + weborigin.ErrPort.Error(),
+		},
+		{
+			name:    "a swagger public URL with a query",
+			doc:     swaggerURL("https://flags.example.com?a=b"),
+			wantErr: swaggerURLErr + weborigin.ErrQuery.Error(),
 		},
 	})
 }
