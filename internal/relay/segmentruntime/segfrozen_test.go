@@ -189,13 +189,29 @@ func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
 	tests := []struct {
 		name         string
 		after        string
+		reloads      []string // later files, while the first flag set stays frozen
 		wantLoaded   int
 		wantMembers  int
 		wantBreakers int
 	}{
 		{
-			name: "a definition is added: the set and the resolver are shared", after: before + other,
+			name: "the file is unchanged: the set and the resolver are shared", after: before,
 			wantLoaded: 1, wantMembers: 2, wantBreakers: 1,
+		},
+		{
+			name: "a lookup definition is added: the set is shared and there are two resolvers", after: before + other,
+			wantLoaded: 1, wantMembers: 2, wantBreakers: 2,
+		},
+		{
+			name:  "the key of a lookup changes: there are two resolvers",
+			after: before + "    key: else\n", wantLoaded: 1, wantMembers: 2, wantBreakers: 2,
+		},
+		{
+			name: "the file changes several times: no resolver piles up", after: before + other,
+			reloads: []string{
+				before + "    key: one\n", before + "    key: two\n", before + other, before + "    key: three\n",
+			},
+			wantLoaded: 1, wantMembers: 2, wantBreakers: 2,
 		},
 		{
 			name: "the key of the snapshot changes: two sets are held", after: segHeader + snap + "else\n" + lookup,
@@ -226,8 +242,8 @@ func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
 					require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(int64(gen)*60, 0)))
 
 					for range 10 {
-						//nolint:errcheck // the store is down on purpose: the failures open the breaker
-						_ = view.Contains(t.Context(), []segment.Lookup{{Segment: vipName, ID: memberAlice}})
+						// the store is down on purpose: the failures open the breaker
+						assert.Error(t, view.Contains(t.Context(), []segment.Lookup{{Segment: vipName, ID: memberAlice}}))
 					}
 				}
 
@@ -235,7 +251,12 @@ func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
 			}
 
 			round(1, before, valid)
-			status := round(2, tt.after, invalid).Runtime.SegmentBindings()
+			last := round(2, tt.after, invalid)
+			for idx, file := range tt.reloads {
+				last = round(uint64(idx)+3, file, invalid)
+			}
+
+			status := last.Runtime.SegmentBindings()
 
 			require.Len(t, status.Connections, 1)
 			assert.Equal(t, tt.wantLoaded, status.Connections[0].Loaded)

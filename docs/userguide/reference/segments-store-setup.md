@@ -258,6 +258,10 @@ The stores are `redis` and `valkey` [connections](../relay-proxy/bootstrap-confi
     the rest), also when another flag set follows a newer version of the same segments file.
   - A held set that both use is counted once. When the two definitions of a segment differ, the relay holds two sets
     and counts both, with their members.
+  - The two share the lookup cache of a connection only while the file defines the same lookup segments there, each in
+    the same way. After any other change the newer version starts with an empty cache, closed breakers, no held lookup
+    sets and no version until the next poll. While the flag set stays frozen, the held lookup sets of unchanged segments
+    are held and read twice, and `breakers` counts an unchanged segment that is open in both twice.
 
 The metrics are in [probes](probes.md).
 

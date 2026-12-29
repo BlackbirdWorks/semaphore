@@ -151,10 +151,11 @@ type carriedHolder struct {
 // each segment, the object of the segment (its cache, breaker and version) when the definition of the segment changed.
 type carriedLookup struct {
 	res *resolver.Resolver
-	// frozen is the identity of each segment that a flag set which keeps the flags it had asks res about. Such a
-	// resolver is taken over only by a binding that serves each of them the same way: any other would change, under
-	// that flag set, what it looks up.
-	frozen map[string]string
+	// frozen is, for each binding on res of a flag set which keeps the flags it had, the identity of every lookup
+	// definition of that binding. The poll of such a binding reads all of them with its own store settings, so res is
+	// taken over only by a binding with exactly the same lookups: any other one would let either binding read, under
+	// its definitions, what the other serves.
+	frozen []map[string]string
 }
 
 type bound struct {
@@ -274,20 +275,19 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 	return out
 }
 
-// servedAs tells whether a binding with these identities serves every segment of a frozen flag set as it is.
-func (c carriedLookup) servedAs(ids map[string]string) bool {
-	for name, id := range c.frozen {
-		if ids[name] != id {
-			return false
-		}
-	}
-
-	return true
+// servedAs tells whether the binding has the lookups of every binding of a frozen flag set on the resolver, no more
+// and no fewer, each defined the same way.
+func (c carriedLookup) servedAs(b *segBinding) bool {
+	return !slices.ContainsFunc(c.frozen, func(ids map[string]string) bool {
+		return len(ids) != len(b.lookups) ||
+			slices.ContainsFunc(b.lookups, func(name string) bool { return ids[name] != b.ids[name] })
+	})
 }
 
-// frozenIdentities is what the views ask res about: the identity of each of those segments.
-func frozenIdentities(views []*View, res *resolver.Resolver) map[string]string {
-	out := map[string]string{}
+// frozenIdentities is what the bindings of the views that are on res are configured from: the identity of each lookup
+// definition of each of them.
+func frozenIdentities(views []*View, res *resolver.Resolver) []map[string]string {
+	var out []map[string]string
 
 	for _, view := range views {
 		if view == nil {
@@ -299,9 +299,12 @@ func frozenIdentities(views []*View, res *resolver.Resolver) map[string]string {
 				continue
 			}
 
-			for _, name := range group.lookups {
-				out[name] = group.bind.ids[name]
+			ids := make(map[string]string, len(group.bind.lookups))
+			for _, name := range group.bind.lookups {
+				ids[name] = group.bind.ids[name]
 			}
+
+			out = append(out, ids)
 		}
 	}
 
@@ -481,7 +484,7 @@ func (e *Env) bindObject(
 	out.followMeta(defs, binding, segs)
 
 	lookup := carried.lookups[key]
-	if !lookup.servedAs(out.ids) {
+	if !lookup.servedAs(out) {
 		lookup = carriedLookup{} // a flag set that keeps its flags keeps the resolver, with its store settings
 	}
 
