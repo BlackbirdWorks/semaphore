@@ -19,7 +19,15 @@ const (
 	// slotFields is the index of the first slot field of a line of CLUSTER NODES.
 	slotFields = 8
 	flagsField = 2
+	// epochField is the config epoch of the node, which grows when it takes a slot over.
+	epochField = 6
 )
+
+// ErrSlotsUnknown is the error of a cluster whose CLUSTER NODES does not tell which slots the asked server serves,
+// as a proxy or a serverless service that presents a cluster may answer: no scan of its keys can be proven whole.
+var ErrSlotsUnknown = fmt.Errorf(
+	"%w: CLUSTER NODES does not say which slots the server serves, so a read of the member keys cannot be checked",
+	ErrStore)
 
 // SlotMap collects what each master of a cluster says in CLUSTER NODES about the slots that it serves itself.
 type SlotMap struct {
@@ -69,7 +77,8 @@ func (m *SlotMap) Add(node, reply string) {
 			}
 		}
 
-		m.nodes = append(m.nodes, node+" "+strings.Join(fields[slotFields:], " "))
+		// the epoch tells a slot that moved away and back between two views, which leaves the shares as they were
+		m.nodes = append(m.nodes, node+" "+fields[epochField]+" "+strings.Join(fields[slotFields:], " "))
 	}
 }
 
@@ -78,6 +87,8 @@ func (m *SlotMap) Add(node, reply string) {
 // between them: the client has not learnt the cluster as it is now, or a failover is under way.
 func (m *SlotMap) View() (string, error) {
 	switch {
+	case len(m.nodes) == 0:
+		return "", ErrSlotsUnknown
 	case m.moving:
 		return "", fmt.Errorf("%w: a slot of the cluster is migrating", segment.ErrScanInterrupted)
 	case !m.whole():

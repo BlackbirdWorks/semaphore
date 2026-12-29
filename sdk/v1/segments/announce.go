@@ -136,22 +136,25 @@ func (r *run) known() count {
 
 // memberCount is the number of members after the call for the metadata: a keys layout segment is known from the diff
 // of a call that went through, or else counted up to a limit and left unknown above it (and after a call whose replies
-// were lost). A set is counted by the store in the step that writes the metadata when it can (see [Writer.writeMeta]).
-func (r *run) memberCount(ctx context.Context) (count, error) {
+// were lost). A count that cannot be made is unknown too: the change is written, and its record must not depend on a
+// whole read of the keys (a slot of a cluster that migrates, a user that may not run CLUSTER NODES). A store that is
+// down fails the metadata write that follows. A set is counted by the store in the step that writes the metadata when
+// it can (see [Writer.writeMeta]).
+func (r *run) memberCount(ctx context.Context) count {
 	if r.seg.ref.Layout == LayoutKeys && r.out.diffed {
 		if r.out.unsure {
-			return count{}, nil // the confirmed changes may be less than the real ones: no count is better than a wrong one
+			return count{} // the confirmed changes may be less than the real ones: no count is better than a wrong one
 		}
 
-		return r.known(), nil
+		return r.known()
 	}
 
 	n, more, err := r.writer.store.Count(ctx, &r.seg.ref, statLimit)
 	if err != nil {
-		return count{}, fmt.Errorf("count the members: %w", err)
+		return count{}
 	}
 
-	return count{n: n, ok: !more}, nil
+	return count{n: n, ok: !more}
 }
 
 // countAtWrite tells whether the store can count the members of the segment in the step that writes the metadata: a set
@@ -178,11 +181,7 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	case r.countAtWrite():
 		write.CountSet = &r.seg.ref
 	default:
-		members, err := r.memberCount(ctx)
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
-		}
-
+		members := r.memberCount(ctx)
 		write.Members, write.HasMembers = members.n, members.ok
 	}
 

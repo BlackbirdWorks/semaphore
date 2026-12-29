@@ -2,6 +2,7 @@ package segmentruntime
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -36,21 +37,30 @@ func newPassShare() *passShare {
 }
 
 // Version implements the versioner of the segment store. A version that comes from the metadata of the writer is not
-// remembered: each provider reads its own.
+// remembered, nor one of a store whose provider acts on what it reads: each provider reads its own.
 func (v sharedVersioner) Version(ctx context.Context, name string) (string, error) {
-	if v.share == nil || !v.bind.versionKeys[name] {
-		return v.bind.versioner.Version(ctx, name) //nolint:wrapcheck // the caller reports it as its own read
+	if v.share == nil || v.bind.ownVersions || !v.bind.versionKeys[name] {
+		token, err := v.bind.versioner.Version(ctx, name)
+		if err != nil {
+			return "", fmt.Errorf("read the version of %q: %w", name, err)
+		}
+
+		return token, nil
 	}
 
 	key := readID{name: name, id: v.bind.ids[name]}
-	if read, ok := v.share.versions[key]; ok {
-		return read.token, read.err
+
+	read, ok := v.share.versions[key]
+	if !ok {
+		read.token, read.err = v.bind.versioner.Version(ctx, name)
+		v.share.versions[key] = read
 	}
 
-	token, err := v.bind.versioner.Version(ctx, name)
-	v.share.versions[key] = readToken{token: token, err: err}
+	if read.err != nil {
+		return read.token, fmt.Errorf("read the version of %q: %w", name, read.err)
+	}
 
-	return token, err //nolint:wrapcheck // the caller reports it as its own read
+	return read.token, nil
 }
 
 // sharesVersionKey reports whether both bindings read a version key that they declare the same way.

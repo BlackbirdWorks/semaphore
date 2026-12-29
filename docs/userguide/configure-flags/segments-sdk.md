@@ -444,7 +444,12 @@ metadata is in the slot of the default key of a set.
 ## Safety
 
 - A read of the members that a failover, a moved slot or a lost connection interrupts starts again, at most twice more.
-  - A call that still cannot read the whole segment fails and writes nothing: run it again.
+  - A call that still cannot read the whole segment to plan its changes fails and writes nothing: run it again.
+- On a cluster, a `keys` layout is read whole only when no slot migrates and the user may run `CLUSTER NODES`.
+  - `Set`, `Diff`, `Members` and `Stat` fail otherwise.
+  - `Add`, `Remove` and `Bump` succeed: the metadata (version and time) is written without a member count.
+- A go-redis client of a writer needs a pool of two connections or more: a read holds one, and the lock renewal needs
+  another.
 - One writer of a segment at a time. A second one fails with `ErrWriterRunning`. The lock is the one the CLI import
   uses, it lives one minute (`segments.WithLockTTL`, one second or more), and it is advisory: code that does not use
   the SDK is not stopped by it.

@@ -120,6 +120,8 @@ type segBinding struct {
 	accelRunning   atomic.Bool
 	versioned      bool
 	metaLookups    bool
+	// ownVersions is true when the versioner acts on what it reads, so it reads each version itself.
+	ownVersions bool
 }
 
 // Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -799,7 +801,7 @@ func (b *segBinding) reuseResolver(
 		}
 	}
 
-	b.res, b.versioner = prev.res, binding.Versioner
+	b.res, b.versioner, b.ownVersions = prev.res, binding.Versioner, binding.VersionerKeepsState
 	b.versioned = b.versioned && binding.Versioner != nil
 }
 
@@ -829,7 +831,7 @@ func (b *segBinding) openResolver(
 		res.SetVersion(name, value)
 	}
 
-	b.res, b.versioner = res, binding.Versioner
+	b.res, b.versioner, b.ownVersions = res, binding.Versioner, binding.VersionerKeepsState
 	b.versioned = b.versioned && binding.Versioner != nil
 }
 
@@ -1386,7 +1388,9 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 		env.alive()
 
-		if b.takeRefresh(name, holder, env) {
+		// a set that follows the metadata of the writer is refreshed by each binding, after it has read the metadata: the
+		// refresh that another binding did may have run before the provider of the held set read it
+		if b.sources[name] != VersionFromSDK && b.takeRefresh(name, holder, env) {
 			continue
 		}
 

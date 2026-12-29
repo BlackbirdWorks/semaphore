@@ -174,8 +174,9 @@ ACL SETUSER segwriter on ><password> ~semaphore:segment:* ~{semaphore:segment:* 
 - A test runs every command of this page as a user made from the line, against a single Valkey and a single Redis node,
   and removes the commands one at a time: each one makes a command fail. Redis Cluster and Sentinel are not tested.
 - `+cluster|...` and `+role` are for a cluster client, `+script|load` for the Valkey client only.
-- `+cluster|nodes` is used by reads of a `keys` layout on a cluster. Without it they fail with a permission error and
-  write nothing.
+- `+cluster|nodes` is used by reads of a `keys` layout on a cluster. Without it:
+  - `stat`, the difference (`import`, `sync`) and the member listing fail with a permission error, before any write.
+  - `add`, `remove` and `bump` succeed. The metadata is written without a member count.
 - A command that the ACL refuses, also inside a script (`+persist` and `+del` of the swap script, for example), is
   reported as "the user of the store may not run the command", followed by the text of the server that names the
   command. Add the command to the user; running the import again does not help. The swap script runs the commands that
@@ -219,7 +220,10 @@ ACL SETUSER segwriter on ><password> ~semaphore:segment:* ~{semaphore:segment:* 
   time). For a `keys` layout the cost grows with the number of keys in the database, not only with the segment, because
   the layout has no index of its members. Keep a `keys` segment in a database of its own when it is large.
 - On a cluster, a read of a `keys` layout fails while a slot migrates, or when the owners of the slots change during it
-  (after 3 tries). Nothing is written: call again.
+  (after 3 tries). A command that needs the read to plan its changes writes nothing: call again.
+  - `add`, `remove` and `bump` need no such read: they succeed, and the metadata has no member count.
+  - A proxy or serverless service whose `CLUSTER NODES` does not name the server's own slots cannot be checked: the
+    reads fail with an error that says so.
 
 ## Limits
 

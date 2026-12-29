@@ -23,6 +23,8 @@ type countingBinder struct {
 	heldBinder
 
 	reads *versionReads
+	// keepsState marks a store whose provider acts on the version it reads.
+	keepsState bool
 }
 
 type versionReads struct {
@@ -49,6 +51,7 @@ func (b countingBinder) Bind(name string, defs []segmentruntime.BoundDefinition)
 
 	counting := countingStore{heldStore: store, reads: b.reads}
 	binding.Versioner, binding.Source = counting, counting
+	binding.VersionerKeepsState = b.keepsState
 
 	return binding, nil
 }
@@ -92,6 +95,7 @@ func TestRunSegmentVersions_frozenBesideValidReadsOnce(t *testing.T) {
 		after     string
 		intervals int
 		wantReads int
+		keeps     bool
 	}{
 		{
 			name: "lookup: each declares its own key", before: lookup,
@@ -100,6 +104,10 @@ func TestRunSegmentVersions_frozenBesideValidReadsOnce(t *testing.T) {
 		{name: "lookup: the resolver is shared", before: lookup, after: lookup + static, intervals: 4, wantReads: 4},
 		{name: "lookup: there are two resolvers", before: lookup, after: lookup + added, intervals: 4, wantReads: 4},
 		{name: "snapshot: the held set is shared", before: snap, after: snap + static, intervals: 4, wantReads: 4},
+		{
+			name: "lookup: two resolvers of a store that acts on what it reads", before: lookup, after: lookup + added,
+			intervals: 4, wantReads: 8, keeps: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -115,7 +123,7 @@ func TestRunSegmentVersions_frozenBesideValidReadsOnce(t *testing.T) {
 					segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}},
 				),
 				flagruntime.WithSegments(patient(&segmentruntime.Env{
-					Binder: countingBinder{heldBinder: heldBinder{source: source}, reads: reads},
+					Binder: countingBinder{heldBinder: heldBinder{source: source}, reads: reads, keepsState: tt.keeps},
 				})),
 			)
 
@@ -186,6 +194,116 @@ func TestRunSegmentVersions_frozenBesideValidReadsOnce(t *testing.T) {
 			step(tt.intervals * interval)
 
 			assert.Equal(t, tt.wantReads, reads.of(audienceSegmentName)-from)
+		})
+	}
+}
+
+// A snapshot segment that follows the metadata of its writer is seen within one interval beside a flag set that keeps
+// its flags, whichever of the two is polled first: each reads the metadata before it refreshes the held set.
+func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
+	t.Parallel()
+
+	const (
+		snapshot = "  - name: audience\n    connection: audiences\n    mode: snapshot\n"
+		static   = "  - name: other\n    members: [zed]\n"
+	)
+
+	tests := []struct {
+		name         string
+		frozen, live string // the names give the order in which the two are polled
+		want         bool
+	}{
+		{name: "the frozen flag set sorts first", frozen: "a", live: "c", want: true},
+		{name: "the frozen flag set sorts last", frozen: "c", live: "a", want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := newMetaSource()
+			source.write(audienceSegmentName, 1, memberAlice)
+
+			capabilities := bothStore()
+			capabilities.Meta = source
+
+			holder := flagruntime.NewHolder()
+			eng := flagruntime.NewEngine(
+				nil, newService(t), holder,
+				flagruntime.WithSegmentStores(
+					segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: capabilities}},
+				),
+				flagruntime.WithSegments(patient(&segmentruntime.Env{
+					Binder: &metaBinder{source: source, forks: true},
+				})),
+			)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			engineDone, done := make(chan struct{}), make(chan struct{})
+
+			go func() {
+				defer close(engineDone)
+
+				eng.Run(ctx)
+			}()
+
+			valid := flagspec.FlagSet{
+				Name: tt.live, Sources: src("f1"), SegmentSources: src(segObject), APIKeys: []string{keyA},
+			}
+			follower := valid
+			follower.Name, follower.APIKeys = tt.frozen, []string{keyB}
+			broken := flagspec.FlagSet{Name: tt.frozen, SegmentSources: src(segObject), APIKeys: []string{keyB}}
+			submit := func(gen uint64, file string, set flagspec.FlagSet) {
+				eng.Submit(revision(content(gen, objs{
+					"f1": obj(flagruntime.KindFlags, []byte(viewFlagsYAML)), segObject: segObj(file),
+					setsName: setsObj(t, valid, set),
+				}), gen))
+
+				_, err := eng.Await(ctx, gen)
+				require.NoError(t, err)
+			}
+
+			submit(1, segHeader+snapshot, follower)
+
+			tick := newTicker()
+
+			go func() {
+				defer close(done)
+
+				segmentruntime.RunVersions(ctx, viewsOf(holder), &segmentruntime.Poll{
+					Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second,
+				})
+			}()
+
+			defer func() {
+				cancel()
+				<-done
+				<-engineDone
+			}()
+
+			interval := int(segmentruntime.DefaultVersionInterval / time.Second)
+			step := func(ticks int) {
+				for range ticks {
+					tick.joined(t, 1)
+				}
+			}
+			held := func() bool {
+				members, ok := holder.Load().FlagSets[tt.live].Segments.View.SnapshotMembers(audienceSegmentName)
+				require.True(t, ok)
+				require.NotNil(t, members.Set)
+
+				return members.Set.Contains(memberBob)
+			}
+
+			step(2 * interval)
+			submit(2, segHeader+snapshot+static, broken)
+			step(2 * interval)
+			require.False(t, held())
+
+			source.write(audienceSegmentName, 2, memberAlice, memberBob)
+			step(interval)
+
+			assert.Equal(t, tt.want, held())
 		})
 	}
 }

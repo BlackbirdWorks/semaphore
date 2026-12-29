@@ -163,16 +163,54 @@ func (s *Stub) SlotViews(views ...string) {
 	s.slotViews = views
 }
 
+// DenyClusterNodes makes the server answer CLUSTER NODES as to a user whose ACL lacks it, until called with false.
+func (s *Stub) DenyClusterNodes(deny bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.noNodes = deny
+}
+
+// VirtualSlots makes CLUSTER NODES of the server mark no line as its own, as a proxy that presents a cluster may.
+func (s *Stub) VirtualSlots() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.virtualNodes = true
+}
+
+// Epochs scripts the config epoch of its own line in the next CLUSTER NODES of the stub, one for each call; the last
+// one stays.
+func (s *Stub) Epochs(epochs ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.epochs = epochs
+}
+
 // clusterNodesReply is CLUSTER NODES of a stub of a cluster: one line for each master. The caller holds the lock.
 func (s *Stub) clusterNodesReply() string {
+	if s.noNodes {
+		return "-NOPERM this user has no permissions to run the 'cluster|nodes' command\r\n"
+	}
+
 	var out strings.Builder
 
 	for i, node := range s.peers {
+		epoch := "1"
 		slots := strconv.Itoa(firstSlot(i, len(s.peers))) + "-" + strconv.Itoa(firstSlot(i+1, len(s.peers))-1)
 		flags := "master"
 
-		if node == s {
+		if node == s && !s.virtualNodes {
 			flags = "myself,master"
+
+			if len(s.epochs) > 0 {
+				epoch = s.epochs[0]
+			}
+
+			if len(s.epochs) > 1 {
+				s.epochs = s.epochs[1:]
+			}
 
 			if len(s.slotViews) > 0 {
 				slots = cmp.Or(s.slotViews[0], slots)
@@ -183,8 +221,8 @@ func (s *Stub) clusterNodesReply() string {
 			}
 		}
 
-		_, _ = out.WriteString("node" + strconv.Itoa(i) + " " + node.Addr() + "@0 " + flags + " - 0 0 1 connected " +
-			slots + "\n")
+		_, _ = out.WriteString("node" + strconv.Itoa(i) + " " + node.Addr() + "@0 " + flags +
+			" - 0 0 " + epoch + " connected " + slots + "\n")
 	}
 
 	return bulk(out.String())

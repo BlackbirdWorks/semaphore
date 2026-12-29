@@ -172,21 +172,23 @@ func TestE2EWriterScanSurvivesAHandOverOfTheSlot(t *testing.T) {
 			writer, err := segments.New(backend, []segments.Definition{def})
 			require.NoError(t, err)
 
-			require.EventuallyWithT(t, func(collect *assert.CollectT) {
-				diff, diffErr := writer.Diff(context.Background(), snapAlpha, ids)
-				if diffErr != nil {
-					history = append(history, fmt.Sprintf("diff: %v", diffErr))
-					assert.NoError(collect, diffErr)
+			// the hand-over runs inside the first read, on the test goroutine: its helpers may stop the test
+			diff, diffErr := writer.Diff(context.Background(), snapAlpha, ids)
 
-					return
-				}
-
-				history = append(history,
-					fmt.Sprintf("diff: add %d, remove %d", diff.Added(), diff.Removed()))
-				assert.Equal(t, [2]int64{tt.wantAdded, tt.wantRemoved}, [2]int64{diff.Added(), diff.Removed()},
-					"a plan comes from a whole read\n%s", strings.Join(history, "\n"))
-			}, handOverWait, time.Millisecond)
 			require.True(t, moved, "the slot was handed over in the middle of a scan")
+
+			if diffErr != nil { // the call may fail while the cluster settles: it is made again
+				history = append(history, fmt.Sprintf("diff: %v", diffErr))
+
+				require.EventuallyWithT(t, func(collect *assert.CollectT) {
+					diff, diffErr = writer.Diff(context.Background(), snapAlpha, ids)
+					assert.NoError(collect, diffErr)
+				}, handOverWait, time.Millisecond)
+			}
+
+			history = append(history, fmt.Sprintf("diff: add %d, remove %d", diff.Added(), diff.Removed()))
+			assert.Equal(t, [2]int64{tt.wantAdded, tt.wantRemoved}, [2]int64{diff.Added(), diff.Removed()},
+				"a plan comes from a whole read\n%s", strings.Join(history, "\n"))
 			t.Log(strings.Join(history, "\n"))
 		})
 	}

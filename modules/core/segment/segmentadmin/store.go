@@ -214,7 +214,7 @@ type Inspector interface {
 	// CountKeys counts the keys that start with prefix, with SCAN, and stops at limit: more is true when it did.
 	CountKeys(ctx context.Context, prefix string, limit int) (count int, more bool, err error)
 	// EachMember and EachKey read all pages on one connection of one server: a scan that could not go on there fails
-	// with [segment.ErrScanInterrupted] (see [ScanFailure]), and what fn has seen is then not the whole.
+	// with [segment.ErrScanInterrupted] (see [Interrupted]), and what fn has seen is then not the whole.
 	//
 	// EachMember reads the members of a set with SSCAN, page by page, and hands each page to fn. A member may come
 	// more than once. fn returning an error stops the scan with that error. A missing key has no page.

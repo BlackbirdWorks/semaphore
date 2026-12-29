@@ -1,6 +1,7 @@
 package valkeyadmin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,8 +20,9 @@ import (
 )
 
 const (
-	// learnTries bounds the search for a key in a slot that no scanned master serves.
-	learnTries = 1 << 16
+	// learnTries bounds the search for a key in a slot that no scanned master serves. The hash tags up to it reach
+	// every slot.
+	learnTries = 1 << 17
 	// scriptArgs is how many arguments the apply script takes before the members.
 	scriptArgs = 3
 	// stageArgs is how many arguments the stage script takes before the members.
@@ -536,7 +538,7 @@ func guardedCall(ctx context.Context, name string, call func() error) error {
 func scanNode(
 	ctx context.Context, node valkey.Client, name, prefix string, visit func(keys []string) error,
 ) error {
-	err := node.Dedicated(func(conn valkey.DedicatedClient) error {
+	err := onDedicated(ctx, node, func(conn valkey.DedicatedClient) error {
 		return guardedCall(ctx, name, func() error { return scanPages(ctx, conn, prefix, visit) })
 	})
 	if err != nil {
@@ -544,6 +546,55 @@ func scanNode(
 	}
 
 	return nil
+}
+
+// onDedicated runs use on a connection of client that is taken for it, and gives up when ctx ends before there is
+// one: the client takes no context for that and waits while its blocking pool is full. A connection that arrives after
+// ctx ended goes back to the pool. use runs on the goroutine of the caller, and the connection is back when this
+// returns. A panic of the client in the take is the error of the call.
+func onDedicated(
+	ctx context.Context, client valkey.Client, use func(conn valkey.DedicatedClient) error,
+) (useErr error) {
+	var (
+		taken    = make(chan valkey.DedicatedClient)
+		done     = make(chan struct{})
+		returned = make(chan error, 1)
+	)
+
+	go func() {
+		var takeErr error
+
+		panicErr := panicguard.Call(ctx, "scan connection", func() {
+			takeErr = client.Dedicated(func(conn valkey.DedicatedClient) error {
+				select {
+				case taken <- conn:
+					<-done
+				case <-ctx.Done():
+				}
+
+				return nil
+			})
+		})
+
+		returned <- errors.Join(takeErr, panicErr)
+	}()
+
+	select {
+	case conn := <-taken:
+		// deferred: the connection goes back also when use panics
+		defer func() {
+			close(done)
+
+			useErr = errors.Join(useErr, <-returned)
+		}()
+
+		return use(conn)
+	case err := <-returned:
+		// ctx ended as the connection arrived, or the client failed or panicked
+		return storeErr("SCAN", cmp.Or(err, ctx.Err()))
+	case <-ctx.Done():
+		return storeErr("SCAN", ctx.Err())
+	}
 }
 
 // scanPages reads the keys of the node of conn, page by page.
@@ -582,36 +633,46 @@ func scanPages(
 
 // EachMember implements [segmentadmin.Store].
 func (s *Store) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
+	var (
+		pages   int
+		pageErr error
+	)
+
 	// a dedicated connection follows no redirect and is never opened again, so the cursor stays with its server
-	conn, release := s.client.Dedicate()
-	release = sync.OnceFunc(release)
+	err := onDedicated(ctx, s.client, func(conn valkey.DedicatedClient) error {
+		var cursor uint64
 
-	defer release()
+		for ; ; pages++ {
+			entry, doErr := conn.Do(
+				ctx, conn.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.WriterScanCount).Build(),
+			).AsScanEntry()
+			if doErr != nil {
+				pageErr = doErr
 
-	var cursor uint64
+				break
+			}
 
-	for pages := 0; ; pages++ {
-		entry, err := conn.Do(
-			ctx, conn.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.WriterScanCount).Build(),
-		).AsScanEntry()
-		if err != nil {
-			release() // the command below may need the place that this connection has in the pool
+			if len(entry.Elements) > 0 { // a missing set has no page
+				visitErr := visit(entry.Elements)
+				if visitErr != nil {
+					return visitErr
+				}
+			}
 
-			return scanErr(ctx, pages, s.moved(ctx, key, err), "SSCAN", err)
-		}
-
-		if len(entry.Elements) > 0 { // a missing set has no page
-			err = visit(entry.Elements)
-			if err != nil {
-				return err
+			cursor = entry.Cursor
+			if cursor == 0 {
+				break
 			}
 		}
 
-		cursor = entry.Cursor
-		if cursor == 0 {
-			return nil
-		}
+		return nil
+	})
+	if pageErr != nil {
+		// the connection is back: the command of moved may need the place that it had in the pool
+		return scanErr(ctx, pages, s.moved(ctx, key, pageErr), "SSCAN", pageErr)
 	}
+
+	return err
 }
 
 // Fields implements [segmentadmin.Store].

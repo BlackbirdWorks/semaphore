@@ -317,6 +317,7 @@ func (c *Connections) Bind(
 		binding.Meta = lazy // only a kind that reads the metadata of the segment writer
 	}
 
+	binding.VersionerKeepsState = c.StoreTable[connection].Capabilities.VersionerKeepsState
 	binding.MetaForUncached = conn.metaForUncached
 	binding.LookupBound = conn.wait
 
