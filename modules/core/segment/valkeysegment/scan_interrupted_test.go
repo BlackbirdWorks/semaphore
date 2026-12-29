@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"iter"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // scanPageOfStub is the members of a page of SSCAN of the stubs of these tests.
@@ -351,6 +354,94 @@ func TestHolder_Refresh_ScanThatCannotFinish(t *testing.T) {
 
 			srv.answerOnly("", "")
 			require.NoError(t, holder.Refresh(context.Background()), "the next pass reads with no change of anything")
+		})
+	}
+}
+
+// TestProvider_Members_ClientPanics pins that a panic of the client on a goroutine of a scan is logged and fails the
+// pass: the process lives, the last good set stays and no dedicated connection is kept.
+func TestProvider_Members_ClientPanics(t *testing.T) {
+	t.Parallel()
+
+	ids := []string{"a", "b", "c", "d"}
+
+	tests := []struct {
+		name     string
+		arm      func(srv *stubServer, client *fakeClient)
+		wantWork string // of the record of the panic
+		wantErr  []error
+	}{
+		{
+			name: "the probe for the new owner of the slot",
+			arm: func(srv *stubServer, client *fakeClient) {
+				srv.answerOnly(nameSScan, "-"+replyMoved+" 0 127.0.0.1:1\r\n")
+
+				client.panics = true // the probe is the one command that the client routes itself
+			},
+			wantWork: `work="valkey segment slot probe"`,
+			wantErr:  []error{panicguard.ErrPanic, segment.ErrScanInterrupted},
+		},
+		{
+			name:     "the take of the dedicated connection",
+			arm:      func(_ *stubServer, client *fakeClient) { client.panicD = true },
+			wantWork: `work="valkey segment scan connection"`,
+			wantErr:  []error{panicguard.ErrPanic},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newStubServer(t)
+			srv.setMembers(snapSetKey, ids...)
+
+			opt := srv.clientOption()
+			opt.BlockingPoolSize = 1 // a connection that is not given back blocks the pass after the failed one
+
+			stock, err := valkey.NewClient(*opt)
+			require.NoError(t, err)
+			t.Cleanup(stock.Close)
+
+			client := &fakeClient{inner: stock}
+
+			prov, err := valkeysegment.New(client, &valkeysegment.Options{
+				Segments: map[string]valkeysegment.SegmentOptions{snapAlpha: {Key: snapSetKey}},
+			})
+			require.NoError(t, err)
+
+			holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
+			require.NoError(t, err)
+			require.NoError(t, holder.Refresh(context.Background()))
+
+			tt.arm(srv, client)
+
+			var logs strings.Builder
+
+			ctx, cancel := context.WithTimeout(
+				logctx.With(context.Background(), slog.New(slog.NewTextHandler(&logs, nil))), shutdownBound)
+			defer cancel()
+
+			err = holder.Refresh(ctx)
+			for _, want := range tt.wantErr {
+				require.ErrorIs(t, err, want)
+			}
+
+			assert.Contains(t, logs.String(), panicguard.Message)
+			assert.Contains(t, logs.String(), tt.wantWork)
+
+			set, _ := holder.Held()
+			require.NotNil(t, set)
+			assert.ElementsMatch(t, ids, slices.Collect(set.All()), "the last good set stays")
+
+			client.panics, client.panicD = false, false
+
+			srv.answerOnly("", "")
+
+			next, stop := context.WithTimeout(context.Background(), shutdownBound)
+			defer stop()
+
+			require.NoError(t, holder.Refresh(next), "the next pass gets the one connection of the pool")
 		})
 	}
 }

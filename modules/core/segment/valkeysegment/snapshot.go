@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
@@ -51,10 +52,11 @@ type pinned struct {
 	release func()
 }
 
-// taken is a dedicated connection and what gives it back.
+// taken is a dedicated connection and what gives it back, or why there is none.
 type taken struct {
 	conn    valkey.DedicatedClient
 	release func()
+	err     error
 }
 
 // isSnapshotCommand tells whether a command is one that only a snapshot read sends: SSCAN, SCARD and GET. [Dial] never
@@ -83,22 +85,32 @@ func (c *pinned) send(ctx context.Context, cmd valkey.Completed) ([]valkey.Valke
 
 // take takes the connection and gives up when ctx ends. The client of one node takes no context for that: it dials
 // the connection there, and waits while its pool is full. A connection that arrives after ctx ended goes back to the
-// pool.
+// pool. A panic of the client is the error of the take.
 func (c *pinned) take(ctx context.Context) error {
 	got := make(chan taken)
 
 	go func() {
-		conn, release := c.client.Dedicate()
+		var one taken
+
+		one.err = panicguard.Call(ctx, "valkey segment scan connection", func() {
+			one.conn, one.release = c.client.Dedicate()
+		})
 
 		select {
-		case got <- taken{conn: conn, release: release}:
+		case got <- one:
 		case <-ctx.Done():
-			release()
+			if one.err == nil {
+				panicguard.Run(ctx, "valkey segment scan connection release", one.release)
+			}
 		}
 	}()
 
 	select {
 	case one := <-got:
+		if one.err != nil {
+			return fmt.Errorf("taking a connection for the scan: %w", one.err)
+		}
+
 		c.conn, c.release = one.conn, one.release
 
 		return nil
@@ -426,9 +438,17 @@ func (p *Provider) reroute(ctx context.Context, key string, cause error) error {
 	probed := make(chan error, 1) // buffered: a probe that ends after ctx does not block
 
 	go func() {
-		_, err := p.runOn(ctx, p.scanContext, p.shared, func(b valkey.Builder) valkey.Completed {
-			return b.Sscan().Key(key).Cursor(0).Count(1).Build()
+		var err error
+
+		panicked := panicguard.Call(ctx, "valkey segment slot probe", func() {
+			_, err = p.runOn(ctx, p.scanContext, p.shared, func(b valkey.Builder) valkey.Completed {
+				return b.Sscan().Key(key).Cursor(0).Count(1).Build()
+			})
 		})
+		if panicked != nil {
+			err = panicked
+		}
+
 		probed <- err
 	}()
 
