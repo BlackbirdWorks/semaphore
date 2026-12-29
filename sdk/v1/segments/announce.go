@@ -149,12 +149,29 @@ func (r *run) memberCount(ctx context.Context) count {
 		return r.known()
 	}
 
-	n, more, err := r.writer.store.Count(ctx, &r.seg.ref, statLimit)
+	cctx, cancel := countContext(ctx)
+	defer cancel()
+
+	n, more, err := r.writer.store.Count(cctx, &r.seg.ref, statLimit)
 	if err != nil {
 		return count{}
 	}
 
 	return count{n: n, ok: !more}
+}
+
+// countContext bounds the count of the members inside the budget of ctx: at most [countTimeout], and it ends
+// [metaReserve] before ctx does, so that a slow count (which then stays unknown) leaves the metadata write its time.
+func countContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	deadline, _ := ctx.Deadline() // every metadata write is on a context of [finishTimeout]
+
+	reserved, stop := context.WithDeadline(ctx, deadline.Add(-metaReserve))
+	cctx, cancel := context.WithTimeout(reserved, countTimeout)
+
+	return cctx, func() {
+		cancel()
+		stop()
+	}
 }
 
 // countAtWrite tells whether the store can count the members of the segment in the step that writes the metadata: a set

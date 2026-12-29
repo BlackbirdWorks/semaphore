@@ -63,6 +63,7 @@ const (
 // Stub is a loopback server that speaks the RESP of the commands that the write side sends, over a small
 // keyspace. Its listener is open from the start. It lets the two client implementations run without a container.
 type Stub struct {
+	redirect     string // see [Stub.RedirectPages]
 	ln           net.Listener
 	ttl          map[string]string
 	strs         map[string]string
@@ -400,15 +401,27 @@ func (s *Stub) run(name string, args []string) string {
 		if len(s.peers) > 0 {
 			return "*1\r\n" + bulk("master")
 		}
-	case opSCAN:
-		if s.scanFails {
-			return "-ERR the scan of this node failed\r\n"
+	case opSCAN, cmdSScan:
+		if reply := s.scanFault(name, args); reply != "" {
+			return reply
 		}
 	case "PING":
 		return "+PONG\r\n"
 	}
 
 	return s.runData(name, args)
+}
+
+// scanFault is the error that a test scripted for a page of SCAN or SSCAN, "" for none. The caller holds the lock.
+func (s *Stub) scanFault(name string, args []string) string {
+	switch {
+	case name == opSCAN && s.scanFails:
+		return "-ERR the scan of this node failed\r\n"
+	case name == cmdSScan && s.redirect != "" && args[2] != "0":
+		return "-" + s.redirect + "\r\n"
+	}
+
+	return ""
 }
 
 // runData runs the commands on the keyspace. The caller holds the lock.

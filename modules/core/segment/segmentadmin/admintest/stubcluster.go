@@ -50,6 +50,15 @@ func (s *Stub) HandOverScans(times int) {
 	s.handOvers, s.pagedScan = times, true
 }
 
+// RedirectPages makes the server answer every page of SSCAN that carries a cursor of an earlier page with this error
+// ("MOVED <slot> <addr>" or "ASK <slot> <addr>"), as a server does once the slot of the set left it.
+func (s *Stub) RedirectPages(reply string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.redirect = reply
+}
+
 // scanPageOf is the page of keys that SCAN with cursor answers, and the next cursor. The caller holds the lock.
 func (s *Stub) scanPageOf(keys []string, cursor string) ([]string, string) {
 	if !s.pagedScan {

@@ -52,10 +52,14 @@ const (
 	maxPipeline = 1024
 	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
 	finishTimeout = 10 * time.Second
-	tries         = 3
-	retryDelay    = 100 * time.Millisecond
-	tokenBytes    = 16
-	versionBytes  = 8
+	// countTimeout bounds the count of the members for the metadata, and metaReserve is what of [finishTimeout] the
+	// count leaves to the metadata write.
+	countTimeout = 3 * time.Second
+	metaReserve  = 4 * time.Second
+	tries        = 3
+	retryDelay   = 100 * time.Millisecond
+	tokenBytes   = 16
+	versionBytes = 8
 	// epochBytes is the size of the random identity that a new metadata record gets (see [Report.MetaEpoch]).
 	epochBytes = 16
 )

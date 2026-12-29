@@ -950,7 +950,12 @@ func (s *Store) slotView(ctx context.Context, nodes []masterNode, prefix string)
 	}
 
 	view, viewErr := slots.View()
-	if viewErr != nil {
+	if viewErr == nil {
+		return view, nil
+	}
+
+	// only a slot that no scanned master serves is one to learn: a slot that migrates alone leaves nothing to ask
+	if !slots.Whole() {
 		learnErr := guardedCall(ctx, "learning the slots", func() error {
 			s.learn(ctx, &slots, prefix)
 
@@ -959,11 +964,9 @@ func (s *Store) slotView(ctx context.Context, nodes []masterNode, prefix string)
 		if learnErr != nil {
 			return "", learnErr
 		}
-
-		return "", fmt.Errorf("slots of the cluster: %w", viewErr)
 	}
 
-	return view, nil
+	return "", fmt.Errorf("slots of the cluster: %w", viewErr)
 }
 
 func (s *Store) slotOf(key string) int {

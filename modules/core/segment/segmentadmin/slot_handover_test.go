@@ -262,6 +262,10 @@ func TestStore_EachKey_learnsTheOwner(t *testing.T) {
 		wantAsked int
 	}{
 		{name: "slot 43", share: "0-42 44-5461", wantErr: segment.ErrScanInterrupted, wantAsked: 1},
+		{
+			name: "a slot migrates and none is uncovered", share: "0-5461 [5->-node1]",
+			wantErr: segment.ErrScanInterrupted, wantAsked: 0,
+		},
 	}
 
 	for _, tt := range tests {

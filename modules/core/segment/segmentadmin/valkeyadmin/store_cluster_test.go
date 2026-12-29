@@ -23,9 +23,11 @@ import (
 
 // keyA is a key under the prefix of the scans.
 const (
-	keyA = "p:a"
-	keyB = "p:b"
-	keyC = "p:c"
+	// cmdScan is the command of a scan of keys.
+	cmdScan = "SCAN"
+	keyA    = "p:a"
+	keyB    = "p:b"
+	keyC    = "p:c"
 )
 
 // panicText is in the value of the panic of panicClient: it must reach neither the error nor the log.
@@ -220,7 +222,7 @@ func TestStore_EachKey_nodePanic(t *testing.T) {
 	client, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{nodes[0].Addr()}, DisableCache: true})
 	require.NoError(t, err)
 
-	store := valkeyadmin.New(panicCluster{Client: client, command: "SCAN"})
+	store := valkeyadmin.New(panicCluster{Client: client, command: cmdScan})
 	t.Cleanup(store.Close)
 
 	calls := 0
@@ -256,7 +258,7 @@ func TestStore_EachKey_clientPanicOutsideTheWorkers(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			return panicClient{Client: client, command: "SCAN"}
+			return panicClient{Client: client, command: cmdScan}
 		}},
 		{name: "the roles of the nodes", wantErr: "roles of the nodes", build: func(t *testing.T) valkey.Client {
 			t.Helper()

@@ -1388,9 +1388,7 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 		env.alive()
 
-		// a set that follows the metadata of the writer is refreshed by each binding, after it has read the metadata: the
-		// refresh that another binding did may have run before the provider of the held set read it
-		if b.sources[name] != VersionFromSDK && b.takeRefresh(name, holder, env) {
+		if b.takeRefresh(name, holder, env) {
 			continue
 		}
 
@@ -1430,8 +1428,15 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 }
 
 // takeRefresh takes over the outcome of the refresh that another binding of this pass did of the holder, if one did.
+// A set that follows the metadata of the writer is refreshed by each binding, after it has read the metadata: the
+// refresh that another binding did may have run before the provider of the held set read it. With no version (no
+// metadata item) that refresh pulled the members whole, so it is not done twice.
 func (b *segBinding) takeRefresh(name string, holder *snapshot.Holder, env *pollEnv) bool {
 	if env.share == nil || !env.share.holders[holder] {
+		return false
+	}
+
+	if b.sources[name] == VersionFromSDK && holder.Status().Version != "" {
 		return false
 	}
 

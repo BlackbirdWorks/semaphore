@@ -26,7 +26,8 @@ const (
 // ErrSlotsUnknown is the error of a cluster whose CLUSTER NODES does not tell which slots the asked server serves,
 // as a proxy or a serverless service that presents a cluster may answer: no scan of its keys can be proven whole.
 var ErrSlotsUnknown = fmt.Errorf(
-	"%w: CLUSTER NODES does not say which slots the server serves, so a read of the member keys cannot be checked",
+	"%w: CLUSTER NODES does not say which slots the server serves, so a read of the member keys cannot be checked: "+
+		"use the set layout, or connect to the cluster itself instead of a proxy",
 	ErrStore)
 
 // SlotMap collects what each master of a cluster says in CLUSTER NODES about the slots that it serves itself.
@@ -91,7 +92,7 @@ func (m *SlotMap) View() (string, error) {
 		return "", ErrSlotsUnknown
 	case m.moving:
 		return "", fmt.Errorf("%w: a slot of the cluster is migrating", segment.ErrScanInterrupted)
-	case !m.whole():
+	case !m.Whole():
 		return "", fmt.Errorf("%w: the masters that were scanned serve %d of %d slots",
 			segment.ErrScanInterrupted, m.covered, clusterSlots)
 	}
@@ -101,7 +102,8 @@ func (m *SlotMap) View() (string, error) {
 	return strings.Join(m.nodes, "\n"), nil
 }
 
-func (m *SlotMap) whole() bool {
+// Whole tells whether the masters that were added serve every slot that the view has to cover (see [SlotMap.Need]).
+func (m *SlotMap) Whole() bool {
 	if len(m.needed) == 0 {
 		return m.covered == clusterSlots
 	}

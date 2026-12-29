@@ -211,10 +211,21 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 	tests := []struct {
 		name         string
 		frozen, live string // the names give the order in which the two are polled
-		want         bool
+		wantPulls    int    // pulls in the interval that sees the change
+		// unversioned is a set with no metadata item: nothing tells a change, so every refresh pulls it whole
+		unversioned bool
+		want        bool
 	}{
-		{name: "the frozen flag set sorts first", frozen: "a", live: "c", want: true},
-		{name: "the frozen flag set sorts last", frozen: "c", live: "a", want: true},
+		{name: "the frozen flag set sorts first", frozen: "a", live: "c", wantPulls: 1, want: true},
+		{name: "the frozen flag set sorts last", frozen: "c", live: "a", wantPulls: 1, want: true},
+		{
+			name:   "without metadata the frozen flag set sorts first",
+			frozen: "a", live: "c", unversioned: true, wantPulls: 1, want: true,
+		},
+		{
+			name:   "without metadata the frozen flag set sorts last",
+			frozen: "c", live: "a", unversioned: true, wantPulls: 1, want: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -222,7 +233,16 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 			t.Parallel()
 
 			source := newMetaSource()
-			source.write(audienceSegmentName, 1, memberAlice)
+			write := func(version int, ids ...string) {
+				if tt.unversioned {
+					source.Set(audienceSegmentName, ids)
+
+					return
+				}
+
+				source.write(audienceSegmentName, int64(version), ids...)
+			}
+			write(1, memberAlice)
 
 			capabilities := bothStore()
 			capabilities.Meta = source
@@ -300,9 +320,13 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 			step(2 * interval)
 			require.False(t, held())
 
-			source.write(audienceSegmentName, 2, memberAlice, memberBob)
+			write(2, memberAlice, memberBob)
+
+			from := source.Calls(segmenttest.OpMembers)
+
 			step(interval)
 
+			assert.Equal(t, tt.wantPulls, source.Calls(segmenttest.OpMembers)-from)
 			assert.Equal(t, tt.want, held())
 		})
 	}

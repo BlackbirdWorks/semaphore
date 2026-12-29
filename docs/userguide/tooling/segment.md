@@ -223,7 +223,8 @@ ACL SETUSER segwriter on ><password> ~semaphore:segment:* ~{semaphore:segment:* 
   (after 3 tries). A command that needs the read to plan its changes writes nothing: call again.
   - `add`, `remove` and `bump` need no such read: they succeed, and the metadata has no member count.
   - A proxy or serverless service whose `CLUSTER NODES` does not name the server's own slots cannot be checked: the
-    reads fail with an error that says so.
+    reads fail with an error that says so. Use the `set` layout, or connect to the cluster itself instead of the
+    proxy.
 
 ## Limits
 
