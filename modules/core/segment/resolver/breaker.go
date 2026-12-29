@@ -34,20 +34,19 @@ type BreakerRefusal struct {
 // RefusalNote takes the first refusal of a breaker of the calls whose context carries it ([WithRefusalNote]).
 type RefusalNote struct {
 	first atomic.Pointer[BreakerRefusal]
-	// connection is the name of the connection whose cap refused lookups of the calls, nil when none did
-	connection atomic.Pointer[string]
-	// limit is that cap
-	limit atomic.Int64
+	// gate is the first gate that refused lookups of the calls, nil when none did: its connection and its cap never
+	// change, so one pointer tells the two together
+	gate atomic.Pointer[Gate]
 }
 
 // Limit returns the connection and the cap of the first [Gate] that refused lookups, and false when none did.
 func (n *RefusalNote) Limit() (string, int, bool) {
-	connection := n.connection.Load()
-	if connection == nil {
+	gate := n.gate.Load()
+	if gate == nil {
 		return "", 0, false
 	}
 
-	return *connection, int(n.limit.Load()), true
+	return gate.connection, gate.limit, true
 }
 
 // Cause is "timeout" or "store": what the last failed call met.
@@ -64,9 +63,7 @@ func noteCapped(ctx context.Context, gate *Gate) {
 		return
 	}
 
-	// the limit first: a reader that sees the name sees it
-	note.limit.CompareAndSwap(0, int64(gate.limit))
-	note.connection.CompareAndSwap(nil, &gate.connection)
+	note.gate.CompareAndSwap(nil, gate)
 }
 
 // Refusal returns the noted refusal, and false when no breaker refused.

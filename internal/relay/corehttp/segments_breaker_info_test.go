@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"log/slog"
+	"maps"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -53,7 +55,13 @@ func (l *jsonLines) find(t *testing.T, prefix string) map[string]any {
 
 		var fields map[string]any
 
-		require.NoError(t, jsonkit.Unmarshal([]byte(line), &fields))
+		// assert: it also runs in the condition of Eventually, which is off the test goroutine
+		err := jsonkit.Unmarshal([]byte(line), &fields)
+		if err != nil {
+			assert.Fail(t, "a line that is not JSON", "%q: %v", line, err)
+
+			continue
+		}
 
 		if text, ok := fields["msg"].(string); ok && strings.HasPrefix(text, prefix) {
 			return fields
@@ -238,7 +246,19 @@ func TestE2E_LookupOverTheConcurrencyLimitFollowsOnError(t *testing.T) {
 
 			var first sync.WaitGroup
 
-			first.Go(func() { ofrepValue(t, rig, tt.flag, "alice") })
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, rig.url+pathOFREPOne+tt.flag,
+				strings.NewReader(`{"context":{"targetingKey":"alice"}}`))
+			require.NoError(t, err)
+			maps.Copy(req.Header, keyHeader(tenantKey))
+
+			client := testClient(t)
+
+			first.Go(func() {
+				resp, doErr := client.Do(req)
+				if assert.NoError(t, doErr) {
+					assert.NoError(t, resp.Body.Close())
+				}
+			})
 			defer first.Wait()
 
 			select {

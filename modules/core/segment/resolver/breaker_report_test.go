@@ -168,7 +168,8 @@ func TestBreakerLinesTellTheirOwnChange(t *testing.T) {
 			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&lines, nil)))
 			ask := func(id string, fail error) {
 				store.fail = fail
-				require.ErrorIs(t, res.Contains(ctx, []segment.Lookup{lk(segBeta, id)}), fail)
+				// assert: the observer also asks from the goroutine of a call
+				assert.ErrorIs(t, res.Contains(ctx, []segment.Lookup{lk(segBeta, id)}), fail)
 			}
 			probe := func() {
 				elapsed.Add(int64(2 * time.Second))
