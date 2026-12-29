@@ -161,6 +161,8 @@ When two files claim the same flag set name or API key, the source listed first 
 | `unixSocketPath` | string | none | Serve the API on a unix socket instead of an `api` listener |
 | `unixSocketMode` | string | `0660` | Permission bits of the socket file, three or four octal digits |
 | `ops.pprof.enabled` | boolean | `false` | Serve the Go profiler on the `ops` listener |
+| `ops.swagger.enabled` | boolean | `false` | Serve the OpenAPI document and Swagger UI on the `ops` listener, see [endpoints](endpoints.md#swagger) |
+| `ops.swagger.publicUrl` | string | none | URL where clients reach the main listener, used by "Try it out". Needs `ops.swagger.enabled` |
 | `hideBanner` | boolean | `false` | Keep the banner out of standard output |
 | `versionHeader` | boolean | `true` | Send `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of every listener. `false` sends neither. A change needs a restart |
 | `allowContextDateTime` | boolean | `true` | `false` removes a `currentDateTime` that a client sends in its context, so a caller cannot open a [scheduled rollout](../configure-flags/rollouts.md) early. Context enrichment can still set it. A change needs a restart |

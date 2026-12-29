@@ -234,6 +234,11 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "needs server.ops.swagger.enabled: true",
 		},
 		{
+			name:    "a swagger public URL with a wildcard host",
+			doc:     settingsBase + opsListeners + "  ops: {swagger: {enabled: true, publicUrl: \"https://*.example.com\"}}\n",
+			wantErr: "server.ops.swagger.publicUrl (line 10): invalid value: expected a host name or address",
+		},
+		{
 			name:    "an unknown key under ops",
 			doc:     settingsBase + "server:\n  ops: {pprof: {enable: true}}\n",
 			wantErr: bootstrap.ErrUnknownKey.Error(),
@@ -248,7 +253,7 @@ func TestServerSettings(t *testing.T) {
 			doc: settingsBase + "server:\n  streams: {sse: {enabled: true, publicUrl: \"https://user:" + testsecret.Decode(
 				"cHc=",
 			) + "@flags.example.com\"}}\n",
-			wantErr: "credentials in the URL are not allowed, use a secret reference",
+			wantErr: "server.streams.sse.publicUrl (line 7): invalid value: credentials in the URL are not allowed",
 		},
 		{
 			name: "a stream URL with a query",

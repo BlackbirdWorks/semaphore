@@ -649,23 +649,31 @@ func logClientModes(ctx context.Context, cfg *bootstrap.Config) {
 			"server.collector is not applied: server.inProcessEvaluation is off and the data collector is not served")
 	}
 
-	var names []string
+	var evaluation, tracking []string
 
 	for name := range cfg.Exporters {
-		if cfg.Exporters[name].EventType != events.EventTypeUsage {
-			names = append(names, name)
+		switch cfg.Exporters[name].EventType {
+		case events.EventTypeUsage:
+		case events.EventTypeTracking:
+			tracking = append(tracking, name)
+		default:
+			evaluation = append(evaluation, name)
 		}
 	}
 
-	if len(names) == 0 {
-		return
+	if len(evaluation) > 0 {
+		slices.Sort(evaluation)
+		log.LogAttrs(ctx, slog.LevelInfo,
+			"the data collector is off (server.inProcessEvaluation): the events of the exporters come from the "+
+				"evaluations of the relay only", slog.Any("exporters", evaluation))
 	}
 
-	slices.Sort(names)
-	log.LogAttrs(ctx, slog.LevelInfo,
-		"the data collector is off (server.inProcessEvaluation): the events of the exporters come from the "+
-			"evaluations of the relay only",
-		slog.Any("exporters", names))
+	if len(tracking) > 0 {
+		slices.Sort(tracking)
+		log.LogAttrs(ctx, slog.LevelWarn,
+			"tracking exporters are configured and receive nothing: tracking events arrive only through the data "+
+				"collector, which server.inProcessEvaluation turns on", slog.Any("exporters", tracking))
+	}
 }
 
 // logStreams tells which change streams the relay serves, and that the rest of the block has no effect when both are
@@ -674,17 +682,53 @@ func logStreams(ctx context.Context, conf *bootstrap.Streams) {
 	log := logctx.From(ctx)
 	attrs := []slog.Attr{slog.Bool("sse", conf.SSEOn()), slog.Bool("websocket", conf.WebsocketOn())}
 
+	ignored := slog.Any("notApplied", unusedStreamSettings(conf))
+
 	if conf.NoneOn() {
 		log.LogAttrs(
 			ctx,
 			slog.LevelInfo,
-			"change streams are off: server.streams.maxConnections, reconnectMin and reconnectMax have no effect",
-			attrs...)
+			"change streams are off: the other server.streams settings have no effect",
+			append(attrs, ignored)...)
 
 		return
 	}
 
 	log.LogAttrs(ctx, slog.LevelInfo, "change streams", attrs...)
+
+	if len(unusedStreamSettings(conf)) > 0 {
+		log.LogAttrs(ctx, slog.LevelWarn,
+			"server.streams settings have no effect: their stream is off or not advertised", ignored)
+	}
+}
+
+// unusedStreamSettings names the settings of server.streams that the file gives and that nothing uses.
+func unusedStreamSettings(conf *bootstrap.Streams) []string {
+	none := conf.NoneOn()
+
+	var names []string
+
+	for _, setting := range []struct {
+		name   string
+		unused bool
+	}{
+		{"server.streams.maxConnections", none && conf.MaxConnections != nil},
+		{"server.streams.maxConnectionsPerKey", none && conf.MaxConnectionsPerKey != nil},
+		{"server.streams.maxAnonymousConnections", none && conf.MaxAnonymousConnections != nil},
+		{"server.streams.reconnectMin", none && conf.ReconnectMin != nil},
+		{"server.streams.reconnectMax", none && conf.ReconnectMax != nil},
+		{"server.streams.allowedOrigins", !conf.WebsocketOn() && len(conf.AllowedOrigins) > 0},
+		{
+			"server.streams.sse.inactivityDelaySec",
+			(!conf.SSEOn() || conf.SSE.PublicURL == "") && conf.SSE.InactivityDelaySec != 0,
+		},
+	} {
+		if setting.unused {
+			names = append(names, setting.name)
+		}
+	}
+
+	return names
 }
 
 // streamOptions are the options of the change streams: the cap and the reconnect window of the file (with the

@@ -36,8 +36,10 @@ const documentedPort = 1031
 
 // routeSet is the router of one listener and the huma API that describes and serves its operations.
 type routeSet struct {
-	api huma.API
-	mux *http.ServeMux
+	// docsOrigin is the origin that the Swagger UI page may call next to its own, see [connectAlso].
+	docsOrigin string
+	api        huma.API
+	mux        *http.ServeMux
 	// patterns are the routes of the mux (method and path, as registered), in the order of the registration.
 	patterns []string
 }
@@ -51,9 +53,13 @@ type noUsage struct{}
 // Handle registers a route. It is the only place that registers on the mux: every route of the listener, the ones of
 // huma (it registers its operations and its documents through [routeSet.HandleFunc]) included, is recorded here, so
 // that the routes a listener serves are known, not inferred from the documents.
-func (rs *routeSet) Handle(pattern string, h http.Handler) {
+func (rs *routeSet) Handle(pattern string, handler http.Handler) {
+	if pattern == docsPagePattern && rs.docsOrigin != "" {
+		handler = connectAlso(handler, rs.docsOrigin)
+	}
+
 	rs.patterns = append(rs.patterns, pattern)
-	rs.mux.Handle(pattern, h)
+	rs.mux.Handle(pattern, handler)
 }
 
 // HandleFunc registers a route, for huma.
@@ -74,6 +80,10 @@ func (rs *routeSet) routes() []string {
 
 func (s *Server) newRouteSet(docs bool) *routeSet {
 	set := &routeSet{mux: http.NewServeMux()}
+	if docs {
+		set.docsOrigin = originOf(s.settings.MainPublicURL)
+	}
+
 	// what no route serves, a request with a method that the route does not serve included, is a 404.
 	set.Handle("/", helper.Handle(func(http.ResponseWriter, *http.Request) error { return helper.ErrNotFound },
 		s.settings.Debug))
@@ -449,9 +459,10 @@ func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.ResolvingKey
 		return out, nil
 	})
 
-	api.OpenAPI().AddOperation(operationMetrics())
-
+	// the document lists the routes that are on, so each operation is added where its route is
 	if s.services.Metrics.Enabled() {
+		api.OpenAPI().AddOperation(operationMetrics())
+
 		gatherer := s.services.Metrics.Gatherer(s.settings.ExposeLegacyMetrics)
 
 		h := promhttp.HandlerFor(gatherer, promhttp.HandlerOpts{DisableCompression: true})
@@ -462,9 +473,9 @@ func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.ResolvingKey
 		routes.Handle("GET /metrics", h)
 	}
 
-	api.OpenAPI().AddOperation(operationPprof())
-
 	if s.settings.Pprof {
+		api.OpenAPI().AddOperation(operationPprof())
+
 		const prefix = "/debug/pprof"
 		for name, handler := range map[string]http.HandlerFunc{
 			"/{$}":          pprof.Index,
@@ -561,6 +572,8 @@ func OpenAPI() (*huma.OpenAPI, error) {
 
 	ops := srv.newRouteSet(true)
 	srv.addOpsRoutes(ops, userAuth)
+	// this server has no metrics to serve: the committed document describes their route all the same
+	ops.api.OpenAPI().AddOperation(operationMetrics())
 	srv.locateOperations(client.api.OpenAPI(), ops.api.OpenAPI())
 	mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
 

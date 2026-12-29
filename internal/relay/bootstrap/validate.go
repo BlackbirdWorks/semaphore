@@ -362,6 +362,19 @@ func (v *validator) observability() {
 	}
 }
 
+// publicURL checks a URL that clients are told: an http or https URL without credentials. The key takes the URL as it
+// is, so the error does not point at a secret reference.
+func (v *validator) publicURL(path, value string) {
+	parsed, err := url.Parse(value)
+	if err == nil && parsed.User != nil {
+		v.failf(path, ErrInvalidValue, "credentials in the URL are not allowed")
+
+		return
+	}
+
+	v.httpURL(path, value)
+}
+
 // httpURL checks an http or https URL. It never accepts credentials in the URL, because the URL is printed.
 func (v *validator) httpURL(path, value string) {
 	if value == "" {

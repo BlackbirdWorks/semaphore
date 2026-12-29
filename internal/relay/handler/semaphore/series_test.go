@@ -93,7 +93,13 @@ func Test_all_flag_Handler_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 
 			served, sets := relaymock.NewCountedSets(t, configFlagsLocation, flagOnlyForAdmin)
 
-			metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: tt.bulkNames, Version: ""})
+			metrics, err := metric.NewMetrics(
+				metric.MetricsOpts{
+					EnableBulkMetricFlagNames:  tt.bulkNames,
+					Version:                    "",
+					DisableInProcessEvaluation: false,
+				},
+			)
 			require.NoError(t, err)
 
 			ctrl := semaphore.NewAllFlags(sets, metrics)

@@ -2,6 +2,7 @@ package relayapp_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,9 @@ import (
 const (
 	noteCollectorOff = "server.collector is not applied"
 	noteExporters    = "the data collector is off"
+	noteOrigins      = "server.streams.allowedOrigins"
+	noteDelay        = "server.streams.sse.inactivityDelaySec"
+	noteTracking     = "tracking exporters are configured and receive nothing"
 	seriesCollector  = "semaphore_collect_eval_data_total"
 	seriesConfig     = "semaphore_flag_configuration_total"
 )
@@ -23,6 +27,7 @@ func TestRunClientModeNotes(t *testing.T) {
 	const (
 		collector = "  collector: {maxEvents: 5}\n"
 		exporter  = "exporters:\n  audit: {kind: log}\n"
+		tracking  = "exporters:\n  actions: {kind: log, eventType: tracking}\n"
 	)
 
 	tests := []struct {
@@ -31,8 +36,11 @@ func TestRunClientModeNotes(t *testing.T) {
 		inProcess     bool
 		wantCollector bool
 		wantExporters bool
+		wantTracking  bool
 		wantSeries    bool
 	}{
+		{name: "tracking exporter while off", extra: tracking, wantTracking: true},
+		{name: "tracking exporter while on", extra: tracking, inProcess: true, wantSeries: true},
 		{name: "nothing set"},
 		{name: "collector set while off", extra: collector, wantCollector: true},
 		{name: "collector set while on", extra: collector, inProcess: true, wantSeries: true},
@@ -55,6 +63,8 @@ func TestRunClientModeNotes(t *testing.T) {
 			logged := rig.stderr.String()
 			assert.Equal(t, wantCount(tt.wantCollector), strings.Count(logged, noteCollectorOff), logged)
 			assert.Equal(t, wantCount(tt.wantExporters), strings.Count(logged, noteExporters), logged)
+			assert.Equal(t, wantCount(tt.wantTracking), strings.Count(logged, noteTracking), logged)
+			assertGoFeatureFlagRoutes(t, rig.url, tt.inProcess)
 
 			metrics := scrape(t, opsURL)
 			assert.Equal(t, tt.wantSeries, strings.Contains(metrics, seriesCollector))
@@ -62,6 +72,79 @@ func TestRunClientModeNotes(t *testing.T) {
 
 			status, _ := get(t, rig.url+"/swagger/openapi.json", nil)
 			assert.Equal(t, http.StatusNotFound, status)
+		})
+	}
+}
+
+// assertGoFeatureFlagRoutes checks over HTTP that a relay started from a file serves the routes of GO Feature Flag
+// only when the file turns in-process evaluation on.
+func assertGoFeatureFlagRoutes(t *testing.T, url string, wantServed bool) {
+	t.Helper()
+
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/v1/allflags"},
+		{http.MethodPost, "/v1/feature/x/eval"},
+		{http.MethodPost, "/v1/data/collector"},
+		{http.MethodGet, "/v1/flag/change"},
+	} {
+		status, _ := doRequest(t, route.method, url+route.path, `{}`, http.Header{
+			"Authorization": {"Bearer " + tenantKey}, headerContentType: {mimeJSON},
+		})
+		// a flag that does not exist is a 404 too: the evaluation of one flag is judged by the status of the others
+		if route.path != "/v1/feature/x/eval" || !wantServed {
+			assert.Equal(t, wantServed, status != http.StatusNotFound, "%s: %d", route.path, status)
+		}
+	}
+}
+
+// The start log names the stream settings of the file that nothing uses.
+func TestRunStreamSettingNotes(t *testing.T) {
+	t.Parallel()
+
+	const (
+		given = "    maxConnectionsPerKey: 2\n    maxAnonymousConnections: 3\n" +
+			"    allowedOrigins: [\"https://app.example.com\"]\n"
+		delay = "    sse: {enabled: true, inactivityDelaySec: 30}\n"
+	)
+
+	tests := []struct {
+		name        string
+		streams     string
+		wantIgnored []string
+	}{
+		{
+			name:    "both off",
+			streams: given + "    sse: {inactivityDelaySec: 30}\n",
+			wantIgnored: []string{
+				"server.streams.maxConnectionsPerKey", "server.streams.maxAnonymousConnections",
+				noteOrigins, noteDelay,
+			},
+		},
+		{
+			name:    "sse only without a public URL",
+			streams: given + delay,
+			wantIgnored: []string{
+				noteOrigins, noteDelay,
+			},
+		},
+		{name: "websocket uses them all", streams: given + "    websocket: {enabled: true}\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := startRelay(t, &rigOptions{extra: "server:\n  streams:\n" + tt.streams, streamsOff: true})
+			rig.awaitGeneration(1)
+
+			logged := rig.stderr.String()
+
+			for _, name := range []string{
+				"server.streams.maxConnectionsPerKey", "server.streams.maxAnonymousConnections",
+				noteOrigins, noteDelay,
+			} {
+				assert.Equal(t, slices.Contains(tt.wantIgnored, name), strings.Contains(logged, `"`+name+`"`),
+					"%s: %s", name, logged)
+			}
 		})
 	}
 }

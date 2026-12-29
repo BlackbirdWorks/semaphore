@@ -56,7 +56,7 @@ type MetricsOpts struct {
 	EnableBulkMetricFlagNames bool
 	// DisableInProcessEvaluation leaves out the series of the data collector and of the flag configuration, for a
 	// relay that does not serve those routes.
-	DisableInProcessEvaluation bool //exhaustruct:optional // most callers serve every route
+	DisableInProcessEvaluation bool
 }
 
 // Metrics is a struct containing all custom prometheus metrics.
@@ -299,8 +299,9 @@ func registerMetricCollectors(
 func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 	// default opts
 	metricsOpts := &MetricsOpts{
-		EnableBulkMetricFlagNames: false,
-		Version:                   "",
+		EnableBulkMetricFlagNames:  false,
+		Version:                    "",
+		DisableInProcessEvaluation: false,
 	}
 
 	if len(opts) > 0 {

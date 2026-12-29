@@ -216,7 +216,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.versionHeader` | boolean | `true` | sends `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of every listener; `false` sends none |
 | `server.allowContextDateTime` | boolean | `true` | keeps the `currentDateTime` that a client sends in its evaluation context (`semaphore.currentDateTime`, `gofeatureflag.currentDateTime`), as GO Feature Flag does; `false` removes it, so that a caller of a relay exposed to untrusted callers cannot open a scheduled rollout early; the server's `evaluationContextEnrichment` can still set it |
 | `server.configSync.minInterval` | duration | `1s` | the shortest time between two flag source checks that clients start with `flagConfigEtag` or `flagConfigLastModified`, for the whole relay; at least `1s`, at most `2s` (the longest a request waits for a check) and at most `flagSets.pollInterval` |
-| `server.inProcessEvaluation` | boolean or object | `false` | serves `POST /v1/flag/configuration`, which the in-process providers of GO Feature Flag read; it is not part of OFREP, so without it the route is not there. An object takes `enabled`, `maxInlinedSegmentSize: {ids, bytes}`, `maxInlinedFlagBytes` and `maxInlinedFlagSetBytes`, see [endpoints](../relay-proxy/endpoints.md#in-process-providers) |
+| `server.inProcessEvaluation` | boolean or object | `false` | serves the GO Feature Flag routes (`/v1/allflags`, `/v1/feature/{flagKey}/eval`, `/v1/data/collector`, `/v1/flag/change`, `/v1/flag/configuration`); off, only OFREP is served. An object takes `enabled`, `maxInlinedSegmentSize: {ids, bytes}`, `maxInlinedFlagBytes` and `maxInlinedFlagSetBytes`, see [endpoints](../relay-proxy/endpoints.md#in-process-providers) |
 | `server.inProcessEvaluation.enabled` | boolean | `false` | the object form of the boolean above |
 | `server.inProcessEvaluation.maxInlinedSegmentSize.ids` | integer | `1000` | most ids of a segment written into the rules of a flag, 1 to 10000 |
 | `server.inProcessEvaluation.maxInlinedSegmentSize.bytes` | size | `64KiB` | most bytes of the ids of a segment written into the rules, 1 byte to `1MiB` |
@@ -224,7 +224,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.inProcessEvaluation.maxInlinedFlagSetBytes` | size | `8MiB` | most bytes that the segments of all the flags of one flag set write into their rules, 1 byte to `64MiB`; the flags past it, in the order of their keys, are served in the refused form |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ops.swagger.enabled` | boolean | `false` | serves the OpenAPI document and Swagger UI under `/swagger/` of the ops listener; needs a listener with `role: ops` |
-| `server.ops.swagger.publicUrl` | URL | none | where clients reach the api listener; the document names it for the client operations; needs `enabled: true` |
+| `server.ops.swagger.publicUrl` | string | none | where clients reach the api listener; the document names it for the client operations; needs `enabled: true` |
 | `server.streams.sse.enabled` | boolean | `false` | serves the SSE change stream |
 | `server.streams.sse.publicUrl` | string | none (not advertised) | absolute `http` or `https` URL, no credentials, query or fragment; needs `enabled: true` |
 | `server.streams.sse.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |
@@ -518,11 +518,12 @@ A flag set file with **`public: true`** (and no `apiKeys`) is public: a request 
 - A request **with** a key behaves as before: a wrong key is `401`, it never falls back to the public flags.
 - When no flag set file is public, a request without a key is refused (`401`). When the last public flag set gets API keys or is removed, the open streams of the clients without a key are closed (they reconnect and are refused).
 - **What a caller without a key can do:** it is a caller of the public flags only. It evaluates them (single, bulk,
-  OFREP), reads their configuration, change hashes and the OpenFeature manifest, follows their changes on the streams, and sends
-  evaluation events for them. It sees nothing of the flags of a flag set with a key: they answer as flags that do not
+  OFREP), reads the OpenFeature manifest, follows their changes on the streams that are on and, with
+  `server.inProcessEvaluation: true`, uses the `/v1` routes: it evaluates, reads their configuration and change hashes,
+  and sends evaluation events for them. It sees nothing of the flags of a flag set with a key: they answer as flags that do not
   exist, and an evaluation event for any other flag key is dropped and counted (`semaphore_events_dropped_total` with
   `reason="not_public"`), with the same answer as for any other batch. The admin endpoints need an admin key.
-- **Tracking events without a key:** a caller without a key can send tracking events to `POST /v1/data/collector`, as it can send evaluation events (a request without a key is refused when no flag set is public).
+- **Tracking events without a key:** a caller without a key can send tracking events to `POST /v1/data/collector` (with `server.inProcessEvaluation: true`), as it can send evaluation events (a request without a key is refused when no flag set is public).
   - They have no flag key, so nothing is dropped for them, and they go to the exporters of event type `tracking`.
   - Example: `{"events":[{"kind":"tracking","key":"checkout","userKey":"u1","creationDate":1700000000,"evaluationContext":{},"trackingEventDetails":{}}]}` without an API key is counted in `ingestedContentCount`.
   - Security: with a public flag set, anyone who can reach the relay can write tracking events to the tracking exporters.

@@ -46,8 +46,10 @@ server:
 
 - New clients use OFREP and need no switch.
 - `POST /v1/flag/configuration` hands the flags with their targeting rules to the client. Its body is at most 1 MiB.
-- With the switch off, `server.collector` is not applied, and exporters get the events of the relay's own evaluations
-  only. The start log says both.
+- With the switch off, the start log says what has no effect:
+  - `server.collector` is not applied.
+  - `feature` exporters get the events of the relay's own evaluations only.
+  - `tracking` exporters receive nothing: tracking events arrive only through `POST /v1/data/collector`.
 
 `inProcessEvaluation` is a boolean, or an object that also sets the bounds of the segments that the answer writes into the
 rules (see [in-process providers](#in-process-providers)):
@@ -180,8 +182,13 @@ server:
 A transport that is off has no route: its paths answer `404` like any unknown path, the OpenAPI document does not list
 them and the relay starts nothing for it (no worker, no metric series). The WebSocket switch also covers the
 `/ws/v1/flag/change` path. `sse.publicUrl` makes the OFREP bulk answers advertise the SSE stream, so it needs
-`sse.enabled: true`: without it the relay refuses to start. With both off, `maxConnections`, `reconnectMin` and
-`reconnectMax` have no effect, and the start log says so. Restart the relay to change a switch.
+`sse.enabled: true`: without it the relay refuses to start. Restart the relay to change a switch.
+
+A stream setting that has no effect is named in the start log:
+
+- With both streams off: every other `server.streams` setting.
+- `allowedOrigins` while the WebSocket stream is off.
+- `sse.inactivityDelaySec` while the SSE stream is off or `sse.publicUrl` is not set.
 
 The advertised URL carries the caller's API key in its query, so the key appears in the access logs of proxies in front
 of the relay.
@@ -303,7 +310,8 @@ server:
 ```
 
 - The document lists the routes that are on.
-- With `publicUrl`, "Try it out" sends client operations to that address. Without it, their descriptions name the main
+- With `publicUrl`, "Try it out" sends client operations to that address, and the page may call its own address and
+  that one only. Without it, their descriptions name the main
   listener, and "Try it out" on them answers `404`.
 - The main listener accepts browser calls from any origin, so no other setting is needed. Send the API key as usual.
 - An ops page served over HTTPS can not call a plain HTTP `publicUrl`: the browser blocks it.

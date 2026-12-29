@@ -14,10 +14,13 @@ There are three kinds of event, and each exporter takes one kind, set by `eventT
 
 ## Turn it on
 
-Add an exporter to the bootstrap file. This one writes the three kinds to three directories:
+Add an exporter to the bootstrap file. This one writes the three kinds to three directories.
+`server.inProcessEvaluation` serves [the collector](tracking-api.md), the only way `tracking` events reach the relay:
 
 ```yaml
 version: 2
+server:
+  inProcessEvaluation: true
 exporters:
   evaluations: {kind: file, outputDir: ./out/feature, format: json, flushInterval: 10s}
   counts:      {kind: file, outputDir: ./out/usage, format: json, eventType: usage, flushInterval: 10s}
