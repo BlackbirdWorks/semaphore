@@ -12,6 +12,7 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
@@ -81,6 +82,15 @@ func New(client valkey.Client) *Store {
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
 	return fmt.Errorf("valkey admin: %w", segmentadmin.StoreErr(command, err, ReplyText(err)))
+}
+
+// scanErr is the failure of a page of a scan, see [segmentadmin.Interrupted].
+func scanErr(ctx context.Context, pages int, redirected bool, command string, err error) error {
+	if !segmentadmin.Interrupted(ctx, pages, redirected) {
+		return storeErr(command, err)
+	}
+
+	return fmt.Errorf("%w: %w", segment.ErrScanInterrupted, storeErr(command, err))
 }
 
 // ReplyText is the text of the error reply of the store in err, found through any wrap of the step that failed, as
@@ -344,16 +354,20 @@ func (s *Store) KeyTTL(ctx context.Context, key string) (bool, time.Duration, er
 	return exists, ttl, nil
 }
 
-// CountKeys implements [segmentadmin.Store].
+// CountKeys implements [segmentadmin.Store]. An interrupted scan is counted again from the start.
 func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
-	counter := segmentadmin.NewKeyCounter(limit)
+	var counter *segmentadmin.KeyCounter
 
-	err := s.EachKey(ctx, prefix, func(keys []string) error {
-		if counter.Add(keys) {
-			return errCounted
-		}
+	err := segment.ReadScan(ctx, func() error {
+		counter = segmentadmin.NewKeyCounter(limit)
 
-		return nil
+		return s.EachKey(ctx, prefix, func(keys []string) error {
+			if counter.Add(keys) {
+				return errCounted
+			}
+
+			return nil
+		})
 	})
 	if err != nil && !errors.Is(err, errCounted) {
 		return counter.Count(), counter.More(), err
@@ -389,8 +403,10 @@ func (s *Store) EachKey(ctx context.Context, prefix string, userVisit func(keys 
 	}
 
 	if len(nodes) == 1 {
-		return guardedCall(ctx, "scan of node "+nodes[0].name, func() error {
-			return scanNode(ctx, nodes[0].client, prefix, visit)
+		name := "scan of node " + nodes[0].name
+
+		return guardedCall(ctx, name, func() error {
+			return scanNode(ctx, nodes[0].client, name, prefix, visit)
 		})
 	}
 
@@ -425,7 +441,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, userVisit func(keys 
 			// a panic of the client in this goroutine would end the process, which may be the host of the writer SDK:
 			// it is the error of the scan, and the other nodes are stopped like for any other error
 			panicErr := panicguard.Call(scanCtx, "scan of node "+node.name, func() {
-				scanErr = scanNode(scanCtx, node.client, prefix, func(keys []string) error {
+				scanErr = scanNode(scanCtx, node.client, "scan of node "+node.name, prefix, func(keys []string) error {
 					select {
 					case pages <- keys:
 						return nil
@@ -493,14 +509,31 @@ func guardedCall(ctx context.Context, name string, call func() error) error {
 	return callErr
 }
 
-// scanNode reads the keys of one node.
-func scanNode(ctx context.Context, node valkey.Client, prefix string, visit func(keys []string) error) error {
+// scanNode reads the keys of one node, all pages on one connection of it. A panic of the client is an error that
+// wraps [panicguard.ErrPanic] and names the work: it is caught while the connection is held, which then goes back.
+func scanNode(
+	ctx context.Context, node valkey.Client, name, prefix string, visit func(keys []string) error,
+) error {
+	err := node.Dedicated(func(conn valkey.DedicatedClient) error {
+		return guardedCall(ctx, name, func() error { return scanPages(ctx, conn, prefix, visit) })
+	})
+	if err != nil {
+		return fmt.Errorf("valkey admin: %w", err)
+	}
+
+	return nil
+}
+
+// scanPages reads the keys of the node of conn, page by page.
+func scanPages(
+	ctx context.Context, conn valkey.DedicatedClient, prefix string, visit func(keys []string) error,
+) error {
 	var cursor uint64
 
-	for {
-		entry, err := node.Do(
+	for pages := 0; ; pages++ {
+		entry, err := conn.Do(
 			ctx,
-			node.B().
+			conn.B().
 				Scan().
 				Cursor(cursor).
 				Match(segmentadmin.ScanPattern(prefix)).
@@ -508,7 +541,7 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, visit func
 				Build(),
 		).AsScanEntry()
 		if err != nil {
-			return storeErr("SCAN", err)
+			return scanErr(ctx, pages, false, "SCAN", err)
 		}
 
 		if len(entry.Elements) > 0 { // a missing set has no page
@@ -527,14 +560,22 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, visit func
 
 // EachMember implements [segmentadmin.Store].
 func (s *Store) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
+	// a dedicated connection follows no redirect and is never opened again, so the cursor stays with its server
+	conn, release := s.client.Dedicate()
+	release = sync.OnceFunc(release)
+
+	defer release()
+
 	var cursor uint64
 
-	for {
-		entry, err := s.client.Do(
-			ctx, s.client.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.WriterScanCount).Build(),
+	for pages := 0; ; pages++ {
+		entry, err := conn.Do(
+			ctx, conn.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.WriterScanCount).Build(),
 		).AsScanEntry()
 		if err != nil {
-			return storeErr("SSCAN", err)
+			release() // the command below may need the place that this connection has in the pool
+
+			return scanErr(ctx, pages, s.moved(ctx, key, err), "SSCAN", err)
 		}
 
 		if len(entry.Elements) > 0 { // a missing set has no page
@@ -735,6 +776,26 @@ func (s *Store) Announce(ctx context.Context, guard *segmentadmin.Guard, key, va
 	}
 
 	return nil
+}
+
+// moved tells whether the store redirected a page of the set of key. A dedicated connection does not learn the new
+// owner of a slot, the client does so for a command that it routes itself: one is sent, and its reply is not used.
+func (s *Store) moved(ctx context.Context, key string, err error) bool {
+	reply, ok := valkeyerr.Reply(err)
+	if !ok {
+		return false
+	}
+
+	if _, moved := reply.IsMoved(); moved {
+		// the next read reports a failure of this one
+		s.client.Do(ctx, s.client.B().Sscan().Key(key).Cursor(0).Count(1).Build())
+
+		return true
+	}
+
+	_, ask := reply.IsAsk()
+
+	return ask
 }
 
 // masters are the nodes that hold keys: the client itself, or every master of a cluster.

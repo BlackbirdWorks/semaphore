@@ -2,6 +2,7 @@ package admintest
 
 import (
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,6 +37,49 @@ func (s *Stub) FailScan() {
 	defer s.mu.Unlock()
 
 	s.scanFails = true
+}
+
+// HandOverScans makes the next times pages of SSCAN that carry a cursor of an earlier page end the connection instead
+// of being answered, as when a set is handed over to another server between two pages: that server keeps the members
+// in another order, so the cursor means nothing to it.
+func (s *Stub) HandOverScans(times int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.handOvers, s.pagedScan = times, true
+}
+
+// scanPageOf is the page of keys that SCAN with cursor answers, and the next cursor. The caller holds the lock.
+func (s *Stub) scanPageOf(keys []string, cursor string) ([]string, string) {
+	if !s.pagedScan {
+		return keys, "0"
+	}
+
+	if s.reversed {
+		slices.Reverse(keys)
+	}
+
+	//nolint:errcheck // test stub parses/writes controlled protocol fixture
+	from, _ := strconv.Atoi(cursor)
+	from = min(from, len(keys))
+	end := min(from+stubPage, len(keys))
+
+	if end == len(keys) {
+		return keys[from:end], "0"
+	}
+
+	return keys[from:end], strconv.Itoa(end)
+}
+
+// handOverAt is the hand-over of HandOverScans, at a page of SSCAN with cursor. The caller holds the lock.
+func (s *Stub) handOverAt(cursor string) {
+	if cursor == "0" || s.handOvers == 0 {
+		return
+	}
+
+	s.handOvers--
+	s.reversed = !s.reversed
+	s.dropped = true
 }
 
 // EmptyRole makes the server answer every ROLE with an empty array, which a real server never does.

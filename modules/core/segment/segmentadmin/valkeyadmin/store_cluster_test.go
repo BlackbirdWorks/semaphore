@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -30,9 +31,16 @@ const (
 // panicText is in the value of the panic of panicClient: it must reach neither the error nor the log.
 const panicText = "boom from the client"
 
-// panicClient is a node whose client panics when it is asked for its command.
+// panicClient is a node whose client panics when it is asked for its command, on its own connection or a dedicated one.
 type panicClient struct {
 	valkey.Client
+
+	command string
+}
+
+// panicConn is a dedicated connection of a panicClient.
+type panicConn struct {
+	valkey.DedicatedClient
 
 	command string
 }
@@ -157,6 +165,25 @@ func (c panicClient) Do(ctx context.Context, cmd valkey.Completed) valkey.Valkey
 	}
 
 	return c.Client.Do(ctx, cmd)
+}
+
+func (c panicClient) Dedicated(fn func(valkey.DedicatedClient) error) error {
+	err := c.Client.Dedicated(func(conn valkey.DedicatedClient) error {
+		return fn(panicConn{DedicatedClient: conn, command: c.command})
+	})
+	if err != nil {
+		return fmt.Errorf("dedicated: %w", err)
+	}
+
+	return nil
+}
+
+func (c panicConn) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
+	if cmd.Commands()[0] == c.command {
+		panic(panicText)
+	}
+
+	return c.DedicatedClient.Do(ctx, cmd)
 }
 
 func (c panicCluster) Nodes() map[string]valkey.Client {

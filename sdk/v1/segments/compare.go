@@ -230,9 +230,24 @@ func (r *run) swapWanted(stale, fresh int64) bool {
 		float64(stale+fresh) >= share*float64(len(r.members))
 }
 
-// readStore puts every member of the store in the map, as stale unless longer than this writer's maxID limit.
+// readStore puts every member of the store in the map, as stale unless longer than this writer's maxID limit. A scan
+// that was interrupted starts again with an empty map: a part of the members never becomes a plan.
 func (r *run) readStore(ctx context.Context) error {
-	err := r.writer.store.Scan(ctx, &r.seg.ref, func(ids []string) error {
+	err := segmentadmin.ReadScan(ctx, func() error {
+		clear(r.members)
+
+		return r.writer.store.Scan(ctx, &r.seg.ref, r.storePage(ctx))
+	})
+	if err != nil {
+		return fmt.Errorf("read the segment: %w", err)
+	}
+
+	return nil
+}
+
+// storePage takes one page of the members of the store.
+func (r *run) storePage(ctx context.Context) func(ids []string) error {
+	return func(ids []string) error {
 		for _, id := range ids {
 			if r.writer.cfg.maxID > 0 && len(id) > r.writer.cfg.maxID {
 				r.members[id] = stateProtected
@@ -252,12 +267,7 @@ func (r *run) readStore(ctx context.Context) error {
 		}
 
 		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("read the segment: %w", err)
 	}
-
-	return nil
 }
 
 // readInput marks the members that the list names.

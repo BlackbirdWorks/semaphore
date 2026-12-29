@@ -84,6 +84,7 @@ type Stub struct {
 	refuseNth    int
 	unlinks      int
 	evals        int
+	handOvers    int
 	mu           sync.Mutex
 	dropped      bool
 	noUnlink     bool
@@ -91,6 +92,8 @@ type Stub struct {
 	scanFails    bool
 	emptyRole    bool
 	wrongRole    bool
+	reversed     bool
+	pagedScan    bool
 }
 
 // StartStub starts a stub server on a loopback port, closed when the test ends. With noUnlink it answers UNLINK as an
@@ -428,6 +431,8 @@ func (s *Stub) runData(name string, args []string) string {
 	case "PTTL":
 		return s.pttl(args[1])
 	case "SCAN":
+		s.handOverAt(args[1])
+
 		return s.scan(args)
 	case cmdSScan, "SMISMEMBER", "EXISTS", "HGETALL", "HMGET":
 		return s.runRead(name, args)
@@ -519,6 +524,8 @@ func (s *Stub) exists(key string) bool {
 func (s *Stub) runRead(name string, args []string) string {
 	switch name {
 	case cmdSScan:
+		s.handOverAt(args[2])
+
 		return s.sscan(args[1], args[2])
 	case "SMISMEMBER":
 		return s.smismember(args[1], args[2:])
@@ -585,6 +592,9 @@ func btoi(on bool) int {
 // sscan answers the members a page at a time, in order; the cursor is the index of the next member.
 func (s *Stub) sscan(key, cursor string) string {
 	members := slices.Sorted(maps.Keys(s.sets[key]))
+	if s.reversed {
+		slices.Reverse(members)
+	}
 
 	//nolint:errcheck // test stub parses/writes controlled protocol fixture
 	from, _ := strconv.Atoi(cursor)
@@ -710,7 +720,8 @@ func (s *Stub) pttl(key string) string {
 	return integer(millis)
 }
 
-// scan answers every matching key in one page: the pattern is a prefix, then *.
+// scan answers every matching key in one page, or in pages of stubPage after [Stub.HandOverScans]: the pattern is a
+// prefix, then *.
 func (s *Stub) scan(args []string) string {
 	pattern := "*"
 
@@ -747,9 +758,9 @@ func (s *Stub) scan(args []string) string {
 		})
 	}
 
-	keys := slices.Sorted(maps.Keys(seen)) // a scan covers keys of every type
+	keys, next := s.scanPageOf(slices.Sorted(maps.Keys(seen)), args[1]) // a scan covers keys of every type
 
-	out := "*2\r\n" + bulk("0") + "*" + strconv.Itoa(len(keys)) + "\r\n"
+	out := "*2\r\n" + bulk(next) + "*" + strconv.Itoa(len(keys)) + "\r\n"
 
 	var outSb331 strings.Builder
 	for _, key := range keys {
