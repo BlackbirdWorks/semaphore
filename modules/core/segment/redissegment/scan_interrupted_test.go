@@ -3,6 +3,7 @@ package redissegment_test
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"iter"
 	"net"
@@ -20,7 +21,20 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 )
 
-const movedPage = 2 // the members of a page of the scan server
+const (
+	movedPage    = 2 // the members of a page of the scan server
+	replyUnknown = "-ERR unknown command\r\n"
+)
+
+// replacedMidScan runs move once, after the first page of the first scan.
+type replacedMidScan struct {
+	*redissegment.Provider
+
+	move func()
+}
+
+// soleFinder is a cluster of one primary.
+type soleFinder struct{ node *redis.Client }
 
 // scanServer answers SSCAN with its members, movedPage at a time: the cursor is the offset in the order it holds.
 type scanServer struct {
@@ -34,14 +48,14 @@ type scanServer struct {
 func newScanServer(t *testing.T, ids []string) *scanServer {
 	t.Helper()
 
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	srv := &scanServer{ln: ln, conns: map[net.Conn]struct{}{}, order: ids}
+	srv := &scanServer{ln: listener, conns: map[net.Conn]struct{}{}, order: ids}
 
 	srv.wg.Go(func() {
 		for {
-			conn, acceptErr := ln.Accept()
+			conn, acceptErr := listener.Accept()
 			if acceptErr != nil {
 				return
 			}
@@ -53,7 +67,8 @@ func newScanServer(t *testing.T, ids []string) *scanServer {
 		}
 	})
 	t.Cleanup(func() {
-		_ = ln.Close() //nolint:errcheck // end of the test
+		_ = listener.Close() //nolint:errcheck // end of the test
+
 		srv.replace(nil)
 		srv.wg.Wait()
 	})
@@ -85,7 +100,7 @@ func (s *scanServer) serve(conn net.Conn) {
 			return
 		}
 
-		reply := "-ERR unknown command\r\n" // the handshake: the client goes on with RESP2
+		reply := replyUnknown // the handshake: the client goes on with RESP2
 
 		if strings.EqualFold(args[0], "SSCAN") {
 			reply = s.page(args[2])
@@ -113,13 +128,16 @@ func (s *scanServer) page(cursor string) string {
 	}
 
 	bulk := func(text string) string { return "$" + strconv.Itoa(len(text)) + "\r\n" + text + "\r\n" }
-	reply := "*2\r\n" + bulk(next) + "*" + strconv.Itoa(end-start) + "\r\n"
+
+	var reply strings.Builder
+
+	_, _ = reply.WriteString("*2\r\n" + bulk(next) + "*" + strconv.Itoa(end-start) + "\r\n")
 
 	for _, member := range s.order[start:end] {
-		reply += bulk(member)
+		_, _ = reply.WriteString(bulk(member))
 	}
 
-	return reply
+	return reply.String()
 }
 
 // readArgs reads one command, an array of bulk strings.
@@ -127,7 +145,7 @@ func readArgs(reader *bufio.Reader) ([]string, error) {
 	length := func() (int, error) {
 		line, err := reader.ReadString('\n')
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("read a length: %w", err)
 		}
 
 		return strconv.Atoi(strings.TrimSpace(line[1:]))
@@ -150,20 +168,13 @@ func readArgs(reader *bufio.Reader) ([]string, error) {
 
 		_, sizeErr = io.ReadFull(reader, buf)
 		if sizeErr != nil {
-			return nil, sizeErr
+			return nil, fmt.Errorf("read an argument: %w", sizeErr)
 		}
 
 		args[i] = string(buf[:size])
 	}
 
 	return args, nil
-}
-
-// replacedMidScan runs move once, after the first page of the first scan.
-type replacedMidScan struct {
-	*redissegment.Provider
-
-	move func()
 }
 
 func (m *replacedMidScan) Members(ctx context.Context, name string) iter.Seq2[string, error] {
@@ -186,9 +197,6 @@ func (m *replacedMidScan) Members(ctx context.Context, name string) iter.Seq2[st
 	}
 }
 
-// soleFinder is a cluster of one primary.
-type soleFinder struct{ node *redis.Client }
-
 func (f soleFinder) MasterForKey(context.Context, string) (*redis.Client, error) { return f.node, nil }
 
 // TestHolder_Refresh_ScanConnectionReplaced pins that a snapshot holds every member of the set when the connection of
@@ -200,8 +208,8 @@ func TestHolder_Refresh_ScanConnectionReplaced(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		cluster     bool
 		wantMembers []string
+		cluster     bool
 	}{
 		{name: "a node client", wantMembers: ids},
 		{name: "the primary of a cluster", cluster: true, wantMembers: ids},
@@ -213,10 +221,11 @@ func TestHolder_Refresh_ScanConnectionReplaced(t *testing.T) {
 
 			srv := newScanServer(t, ids)
 			node := redis.NewClient(&redis.Options{Addr: srv.ln.Addr().String()})
+
 			t.Cleanup(func() { _ = node.Close() }) //nolint:errcheck // end of the test
 
 			opts := &redissegment.Options{
-				Segments:   map[string]redissegment.SegmentOptions{"alpha": {}},
+				Segments:   map[string]redissegment.SegmentOptions{snapAlpha: {}},
 				Deployment: redissegment.DeploymentStandalone,
 				Node:       node,
 			}
@@ -230,7 +239,7 @@ func TestHolder_Refresh_ScanConnectionReplaced(t *testing.T) {
 			backwards := slices.Clone(ids)
 			slices.Reverse(backwards)
 
-			holder, err := snapshot.New("alpha", &replacedMidScan{
+			holder, err := snapshot.New(snapAlpha, &replacedMidScan{
 				Provider: prov, move: func() { srv.replace(backwards) },
 			}, snapshot.Options{})
 			require.NoError(t, err)

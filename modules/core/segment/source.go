@@ -12,35 +12,19 @@ import (
 // MetaFormat is the current metadata format version that readers and writers support.
 const MetaFormat = 1
 
+// MaxScanRestarts is how many times [ReadScan] starts an interrupted read again before it gives up.
+const MaxScanRestarts = 2
+
 // ErrSegmentMissing is yielded by [SnapshotSource.Members] for a segment that does not exist in the store. A segment
 // that exists and has no member yields nothing: missing and empty are different. What a missing segment means (no
 // member by default, or Unknown) is the policy of the consumer, see [MissingKey].
 var ErrSegmentMissing = errors.New("the segment does not exist in the store")
 
-// ErrScanInterrupted is wrapped by the error of [SnapshotSource.Members] when the read could not go on on the server
+// ErrScanInterrupted is wrapped by the error of [SnapshotSource.Members] when the read could not continue on the server
 // and connection it started on: the store redirected it, or the connection was lost or replaced between two pages. A
 // scan cursor only means something to the server that returned it, so the members read so far are not a part of any
 // set: the caller throws them away and reads again from the start, see [ReadScan].
 var ErrScanInterrupted = errors.New("the read of the members was interrupted and has to start again")
-
-// MaxScanRestarts is how many times [ReadScan] starts an interrupted read again before it gives up.
-const MaxScanRestarts = 2
-
-// ReadScan runs read, one whole read of the members of a segment, and runs it again while it fails with
-// [ErrScanInterrupted], at most [MaxScanRestarts] more times and not after ctx ends. Each run of read starts with
-// nothing: no member of an earlier run is kept. It returns the error of the last run.
-func ReadScan(ctx context.Context, read func() error) error {
-	err := read()
-	for range MaxScanRestarts {
-		if !errors.Is(err, ErrScanInterrupted) || ctx.Err() != nil {
-			break
-		}
-
-		err = read()
-	}
-
-	return err
-}
 
 // ErrNoVersion is wrapped by the error of a [Versioner] that has no version for the segment (no version key is
 // configured). A snapshot holder then cannot tell a change and pulls the members on every Refresh: that costs one full
@@ -266,4 +250,20 @@ func IsStoreAnswered(err error) bool {
 	}](err)
 
 	return ok && answered.StoreAnswered()
+}
+
+// ReadScan runs read, one whole read of the members of a segment, and runs it again while it fails with
+// [ErrScanInterrupted], at most [MaxScanRestarts] more times and not after ctx ends. Each run of read starts with
+// nothing: no member of an earlier run is kept. It returns the error of the last run.
+func ReadScan(ctx context.Context, read func() error) error {
+	err := read()
+	for range MaxScanRestarts {
+		if !errors.Is(err, ErrScanInterrupted) || ctx.Err() != nil {
+			break
+		}
+
+		err = read()
+	}
+
+	return err
 }

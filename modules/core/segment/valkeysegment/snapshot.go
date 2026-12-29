@@ -32,18 +32,6 @@ var (
 	_ segment.Sizer          = (*Provider)(nil)
 )
 
-// isSnapshotCommand tells whether a command is one that only a snapshot read sends: SSCAN, SCARD and GET. [Dial] never
-// lets the client send them to a replica, because a scan cursor belongs to one node and a version must come from the
-// node that has the members.
-func isSnapshotCommand(cmd valkey.Completed) bool { return isSnapshotWords(cmd.Commands()) }
-
-// isSnapshotWords is isSnapshotCommand on the words of a command.
-func isSnapshotWords(words []string) bool {
-	return len(words) > 0 &&
-		(words[0] == redisproto.CommandSScan || words[0] == redisproto.CommandGet || words[0] == commandSCard ||
-			words[0] == redisproto.CommandHMGet)
-}
-
 // sender is what a command goes out on: the client of the provider, or the one connection of a scan.
 type sender interface {
 	DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult
@@ -55,6 +43,18 @@ type pinned struct {
 	client  Client
 	conn    valkey.DedicatedClient
 	release func()
+}
+
+// isSnapshotCommand tells whether a command is one that only a snapshot read sends: SSCAN, SCARD and GET. [Dial] never
+// lets the client send them to a replica, because a scan cursor belongs to one node and a version must come from the
+// node that has the members.
+func isSnapshotCommand(cmd valkey.Completed) bool { return isSnapshotWords(cmd.Commands()) }
+
+// isSnapshotWords is isSnapshotCommand on the words of a command.
+func isSnapshotWords(words []string) bool {
+	return len(words) > 0 &&
+		(words[0] == redisproto.CommandSScan || words[0] == redisproto.CommandGet || words[0] == commandSCard ||
+			words[0] == redisproto.CommandHMGet)
 }
 
 // DoMulti implements sender.
@@ -225,7 +225,8 @@ func (p *Provider) Size(ctx context.Context, name string) (int, error) {
 // only means something to the server that returned it. A redirect (MOVED or ASK), or any failure after the first page
 // (a lost or replaced connection, a hand-over of the slot), ends the stream with an error that wraps
 // [segment.ErrScanInterrupted]: the caller throws away what it read and reads again, see [segment.ReadScan]. SSCAN may
-// repeat a member, which the consumer's set absorbs. An empty set does not exist in the store, so a segment with no member is reported as
+// repeat a member, which the consumer's set absorbs.
+// An empty set does not exist in the store, so a segment with no member is reported as
 // [segment.ErrSegmentMissing], whatever the MissingKey of the provider: what a missing segment means for the
 // snapshot is the policy of the holder, not of the store. A reply that is not a well formed page (a cursor that is not
 // a number, members that are not strings, a cursor that comes back, too many pages) is an error that wraps

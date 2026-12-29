@@ -216,7 +216,7 @@ func (s *respServer) dataReply(args []string) string {
 		return out.String()
 	}
 
-	return "-ERR unknown command\r\n"
+	return replyUnknown
 }
 
 func dialRespServer(t *testing.T, srv *respServer, opts *redissegment.Options) *redissegment.Provider {

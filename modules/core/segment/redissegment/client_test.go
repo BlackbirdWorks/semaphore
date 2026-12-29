@@ -692,7 +692,7 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 
 					switch strings.ToUpper(args[0]) {
 					case "HELLO":
-						reply = "-ERR unknown command\r\n"
+						reply = replyUnknown
 					case "SMISMEMBER":
 						reply = "*" + strconv.Itoa(len(args)-2) + "\r\n" + strings.Repeat(":1\r\n", len(args)-2)
 

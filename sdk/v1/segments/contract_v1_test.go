@@ -79,6 +79,12 @@ type gotMetaOutcome struct {
 	formatUnsupported bool
 }
 
+type recordingDedicated struct {
+	valkey.DedicatedClient
+
+	rec *recordingValkeyClient
+}
+
 type contractIDRow struct {
 	Name       string `json:"name"`
 	Normalize  string `json:"normalize"`
@@ -198,11 +204,24 @@ func (r *recordingValkeyClient) B() valkey.Builder { return r.client.B() }
 
 func (r *recordingValkeyClient) Mode() valkey.ClientMode { return r.client.Mode() }
 
-func (r *recordingValkeyClient) Dedicate() (valkey.DedicatedClient, func()) { return r.client.Dedicate() }
+// Dedicate records the commands of the dedicated connection with those of the client.
+//
+//nolint:ireturn // implements valkeysegment.Client
+func (r *recordingValkeyClient) Dedicate() (valkey.DedicatedClient, func()) {
+	conn, release := r.client.Dedicate()
+
+	return &recordingDedicated{DedicatedClient: conn, rec: r}, release
+}
 
 func (r *recordingValkeyClient) Nodes() map[string]valkey.Client { return r.client.Nodes() }
 
 func (r *recordingValkeyClient) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {
+	r.record(multi)
+
+	return r.client.DoMulti(ctx, multi...)
+}
+
+func (r *recordingValkeyClient) record(multi []valkey.Completed) {
 	r.mu.Lock()
 
 	for _, cmd := range multi {
@@ -223,8 +242,12 @@ func (r *recordingValkeyClient) DoMulti(ctx context.Context, multi ...valkey.Com
 	}
 
 	r.mu.Unlock()
+}
 
-	return r.client.DoMulti(ctx, multi...)
+func (d *recordingDedicated) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {
+	d.rec.record(multi)
+
+	return d.DedicatedClient.DoMulti(ctx, multi...)
 }
 
 func (r *recordingValkeyClient) snapshot() ([]string, string, []string) {

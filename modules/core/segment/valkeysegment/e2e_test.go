@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
-	tcexec "github.com/testcontainers/testcontainers-go/exec"
+	"github.com/testcontainers/testcontainers-go/exec"
 	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/valkey-io/valkey-go"
@@ -114,6 +114,9 @@ type snapEnv struct {
 	prefix string
 	bumps  int
 }
+
+// nodeCLI runs valkey-cli against the node at the internal port and returns its output.
+type nodeCLI func(port string, args ...string) (string, error)
 
 func startServerImage(tb testing.TB, image string) *e2eServer {
 	tb.Helper()
@@ -388,9 +391,6 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 	return opt
 }
 
-// nodeCLI runs valkey-cli against the node at the internal port and returns its output.
-type nodeCLI func(port string, args ...string) (string, error)
-
 // startClusterNodes is startCluster with a number of servers and of replicas for each primary; it also returns the
 // command line of the nodes, whose internal ports count up from clusterBasePort.
 func startClusterNodes(t *testing.T, nodes, replicas int) (*valkey.ClientOption, nodeCLI) {
@@ -473,7 +473,7 @@ func startClusterNodes(t *testing.T, nodes, replicas int) (*valkey.ClientOption,
 	})
 
 	cli := func(port string, args ...string) (string, error) {
-		_, reply, execErr := node.Exec(ctx, append([]string{"valkey-cli", "-p", port}, args...), tcexec.Multiplexed())
+		_, reply, execErr := node.Exec(ctx, append([]string{"valkey-cli", "-p", port}, args...), exec.Multiplexed())
 		if execErr != nil {
 			return "", fmt.Errorf("valkey-cli: %w", execErr)
 		}

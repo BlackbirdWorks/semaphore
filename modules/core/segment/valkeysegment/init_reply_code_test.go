@@ -36,7 +36,7 @@ func TestInitKeepsTheCodeOfTheRefusingReply(t *testing.T) {
 			name: "SMISMEMBER NOPERM", command: nameSMIsMember, want: "NOPERM",
 			raw: "-NOPERM this user has no permissions to run the 'smismember' command\r\n",
 		},
-		{name: "SMISMEMBER MOVED", command: nameSMIsMember, want: "MOVED", raw: "-MOVED 3999 127.0.0.1:6381\r\n"},
+		{name: "SMISMEMBER MOVED", command: nameSMIsMember, want: replyMoved, raw: "-MOVED 3999 127.0.0.1:6381\r\n"},
 	}
 
 	for _, tt := range tests {

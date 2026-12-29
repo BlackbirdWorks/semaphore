@@ -24,7 +24,6 @@ var (
 //
 // A pinned read does not follow MOVED or ASK: during a slot migration a refresh can fail, the holder keeps the last
 // known good set, and the next poll succeeds.
-//
 func (p *Provider) primaryOf(ctx context.Context, key string) (*redis.Client, error) {
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
@@ -184,7 +183,8 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 // from the primary of the slot of the set on one connection (a cursor belongs to one server), streamed as they arrive.
 // A redirect (MOVED or ASK), or any failure after the first page, ends the stream with an error that wraps
 // [segment.ErrScanInterrupted]: the caller throws away what it read and reads again, see [segment.ReadScan]. SSCAN may
-// repeat a member, which the consumer's set absorbs. An empty set does not exist in the store, so a segment with no member is
+// repeat a member, which the consumer's set absorbs.
+// An empty set does not exist in the store, so a segment with no member is
 // reported as [segment.ErrSegmentMissing], whatever the MissingKey of the provider: what a missing segment means for
 // the snapshot is the policy of the holder, not of the store. A reply that is not a well formed page (a cursor that is
 // not a number, members that are not strings, a cursor that comes back, too many pages) is an error that wraps

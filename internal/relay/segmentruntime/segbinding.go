@@ -157,40 +157,6 @@ type carriedLookup struct {
 	frozen map[string]string
 }
 
-// servedAs tells whether a binding with these identities serves every segment of a frozen flag set as it is.
-func (c carriedLookup) servedAs(ids map[string]string) bool {
-	for name, id := range c.frozen {
-		if ids[name] != id {
-			return false
-		}
-	}
-
-	return true
-}
-
-// frozenIdentities is what the views ask res about: the identity of each of those segments.
-func frozenIdentities(views []*View, res *resolver.Resolver) map[string]string {
-	out := map[string]string{}
-
-	for _, view := range views {
-		if view == nil {
-			continue
-		}
-
-		for _, group := range view.groups {
-			if group.bind.res != res {
-				continue
-			}
-
-			for _, name := range group.lookups {
-				out[name] = group.bind.ids[name]
-			}
-		}
-	}
-
-	return out
-}
-
 type bound struct {
 	b   *segBinding
 	err error
@@ -302,6 +268,40 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 
 		if _, still := keys[key]; still && held.b.res != nil {
 			out.lookups[key] = carriedLookup{res: held.b.res, frozen: frozenIdentities(frozen, held.b.res)}
+		}
+	}
+
+	return out
+}
+
+// servedAs tells whether a binding with these identities serves every segment of a frozen flag set as it is.
+func (c carriedLookup) servedAs(ids map[string]string) bool {
+	for name, id := range c.frozen {
+		if ids[name] != id {
+			return false
+		}
+	}
+
+	return true
+}
+
+// frozenIdentities is what the views ask res about: the identity of each of those segments.
+func frozenIdentities(views []*View, res *resolver.Resolver) map[string]string {
+	out := map[string]string{}
+
+	for _, view := range views {
+		if view == nil {
+			continue
+		}
+
+		for _, group := range view.groups {
+			if group.bind.res != res {
+				continue
+			}
+
+			for _, name := range group.lookups {
+				out[name] = group.bind.ids[name]
+			}
 		}
 	}
 

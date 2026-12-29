@@ -39,8 +39,8 @@ func TestE2EScanSurvivesAHandOverOfTheSlot(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
 		handOver func(t *testing.T, cli nodeCLI, nodes []clusterNode, owner clusterNode, slot string)
+		name     string
 	}{
 		{name: "CLUSTER FAILOVER", handOver: failoverSlot},
 		{name: "MIGRATE", handOver: migrateSlot},
@@ -124,7 +124,12 @@ func clusterNodesOf(t *testing.T, cli nodeCLI) []clusterNode {
 
 		_, address, _ := strings.Cut(fields[1], ":")
 		port, _, _ := strings.Cut(address, "@")
-		node := clusterNode{id: fields[0], port: port, primaryID: fields[3], primary: strings.Contains(fields[2], "master")}
+		node := clusterNode{
+			id:        fields[0],
+			port:      port,
+			primaryID: fields[3],
+			primary:   strings.Contains(fields[2], "master"),
+		}
 
 		if node.primary && len(fields) > 8 {
 			from, to, _ := strings.Cut(fields[8], "-")
@@ -176,4 +181,3 @@ func migrateSlot(t *testing.T, cli nodeCLI, nodes []clusterNode, owner clusterNo
 	awaitCLI(t, cli, target.port, "OK", "cluster", "setslot", slot, "node", target.id)
 	awaitCLI(t, cli, owner.port, "OK", "cluster", "setslot", slot, "node", target.id)
 }
-

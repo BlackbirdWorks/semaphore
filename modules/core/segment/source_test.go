@@ -84,11 +84,11 @@ func TestReadScan(t *testing.T) {
 	cut := fmt.Errorf("moved: %w", segment.ErrScanInterrupted)
 
 	tests := []struct {
+		wantErr  error
 		name     string
 		results  []error // of each run, in order
-		canceled bool
 		wantRuns int
-		wantErr  error
+		canceled bool
 	}{
 		{name: "a whole read", results: []error{nil}, wantRuns: 1},
 		{name: "another failure is not read again", results: []error{broken}, wantRuns: 1, wantErr: broken},

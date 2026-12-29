@@ -55,6 +55,7 @@ func (*fakeClient) Mode() valkey.ClientMode { return valkey.ClientModeStandalone
 
 func (*fakeClient) Nodes() map[string]valkey.Client { return nil }
 
+//nolint:ireturn // implements valkeysegment.Client
 func (f *fakeClient) Dedicate() (valkey.DedicatedClient, func()) { return f.inner.Dedicate() }
 
 func (f *fakeClient) DoMulti(ctx context.Context, cmds ...valkey.Completed) []valkey.ValkeyResult {

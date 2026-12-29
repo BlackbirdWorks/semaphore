@@ -16,6 +16,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
+// scanPageOfStub is the members of a page of SSCAN of the stubs of these tests.
+const (
+	scanPageOfStub = 2
+	replyMoved     = "MOVED"
+)
+
 // midScan is the source of a provider that runs move once, after the first page of the first scan.
 type midScan struct {
 	*valkeysegment.Provider
@@ -43,9 +49,6 @@ func (m *midScan) Members(ctx context.Context, name string) iter.Seq2[string, er
 		}
 	}
 }
-
-// scanPageOfStub is the members of a page of SSCAN of the stubs of these tests.
-const scanPageOfStub = 2
 
 // otherServer gives the set of key the order of another server: its cursors skip other members.
 func (s *stubServer) otherServer(key string, ids []string) {
@@ -87,11 +90,11 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 	}
 
 	tests := []struct {
-		name string
 		// start returns the server that the client dials and what happens between two pages.
 		start       func(t *testing.T) (*stubServer, func())
-		retry       bool
+		name        string
 		wantMembers []string
+		retry       bool
 	}{
 		{
 			name: "the connection is replaced and the client opens another one",
@@ -119,7 +122,7 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 
 				return old, func() {
 					serveCluster(t, next, old)
-					old.answerOnly(nameSScan, "-MOVED 0 "+next.addr()+"\r\n")
+					old.answerOnly(nameSScan, "-"+replyMoved+" 0 "+next.addr()+"\r\n")
 				}
 			},
 			wantMembers: ids,
@@ -139,7 +142,11 @@ func TestHolder_Refresh_ScanMovesToAnotherServer(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(prov.Close)
 
-			holder, err := snapshot.New(snapAlpha, &midScan{Provider: prov, move: move, after: scanPageOfStub}, snapshot.Options{})
+			holder, err := snapshot.New(
+				snapAlpha,
+				&midScan{Provider: prov, move: move, after: scanPageOfStub},
+				snapshot.Options{},
+			)
 			require.NoError(t, err)
 
 			// a pass may fail while the client still learns the new owner of the slot: a later one has to do it,
@@ -169,7 +176,7 @@ func TestHolder_Refresh_ScanThatCannotFinish(t *testing.T) {
 		wantScans       int // SSCAN commands of the failed pass
 	}{
 		{
-			name: "MOVED", reply: "-MOVED 0 127.0.0.1:1\r\n",
+			name: replyMoved, reply: "-" + replyMoved + " 0 127.0.0.1:1\r\n",
 			wantInterrupted: true, wantScans: 1 + segment.MaxScanRestarts,
 		},
 		{

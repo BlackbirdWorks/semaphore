@@ -16,6 +16,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
+const (
+	keyB    = "key-b"
+	vipName = "vip"
+)
+
 // keyedBinder is a store that looks a segment up under the key that its binding was told of, the name for a segment
 // that it was not told of.
 type keyedBinder struct{ source *segmenttest.MemorySource }
@@ -24,6 +29,11 @@ type keyedProvider struct {
 	source *segmenttest.MemorySource
 	keys   map[string]string
 }
+
+// downBinder is a store whose lookups fail and whose sets load.
+type downBinder struct{ source *segmenttest.MemorySource }
+
+type downProvider struct{}
 
 func (b keyedBinder) Bind(_ string, defs []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	keys := map[string]string{}
@@ -119,7 +129,7 @@ func TestBuilder_Build_FrozenSetKeepsLookupSettings(t *testing.T) {
 			invalid := flagspec.FlagSet{Name: "a", SegmentSources: src(segObject, segTwo), APIKeys: []string{keyA}}
 			// a second flag set that stays valid and follows the files
 			other := valid
-			other.Name, other.APIKeys = "c", []string{"key-b"}
+			other.Name, other.APIKeys = "c", []string{keyB}
 			round := func(gen uint64, first, second string, set flagspec.FlagSet) *flagruntime.Built {
 				all := objs{
 					"f1":      obj(flagruntime.KindFlags, []byte(viewFlagsYAML)),
@@ -155,11 +165,6 @@ func TestBuilder_Build_FrozenSetKeepsLookupSettings(t *testing.T) {
 		})
 	}
 }
-
-// downBinder is a store whose lookups fail and whose sets load.
-type downBinder struct{ source *segmenttest.MemorySource }
-
-type downProvider struct{}
 
 func (b downBinder) Bind(string, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: downProvider{}, Source: b.source}, nil
@@ -209,7 +214,7 @@ func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
 			}
 			invalid := flagspec.FlagSet{Name: "a", SegmentSources: src(segObject), APIKeys: []string{keyA}}
 			other := valid
-			other.Name, other.APIKeys = "c", []string{"key-b"}
+			other.Name, other.APIKeys = "c", []string{keyB}
 			round := func(gen uint64, file string, set flagspec.FlagSet) *flagruntime.Built {
 				built := buildAndCommit(t, builder, content(gen, objs{
 					"f1": obj(flagruntime.KindFlags, []byte(viewFlagsYAML)), segObject: segObj(file),
@@ -222,7 +227,7 @@ func TestRuntime_SegmentBindings_FrozenBesideValid(t *testing.T) {
 
 					for range 10 {
 						//nolint:errcheck // the store is down on purpose: the failures open the breaker
-						_ = view.Contains(t.Context(), []segment.Lookup{{Segment: "vip", ID: memberAlice}})
+						_ = view.Contains(t.Context(), []segment.Lookup{{Segment: vipName, ID: memberAlice}})
 					}
 				}
 

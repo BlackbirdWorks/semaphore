@@ -29,8 +29,6 @@ var errHeldStore = errors.New("held store failure")
 // heldStore is a store that counts what it is asked: the lookups, the sizes and the reads of the members. It is the
 // Provider, the Sizer and the SnapshotSource of one segment set.
 type heldStore struct {
-	// interrupts is how many reads of the members end with segment.ErrScanInterrupted.
-	interrupts int
 	segment.NoCapabilities
 
 	sizeErr error
@@ -45,6 +43,8 @@ type heldStore struct {
 	mu        sync.Mutex
 	absent    bool
 	unknown   bool
+	// interrupts is how many reads of the members end with segment.ErrScanInterrupted.
+	interrupts int
 }
 
 type growingSizer struct {
@@ -121,10 +121,7 @@ func (h *heldStore) Members(_ context.Context, _ string) iter.Seq2[string, error
 		}
 
 		if interrupt {
-			// the other server of a moved scan: a member that is no longer in the set, then the end of the scan
-			if yield("gone", nil) {
-				yield("", segment.ErrScanInterrupted)
-			}
+			interrupted(yield)
 
 			return
 		}
@@ -146,6 +143,13 @@ func (h *heldStore) Members(_ context.Context, _ string) iter.Seq2[string, error
 				return
 			}
 		}
+	}
+}
+
+// interrupted is the read of a moved scan: a member that is no longer in the set, then the end of the scan.
+func interrupted(yield func(string, error) bool) {
+	if yield("gone", nil) {
+		yield("", segment.ErrScanInterrupted)
 	}
 }
 
