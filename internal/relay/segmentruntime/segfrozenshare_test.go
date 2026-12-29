@@ -214,7 +214,9 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 		wantPulls    int    // pulls in the interval that sees the change
 		// unversioned is a set with no metadata item: nothing tells a change, so every refresh pulls it whole
 		unversioned bool
-		want        bool
+		// readFails fails one read of the metadata, of the provider of the held set, in the pass before the change
+		readFails bool
+		want      bool
 	}{
 		{name: "the frozen flag set sorts first", frozen: "a", live: "c", wantPulls: 1, want: true},
 		{name: "the frozen flag set sorts last", frozen: "c", live: "a", wantPulls: 1, want: true},
@@ -225,6 +227,10 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 		{
 			name:   "without metadata the frozen flag set sorts last",
 			frozen: "c", live: "a", unversioned: true, wantPulls: 1, want: true,
+		},
+		{
+			name:   "without metadata one failed read does not delay the set",
+			frozen: "a", live: "c", unversioned: true, readFails: true, wantPulls: 1, want: true,
 		},
 	}
 
@@ -247,6 +253,7 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 			capabilities := bothStore()
 			capabilities.Meta = source
 
+			binder := &metaBinder{source: source, forks: true}
 			holder := flagruntime.NewHolder()
 			eng := flagruntime.NewEngine(
 				nil, newService(t), holder,
@@ -254,7 +261,7 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 					segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: capabilities}},
 				),
 				flagruntime.WithSegments(patient(&segmentruntime.Env{
-					Binder: &metaBinder{source: source, forks: true},
+					Binder: binder,
 				})),
 			)
 
@@ -319,6 +326,11 @@ func TestRunSegmentVersions_frozenBesideValidFollowsMeta(t *testing.T) {
 			submit(2, segHeader+snapshot+static, broken)
 			step(2 * interval)
 			require.False(t, held())
+
+			if tt.readFails {
+				binder.newest().failNextRead()
+				step(interval)
+			}
 
 			write(2, memberAlice, memberBob)
 

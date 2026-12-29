@@ -53,7 +53,7 @@ const (
 	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
 	finishTimeout = 10 * time.Second
 	// countTimeout bounds the count of the members for the metadata, and metaReserve is what of [finishTimeout] the
-	// count leaves to the metadata write.
+	// count leaves to the metadata write (the defaults of [WithCountBudget]).
 	countTimeout = 3 * time.Second
 	metaReserve  = 4 * time.Second
 	tries        = 3
@@ -199,6 +199,9 @@ type config struct {
 	concurrency int
 	lockTTL     time.Duration
 	swapShare   float64
+	// countBound and countReserve are what [WithCountBudget] sets.
+	countBound   time.Duration
+	countReserve time.Duration
 }
 
 // Option changes a [Writer].
@@ -274,6 +277,14 @@ func WithLockTTL(ttl time.Duration) Option { return func(c *config) { c.lockTTL 
 // the list.
 func WithSwapShare(share float64) Option { return func(c *config) { c.swapShare = share } }
 
+// WithCountBudget sets the time of the count of the members that goes into the metadata. The count takes at most
+// bound (default 3 s, more than zero), and ends reserve (default 4 s, zero or more) before the 10 s of the steps that
+// follow a change are over, so that the metadata write keeps that time. A count that does not end in time is left
+// out of the metadata.
+func WithCountBudget(bound, reserve time.Duration) Option {
+	return func(c *config) { c.countBound, c.countReserve = bound, reserve }
+}
+
 // WithAllowEmpty lets an empty list empty the segment.
 func WithAllowEmpty() CallOption { return func(c *callConfig) { c.allowEmpty = true } }
 
@@ -323,7 +334,7 @@ func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 	cfg := config{
 		swapShare: DefaultSwapShare, batch: DefaultBatchSize, pipeline: DefaultPipeline,
 		concurrency: unsetConcurrency, lockTTL: DefaultLockTTL, maxID: DefaultMaxIDBytes,
-		writer: sdkVersion(),
+		writer: sdkVersion(), countBound: countTimeout, countReserve: metaReserve,
 	}
 
 	for _, opt := range opts {
@@ -397,8 +408,6 @@ func (cfg *config) check() error {
 		return fmt.Errorf("%w: concurrency must be 1 to %d", ErrBadOptions, maxConcurrency)
 	case cfg.swapShare < 0 || cfg.swapShare > 1:
 		return fmt.Errorf("%w: swap share must be 0 to 1", ErrBadOptions)
-	case cfg.lockTTL < time.Second:
-		return fmt.Errorf("%w: lock ttl must be a second or more", ErrBadOptions)
 	case cfg.maxID < 0:
 		return fmt.Errorf("%w: max id bytes must not be negative", ErrBadOptions)
 	}
@@ -407,6 +416,18 @@ func (cfg *config) check() error {
 	case "", NormalizeNone, NormalizeTrimLower:
 	default:
 		return fmt.Errorf("%w: normalize must be none or trimLower", ErrBadOptions)
+	}
+
+	return cfg.checkTimes()
+}
+
+// checkTimes checks the options that are durations.
+func (cfg *config) checkTimes() error {
+	switch {
+	case cfg.lockTTL < time.Second:
+		return fmt.Errorf("%w: lock ttl must be a second or more", ErrBadOptions)
+	case cfg.countBound <= 0 || cfg.countReserve < 0:
+		return fmt.Errorf("%w: count bound must be more than zero and reserve must not be negative", ErrBadOptions)
 	}
 
 	return nil

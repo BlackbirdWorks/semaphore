@@ -149,7 +149,7 @@ func (r *run) memberCount(ctx context.Context) count {
 		return r.known()
 	}
 
-	cctx, cancel := countContext(ctx)
+	cctx, cancel := r.writer.countContext(ctx)
 	defer cancel()
 
 	n, more, err := r.writer.store.Count(cctx, &r.seg.ref, statLimit)
@@ -160,13 +160,13 @@ func (r *run) memberCount(ctx context.Context) count {
 	return count{n: n, ok: !more}
 }
 
-// countContext bounds the count of the members inside the budget of ctx: at most [countTimeout], and it ends
-// [metaReserve] before ctx does, so that a slow count (which then stays unknown) leaves the metadata write its time.
-func countContext(ctx context.Context) (context.Context, context.CancelFunc) {
+// countContext bounds the count of the members inside the budget of ctx (see [WithCountBudget]): a slow count, which
+// then stays unknown, leaves the metadata write its time.
+func (w *Writer) countContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	deadline, _ := ctx.Deadline() // every metadata write is on a context of [finishTimeout]
 
-	reserved, stop := context.WithDeadline(ctx, deadline.Add(-metaReserve))
-	cctx, cancel := context.WithTimeout(reserved, countTimeout)
+	reserved, stop := context.WithDeadline(ctx, deadline.Add(-w.cfg.countReserve))
+	cctx, cancel := context.WithTimeout(reserved, w.cfg.countBound)
 
 	return cctx, func() {
 		cancel()

@@ -37,6 +37,9 @@ type metaSource struct {
 	keyed      map[string]string
 	refreshErr error
 	outage     bool
+	// failRead fails the next read of the metadata; readFailed holds that result until the read after it.
+	failRead   bool
+	readFailed bool
 	mu         sync.Mutex
 	refreshes  int
 }
@@ -44,6 +47,8 @@ type metaSource struct {
 type metaBinder struct {
 	source *metaSource
 	bound  []segmentruntime.BoundDefinition
+	// forked holds the providers of the bindings, in the order in which they were bound.
+	forked []*metaSource
 	mu     sync.Mutex
 	// forks gives each binding a provider of its own, as the Valkey connection does.
 	forks bool
@@ -70,6 +75,11 @@ func (m *metaSource) RefreshMeta(context.Context) error {
 	defer m.mu.Unlock()
 
 	m.refreshes++
+	m.readFailed, m.failRead = m.failRead, false
+
+	if m.readFailed {
+		return fmt.Errorf("metadata: %w", errStoreDown)
+	}
 
 	if m.outage {
 		return fmt.Errorf("metadata: %w", errStoreDown) // what was read before stays for the status
@@ -96,7 +106,7 @@ func (m *metaSource) Version(_ context.Context, name string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.outage {
+	if m.outage || m.readFailed {
 		return "", fmt.Errorf("version of %q: %w", name, errStoreDown)
 	}
 
@@ -162,6 +172,14 @@ func (m *metaSource) dropMeta(name string) {
 	delete(m.stored, name)
 }
 
+// failNextRead makes the next read of the metadata of this provider fail, once.
+func (m *metaSource) failNextRead() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.failRead = true
+}
+
 func (m *metaSource) refreshCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -193,6 +211,7 @@ func (b *metaBinder) Bind(
 
 	b.mu.Lock()
 	b.binds++
+	b.forked = append(b.forked, source)
 	bare := b.bareAfterFirst && b.binds > 1
 	b.mu.Unlock()
 
@@ -208,6 +227,14 @@ func (b *metaBinder) Bind(
 	}
 
 	return binding, nil
+}
+
+// newest is the provider of the binding that was bound last.
+func (b *metaBinder) newest() *metaSource {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.forked[len(b.forked)-1]
 }
 
 func snapDef(extra string) string {

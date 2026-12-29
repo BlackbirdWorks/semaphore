@@ -1430,18 +1430,22 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 // takeRefresh takes over the outcome of the refresh that another binding of this pass did of the holder, if one did.
 // A set that follows the metadata of the writer is refreshed by each binding, after it has read the metadata: the
 // refresh that another binding did may have run before the provider of the held set read it. With no version (no
-// metadata item) that refresh pulled the members whole, so it is not done twice.
+// metadata item) that refresh pulled the members whole, so it is not done twice; one that failed is not taken over,
+// as it may have failed on a read of the metadata that this binding has since made again.
 func (b *segBinding) takeRefresh(name string, holder *snapshot.Holder, env *pollEnv) bool {
 	if env.share == nil || !env.share.holders[holder] {
 		return false
 	}
 
-	if b.sources[name] == VersionFromSDK && holder.Status().Version != "" {
+	status := holder.Status()
+	class := status.LastError
+	worked := class == snapshot.ClassNone || class == snapshot.ClassMissing
+
+	if b.sources[name] == VersionFromSDK && (status.Version != "" || !worked) {
 		return false
 	}
 
-	class := holder.Status().LastError
-	b.refreshed(name, holder, class == snapshot.ClassNone || class == snapshot.ClassMissing, env.now())
+	b.refreshed(name, holder, worked, env.now())
 	b.lastClass[name] = class
 
 	return true
