@@ -4,7 +4,7 @@ Language neutral description of what the relay answers, shared by every suite th
 
 | File | Content |
 | --- | --- |
-| `flags.yaml` | The flags every scenario evaluates. A suite serves this file as its only flag source, to the API key `authorized_token`. |
+| `flags.yaml` | The flags every scenario evaluates. A suite serves this file as the only source of one flag set: `ofrep-conformance` to the API key `authorized_token`, the provider image test to a key it generates. |
 | `scenarios.json` | One flag and one evaluation context per entry, with the expected single and bulk answer (fields in the `description` of the file). |
 | `sequences.json` | Flag documents, evaluation contexts and sequences of steps that need time: a store that changes, relays that follow it, a change stream. |
 | `provider-answers.json` | What a provider surfaces for a scenario where it does not follow the answer of the relay (by scenario name). A suite asserts it exactly; see [Provider answers](#provider-answers). |
@@ -27,8 +27,9 @@ Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says 
 | image `python` | `openfeature-provider-ofrep` | every scenario, single evaluation |
 
 The images are built in [BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers), where their
-test code is; `../compose.yaml` pins them. `../provider_images.sh` (`task provider-images`) starts one relay from
-`../bootstrap-images.yaml` and runs every image against it, with this directory mounted as the scenarios.
+test code is; `../compose.yaml` pins them. `TestProviderImages` of `ofrep-conformance` (`task provider-images`, needs Docker) starts
+one relay from `../bootstrap.yaml` in process on free ports and runs every image against it in a container of its own,
+with this directory mounted read-only as the scenarios.
 
 `ofrep-js-web` starts the relay binary itself (`task build-relayproxy` writes `out/bin/semaphore`; `RELAY_BIN` overrides
 the path), each on a free port. The starter counts a relay as ready only after it logged its own address and while it is

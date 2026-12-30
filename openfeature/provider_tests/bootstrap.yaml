@@ -1,5 +1,7 @@
-# Relay on port 1031 for the provider tests. The flags are the files of the file store in ./store (a flag set file whose
-# API key is authorized_token, and its flag file); flags.yaml is the source of store/flags/integration.yaml.
+# Relay of the OFREP conformance suite and of the provider images (ofrep-conformance), which start it in process on free
+# ports in place of the listeners below. The conformance suite serves the file store in ./store (a flag set file whose
+# API key is authorized_token, and its flag file; flags.yaml is the source of store/flags/integration.yaml); the image
+# test (images_docker_test.go) serves a store of its own.
 # inProcessEvaluation is on: the GO Feature Flag providers read /v1/flag/configuration.
 version: 2
 server:

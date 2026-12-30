@@ -275,7 +275,7 @@ tasks:
           fi
         fi
         run_cmd() {
-          CGO_ENABLED=1 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test {{.GOTESTFLAGS}} -v -race -tags=docker -skip 'E2E' $cover_flags $pkgs
+          CGO_ENABLED=1 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test {{.GOTESTFLAGS}} -v -race -tags=docker -skip 'E2E|TestProviderImages' $cover_flags $pkgs
         }
         if [ -n "{{.TEST_LOG}}" ]; then
           mkdir -p "$(dirname "{{.TEST_LOG}}")"
@@ -360,10 +360,11 @@ tasks:
       - CGO_ENABLED=1 GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -race -count=1 -v ./openfeature/provider_tests/ofrep-conformance/
 
   provider-images:
-    desc: Run the provider images of openfeature/provider_tests/compose.yaml against a relay (needs docker, Linux)
+    desc: Run the provider images of openfeature/provider_tests/compose.yaml against a relay of this checkout (needs docker)
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
-      - task: build-relayproxy
-      - ./openfeature/provider_tests/provider_images.sh
+      - CGO_ENABLED=1 GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -race -count=1 -timeout 30m -v -tags=docker -run '^TestProviderImages$' ./openfeature/provider_tests/ofrep-conformance/
 
   provider-tests:
     desc: Run the integration tests for the OpenFeature Providers (the provider images, then the suites in code)

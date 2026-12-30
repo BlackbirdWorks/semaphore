@@ -1,6 +1,6 @@
-# The provider images of https://github.com/BlackbirdWorks/ofrep-providers that provider_images.sh runs against the relay
-# (bootstrap-images.yaml): one service per image, pinned by tag and digest. Dependabot (docker-compose ecosystem) moves the
-# pins, all in one pull request. The script reads the references only (`docker compose config --images`).
+# The provider images of https://github.com/BlackbirdWorks/ofrep-providers that ofrep-conformance/images_docker_test.go
+# runs against the relay (`task provider-images`): one service per image, pinned by tag and digest. Dependabot
+# (docker-compose ecosystem) moves the pins, all in one pull request. The test reads the references only.
 services:
   go:
     image: ghcr.io/blackbirdworks/ofrep-providers/go:main@sha256:5630ce60db463f28f7f0d9550cd6e9d9a91c03a1187d2bd6a0e500cb52bd0a2d
