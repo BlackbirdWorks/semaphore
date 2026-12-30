@@ -52,6 +52,8 @@ the WebSocket unless told otherwise, and with `pollingIntervalMs` unset it gets 
 - The Go GO Feature Flag provider leaves the targeting key out of `evaluationContext`.
 - Java OFREP provider `0.0.2`, disabled flag: the application gets the default value with the error code `FLAG_NOT_FOUND` and the reason `ERROR`, not the reason `DISABLED`.
 - Java OFREP provider `0.0.2`, a missing targeting key: the application gets `INVALID_CONTEXT` instead of `TARGETING_KEY_MISSING`.
+- Java GO Feature Flag provider `2.3.0` with remote evaluation, disabled flag: as the Java OFREP provider, `FLAG_NOT_FOUND` with the reason `ERROR`.
+- .NET OFREP provider `0.1.7` and .NET GO Feature Flag provider `1.5.0` with remote evaluation, a value of another type than asked for: the error code is `PARSE_ERROR`, not `TYPE_MISMATCH`.
 
 The suites are in [`openfeature/provider_tests/`](https://github.com/BlackbirdWorks/semaphore/tree/main/openfeature/provider_tests); `task provider-tests` runs them.
 Most clients run in the driver images of
