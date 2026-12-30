@@ -182,6 +182,18 @@ type segAccs struct {
 // providerRef holds the provider of a resolver, so that it can be swapped atomically.
 type providerRef struct{ segment.Provider }
 
+// admitLines are the lines that an admission made due: they are written after its locks are given back.
+type admitLines struct {
+	oversized []oversizedID
+	gate      gateLine
+}
+
+// oversizedID is the line that is due about an id over the limit.
+type oversizedID struct {
+	sst    *segState
+	length int
+}
+
 // Error implements error.
 func (*StoreError) Error() string { return "resolver: the call to the store failed" }
 
@@ -1071,30 +1083,37 @@ func refuse(obs *CallObservation, acc *segAcc, reason Reason) segment.State {
 	return segment.NotMember
 }
 
-// refuseOversized answers a lookup whose id is over the limit: not a member, counted, and noted in the log.
-func (r *Resolver) refuseOversized(
-	ctx context.Context, sst *segState, obs *CallObservation, acc *segAcc, length int,
+// refuseOversized answers a lookup whose id is over the limit: not a member, counted, and, when the line about it is
+// due, added to lines. It writes nothing: the admission lock is held.
+func refuseOversized(
+	sst *segState, obs *CallObservation, acc *segAcc, length int, lines *admitLines,
 ) segment.State {
 	if sst.oversize.Due() {
-		lines := r.lineContext(ctx)
-		sst.oversize.Write(lines, logctx.From(lines), sst.name, length, r.maxID)
+		lines.oversized = append(lines.oversized, oversizedID{sst: sst, length: length})
 	}
 
 	return refuse(obs, acc, ReasonOversized)
 }
 
-// prepare admits the lookups (see admitted) and then writes the line of the limit that they made due: with the
-// admission given back, so that a stuck log handler does not hold up Shutdown.
+// prepare admits the lookups (see admitted) and then writes the lines that they made due: with the admission given
+// back, so that a stuck log handler does not hold up Shutdown.
 func (r *Resolver) prepare(
 	ctx context.Context, lookups []segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
 ) ([]pending, error, error) {
-	var line gateLine
+	var lines admitLines
 
-	pend, refusal, err := r.admitted(ctx, lookups, now, obs, accs, &line)
+	pend, refusal, err := r.admitted(ctx, lookups, now, obs, accs, &lines)
 
 	// after the locks of the admission, of the segments and of the gate, and after the call is on its way
-	if line != gateSilent {
+	if lines.gate != gateSilent {
 		r.gate.tell(ctx, r.lineContext)
+	}
+
+	for _, over := range lines.oversized {
+		panicguard.Run(ctx, "segment oversized id line", func() {
+			to := r.lineContext(ctx)
+			over.sst.oversize.Write(to, logctx.From(to), over.sst.name, over.length, r.maxID)
+		})
 	}
 
 	return pend, refusal, err
@@ -1105,7 +1124,8 @@ func (r *Resolver) prepare(
 // started is waited for by Shutdown, and returns [ErrClosed] once Shutdown has started. The unlock is deferred: a log
 // handler that panics on a line written in here leaves no lock held.
 func (r *Resolver) admitted(
-	ctx context.Context, lookups []segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs, line *gateLine,
+	ctx context.Context, lookups []segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
+	lines *admitLines,
 ) ([]pending, error, error) {
 	r.admit.RLock()
 	defer r.admit.RUnlock()
@@ -1118,7 +1138,7 @@ func (r *Resolver) admitted(
 	var pend []pending
 
 	for i := range lookups {
-		sst, key, miss := r.prepareLookup(ctx, &lookups[i], now, obs, accs)
+		sst, key, miss := r.prepareLookup(&lookups[i], now, obs, accs, lines)
 		if !miss {
 			continue
 		}
@@ -1145,7 +1165,7 @@ func (r *Resolver) admitted(
 		return nil, nil, fmt.Errorf("%w: %w", ErrWaiting, ctx.Err())
 	}
 
-	shared, refusal := r.register(ctx, pend, now, obs, accs, line)
+	shared, refusal := r.register(ctx, pend, now, obs, accs, &lines.gate)
 	if shared != nil {
 		obs.StoreCalls = 1 // the only call to the store that this caller makes: one batch for all its misses
 
@@ -1197,7 +1217,7 @@ func (r *Resolver) enter() (func(), error) {
 }
 
 func (r *Resolver) prepareLookup(
-	ctx context.Context, lookup *segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
+	lookup *segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs, lines *admitLines,
 ) (*segState, string, bool) {
 	sst := r.state(lookup.Segment)
 	acc := accs.of(lookup.Segment)
@@ -1215,7 +1235,7 @@ func (r *Resolver) prepareLookup(
 
 	key, reason, tooLong := sst.normalize(lookup.ID, r.maxID)
 	if tooLong {
-		lookup.State = r.refuseOversized(ctx, sst, obs, acc, len(lookup.ID))
+		lookup.State = refuseOversized(sst, obs, acc, len(lookup.ID), lines)
 
 		return nil, "", false
 	}

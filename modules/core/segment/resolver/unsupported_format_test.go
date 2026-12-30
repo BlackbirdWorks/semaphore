@@ -3,7 +3,6 @@ package resolver_test
 import (
 	"context"
 	"iter"
-	"log/slog"
 	"sync"
 	"testing"
 	"time"
@@ -14,15 +13,10 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 type formatObserver struct {
 	reasons []resolver.Reason
-}
-
-type hookedLogHandler struct {
-	onHandle func()
 }
 
 type gatedHeldStore struct {
@@ -36,6 +30,21 @@ type gatedHeldStore struct {
 	mu       sync.Mutex
 }
 
+// askedContext is a context that never ends and runs itself each time it is asked whether it has.
+type askedContext func()
+
+func (askedContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+
+func (askedContext) Done() <-chan struct{} { return nil }
+
+func (asked askedContext) Err() error {
+	asked()
+
+	return nil
+}
+
+func (askedContext) Value(any) any { return nil }
+
 func (*formatObserver) ObserveCall(resolver.CallObservation) {}
 
 func (o *formatObserver) ObserveSegment(obs resolver.SegmentObservation) {
@@ -47,18 +56,6 @@ func (o *formatObserver) ObserveSegment(obs resolver.SegmentObservation) {
 func (*formatObserver) ObserveBreaker(resolver.BreakerEvent) {}
 
 func (*formatObserver) ObserveStoreFailure() {}
-
-func (*hookedLogHandler) Enabled(context.Context, slog.Level) bool { return true }
-
-func (h *hookedLogHandler) Handle(context.Context, slog.Record) error {
-	h.onHandle()
-
-	return nil
-}
-
-func (h *hookedLogHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-
-func (h *hookedLogHandler) WithGroup(string) slog.Handler { return h }
 
 func (*gatedHeldStore) Contains(context.Context, []segment.Lookup) error { return nil }
 
@@ -237,10 +234,9 @@ func TestResolver_Contains_RechecksUnsupportedFormatUnderRegisterLock(t *testing
 	})
 	require.NoError(t, err)
 
-	// Iteration 0 queues segAlphaName into pend while supported; iteration 1 triggers refuseOversized, whose logger
-	// marks segAlphaName unsupported right before register acquires sst.mu.
-	handler := &hookedLogHandler{onHandle: func() { res.SetUnsupportedFormat(segAlphaName, true) }}
-	ctx := logctx.With(t.Context(), slog.New(handler))
+	// The first look queues segAlphaName while it is supported. The admission then asks whether the caller is gone,
+	// right before register takes the lock of the segment: there the segment is marked unsupported.
+	ctx := askedContext(func() { res.SetUnsupportedFormat(segAlphaName, true) })
 
 	lookups := []segment.Lookup{
 		{Segment: segAlphaName, ID: memberAda},

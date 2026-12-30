@@ -26,7 +26,8 @@ const (
 )
 
 // DefaultScanTimeout bounds one scan of [Provider.Members] whose context has no deadline. It is the time that the
-// relay gives the refresh of a snapshot segment.
+// relay gives the refresh of a snapshot segment. It is a budget ([segment.WithBudget]):
+// a store that does not answer in it is too slow, and counts as a store failure.
 const DefaultScanTimeout = time.Minute
 
 // commandSCard is the command of [Provider.Size]; it is not in package redisproto.
@@ -363,7 +364,7 @@ func (p *Provider) scanSet(ctx context.Context, name, key string, yield func(str
 	if _, bounded := ctx.Deadline(); !bounded {
 		var cancel context.CancelFunc
 
-		ctx, cancel = context.WithTimeout(ctx, DefaultScanTimeout)
+		ctx, cancel = segment.WithBudget(ctx, DefaultScanTimeout)
 		defer cancel()
 	}
 

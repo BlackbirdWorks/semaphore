@@ -89,7 +89,8 @@ type Options struct {
 	// Node (optional) is the node client behind the client, for DeploymentStandalone and DeploymentSentinel. With it,
 	// all pages of a snapshot scan are read on one connection of its pool, so a connection that is replaced between two
 	// pages ends the scan: its cursor means nothing to another server. [Dial] and [Universal.Describe] set it. Without
-	// it the pages of such a client go out on whatever connection its pool gives. A cluster needs no Node: the node
+	// it a *redis.Client passed as the client is used the same way, and the pages of any other client go out on whatever
+	// connection its pool gives. A cluster needs no Node: the node
 	// client of the primary comes from Primaries.
 	Node *redis.Client
 	// Sockets (optional) is what the client reports of its timeouts. With it, New refuses a client that ignores the

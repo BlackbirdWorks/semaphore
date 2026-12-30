@@ -12,6 +12,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
@@ -62,6 +63,9 @@ type keyScan struct {
 	mu     sync.Mutex
 }
 
+// pager reads the page of a set at cursor.
+type pager func(ctx context.Context, key string, cursor uint64) ([]string, uint64, error)
+
 // applyTotals is what the batches of one ApplySet changed so far.
 type applyTotals struct {
 	changed int64
@@ -101,6 +105,15 @@ func ReplyText(err error) string {
 	}
 
 	return reply.Error()
+}
+
+// scanErr is the failure of a page of a scan, see [segmentadmin.Interrupted].
+func scanErr(ctx context.Context, pages int, redirected bool, command string, err error) error {
+	if !segmentadmin.Interrupted(ctx, pages, redirected || segmentadmin.Lost(err)) {
+		return storeErr(command, err)
+	}
+
+	return fmt.Errorf("%w: %w", segment.ErrScanInterrupted, storeErr(command, err))
 }
 
 // Close implements [segmentadmin.Store].
@@ -362,16 +375,20 @@ func (s *Store) KeyTTL(ctx context.Context, key string) (bool, time.Duration, er
 	return true, max(ttl, time.Millisecond), nil
 }
 
-// CountKeys implements [segmentadmin.Store].
+// CountKeys implements [segmentadmin.Store]. An interrupted scan is counted again from the start.
 func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
-	counter := segmentadmin.NewKeyCounter(limit)
+	var counter *segmentadmin.KeyCounter
 
-	err := s.EachKey(ctx, prefix, func(keys []string) error {
-		if counter.Add(keys) {
-			return errCounted
-		}
+	err := segment.ReadScan(ctx, func() error {
+		counter = segmentadmin.NewKeyCounter(limit)
 
-		return nil
+		return s.EachKey(ctx, prefix, func(keys []string) error {
+			if counter.Add(keys) {
+				return errCounted
+			}
+
+			return nil
+		})
 	})
 	if err != nil && !errors.Is(err, errCounted) {
 		return counter.Count(), counter.More(), err
@@ -419,7 +436,11 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 		// the topology is loaded (by ClusterSlots, code of the caller) before any node is scanned: a panic there is the
 		// error of the call too
 		panicErr := panicguard.Call(scanCtx, "discovery of the masters", func() {
-			err = client.ForEachMaster(scanCtx, each)
+			view := func(ctx context.Context) (string, error) { return slotView(ctx, client) }
+			err = segmentadmin.ScanSlots(scanCtx, view, func() error {
+				// an error of a node is the error of the scan, not the echo of the cancel of the others
+				return run.result(client.ForEachMaster(scanCtx, each))
+			})
 		})
 		if panicErr != nil {
 			run.fail(panicErr)
@@ -431,6 +452,53 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 	}
 
 	return run.result(err)
+}
+
+// slotView is who serves which slots, as the masters say themselves, see [segmentadmin.SlotMap]. A view that is not
+// whole asks the client to learn the owners again, which it does beside this call.
+func slotView(ctx context.Context, client *redis.ClusterClient) (string, error) {
+	var (
+		slots segmentadmin.SlotMap
+		mu    sync.Mutex
+	)
+
+	err := client.ForEachMaster(ctx, func(ctx context.Context, node *redis.Client) error {
+		var replyErr error
+
+		name := node.Options().Addr
+
+		panicErr := panicguard.Call(ctx, "slots of node "+name, func() {
+			var reply string
+
+			reply, replyErr = node.ClusterNodes(ctx).Result()
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			slots.Add(name, reply)
+		})
+		if panicErr != nil {
+			return fmt.Errorf("slots of the cluster: %w", panicErr)
+		}
+
+		if replyErr != nil {
+			return storeErr("CLUSTER NODES", replyErr)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("slots of the cluster: %w", err)
+	}
+
+	view, err := slots.View()
+	if err != nil {
+		client.ReloadState(ctx)
+
+		return "", fmt.Errorf("slots of the cluster: %w", err)
+	}
+
+	return view, nil
 }
 
 // fail keeps the first error and stops the others: what they report after it is its echo.
@@ -486,15 +554,20 @@ func (k *keyScan) result(err error) error {
 	return err
 }
 
-// scanRedis reads the keys of one node.
+// scanRedis reads the keys of one node, all pages on one connection of it.
 func scanRedis(ctx context.Context, node *redis.Client, prefix string, visit func(keys []string) error) error {
+	conn := node.Conn()
+
+	//nolint:errcheck // best-effort return of the connection
+	defer func() { _ = conn.Close() }()
+
 	var cursor uint64
 
-	for {
-		keys, next, err := node.Scan(ctx, cursor, segmentadmin.ScanPattern(prefix), segmentadmin.WriterScanCount).
+	for pages := 0; ; pages++ {
+		keys, next, err := conn.Scan(ctx, cursor, segmentadmin.ScanPattern(prefix), segmentadmin.WriterScanCount).
 			Result()
 		if err != nil {
-			return storeErr("SCAN", err)
+			return scanErr(ctx, pages, false, "SCAN", err)
 		}
 
 		err = visit(keys)
@@ -510,14 +583,27 @@ func scanRedis(ctx context.Context, node *redis.Client, prefix string, visit fun
 	}
 }
 
+func pagerOf(client redis.Cmdable) pager {
+	return func(ctx context.Context, key string, cursor uint64) ([]string, uint64, error) {
+		return client.SScan(ctx, key, cursor, "", segmentadmin.WriterScanCount).Result()
+	}
+}
+
 // EachMember implements [segmentadmin.Store].
 func (s *Store) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
+	page, release, err := s.scanConnOf(ctx, key)
+	if err != nil {
+		return err
+	}
+
+	defer release()
+
 	var cursor uint64
 
-	for {
-		members, next, err := s.client.SScan(ctx, key, cursor, "", segmentadmin.WriterScanCount).Result()
-		if err != nil {
-			return storeErr("SSCAN", err)
+	for pages := 0; ; pages++ {
+		members, next, pageErr := page(ctx, key, cursor)
+		if pageErr != nil {
+			return scanErr(ctx, pages, s.moved(ctx, pageErr), "SSCAN", pageErr)
 		}
 
 		if len(members) > 0 { // a missing set has no page
@@ -695,6 +781,42 @@ func (s *Store) Announce(ctx context.Context, guard *segmentadmin.Guard, key, va
 	}
 
 	return nil
+}
+
+// scanConnOf returns the pages of one scan of the set of key, all on one connection, and what gives it back: a cursor
+// only means something to the server that returned it. A client that is neither a node nor a cluster is used as it is.
+func (s *Store) scanConnOf(ctx context.Context, key string) (pager, func(), error) {
+	var node *redis.Client
+
+	switch client := s.client.(type) {
+	case *redis.ClusterClient:
+		primary, err := client.MasterForKey(ctx, key)
+		if err != nil {
+			return nil, nil, storeErr("SSCAN", err)
+		}
+
+		node = primary
+	case *redis.Client:
+		node = client
+	default:
+		return pagerOf(s.client), func() {}, nil
+	}
+
+	conn := node.Conn()
+
+	//nolint:errcheck // best-effort return of the connection
+	return pagerOf(conn), func() { _ = conn.Close() }, nil
+}
+
+// moved tells whether the store redirected a page, and asks a cluster client to learn the new owners of the slots.
+func (s *Store) moved(ctx context.Context, err error) bool {
+	moved := redis.HasErrorPrefix(err, "MOVED")
+
+	if cluster, ok := s.client.(*redis.ClusterClient); ok && moved {
+		cluster.ReloadState(ctx)
+	}
+
+	return moved || redis.HasErrorPrefix(err, "ASK")
 }
 
 // applyPipe sends the pending batches in one pipeline and adds up what each one changed, also of the batches that

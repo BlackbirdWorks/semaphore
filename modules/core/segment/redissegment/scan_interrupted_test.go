@@ -219,8 +219,10 @@ func TestHolder_Refresh_ScanConnectionReplaced(t *testing.T) {
 		name        string
 		wantMembers []string
 		cluster     bool
+		noNode      bool // a hand-built client that is passed without the Node option
 	}{
 		{name: "a node client", wantMembers: ids},
+		{name: "a node client without the Node option", noNode: true, wantMembers: ids},
 		{name: "the primary of a cluster", cluster: true, wantMembers: ids},
 	}
 
@@ -238,6 +240,10 @@ func TestHolder_Refresh_ScanConnectionReplaced(t *testing.T) {
 				Deployment: redissegment.DeploymentStandalone,
 				Node:       node,
 			}
+			if tt.noNode {
+				opts.Node = nil
+			}
+
 			if tt.cluster {
 				opts.Deployment, opts.Node, opts.Primaries = redissegment.DeploymentCluster, nil, soleFinder{node}
 			}

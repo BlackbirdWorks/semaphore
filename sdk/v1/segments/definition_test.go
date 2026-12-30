@@ -26,6 +26,15 @@ func TestNew(t *testing.T) {
 	}{
 		{name: "valid", defs: definitions()},
 		{name: "no segments", defs: nil},
+		{name: "no count reserve", opts: []segments.Option{segments.WithCountBudget(time.Second, 0)}},
+		{
+			name: "no count bound", opts: []segments.Option{segments.WithCountBudget(0, time.Second)},
+			wantErr: segments.ErrBadOptions,
+		},
+		{
+			name: "a negative count reserve", opts: []segments.Option{segments.WithCountBudget(time.Second, -1)},
+			wantErr: segments.ErrBadOptions,
+		},
 		{name: "a bad name", defs: []segments.Definition{{Name: "Bad Name"}}, wantErr: segments.ErrBadDefinition},
 		{name: "an empty name", defs: []segments.Definition{{}}, wantErr: segments.ErrBadDefinition},
 		{name: "a bad mode", defs: []segments.Definition{{Name: "a", Mode: "x"}}, wantErr: segments.ErrBadDefinition},

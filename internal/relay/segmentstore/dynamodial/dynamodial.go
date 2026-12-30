@@ -172,6 +172,7 @@ func (h *handle) Bind(
 
 	return &segmentruntime.Binding{
 		Provider: prov, Versioner: prov, Source: prov, Sizer: prov, Meta: prov, LookupLayout: segment.LayoutKeys,
+		VersionerKeepsState: true,
 	}, nil
 }
 

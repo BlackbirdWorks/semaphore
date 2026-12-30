@@ -105,6 +105,9 @@ type StoreCapabilities struct {
 	// the metadata of the segment writer for every lookup segment that declares no version, with or without a cache of
 	// the relay, so that a change of the members is seen and the store cache can be bypassed for a while.
 	MetaForUncached bool
+	// VersionerKeepsState is true for a kind whose provider acts itself on a version that it reads (DynamoDB reads with
+	// consistency for a while after the version moved): each provider then reads its own, never one that another read.
+	VersionerKeepsState bool
 	// LookupBound (optional) is the time that a lookup of this store may take: the lookupTimeout of its connection. The
 	// resolver passes the smaller of this and its CallTimeout to the store, and waiters and the overdue check allow
 	// resolver.DefaultWaitGrace (50ms) past it. A client library can

@@ -1044,7 +1044,7 @@ func TestE2EWriterACL(t *testing.T) {
 
 	line := writerLine(t)
 	password := writerPassword(t)
-	connection := []string{"+ping", "+hello", "+client", "+cluster|slots", "+cluster|shards", "+role"}
+	connection := []string{"+ping", "+hello", "+client", "+cluster|slots", "+cluster|shards", "+cluster|nodes", "+role"}
 
 	var commands []string
 
