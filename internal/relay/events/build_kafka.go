@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events/kafka"
+	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 )
 
 const (
@@ -191,7 +192,8 @@ func (b Builder) applyKafkaTLS(id *identity, cfg *sarama.Config, spec *bootstrap
 			return err
 		}
 
-		id.add("kafka.tls.ca", string(pem))
+		// only the certificates are public: a combined PEM file holds the key too
+		id.add("kafka.tls.ca", string(tlsroots.CertificateDER(pem)))
 
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pem) {

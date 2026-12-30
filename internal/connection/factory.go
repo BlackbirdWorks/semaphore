@@ -49,7 +49,7 @@ var errNoCertificate = errors.New("the bundle holds no PEM certificate")
 type Option func(*Factory)
 
 // Factory holds the specs of the connections by name and builds exactly one AWS configuration (and S3
-// client) per connection and identity. It is safe for concurrent use.
+// client) per connection, identity and secrets. It is safe for concurrent use.
 //
 // No lock is held while a callback runs (logger, observer, ReadFile, Spec methods); a build holds only the lock
 // of its own entry, and a reload waits for a build in progress on a replaced entry before closing it.
@@ -276,8 +276,8 @@ func (f *Factory) Builds() map[string]int {
 	return maps.Clone(f.builds)
 }
 
-// AWSConfig returns a copy of the AWS configuration of the connection name, built once per identity. It
-// serves any AWS backed connection (S3, Kinesis, SQS, Redshift). The configuration carries the endpoint
+// AWSConfig returns a copy of the AWS configuration of the connection name, built once per identity and
+// secrets. It serves any AWS backed connection (S3, Kinesis, SQS, Redshift). The configuration carries the endpoint
 // and region of the spec and ignores the process environment and shared config files for them (and for
 // service endpoints), but a service client built from it must not be given another endpoint.
 //
@@ -309,8 +309,8 @@ func copyConfig(cfg *aws.Config) aws.Config {
 	return copied
 }
 
-// S3 returns the S3 client of the connection name: the same client for every caller until the identity of
-// the connection changes.
+// S3 returns the S3 client of the connection name: the same client for every caller until the identity or the
+// secrets of the connection change.
 func (f *Factory) S3(ctx context.Context, name string) (*s3.Client, error) {
 	var client *s3.Client
 
@@ -424,8 +424,8 @@ func (f *Factory) put(name string, prep *prepared) []*entry {
 }
 
 // prepare validates spec and reads its CA bundle, once. No lock is held: Validate, Identity and ReadFile
-// are callbacks. The identity of the entry is the one of the spec plus a digest of the bundle content, so a
-// bundle changed under the same path rebuilds the client on the next reload.
+// are callbacks. The identity of the entry is the one of the spec plus a digest of the bundle certificates, so a
+// certificate changed under the same path rebuilds the client on the next reload.
 func (f *Factory) prepare(name string, spec Spec) (prepared, error) {
 	if name == "" {
 		return prepared{}, &SpecError{Field: "name", Reason: "must not be empty"}
@@ -470,7 +470,7 @@ func (f *Factory) prepare(name string, spec Spec) (prepared, error) {
 		return prepared{}, &SpecError{Connection: name, Field: fieldCABundle, Reason: err.Error()}
 	}
 
-	sum := sha256.Sum256(data)
+	sum := sha256.Sum256(tlsroots.CertificateDER(data)) // never a key of a combined file
 	prep.identity += ":ca:" + hex.EncodeToString(sum[:])
 
 	return prep, nil
