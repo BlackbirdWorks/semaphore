@@ -1,0 +1,28 @@
+# The flags of the features of the client drivers (drivers_docker_test.go). Each row serves its own copy, under its own
+# key, and changes it as it likes.
+bool_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: by-email
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: on
+  defaultRule: {variation: off}
+  metadata: {description: this is a test, weight: 3, stable: true}
+string_flag:
+  variations: {hello: "hello", bye: "bye"}
+  defaultRule: {variation: hello}
+integer_flag:
+  variations: {seven: 7, nine: 9}
+  defaultRule: {variation: seven}
+float_flag:
+  variations: {pi: 3.25, e: 2.5}
+  defaultRule: {variation: pi}
+object_flag:
+  variations:
+    config: {name: semaphore, retries: 3, nested: {on: true}}
+    other: {name: other}
+  defaultRule: {variation: config}
+disabled_flag:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+  disable: true

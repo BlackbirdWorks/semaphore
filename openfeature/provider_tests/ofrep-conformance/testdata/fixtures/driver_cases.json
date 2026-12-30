@@ -1,0 +1,31 @@
+[
+  {"name": "boolean, targeting match", "flag": "bool_flag", "type": "boolean", "default": false,
+   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"description": "this is a test", "weight": 3, "stable": true, "evaluatedRuleName": "by-email"}}},
+  {"name": "string, static", "flag": "string_flag", "type": "string", "default": "fallback",
+   "want": {"value": "hello", "variant": "hello", "reason": "STATIC"}},
+  {"name": "integer, static", "flag": "integer_flag", "type": "integer", "default": -1,
+   "want": {"value": 7, "variant": "seven", "reason": "STATIC"}},
+  {"name": "float, static", "flag": "float_flag", "type": "float", "default": -1.5,
+   "want": {"value": 3.25, "variant": "pi", "reason": "STATIC"}},
+  {"name": "object, static", "flag": "object_flag", "type": "object", "default": {"fallback": true},
+   "want": {"value": {"name": "semaphore", "retries": 3, "nested": {"on": true}}, "variant": "config", "reason": "STATIC"}},
+  {"name": "disabled flag", "flag": "disabled_flag", "type": "boolean", "default": false,
+   "want": {"value": false, "variant": "SdkDefault", "reason": "DISABLED"},
+   "clients": {
+     "java/ofrep": {"value": false, "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND", "flagMetadata": {"gofeatureflag_cacheable": true}},
+     "java/goff": {"value": false, "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND", "flagMetadata": {"gofeatureflag_cacheable": true}},
+     "dotnet/goff-contrib": {"value": false, "reason": "DISABLED"}
+   }},
+  {"name": "missing flag", "flag": "no_such_flag", "type": "string", "default": "fallback",
+   "want": {"value": "fallback", "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND"}},
+  {"name": "type mismatch", "flag": "string_flag", "type": "boolean", "default": false,
+   "want": {"value": false, "reason": "ERROR", "errorCode": "TYPE_MISMATCH"},
+   "clients": {
+     "js/ofrep-server": {"value": false, "reason": "ERROR", "errorCode": "TYPE_MISMATCH", "flagMetadata": {"gofeatureflag_cacheable": true}},
+     "js/goff": {"value": false, "reason": "ERROR", "errorCode": "TYPE_MISMATCH", "flagMetadata": {"gofeatureflag_cacheable": true}},
+     "java/ofrep": {"value": false, "reason": "ERROR", "errorCode": "TYPE_MISMATCH", "flagMetadata": {"gofeatureflag_cacheable": true}},
+     "java/goff": {"value": false, "reason": "ERROR", "errorCode": "TYPE_MISMATCH", "flagMetadata": {"gofeatureflag_cacheable": true}},
+     "dotnet/ofrep": {"value": false, "reason": "ERROR", "errorCode": "PARSE_ERROR"},
+     "dotnet/goff": {"value": false, "reason": "ERROR", "errorCode": "PARSE_ERROR"}
+   }}
+]

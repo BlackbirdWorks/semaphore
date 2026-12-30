@@ -109,8 +109,10 @@ func npm(t *testing.T, dir, name string) string {
 	return version
 }
 
-func maven(t *testing.T, dir, artifact string) string {
+func maven(t *testing.T, artifact string) string {
 	t.Helper()
+
+	const dir = "java-integration-tests"
 
 	return pinned(t, dir+" "+artifact, readFile(t, dir, "pom.xml"),
 		`<artifactId>`+regexp.QuoteMeta(artifact)+`</artifactId>\s*<version>([^<]+)</version>`)
@@ -162,7 +164,7 @@ func ofrepRows(t *testing.T) []clientRow {
 	notApplicable := none
 	goSDK := "`go-sdk` " + goMod(t, "github.com/open-feature/go-sdk")
 	serverSDK := "`@openfeature/server-sdk` " + npm(t, "js-integration-tests", "@openfeature/server-sdk")
-	javaSDK := "`dev.openfeature:sdk` " + maven(t, "java-integration-tests", "sdk")
+	javaSDK := "`dev.openfeature:sdk` " + maven(t, "sdk")
 
 	return []clientRow{
 		{
@@ -209,7 +211,7 @@ func goffRows(t *testing.T) []clientRow {
 
 	goSDK := "`go-sdk` " + goMod(t, "github.com/open-feature/go-sdk")
 	serverSDK := "`@openfeature/server-sdk` " + npm(t, "js-integration-tests", "@openfeature/server-sdk")
-	javaSDK := "`dev.openfeature:sdk` " + maven(t, "java-integration-tests", "sdk")
+	javaSDK := "`dev.openfeature:sdk` " + maven(t, "sdk")
 	current := filepath.Join("dotnet-integration-tests", "ExtrasTests", "ExtrasTests.csproj")
 	goff := "`github.com/open-feature/go-sdk-contrib/providers/go-feature-flag` " +
 		goMod(t, "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag")
@@ -246,11 +248,7 @@ func goffRows(t *testing.T) []clientRow {
 		},
 		{
 			"Java, GO Feature Flag",
-			"`dev.openfeature.contrib.providers:go-feature-flag` " + maven(
-				t,
-				"java-integration-tests",
-				"go-feature-flag",
-			),
+			"`dev.openfeature.contrib.providers:go-feature-flag` " + maven(t, "go-feature-flag"),
 			javaSDK,
 			goffTypes + "; " + goffExtras,
 			inProcess,
