@@ -156,7 +156,7 @@ func conformanceScenarios(t *testing.T, hns *harness) {
 	for idx := range scenarios {
 		scen := scenarios[idx]
 
-		body, marshalErr := json.Marshal(map[string]any{"context": scen.Context}, jsonkit.Wire())
+		body, marshalErr := json.Marshal(map[string]any{jsonContext: scen.Context}, jsonkit.Wire())
 		require.NoError(t, marshalErr)
 
 		t.Run("single: "+scen.Name, func(t *testing.T) {

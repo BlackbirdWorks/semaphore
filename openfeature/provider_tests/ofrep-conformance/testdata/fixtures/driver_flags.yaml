@@ -82,3 +82,31 @@ semver_flag:
       query: email ew "@gofeatureflag.org" and version ge 10.0.0-10
       variation: on
   defaultRule: {variation: off}
+targeted_string:
+  variations: {yes: "yes", no: "no"}
+  targeting:
+    - name: targeted
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: yes
+  defaultRule: {variation: no}
+targeted_integer:
+  variations: {big: 100, small: 1}
+  targeting:
+    - name: targeted
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: big
+  defaultRule: {variation: small}
+targeted_float:
+  variations: {big: 100.25, small: 1.5}
+  targeting:
+    - name: targeted
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: big
+  defaultRule: {variation: small}
+targeted_object:
+  variations: {big: {name: big, size: 120}, small: {name: small}}
+  targeting:
+    - name: targeted
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: big
+  defaultRule: {variation: small}

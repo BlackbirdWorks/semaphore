@@ -1,6 +1,6 @@
-# Flags of the compatibility suite of the in-process provider (flag set go-compat of the extras relay): the answer of the
-# in-process evaluator is compared with the answer of the relay over the remote route. extras_string is the probe of publish.
-
+# Flags of the "in process compatibility" feature of the client drivers: the answer of the in process provider is
+# compared with the answer of the relay over the remote route. The seg_ flags name segments of every kind, below and
+# above the bound of the relay of the test on the size of a segment that in process clients get (ids: 2).
 compat_int_max31m1:
   variations: {big: 2147483647, small: 1}
   defaultRule: {variation: big}
@@ -139,9 +139,6 @@ compat_segment_unresolved:
   targeting:
     - {query: 'targetingKey in segment("compat-nobody-defined-this")', variation: on}
   defaultRule: {variation: off}
-extras_string:
-  variations: {ready: compat-ready}
-  defaultRule: {variation: ready}
 compat_segment_lookup:
   variations: {on: on, off: off}
   targeting:
@@ -151,4 +148,38 @@ compat_segment_snapshot:
   variations: {on: on, off: off}
   targeting:
     - {query: 'targetingKey in segment("compat-snapshot")', variation: on}
+  defaultRule: {variation: off}
+
+seg_plain:
+  variations: {plain: plain}
+  defaultRule: {variation: plain}
+seg_static_small:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'targetingKey in segment("static-small")', variation: on}
+  defaultRule: {variation: off}
+seg_static_over:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'targetingKey in segment("static-over")', variation: on}
+  defaultRule: {variation: off}
+seg_snap_small:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'targetingKey in segment("snap-small")', variation: on}
+  defaultRule: {variation: off}
+seg_snap_over:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'targetingKey in segment("snap-over")', variation: on}
+  defaultRule: {variation: off}
+seg_lookup:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'targetingKey in segment("lookup-seg")', variation: on}
+  defaultRule: {variation: off}
+seg_unresolved:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'targetingKey in segment("missing-seg")', variation: on}
   defaultRule: {variation: off}

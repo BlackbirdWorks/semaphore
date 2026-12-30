@@ -41,6 +41,8 @@ type liveStore struct {
 // relayOptions are the settings of a relay that follows a live store.
 type relayOptions struct {
 	Poll string `json:"poll"`
+	// PublicURL, when set, is the address the relay advertises its change stream at, in place of its own.
+	PublicURL string `json:"-"`
 	// AdminKeys authenticate and are refused by the flag set endpoints.
 	AdminKeys []string `json:"adminKeys"`
 	// Stream makes the relay advertise its own flag change stream in the bulk evaluation.
@@ -144,6 +146,11 @@ func startLiveRelay(t *testing.T, store *liveStore, opts relayOptions) string {
 
 	interval := bootstrap.Duration(poll)
 	cfg.FlagSets.PollInterval = &interval
+
+	if opts.PublicURL != "" {
+		cfg.Server.Streams.SSE = bootstrap.SSEStream{Enabled: true, PublicURL: opts.PublicURL}
+		opts.Stream = false
+	}
 
 	return startRelayFromConfig(t, cfg, load, opts.Stream, store.generation)
 }

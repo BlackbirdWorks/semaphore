@@ -50,13 +50,15 @@ the WebSocket unless told otherwise, and with `pollingIntervalMs` unset it gets 
 - OFREP has no tracking endpoint: to send tracking events use a GO Feature Flag provider, see [tracking](../tracking/tracking-api.md).
 - The Go, Java and .NET GO Feature Flag providers do not put the numeric `value` of a tracking event in `trackingEventDetails`. The relay stores the event as it got it.
 - The Go GO Feature Flag provider leaves the targeting key out of `evaluationContext`.
+- JavaScript, Java and .NET GO Feature Flag providers in process: a number above 2147483647 in the evaluation context does not compare as in the relay. A rule that compares it answers the default variation.
+- GO Feature Flag web provider `0.2.11`, disabled flag: the application gets the default value with the error code `TYPE_MISMATCH`.
 - Java OFREP provider `0.0.2`, disabled flag: the application gets the default value with the error code `FLAG_NOT_FOUND` and the reason `ERROR`, not the reason `DISABLED`.
 - Java OFREP provider `0.0.2`, a missing targeting key: the application gets `INVALID_CONTEXT` instead of `TARGETING_KEY_MISSING`.
 - Java GO Feature Flag provider `2.3.0` with remote evaluation, disabled flag: as the Java OFREP provider, `FLAG_NOT_FOUND` with the reason `ERROR`.
+- Java GO Feature Flag provider `2.3.0` and .NET GO Feature Flag provider `1.5.0` with remote evaluation: an integer flag above 2147483647 answers the default value with an error.
 - .NET OFREP provider `0.1.7` and .NET GO Feature Flag provider `1.5.0` with remote evaluation, a value of another type than asked for: the error code is `PARSE_ERROR`, not `TYPE_MISMATCH`.
 
-The suites are in [`openfeature/provider_tests/`](https://github.com/BlackbirdWorks/semaphore/tree/main/openfeature/provider_tests); `task provider-tests` runs them.
-Most clients run in the driver images of
-[BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers), pinned by release and digest in
-`openfeature/provider_tests/compose.yaml`; a Go test of this repository changes the flags and asks each SDK what it
-answers. `task provider-images` runs that test alone.
+The tests are in [`openfeature/provider_tests/`](https://github.com/BlackbirdWorks/semaphore/tree/main/openfeature/provider_tests); `task provider-tests` runs them (it needs Docker).
+
+- Every client runs in a driver image of [BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers), pinned by release and digest in `openfeature/provider_tests/compose.yaml`.
+- A Go test of this repository changes the flags and asks each SDK what it answers.

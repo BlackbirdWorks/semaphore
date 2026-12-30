@@ -768,7 +768,7 @@ disabled_flag:
 			flagKey:        "split_flag",
 			contextJSON:    `{"context":{"tier":"vip"}}`,
 			wantStatus:     http.StatusBadRequest,
-			wantBulkReason: "ERROR",
+			wantBulkReason: reasonError,
 			wantErrorCode:  errCodeTargetingKeyMissing,
 			wantOmitValue:  true,
 		},

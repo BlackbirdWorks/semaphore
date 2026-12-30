@@ -34,6 +34,7 @@ const (
 	kindInProcess = "goff-inprocess"
 	kindContrib   = "goff-contrib"
 	kindServer    = "ofrep-server"
+	kindGoffWeb   = "goff-web"
 
 	// The types of an evaluation.
 	typeBoolean = "boolean"
@@ -55,7 +56,7 @@ var driverFixtures embed.FS
 
 // providerClient is one SDK and provider of a driver.
 type providerClient struct {
-	image, kind, version string
+	image, kind string
 }
 
 // driverFeature is one feature of the table: the flags its rows start from and what a row does.
@@ -64,6 +65,10 @@ type driverFeature struct {
 	run     func(context.Context, *testing.T, *driverRow)
 	name    string
 	flags   string
+	// segments replaces the segments of the flag set of the row.
+	segments string
+	// mode is the change stream a GO Feature Flag web provider follows.
+	mode string
 }
 
 // driverRow is one client and one feature, with a flag set and a key of its own.
@@ -77,6 +82,7 @@ type driverRow struct {
 	exported  string
 	proxy     *relayProxy
 	proxyURL  string
+	audiences *audiences
 	feature   driverFeature
 }
 
@@ -92,11 +98,13 @@ type wantDetails struct {
 // driverCase is one evaluation of the driver flags, with the answer of the clients that answer differently.
 type driverCase struct {
 	Clients map[string]wantDetails `json:"clients"`
-	Want    wantDetails            `json:"want"`
-	Name    string                 `json:"name"`
-	Flag    string                 `json:"flag"`
-	Type    string                 `json:"type"`
-	Default jsontext.Value         `json:"default"`
+	// Context is merged over the default context.
+	Context map[string]any `json:"context"`
+	Want    wantDetails    `json:"want"`
+	Name    string         `json:"name"`
+	Flag    string         `json:"flag"`
+	Type    string         `json:"type"`
+	Default jsontext.Value `json:"default"`
 	// Uncacheable flags change with time or with a segment: the relay marks no answer of them cacheable.
 	Uncacheable bool `json:"uncacheable"`
 }
@@ -117,12 +125,20 @@ type refusal struct {
 func (c providerClient) String() string { return c.image + "/" + c.kind }
 
 // web clients hold a static context and evaluate from a bulk answer.
-func (c providerClient) web() bool { return c.kind == kindOfrepWeb }
+func (c providerClient) web() bool { return c.kind == kindOfrepWeb || c.kind == kindGoffWeb }
+
+func (c providerClient) ofrepWeb() bool { return c.kind == kindOfrepWeb }
+
+func (c providerClient) goffWeb() bool { return c.kind == kindGoffWeb }
+
+func (c providerClient) inProcess() bool { return c.kind == kindInProcess }
 
 func (c providerClient) ofrep() bool { return strings.HasPrefix(c.kind, "ofrep") }
 
 // collectsData are the clients that send the usage data of their provider.
-func (c providerClient) collectsData() bool { return c.kind == kindGoff || c.kind == kindInProcess }
+func (c providerClient) collectsData() bool {
+	return c.kind == kindGoff || c.kind == kindInProcess || c.kind == kindGoffWeb
+}
 
 // evaluatesOneByOne are the clients whose evaluations reach the exporter: the relay records none for the bulk answer a
 // web client evaluates from.
@@ -135,49 +151,33 @@ func (c providerClient) namesChanges() bool { return c.image == imageJS || c.ima
 func (c providerClient) options() clientOptions {
 	var options clientOptions
 
-	switch {
-	case c.web():
-		options.PollIntervalMs, options.Cache = shortPollMs, "disabled"
-	case c.kind == kindInProcess:
+	switch c.kind {
+	case kindGoffWeb, kindInProcess:
 		options.PollIntervalMs, options.DisableDataCollection = shortPollMs, true
-	case c.kind == kindGoff:
+	case kindOfrepWeb:
+		options.PollIntervalMs, options.Cache = shortPollMs, cacheOff
+	case kindGoff:
 		options.DisableDataCollection = true
 
 		if c.image == imageGo {
-			options.Cache = "disabled"
+			options.Cache = cacheOff
 		}
 	}
 
 	return options
 }
 
-// driverClients are the clients of the drivers, with the version of each provider as the compatibility table has it.
-func driverClients(t *testing.T) []providerClient {
-	t.Helper()
+// driverClients are the clients of the drivers, as providerPins names them.
+func driverClients() []providerClient {
+	pins := providerPins()
+	out := make([]providerClient, 0, len(pins))
 
-	goff := goMod(t, "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag")
-	jsGoff := npm(t, "js-integration-tests", "@openfeature/go-feature-flag-provider")
-	javaGoff := maven(t, "go-feature-flag")
-	dotnetGoff := nuget(t, "dotnet-integration-tests/ExtrasTests/ExtrasTests.csproj",
-		"OpenFeature.Providers.GOFeatureFlag")
-
-	return []providerClient{
-		{imageJS, kindOfrepWeb, npm(t, "ofrep-js-web", "@openfeature/ofrep-web-provider")},
-		{imageJS, kindServer, imageJSOfrep},
-		{imageJS, kindGoff, jsGoff},
-		{imageJS, kindInProcess, jsGoff},
-		{imageGo, kindOfrep, imageGoOfrep},
-		{imageGo, kindGoff, goff},
-		{imageGo, kindInProcess, goff},
-		{imagePython, kindOfrep, imagePythonOfrep},
-		{imageJava, kindOfrep, imageJavaOfrep},
-		{imageJava, kindGoff, javaGoff},
-		{imageJava, kindInProcess, javaGoff},
-		{imageDotnet, kindOfrep, imageDotnetOfrep},
-		{imageDotnet, kindGoff, dotnetGoff},
-		{imageDotnet, kindInProcess, dotnetGoff},
-		{imageDotnet, kindContrib, imageDotnetEarlierGoff},
+	for _, name := range slices.Sorted(maps.Keys(pins)) {
+		image, kind, _ := strings.Cut(name, "/")
+		out = append(out, providerClient{image: image, kind: kind})
 	}
+
+	return out
 }
 
 func (r *driverRow) config(apiKey string, evalCtx map[string]any) *clientConfig {
@@ -187,6 +187,8 @@ func (r *driverRow) config(apiKey string, evalCtx map[string]any) *clientConfig 
 	if r.client.web() {
 		config.Context = evalCtx
 	}
+
+	config.Options.Mode = r.feature.mode
 
 	return config
 }
@@ -224,7 +226,7 @@ func (r *driverRow) evaluate(
 }
 
 func defaultContext() map[string]any {
-	return map[string]any{targetingKey: "user-1", "email": "john.doe@gofeatureflag.org", "version": "10.0.1"}
+	return map[string]any{targetingKey: "user-1", attrEmail: "john.doe@gofeatureflag.org", "version": "10.0.1"}
 }
 
 func assertDetails(t assert.TestingT, want *wantDetails, got *details) {
@@ -271,9 +273,17 @@ func driverFeatures(t *testing.T) []driverFeature {
 			run:     evaluationEventFeature,
 		},
 		{name: "flag change", flags: flags, applies: everyClient, run: changeFeature},
+		{name: "flag change (sse)", flags: flags, mode: "sse", applies: providerClient.goffWeb, run: changeFeature},
+		{name: "types", flags: flags, applies: providerClient.askedTypes, run: typesFeature},
+		{name: "tracking", flags: flags, applies: providerClient.collectsData, run: trackingFeature},
+		{
+			name: "in process compatibility", applies: providerClient.inProcess, run: compatFeature,
+			flags:    fixture.ReadString(t, driverFixtures, "driver_compat_flags.yaml"),
+			segments: fixture.ReadString(t, driverFixtures, "driver_compat_segments.yaml"),
+		},
 		{name: "relay outage", flags: flags, applies: everyClient, run: outageFeature},
-		{name: "revalidation", flags: flags, applies: providerClient.web, run: revalidationFeature},
-		{name: "context change", flags: flags, applies: providerClient.web, run: contextChangeFeature},
+		{name: "revalidation", flags: flags, applies: providerClient.ofrepWeb, run: revalidationFeature},
+		{name: "context change", flags: flags, applies: providerClient.ofrepWeb, run: contextChangeFeature},
 		{name: "refused key", flags: flags, applies: everyClient, run: refusedKeyFeature("unknown-" + "key")},
 		{name: "missing key", flags: flags, applies: everyClient, run: refusedKeyFeature("")},
 	}
@@ -310,8 +320,11 @@ func evaluationFeature(cases []driverCase) func(context.Context, *testing.T, *dr
 				}
 			}
 
+			evalContext := defaultContext()
+			maps.Copy(evalContext, each.Context)
+
 			got := r.evaluate(ctx, t, sdk, evaluationRequest{
-				FlagKey: each.Flag, Type: each.Type, Default: each.Default, Context: defaultContext(),
+				FlagKey: each.Flag, Type: each.Type, Default: each.Default, Context: evalContext,
 			})
 
 			t.Run(each.Name, func(t *testing.T) { assertDetails(t, &want, &got) })
@@ -367,7 +380,7 @@ func wantScenario(scen *scenario, fallback any) wantDetails {
 	//nolint:errcheck // a body without the field has the zero value
 	code, _ := scen.Body["errorCode"].(string)
 	if code != "" {
-		return wantDetails{Value: fallback, Reason: "ERROR", ErrorCode: code}
+		return wantDetails{Value: fallback, Reason: reasonError, ErrorCode: code}
 	}
 
 	//nolint:errcheck // a body without the field has the zero value
@@ -529,7 +542,7 @@ func refusedKeyFeature(apiKey string) func(context.Context, *testing.T, *driverR
 
 		got := sdk.evaluate(ctx, t, &request)
 		assert.Equal(t, "fallback", got.Value)
-		assert.Equal(t, "ERROR", got.Reason)
+		assert.Equal(t, reasonError, got.Reason)
 		assert.Equal(t, want, refusal{Code: got.ErrorCode}, got.ErrorMessage)
 	}
 }

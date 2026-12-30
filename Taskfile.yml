@@ -3,7 +3,7 @@ version: '3'
 vars:
   GOCMD: go
   DOCKERCMD: docker
-  ALL_GO_MOD_DIRS: ./ ./openfeature/provider_tests/go-integration-tests/ ./examples/full/client/
+  ALL_GO_MOD_DIRS: ./ ./examples/full/client/
   GO_TAG_SETS: none docker,bench pgo
   # one lint leg per tag set, on linux and for windows (see lint-leg); task lint-legs-check keeps this and ci.yml in step
   LINT_LEGS: none docker pgo windows-none windows-docker windows-pgo
@@ -55,12 +55,11 @@ tasks:
     deps: [build-modules, build-relayproxy, build-jsonschema-generator, build-cli]
 
   build-modules:
-    desc: Build every package of the root module, of the integration-test module and of the example client module
+    desc: Build every package of the root module and of the example client module
     env:
       GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...
-      - cd openfeature/provider_tests/go-integration-tests && CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...
       - cd examples/full/client && CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...
 
   build-cross:
@@ -315,14 +314,13 @@ tasks:
         fi
 
   test-all:
-    desc: Run the tests of the root and of examples/full/client through gotestsum (no Docker tag; the provider tests need relays, see provider-tests); EXTRA flags go after --
+    desc: Run the tests of the root and of examples/full/client through gotestsum (no Docker tag; for the provider tests see provider-tests); EXTRA flags go after --
     env:
       GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - |
         set -e
         command -v gotestsum >/dev/null || { echo "gotestsum is not installed: go install gotest.tools/gotestsum@latest"; exit 1; }
-        # the module of the provider tests is left out: its tests need the relays that `task provider-tests` starts
         for module in ./ ./examples/full/client/; do
           echo "→ Testing $module"
           (cd "$module" && GOWORK="{{.GOWORK_VAL}}" gotestsum --format pkgname -- {{.CLI_ARGS}} ./...)
@@ -367,10 +365,9 @@ tasks:
       - CGO_ENABLED=1 GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -race -count=1 -timeout 30m -v -tags=docker -run '^TestProviderImages$' ./openfeature/provider_tests/ofrep-conformance/
 
   provider-tests:
-    desc: Run the integration tests for the OpenFeature Providers (the provider drivers, then the suites in code)
+    desc: Run the integration tests for the OpenFeature Providers (needs docker)
     cmds:
       - task: provider-images
-      - ./openfeature/provider_tests/integration_tests.sh
 
   coverage:
     desc: Run every test suite with coverage, merge the profiles and report line coverage (needs docker)

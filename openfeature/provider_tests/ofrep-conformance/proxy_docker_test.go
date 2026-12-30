@@ -36,8 +36,10 @@ type relayProxy struct {
 	bulk    map[string][]bulkExchange
 	down    map[string]bool
 	refused map[string]int
-	port    int
-	mu      sync.Mutex
+	// open cuts the requests that are being served, by key: a change stream stays open until the relay is gone.
+	open map[string][]context.CancelFunc
+	port int
+	mu   sync.Mutex
 }
 
 func apiKeyOf(req *http.Request) string {
@@ -45,7 +47,11 @@ func apiKeyOf(req *http.Request) string {
 		return key
 	}
 
-	return strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+	if key := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "); key != "" {
+		return key
+	}
+
+	return req.URL.Query().Get("apiKey")
 }
 
 func startRelayProxy(t *testing.T, relayPort int) *relayProxy {
@@ -59,6 +65,7 @@ func startRelayProxy(t *testing.T, relayPort int) *relayProxy {
 
 	proxy := &relayProxy{
 		port: addr.Port, bulk: map[string][]bulkExchange{}, down: map[string]bool{}, refused: map[string]int{},
+		open: map[string][]context.CancelFunc{},
 	}
 	target := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(relayPort)}
 	forward := &httputil.ReverseProxy{
@@ -74,7 +81,11 @@ func startRelayProxy(t *testing.T, relayPort int) *relayProxy {
 				panic(http.ErrAbortHandler)
 			}
 
-			forward.ServeHTTP(w, req)
+			ctx, cancel := context.WithCancel(req.Context())
+			defer cancel()
+
+			proxy.hold(apiKeyOf(req), cancel)
+			forward.ServeHTTP(w, req.WithContext(ctx))
 		}),
 	}
 
@@ -121,6 +132,21 @@ func (p *relayProxy) setDown(key string, down bool) {
 	defer p.mu.Unlock()
 
 	p.down[key] = down
+
+	if down {
+		for _, cancel := range p.open[key] {
+			cancel()
+		}
+
+		delete(p.open, key)
+	}
+}
+
+func (p *relayProxy) hold(key string, cancel context.CancelFunc) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.open[key] = append(p.open[key], cancel)
 }
 
 func (p *relayProxy) refusals(key string) int {

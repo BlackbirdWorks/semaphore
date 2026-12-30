@@ -13,5 +13,6 @@
   "dotnet/ofrep": {"code": "PROVIDER_NOT_READY"},
   "dotnet/goff": {"code": "PROVIDER_NOT_READY"},
   "dotnet/goff-inprocess": {"code": "GENERAL", "class": "UnauthorizedException", "atStart": true},
-  "dotnet/goff-contrib": {"code": "GENERAL"}
+  "dotnet/goff-contrib": {"code": "GENERAL"},
+  "js/goff-web": {"code": "FLAG_NOT_FOUND", "class": "", "atStart": false}
 }

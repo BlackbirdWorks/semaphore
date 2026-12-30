@@ -21,7 +21,11 @@ const (
 	flushMs = 500
 	// exporterConfig is added to ../bootstrap.yaml: the evaluation events of the relay go to files the test reads.
 	exporterConfig = "exporters:\n  features: {kind: file, outputDir: %q, format: json, flushInterval: 1s, " +
+		"filename: \"{{ .Timestamp }}.{{ .Format }}\"}\n" +
+		"  tracked: {kind: file, outputDir: %q, format: json, flushInterval: 1s, eventType: tracking, " +
 		"filename: \"{{ .Timestamp }}.{{ .Format }}\"}\n"
+	featuresDir = "features"
+	trackingDir = "tracking"
 )
 
 // featureEvent is the part of an exported evaluation event that the test compares.
@@ -35,33 +39,104 @@ type featureEvent struct {
 	Default   bool   `json:"default"`
 }
 
-// exportedEvents reads what the file exporter has written; a line it has not finished is left for the next read.
-func exportedEvents(t require.TestingT, dir, userKey string) []featureEvent {
+// trackedEvent is an exported tracking event.
+type trackedEvent struct {
+	EvaluationContext    map[string]any `json:"evaluationContext"`
+	TrackingEventDetails map[string]any `json:"trackingEventDetails"`
+	Kind                 string         `json:"kind"`
+	ContextKind          string         `json:"contextKind"`
+	UserKey              string         `json:"userKey"`
+	Key                  string         `json:"key"`
+	CreationDate         int64          `json:"creationDate,omitzero"`
+}
+
+// exportedLines reads what a file exporter has written; a line it has not finished is left for the next read.
+func exportedLines(t require.TestingT, dir string) [][]byte {
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	require.NoError(t, err)
 
-	var events []featureEvent
+	var lines [][]byte
 
 	for _, file := range files {
 		raw, readErr := os.ReadFile(file)
 		require.NoError(t, readErr)
 
 		for line := range strings.Lines(string(raw)) {
-			var event featureEvent
-
-			if !strings.HasSuffix(line, "\n") {
-				continue
-			}
-
-			require.NoError(t, json.Unmarshal([]byte(line), &event, jsonkit.Lenient()), line)
-
-			if event.UserKey == userKey {
-				events = append(events, event)
+			if strings.HasSuffix(line, "\n") {
+				lines = append(lines, []byte(line))
 			}
 		}
 	}
 
+	return lines
+}
+
+func exportedEvents[E any](t require.TestingT, dir string, keep func(*E) bool) []E {
+	var events []E
+
+	for _, line := range exportedLines(t, dir) {
+		var event E
+
+		require.NoError(t, json.Unmarshal(line, &event, jsonkit.Lenient()), "%s", line)
+
+		if keep(&event) {
+			events = append(events, event)
+		}
+	}
+
 	return events
+}
+
+// wantTracked is what each provider sends of one tracking call: the Go provider leaves the targeting key out of the
+// context, and only the JavaScript providers send the numeric value of the details.
+func wantTracked(client providerClient, user, name string) trackedEvent {
+	want := trackedEvent{
+		Kind: "tracking", ContextKind: "user", UserKey: user, Key: name,
+		EvaluationContext:    map[string]any{targetingKey: user, attrEmail: "a@example.com", "age": float64(31)},
+		TrackingEventDetails: map[string]any{"currencyCode": "USD", "items": float64(3)},
+	}
+
+	switch client.image {
+	case imageGo:
+		delete(want.EvaluationContext, targetingKey)
+	case imageJS:
+		want.TrackingEventDetails["value"] = 99.77
+	}
+
+	return want
+}
+
+// trackingFeature tracks one event and finds it in what the tracking exporter of the relay wrote.
+func trackingFeature(ctx context.Context, t *testing.T, r *driverRow) {
+	t.Helper()
+
+	evalContext := map[string]any{targetingKey: r.set, attrEmail: "a@example.com", "age": 31}
+	config := r.config(r.key, evalContext)
+	config.Options.DisableDataCollection, config.Options.DataFlushIntervalMs = false, flushMs
+
+	sdk := newSDKClient(r.driverURL, r.set)
+	require.Nil(t, sdk.create(ctx, t, config))
+
+	request := &trackRequest{
+		Name:    "checkout-" + r.set,
+		Details: trackDetails{Value: 99.77, Attributes: map[string]any{"currencyCode": "USD", "items": 3}},
+	}
+	if !r.client.web() {
+		request.Context = evalContext
+	}
+
+	sdk.track(ctx, t, request)
+
+	require.EventuallyWithT(t, func(coll *assert.CollectT) {
+		got := exportedEvents(coll, filepath.Join(r.exported, trackingDir), func(e *trackedEvent) bool {
+			return e.Key == request.Name
+		})
+		require.Len(coll, got, 1)
+		assert.Positive(coll, got[0].CreationDate)
+
+		got[0].CreationDate = 0
+		assert.Equal(coll, wantTracked(r.client, r.set, request.Name), got[0])
+	}, rowTimeout/2, changeCheck)
 }
 
 // evaluationEventFeature evaluates once and finds the evaluation in what the exporter of the relay wrote: the relay
@@ -92,7 +167,9 @@ func evaluationEventFeature(ctx context.Context, t *testing.T, r *driverRow) {
 		Variation: helloValue,
 	}
 
-	require.EventuallyWithT(t, func(c *assert.CollectT) {
-		assert.Contains(c, exportedEvents(c, r.exported, r.set), want)
+	require.EventuallyWithT(t, func(coll *assert.CollectT) {
+		assert.Contains(coll, exportedEvents(coll, filepath.Join(r.exported, featuresDir), func(e *featureEvent) bool {
+			return e.UserKey == r.set
+		}), want)
 	}, rowTimeout/2, changeCheck)
 }

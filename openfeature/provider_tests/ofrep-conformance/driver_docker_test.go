@@ -31,16 +31,35 @@ type (
 	}
 
 	driverProvider struct {
-		Kind    string `json:"kind"`
+		Kind        string        `json:"kind"`
+		SDK         string        `json:"sdk"`
+		Version     string        `json:"version"`
+		OpenFeature openFeatureID `json:"openfeature"`
+	}
+
+	openFeatureID struct {
 		SDK     string `json:"sdk"`
 		Version string `json:"version"`
 	}
 
+	trackRequest struct {
+		Context map[string]any `json:"context,omitzero"`
+		Details trackDetails   `json:"details"`
+		Name    string         `json:"name"`
+	}
+
+	trackDetails struct {
+		Attributes map[string]any `json:"attributes"`
+		Value      float64        `json:"value"`
+	}
+
 	clientOptions struct {
 		Cache                 string `json:"cache,omitzero"`
+		Mode                  string `json:"mode,omitzero"`
 		PollIntervalMs        int    `json:"pollIntervalMs,omitzero"`
 		TimeoutMs             int    `json:"timeoutMs,omitzero"`
 		DataFlushIntervalMs   int    `json:"dataFlushIntervalMs,omitzero"`
+		Stream                bool   `json:"stream,omitzero"`
 		DisableDataCollection bool   `json:"disableDataCollection,omitzero"`
 	}
 
@@ -176,6 +195,11 @@ func (c sdkClient) evaluate(ctx context.Context, t require.TestingT, request *ev
 func (c sdkClient) setContext(ctx context.Context, t require.TestingT, evalCtx map[string]any) {
 	status, raw := call(ctx, t, http.MethodPut, c.base+"/context", &contextChange{Context: evalCtx})
 	require.Equal(t, http.StatusOK, status, "context: %s", raw)
+}
+
+func (c sdkClient) track(ctx context.Context, t require.TestingT, request *trackRequest) {
+	status, raw := call(ctx, t, http.MethodPost, c.base+"/track", request)
+	require.Equal(t, http.StatusOK, status, "track %s: %s", request.Name, raw)
 }
 
 // events waits up to a minute for an event after the given one.

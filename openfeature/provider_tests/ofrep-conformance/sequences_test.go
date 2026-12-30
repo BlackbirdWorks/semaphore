@@ -208,7 +208,7 @@ func (r *sequenceRun) call(t *testing.T, stp *step) *request {
 	base, ok := r.relays[stp.Relay]
 	require.True(t, ok, "relay %q", stp.Relay)
 
-	body, err := json.Marshal(map[string]any{"context": r.file.Contexts[stp.Context]}, jsonkit.Wire())
+	body, err := json.Marshal(map[string]any{jsonContext: r.file.Contexts[stp.Context]}, jsonkit.Wire())
 	require.NoError(t, err)
 
 	target := base + bulkFlagsPath
@@ -400,7 +400,7 @@ func itemFailures(parsed map[string]any, items map[string]map[string]any, want *
 func metadataFailures(parsed map[string]any, items map[string]map[string]any, want *expectation) []string {
 	var out []string
 
-	if _, has := parsed["metadata"]; want.Metadata == "absent" && has {
+	if _, has := parsed["metadata"]; want.Metadata == jsonAbsent && has {
 		out = append(out, fmt.Sprintf("the response has metadata: %v", parsed["metadata"]))
 	}
 
@@ -426,7 +426,7 @@ func streamFailures(parsed map[string]any, want *expectation) []string {
 	switch want.EventStreams {
 	case "":
 		return nil
-	case "absent":
+	case jsonAbsent:
 		if has {
 			return []string{"the response advertises a stream"}
 		}

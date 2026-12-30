@@ -21,8 +21,8 @@ Poignant (MIT); see `NOTICE` for attribution.
 - `pkgs/`: shared helpers that know nothing of the application (one small package for each concern); look there and in the standard library before writing a helper. A scheduled loop (interval, jitter, backoff, stop) is `pkgs/poller`; no `time.NewTicker` or `time.Tick` outside it, and no `time.After`, `time.NewTimer`, `Timer.Reset` or `time.Sleep` wait inside a `for` loop outside it and `pkgs/ctxwait`.
 - `retriever/`, `exporter/`, `notifier/`: integrations (flag sources, evaluation-data sinks, change notifications).
 - `testhelpers/` (fakes of external services, `mock`, `fixture`, `gopherstack` emulator helpers), `testdata/`: test helpers and fixtures.
-- `openfeature/provider_tests/`: compatibility tests of the relay proxy against real OpenFeature providers. The provider clients run in the driver images of [BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers) (SDK and provider behind HTTP, no tests), pinned in `compose.yaml`; all flag data, changes and expectations are the client x feature table of `ofrep-conformance/drivers_docker_test.go` (`task provider-images`). A few older suites in code are still to be ported.
-- `.github/ci-scripts/`: repository-specific CI helpers and config (`test-groups.yml`, `coverage-exclude.txt`, PGO, Maven check, gitleaks self-test); shared CI tooling lives in `BlackbirdWorks/toolkit`; `docs/`: the user guide (`docs/userguide/`, with its overview `docs/userguide/overview.md`), developer notes (`docs/dev/`) and the VitePress site config (`docs/.vitepress/`).
+- `openfeature/provider_tests/`: compatibility tests of the relay proxy against real OpenFeature providers. The provider clients run in the driver images of [BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers) (SDK and provider behind HTTP, no tests), pinned in `compose.yaml`; all flag data, changes and expectations are the client x feature table of `ofrep-conformance/drivers_docker_test.go` (`task provider-images`).
+- `.github/ci-scripts/`: repository-specific CI helpers and config (`test-groups.yml`, `coverage-exclude.txt`, PGO, gitleaks self-test); shared CI tooling lives in `BlackbirdWorks/toolkit`; `docs/`: the user guide (`docs/userguide/`, with its overview `docs/userguide/overview.md`), developer notes (`docs/dev/`) and the VitePress site config (`docs/.vitepress/`).
 - `.schema/flag-schema.json`: JSON schema of the flag file.
 - Entry points: `semaphore.New()`, `cmd/relayproxy/main.go`, `cmd/cli/main.go`; interfaces `Retriever`, `Exporter`, `Notifier`.
 
@@ -114,7 +114,7 @@ bootstrap file: its configuration file, folder and environment aliases are gone.
 - Evaluation-context key `semaphore` (and its sub-keys), legacy `gofeatureflag`; OFREP metadata `semaphore_cacheable` and `gofeatureflag_cacheable`; headers `X-SEMAPHORE-VERSION` and `X-GOFEATUREFLAG-VERSION`.
 - Prometheus prefix `semaphore_`, legacy `gofeatureflag_` behind `observability.metrics.legacyNames`. OpenTelemetry service name and scope default to `semaphore`.
 - Wire paths, JSON field names and the flag file format are not renamed; the provider tests in `openfeature/provider_tests` run the upstream providers and must keep passing.
-- Go module path `github.com/blackbirdworks/semaphore` (the root module; `openfeature/provider_tests/go-integration-tests` and `examples/full/client` are the only other modules of Go code, the second one a user-style program that imports nothing of this repository; `tools/lint` is a `go.mod` with no code of its own, it only pins golangci-lint).
+- Go module path `github.com/blackbirdworks/semaphore` (the root module; `examples/full/client` is the only other module of Go code, a user-style program that imports nothing of this repository; `tools/lint` is a `go.mod` with no code of its own, it only pins golangci-lint).
 
 ## Lint
 

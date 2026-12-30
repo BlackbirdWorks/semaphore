@@ -2,8 +2,7 @@ version: 2
 
 # Two pull requests per run instead of one per package (the provider driver images have a third, of their own):
 #   server  every Go module of the repository, all update types (majors too)
-#   clients everything else: the docs site, the client test projects (npm, Maven, NuGet, pip),
-#           GitHub Actions and Docker base images
+#   clients everything else: the docs site, GitHub Actions and Docker base images
 # Both groups use the same weekly schedule. Each `updates` entry below only says which
 # ecosystem and directory belongs to a group (`multi-ecosystem-group`) and takes all its
 # packages (`patterns: ["*"]`).
@@ -44,79 +43,6 @@ updates:
     cooldown:
       default-days: 7
 
-  # Go modules: the provider integration-test module. The OpenFeature SDK and the providers
-  # pinned there are the client compatibility matrix (docs/userguide/reference/client-compatibility.md):
-  # a version is a statement of what was tested, so only a person moves it, together with the
-  # page. TestClientCompatibilityPageHoldsTheTableOfTheSuites and
-  # TestDependabotLeavesTheCompatibilityMatrixAlone enforce this. A security update of one of
-  # these packages is a manual task. The same holds for the matrix packages of the npm, Maven,
-  # NuGet and pip projects below.
-  - package-ecosystem: gomod
-    directory: "/openfeature/provider_tests/go-integration-tests"
-    multi-ecosystem-group: server
-    patterns: ["*"]
-    schedule:
-      interval: weekly
-      day: monday
-      time: "04:00"
-    cooldown:
-      default-days: 7
-    ignore:
-      # modules/core of the upstream project, pulled in by the go-feature-flag provider: a bump would pull upstream code in
-      - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
-      - dependency-name: "github.com/open-feature/go-sdk"
-      - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag"
-
-  # Go modules: the lint tools module (tools/lint/go.mod), the only place that pins golangci-lint
-  - package-ecosystem: gomod
-    directory: "/tools/lint"
-    multi-ecosystem-group: server
-    patterns: ["*"]
-    schedule:
-      interval: weekly
-      day: monday
-      time: "04:00"
-    cooldown:
-      default-days: 7
-
-  # Go modules: the example client module
-  - package-ecosystem: gomod
-    directory: "/examples/full/client"
-    multi-ecosystem-group: server
-    patterns: ["*"]
-    schedule:
-      interval: weekly
-      day: monday
-      time: "04:00"
-    cooldown:
-      default-days: 7
-
-  # GitHub Actions
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    multi-ecosystem-group: clients
-    patterns: ["*"]
-    schedule:
-      interval: weekly
-      day: monday
-      time: "04:00"
-    cooldown:
-      default-days: 7
-
-  # Base images of the release and local Dockerfiles (pinned by digest)
-  - package-ecosystem: "docker"
-    directories:
-      - "/cmd/relayproxy"
-      - "/cmd/cli"
-    multi-ecosystem-group: clients
-    patterns: ["*"]
-    schedule:
-      interval: weekly
-      day: monday
-      time: "04:00"
-    cooldown:
-      default-days: 7
-
   # npm: docs site
   - package-ecosystem: "npm"
     directory: "/docs"
@@ -128,60 +54,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-
-  # npm: the JavaScript provider test projects. Their OpenFeature SDK and provider packages are
-  # the client compatibility matrix: see the Go test module above for why a bot must not move them.
-  - package-ecosystem: "npm"
-    directories:
-      - "/openfeature/provider_tests/js-integration-tests"
-      - "/openfeature/provider_tests/js-web-integration-tests"
-      - "/openfeature/provider_tests/ofrep-js-web"
-    multi-ecosystem-group: clients
-    patterns: ["*"]
-    schedule:
-      interval: weekly
-      day: monday
-      time: "04:00"
-    cooldown:
-      default-days: 7
-    ignore:
-      - dependency-name: "@openfeature/server-sdk"
-      - dependency-name: "@openfeature/web-sdk"
-      - dependency-name: "@openfeature/ofrep-web-provider"
-      - dependency-name: "@openfeature/go-feature-flag-provider"
-      - dependency-name: "@openfeature/go-feature-flag-web-provider"
-
-  # Maven: the Java provider test projects (matrix packages ignored, see above)
-  - package-ecosystem: "maven"
-    directories:
-      - "/openfeature/provider_tests/java-integration-tests"
-    multi-ecosystem-group: clients
-    patterns: ["*"]
-    schedule:
-      interval: weekly
-      day: monday
-      time: "04:00"
-    cooldown:
-      default-days: 7
-    ignore:
-      - dependency-name: "dev.openfeature:sdk"
-      - dependency-name: "dev.openfeature.contrib.providers:go-feature-flag"
-
-  # NuGet: the .NET provider test projects (matrix packages ignored, see above)
-  - package-ecosystem: "nuget"
-    directories:
-      - "/openfeature/provider_tests/dotnet-integration-tests/ExtrasTests"
-    multi-ecosystem-group: clients
-    patterns: ["*"]
-    schedule:
-      interval: weekly
-      day: monday
-      time: "04:00"
-    cooldown:
-      default-days: 7
-    ignore:
-      - dependency-name: "OpenFeature"
-      - dependency-name: "OpenFeature.Providers.GOFeatureFlag"
 
   # The provider driver images of openfeature/provider_tests/compose.yaml (tag and digest): one pull request moves them all.
   # An image with a new client version also changes the compatibility table (see ofrep-conformance/docs_test.go).

@@ -14,7 +14,8 @@
    "clients": {
      "java/ofrep": {"value": false, "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND", "flagMetadata": {"gofeatureflag_cacheable": true}},
      "java/goff": {"value": false, "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND", "flagMetadata": {"gofeatureflag_cacheable": true}},
-     "dotnet/goff-contrib": {"value": false, "reason": "DISABLED"}
+     "dotnet/goff-contrib": {"value": false, "reason": "DISABLED"},
+     "js/goff-web": {"value": false, "reason": "ERROR", "errorCode": "TYPE_MISMATCH"}
    }},
   {"name": "missing flag", "flag": "no_such_flag", "type": "string", "default": "fallback",
    "want": {"value": "fallback", "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND"}},
@@ -39,12 +40,31 @@
    "clients": {
      "java/ofrep": {"value": true, "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND"},
      "java/goff": {"value": true, "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND"},
-     "dotnet/goff-contrib": {"value": true, "reason": "DISABLED"}
+     "dotnet/goff-contrib": {"value": true, "reason": "DISABLED"},
+     "js/goff-web": {"value": true, "reason": "ERROR", "errorCode": "TYPE_MISMATCH"}
    }},
   {"name": "static segment member", "flag": "segment_flag", "type": "boolean", "default": false,
    "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "members"}}, "uncacheable": true},
   {"name": "context enrichment of the relay", "flag": "enriched_flag", "type": "string", "default": "fallback",
    "want": {"value": "enriched", "variant": "a", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "enriched"}}},
   {"name": "semantic version rule", "flag": "semver_flag", "type": "boolean", "default": false,
-   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "recent"}}}
+   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "recent"}}},
+  {"name": "semantic version rule that does not match", "flag": "semver_flag", "type": "boolean", "default": true,
+   "context": {"version": "10.0.0-2"},
+   "want": {"value": false, "variant": "off", "reason": "TARGETING_MATCH"},
+   "clients": {
+     "go/goff-inprocess": {"value": false, "variant": "off", "reason": "DEFAULT"},
+     "js/goff-inprocess": {"value": false, "variant": "off", "reason": "DEFAULT"},
+     "java/goff-inprocess": {"value": false, "variant": "off", "reason": "DEFAULT"},
+     "dotnet/goff-inprocess": {"value": false, "variant": "off", "reason": "DEFAULT"},
+     "js/goff-web": {"value": false, "variant": "off", "reason": "DEFAULT"}
+   }},
+  {"name": "string, targeting match", "flag": "targeted_string", "type": "string", "default": "fallback",
+   "want": {"value": "yes", "variant": "yes", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "targeted"}}},
+  {"name": "integer, targeting match", "flag": "targeted_integer", "type": "integer", "default": -1,
+   "want": {"value": 100, "variant": "big", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "targeted"}}},
+  {"name": "float, targeting match", "flag": "targeted_float", "type": "float", "default": -1.5,
+   "want": {"value": 100.25, "variant": "big", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "targeted"}}},
+  {"name": "object, targeting match", "flag": "targeted_object", "type": "object", "default": {"fallback": true},
+   "want": {"value": {"name": "big", "size": 120}, "variant": "big", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "targeted"}}}
 ]

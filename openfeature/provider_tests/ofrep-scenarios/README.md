@@ -8,7 +8,6 @@ Language neutral description of what the relay answers, shared by every suite th
 | `scenarios.json` | One flag and one evaluation context per entry, with the expected single and bulk answer (fields in the `description` of the file). |
 | `sequences.json` | Flag documents, evaluation contexts and sequences of steps that need time: a store that changes, relays that follow it, a change stream. |
 | `provider-answers.json` | What a provider surfaces for a scenario where it does not follow the answer of the relay (by scenario name). A suite asserts it exactly; see [Provider answers](#provider-answers). |
-| `js/harness.js` | The helper of the OFREP web provider suite (`ofrep-js-web`): starts the real relay binary on a free port, writes the store, reads these files. |
 | `store/` | The file store that serves `flags.yaml` to the API key `authorized_token` (a public test value): the flag file `flags/integration.yaml` and the flag set file `flagsets/integration.yaml`. It is committed, not generated; `ofrep-conformance` (`TestFixtureStore`) checks that the flag file is `flags.yaml` and that the flag set file names it and the key. |
 
 Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says where the expectation comes from.
@@ -18,19 +17,11 @@ Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says 
 | Suite | Provider | Runs |
 | --- | --- | --- |
 | `ofrep-conformance` (Go, in process relay) | none, raw HTTP | every scenario (single and bulk), every sequence, every step |
-| `ofrep-conformance`, client table (docker) | the OFREP providers for Go, JavaScript (server and web), Java, .NET and Python | every scenario; the web provider by one context change per scenario |
-| `ofrep-js-web` | `@openfeature/ofrep-web-provider` | the sequences one provider can express |
+| `ofrep-conformance`, client table (docker) | the OFREP providers for Go, JavaScript (server and web), Java, .NET and Python | every scenario; the web provider by one context change per scenario, and every sequence |
 
 The client table (`TestProviderImages`, `task provider-images`, needs Docker) starts the relay in process and the driver
 images of [BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers) that `../compose.yaml`
-pins. A driver holds an SDK and a provider and answers what they answer; the flags and the expectations are here. The
-Java OFREP row leaves out the scenario `rollout with a targeting key that is a number`: the Java driver sends that key
-as a string.
-
-`ofrep-js-web` starts the relay binary itself (`task build-relayproxy` writes `out/bin/semaphore`; `RELAY_BIN` overrides
-the path), each on a free port. The starter counts a relay as ready only after it logged its own address and while it is
-still running, and stops it with a signal, then a kill after a bound (the stop that needed the kill fails the suite).
-`task provider-tests` runs the client table and every suite in code.
+pins. A driver holds an SDK and a provider and answers what they answer; the flags and the expectations are here.
 
 ## Sequences per provider
 
@@ -39,8 +30,7 @@ The sequences need bulk evaluation, `ETag` and `If-None-Match`, or the change st
 | Suite | Sequences | Why |
 | --- | --- | --- |
 | `ofrep-conformance` | all 14, every step | raw HTTP |
-| `ofrep-js-web` | all 14, every step except the list below | web provider: bulk, `ETag`, change stream |
-| client table | none of this file | it has sequences of its own: change, relay outage, and for the web provider revalidation and context change |
+| client table, OFREP web provider | all 14, every step except the list below | web provider: bulk, `ETag`, change stream |
 
 The single evaluation suites also do not use the bulk fields of a scenario (`bulk`): the bulk answer of every scenario is checked by `ofrep-conformance` and, through the web provider, by the client table.
 
@@ -65,22 +55,22 @@ Every default value differs from the expected value, so a value that came from t
 
 A runner reads the `documents` (name to flag YAML), the `contexts` (name to evaluation context) and, per sequence, `store` (the flag sets of the first generation), `relays` (default: one relay `a`, polling every second; `poll`, `stream` to advertise its own change stream, `adminKeys`) and the `steps`.
 
-| Step | Meaning | Raw HTTP runner | Provider runner (`ofrep-js-web`) |
+| Step | Meaning | Raw HTTP runner | Provider runner (client table) |
 | --- | --- | --- | --- |
 | `publish` | Write the next generation of the store: flag sets (`name`, `document`, `keys`; no key is the public flag set). The relays follow within their poll interval. | Write the store. | Same; the provider is then expected to see it. |
 | `request` | Bulk evaluation (or the single evaluation of `single`) on relay `relay`, with the key `key` as `X-API-Key` (empty: none) and the context `context`. `ifNoneMatch` and `query` add the header and the query parameters, `$name` is a saved variable, `save` keeps the response tag, `eventually` repeats until the expectation holds. | Send it, assert the `expect` fields. | One provider per (relay, key, context). Asserted on the SDK and on the full answer the provider received (recorded): `status` 200, `values`, `reasons`, `noValue`, `absent`, `flagMetadata`, `metadata` absent, `eventStreams`, `errorCode` (a single evaluation that answers 404 is an item the answer does not have), `etag` (the tag of the last answer: `present`, `same`, `differs`), `save` (that tag). `401` and `403`: the provider fails its initialization as fatal. `ifNoneMatch` (and `query`): the provider's own conditional request is found in its log with that tag and those query values, and answered as `status` says (`304` with the same tag and an empty body, or `200` with a new tag). `eventually` on a provider that held the old answer: a `ConfigurationChanged` event naming the changed flags. |
 | `connect` | Open the change stream the bulk answer of the relay advertises, as `stream`. | Open it. | The provider opens it itself; the step asserts that the balancer saw a stream request with the key of the step. |
-| `event` | The next `refetchEvaluation` event of the stream that is not older than the published configuration, saved with its `etag` and `lastModified`. | Read it. | The balancer records the event. The provider refetches with exactly its `etag` and `lastModified` and the tag it holds, is answered `200` with a new tag, and tells it with `ConfigurationChanged`. |
+| `event` | The next `refetchEvaluation` event of the stream that is not older than the published configuration, saved with its `etag` and `lastModified`. | Read it. | The provider refetches with the `etag` and `lastModified` of the event (not older than the publish) and the tag it holds, is answered `200` with a new tag, and tells it with `ConfigurationChanged`. |
 
 `expect` fields: `status`, `etag` (`present`, `same:<name>`, `differs:<name>`), `emptyBody`, `values`, `absent`, `noValue`, `reasons`, `errorCode`, `eventStreams`, `metadata`, `flagMetadata`. A runner refuses a field, a step or an expectation it does not know, and asserts that it ran as many scenarios and sequences as the files have. A scenario without `metadata` does not check it, in every runner. With `metadata`, every runner asserts that each listed entry is present with that exact value and that each `absentMetadata` key is absent; it does not assert that the map holds nothing else (the relay adds its own metadata keys).
 
 After a sequence, the provider runner also asserts for every provider that it told exactly the changes of the full answers it got (one event per answer that changed something, with the sorted names of the flags that changed), that it sent no `If-None-Match` on its first request and always the tag of its last answer afterwards, and that a `304` carries that tag with an empty body and a `200` a different one. A step that asserts nothing fails the suite.
 
-A sequence with two relays (one that notifies, one held behind) is the deployment behind a load balancer: the provider runner starts a small reverse proxy (`startBalancer` in `js/harness.js`) that sends the change stream path to the relay that notifies and everything else to the replica, both relays advertise the proxy as the stream address, and the provider talks to the proxy only. The step `relay` that is not the notifier is the proxy.
+A sequence with two relays (one that notifies, one held behind) is the deployment behind a load balancer: the provider runner starts a small reverse proxy (`startBalancer` in `ofrep-conformance/sequences_web_docker_test.go`) that sends the change stream path to the relay that notifies and everything else to the replica, both relays advertise the proxy as the stream address, and the provider talks to the proxy only. The step `relay` that is not the notifier is the proxy.
 
 ## Steps a provider cannot send
 
-The provider runner does not run these steps (list `NOT_EXPRESSIBLE` of `ofrep-js-web/provider.test.js`; the suite fails when a step is neither asserted nor listed, or an entry names no step). Each reason is a property of the provider.
+The provider runner does not run these steps (`notExpressibleSteps` in `ofrep-conformance/clients_test.go`). Each reason is a property of the provider.
 
 | Sequence | Steps | Reason |
 | --- | --- | --- |

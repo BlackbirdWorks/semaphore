@@ -88,14 +88,23 @@ func (s relayStore) publish(t require.TestingT, name, flags string) {
 
 // startDriverRelay starts the relay of ../bootstrap.yaml in process, on free loopback ports, serving the store, and
 // returns its port.
-func startDriverRelay(t *testing.T, store relayStore, exported string) int {
+func startDriverRelay(t *testing.T, store relayStore, exported, valkey string) int {
 	t.Helper()
 
 	raw, err := os.ReadFile(filepath.Join("..", "bootstrap.yaml"))
 	require.NoError(t, err)
 
+	// the segment stores of the compatibility rows, one of them with nothing behind it, and a low bound on the size of
+	// a segment that in process clients get
+	edited := strings.Replace(string(raw), "connections:\n", fmt.Sprintf(
+		"connections:\n  audiences: {type: valkey, addresses: [%q], forceSingleClient: true}\n"+
+			"  unreachable: {type: redis, addresses: [\"127.0.0.1:1\"]}\n", valkey), 1)
+	edited = strings.Replace(edited, "inProcessEvaluation: true",
+		"inProcessEvaluation: {enabled: true, maxInlinedSegmentSize: {ids: 2, bytes: 64KiB}}", 1)
+	edited += fmt.Sprintf(exporterConfig, filepath.Join(exported, featuresDir), filepath.Join(exported, trackingDir))
+
 	config := filepath.Join(t.TempDir(), "bootstrap.yaml")
-	require.NoError(t, os.WriteFile(config, fmt.Appendf(raw, exporterConfig, exported), 0o600))
+	require.NoError(t, os.WriteFile(config, []byte(edited), 0o600))
 
 	base := startRelayAt(t, config, func(cfg *bootstrap.Config) {
 		cfg.Connections["control"].File.Path = store.dir
@@ -192,32 +201,52 @@ func TestProviderImages(t *testing.T) {
 
 	store := newRelayStore(t)
 	features := driverFeatures(t)
-	clients := driverClients(t)
+	clients := driverClients()
 	segments := fixture.ReadString(t, driverFixtures, "driver_segments.yaml")
+
+	audiences := startAudiences(t)
 
 	var rows []driverRow
 
+	addRow := func(feature driverFeature, client providerClient) {
+		name := "r" + strconv.Itoa(len(rows))
+		held := segments
+
+		if feature.segments != "" {
+			held = strings.ReplaceAll(feature.segments, setMarker, name)
+			audiences.seed(t, name)
+		}
+
+		rows = append(rows, driverRow{
+			feature: feature, client: client, store: store, set: name, audiences: audiences,
+			key: store.add(t, name, feature.flags, held),
+		})
+	}
+
 	for _, feature := range features {
 		for _, client := range clients {
-			if !feature.applies(client) {
-				continue
+			if feature.applies(client) {
+				addRow(feature, client)
 			}
-
-			name := "r" + strconv.Itoa(len(rows))
-			rows = append(rows, driverRow{
-				feature: feature,
-				client:  client,
-				store:   store,
-				set:     name,
-				key:     store.add(t, name, feature.flags, segments),
-			})
 		}
 	}
 
+	file := loadSequences(t)
+	ports := make([]int, 0, len(file.Sequences)+2)
+
+	for idx := range file.Sequences {
+		seq, lb := &file.Sequences[idx], startBalancer(t)
+		ports = append(ports, lb.port)
+		rows = append(rows, driverRow{
+			client: providerClient{image: imageJS, kind: kindOfrepWeb}, set: "s" + strconv.Itoa(idx),
+			feature: driverFeature{name: "sequence: " + seq.Name, run: sequenceFeature(file, seq, lb)},
+		})
+	}
+
 	exported := t.TempDir()
-	port := startDriverRelay(t, store, exported)
+	port := startDriverRelay(t, store, exported, audiences.address)
 	proxy := startRelayProxy(t, port)
-	drivers := startDrivers(t, port, proxy.port)
+	drivers := startDrivers(t, append(ports, port, proxy.port)...)
 
 	assertDriverHealth(t, drivers, clients)
 
@@ -244,12 +273,17 @@ func TestProviderImages(t *testing.T) {
 func assertDriverHealth(t *testing.T, drivers map[string]string, clients []providerClient) {
 	t.Helper()
 
-	want := make(map[string]string, len(clients))
-	for _, client := range clients {
-		want[client.String()] = client.version
+	want := make(map[string]driverProvider, len(clients))
+
+	for name, pin := range providerPins() {
+		_, kind, _ := strings.Cut(name, "/")
+		want[name] = driverProvider{
+			Kind: kind, SDK: pin.pkg, Version: pin.version,
+			OpenFeature: openFeatureID{SDK: pin.sdk, Version: pin.sdkVersion},
+		}
 	}
 
-	got := make(map[string]string, len(clients))
+	got := make(map[string]driverProvider, len(clients))
 
 	for image, base := range drivers {
 		status, raw := call(t.Context(), t, http.MethodGet, base+"/v1/health", nil)
@@ -260,7 +294,7 @@ func assertDriverHealth(t *testing.T, drivers map[string]string, clients []provi
 		decodeAnswer(t, raw, &health)
 
 		for _, provider := range health.Providers {
-			got[image+"/"+provider.Kind] = provider.Version
+			got[image+"/"+provider.Kind] = provider
 		}
 	}
 

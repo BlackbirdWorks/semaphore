@@ -132,8 +132,8 @@ jobs:
       - uses: $/.github/actions/setup-go
       - run: task build-relayproxy-fips
 
-  # Three Go modules are linted (ALL_GO_MOD_DIRS in Taskfile.yml: the root module with modules/core, go-integration-tests
-  # and examples/full/client); tools/lint pins the golangci-lint version. `task lint` runs every pass in one process;
+  # Two Go modules are linted (ALL_GO_MOD_DIRS in Taskfile.yml: the root module with modules/core and
+  # examples/full/client); tools/lint pins the golangci-lint version. `task lint` runs every pass in one process;
   # here each leg (`task lint:<leg>`: a tag set of GO_TAG_SETS on linux, or for GOOS=windows) is a job of its own, so
   # that no job holds all the passes and each has its own analysis cache. `task lint-legs-check` fails when this list,
   # LINT_LEGS and GO_TAG_SETS differ. The result of the matrix is the result of the job `lint`, which ci-ok needs.
@@ -622,11 +622,9 @@ jobs:
           FUZZ_MODULE: ${{ matrix.module }}
           FUZZ_DIR: ${{ matrix.dir }}
 
-  # Protocol compatibility of the relay proxy with the real Java, JavaScript,
-  # Go, .NET and Python OpenFeature providers (the GO Feature Flag providers and the
-  # OFREP providers), against locally started proxies: the client x feature table with the
-  # provider drivers of openfeature/provider_tests/compose.yaml (docker), then the suites that are code here. The
-  # toolchains are those of the latter: the script fails when one is missing in CI.
+  # Protocol compatibility of the relay proxy with the real Java, JavaScript, Go, .NET and Python OpenFeature
+  # providers (the GO Feature Flag providers and the OFREP providers): the client x feature table of the Go test, with
+  # the provider drivers of openfeature/provider_tests/compose.yaml. It needs Go and Docker only.
   provider-tests:
     name: provider-tests
     needs: [changes]
@@ -642,22 +640,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - uses: $/.github/actions/setup-go
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
-      # Maven is the one of the runner image (3.9 or later: its native HTTP transport retries a dropped connection and a
-      # 429 or 503 answer, with the settings of the .mvn/maven.config of each Maven project; the script checks the
-      # version). Nothing is downloaded for it, so the setup of Maven cannot fail on a download.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 23
-          package-manager-cache: false
-      - name: Install ICU packages
-        run: sudo apt-get update && sudo apt-get install -y libicu-dev
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: "9.0.x"
       - run: task provider-tests
 
   # The release configuration is exercised on every pull request so it cannot rot between
