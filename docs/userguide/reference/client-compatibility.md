@@ -57,6 +57,8 @@ the WebSocket unless told otherwise, and with `pollingIntervalMs` unset it gets 
 - Java GO Feature Flag provider `2.3.0` with remote evaluation, disabled flag: as the Java OFREP provider, `FLAG_NOT_FOUND` with the reason `ERROR`.
 - Java GO Feature Flag provider `2.3.0` and .NET GO Feature Flag provider `1.5.0` with remote evaluation: an integer flag above 2147483647 answers the default value with an error.
 - .NET OFREP provider `0.1.7` and .NET GO Feature Flag provider `1.5.0` with remote evaluation, a value of another type than asked for: the error code is `PARSE_ERROR`, not `TYPE_MISMATCH`.
+- Go GO Feature Flag provider `1.3.0` with in-process evaluation: a semantic version with a pre-release part is not greater than or equal to itself (`version ge 10.0.0-10` does not match `10.0.0-10`); the relay and the other clients match it.
+- GO Feature Flag web provider `0.2.11`: a change published while its change stream is down is not fetched when the stream reconnects before the provider has given up on it (about 100 seconds); only after that does it fetch again.
 
 The tests are in [`openfeature/provider_tests/`](https://github.com/BlackbirdWorks/semaphore/tree/main/openfeature/provider_tests); `task provider-tests` runs them (it needs Docker).
 

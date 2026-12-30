@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -26,6 +27,8 @@ const (
 		"filename: \"{{ .Timestamp }}.{{ .Format }}\"}\n"
 	featuresDir = "features"
 	trackingDir = "tracking"
+	// planFlag has variation names that differ from their values.
+	planFlag = "plan_flag"
 )
 
 // featureEvent is the part of an exported evaluation event that the test compares.
@@ -92,7 +95,7 @@ func exportedEvents[E any](t require.TestingT, dir string, keep func(*E) bool) [
 func wantTracked(client providerClient, user, name string) trackedEvent {
 	want := trackedEvent{
 		Kind: "tracking", ContextKind: "user", UserKey: user, Key: name,
-		EvaluationContext:    map[string]any{targetingKey: user, attrEmail: "a@example.com", "age": float64(31)},
+		EvaluationContext:    map[string]any{targetingKey: user, attrEmail: "a@example.com", attrAge: float64(31)},
 		TrackingEventDetails: map[string]any{"currencyCode": "USD", "items": float64(3)},
 	}
 
@@ -110,7 +113,7 @@ func wantTracked(client providerClient, user, name string) trackedEvent {
 func trackingFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	t.Helper()
 
-	evalContext := map[string]any{targetingKey: r.set, attrEmail: "a@example.com", "age": 31}
+	evalContext := map[string]any{targetingKey: r.set, attrEmail: "a@example.com", attrAge: 31}
 	config := r.config(r.key, evalContext)
 	config.Options.DisableDataCollection, config.Options.DataFlushIntervalMs = false, flushMs
 
@@ -125,6 +128,8 @@ func trackingFeature(ctx context.Context, t *testing.T, r *driverRow) {
 		request.Context = evalContext
 	}
 
+	startedSec := clock.Now().Unix()
+
 	sdk.track(ctx, t, request)
 
 	require.EventuallyWithT(t, func(coll *assert.CollectT) {
@@ -132,7 +137,8 @@ func trackingFeature(ctx context.Context, t *testing.T, r *driverRow) {
 			return e.Key == request.Name
 		})
 		require.Len(coll, got, 1)
-		assert.Positive(coll, got[0].CreationDate)
+		assert.GreaterOrEqual(coll, got[0].CreationDate, startedSec)
+		assert.LessOrEqual(coll, got[0].CreationDate, clock.Now().Unix())
 
 		got[0].CreationDate = 0
 		assert.Equal(coll, wantTracked(r.client, r.set, request.Name), got[0])
@@ -144,7 +150,7 @@ func trackingFeature(ctx context.Context, t *testing.T, r *driverRow) {
 func evaluationEventFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	t.Helper()
 
-	config := r.config(r.key, map[string]any{targetingKey: r.set})
+	config := r.config(r.key, map[string]any{targetingKey: r.set, attrPlan: planPro})
 	if r.client.collectsData() {
 		config.Options.DisableDataCollection, config.Options.DataFlushIntervalMs = false, flushMs
 	}
@@ -153,18 +159,18 @@ func evaluationEventFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	require.Nil(t, sdk.create(ctx, t, config))
 
 	got := r.evaluate(ctx, t, sdk, evaluationRequest{
-		FlagKey: stringFlag, Type: typeString, Default: []byte(`"fallback"`),
-		Context: map[string]any{targetingKey: r.set},
+		FlagKey: planFlag, Type: typeString, Default: []byte(`"fallback"`),
+		Context: map[string]any{targetingKey: r.set, attrPlan: planPro},
 	})
-	require.Equal(t, helloValue, got.Value, got.ErrorMessage)
+	require.Equal(t, "pro-text", got.Value, got.ErrorMessage)
 
 	want := featureEvent{
-		Value:     helloValue,
+		Value:     "pro-text",
 		Kind:      "feature",
 		Context:   "user",
 		UserKey:   r.set,
-		Key:       stringFlag,
-		Variation: helloValue,
+		Key:       planFlag,
+		Variation: planPro,
 	}
 
 	require.EventuallyWithT(t, func(coll *assert.CollectT) {

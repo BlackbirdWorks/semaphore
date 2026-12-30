@@ -20,6 +20,8 @@ import (
 
 const (
 	bulkPath = "/ofrep/v1/evaluate/flags"
+	// streamPrefix starts the paths of the change streams.
+	streamPrefix = "/stream/"
 	// neverPollMs is the poll interval of a web client that must send a request only when its context changes.
 	neverPollMs = 3600000
 )
@@ -30,16 +32,23 @@ type bulkExchange struct {
 	status            int
 }
 
+// relayAnswer is one answer of the relay to a client behind the proxy.
+type relayAnswer struct {
+	path   string
+	status int
+}
+
 // relayProxy stands between some clients and the relay, and knows a client by its API key: it records their bulk
-// requests, and makes the relay unreachable for one of them.
+// requests and the status of every answer, and makes the relay unreachable for one of them.
 type relayProxy struct {
 	bulk    map[string][]bulkExchange
 	down    map[string]bool
-	refused map[string]int
+	refused map[string]map[string]int
 	// open cuts the requests that are being served, by key: a change stream stays open until the relay is gone.
-	open map[string][]context.CancelFunc
-	port int
-	mu   sync.Mutex
+	open    map[string][]context.CancelFunc
+	answers []relayAnswer
+	port    int
+	mu      sync.Mutex
 }
 
 func apiKeyOf(req *http.Request) string {
@@ -64,8 +73,11 @@ func startRelayProxy(t *testing.T, relayPort int) *relayProxy {
 	require.True(t, ok)
 
 	proxy := &relayProxy{
-		port: addr.Port, bulk: map[string][]bulkExchange{}, down: map[string]bool{}, refused: map[string]int{},
-		open: map[string][]context.CancelFunc{},
+		port:    addr.Port,
+		bulk:    map[string][]bulkExchange{},
+		down:    map[string]bool{},
+		refused: map[string]map[string]int{},
+		open:    map[string][]context.CancelFunc{},
 	}
 	target := &url.URL{Scheme: "http", Host: "127.0.0.1:" + strconv.Itoa(relayPort)}
 	forward := &httputil.ReverseProxy{
@@ -76,7 +88,7 @@ func startRelayProxy(t *testing.T, relayPort int) *relayProxy {
 	server := &http.Server{
 		ReadHeaderTimeout: callTimeout,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if proxy.refuse(apiKeyOf(req)) {
+			if proxy.refuse(apiKeyOf(req), req.URL.Path) {
 				// the connection is closed without an answer, as with a relay that is gone
 				panic(http.ErrAbortHandler)
 			}
@@ -100,24 +112,30 @@ func startRelayProxy(t *testing.T, relayPort int) *relayProxy {
 	return proxy
 }
 
-func (p *relayProxy) refuse(key string) bool {
+func (p *relayProxy) refuse(key, path string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	if p.down[key] {
-		p.refused[key]++
+		if p.refused[key] == nil {
+			p.refused[key] = map[string]int{}
+		}
+
+		p.refused[key][path]++
 	}
 
 	return p.down[key]
 }
 
 func (p *relayProxy) record(resp *http.Response) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.answers = append(p.answers, relayAnswer{path: resp.Request.URL.Path, status: resp.StatusCode})
+
 	if resp.Request.URL.Path != bulkPath {
 		return nil
 	}
-
-	p.mu.Lock()
-	defer p.mu.Unlock()
 
 	key := apiKeyOf(resp.Request)
 	p.bulk[key] = append(p.bulk[key], bulkExchange{
@@ -149,11 +167,33 @@ func (p *relayProxy) hold(key string, cancel context.CancelFunc) {
 	p.open[key] = append(p.open[key], cancel)
 }
 
-func (p *relayProxy) refusals(key string) int {
+// retried tells that a client whose relay is down has sent a request of one path again (a poll, or a reconnect of its
+// change stream), which it does only after it has met the failure of the one before.
+func (p *relayProxy) retried(key string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	return p.refused[key]
+	for _, count := range p.refused[key] {
+		if count > 1 {
+			return true
+		}
+	}
+
+	return false
+}
+
+// streaming tells that the relay has accepted a change stream of a client behind the proxy.
+func (p *relayProxy) streaming() bool {
+	return slices.ContainsFunc(p.answered(), func(a relayAnswer) bool {
+		return strings.HasPrefix(a.path, streamPrefix) && a.status < http.StatusBadRequest
+	})
+}
+
+func (p *relayProxy) answered() []relayAnswer {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return slices.Clone(p.answers)
 }
 
 func (p *relayProxy) exchanges(key string) []bulkExchange {
@@ -191,8 +231,7 @@ func outageFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	if r.client.holdsConfiguration() {
 		want = helloValue
 
-		// the client has met the outage once it has been refused
-		require.Eventually(t, func() bool { return r.proxy.refusals(r.key) > 0 }, rowTimeout/2, changeCheck)
+		awaitOutage(ctx, t, r, sdk)
 	}
 
 	during := sdk.evaluate(ctx, t, &request)
@@ -204,6 +243,28 @@ func outageFeature(ctx context.Context, t *testing.T, r *driverRow) {
 		after := sdk.evaluate(ctx, c, &request)
 		assert.Equal(c, "bye", after.Value, after.ErrorMessage)
 	}, rowTimeout/2, changeCheck)
+}
+
+// awaitOutage waits until the client has met the outage. A client that polls has, once it has asked again. The GO
+// Feature Flag web provider must have given up on its stream, which it tells with a stale event after all its attempts
+// (100 ms doubled ten times): one that reconnects sooner is not told what was published meanwhile and does not ask.
+func awaitOutage(ctx context.Context, t *testing.T, r *driverRow, sdk sdkClient) {
+	t.Helper()
+
+	if !r.client.goffWeb() {
+		require.Eventually(t, func() bool { return r.proxy.retried(r.key) }, rowTimeout/2, changeCheck)
+
+		return
+	}
+
+	for seen := 0; ; {
+		answer := sdk.events(ctx, t, seen)
+		if slices.ContainsFunc(answer.Events, func(e providerEvent) bool { return e.Type == "stale" }) {
+			return
+		}
+
+		seen = answer.Last
+	}
 }
 
 // revalidationFeature follows the conditional requests of a polling web client: 304 while nothing changes, then 200
@@ -249,7 +310,7 @@ func revalidationFeature(ctx context.Context, t *testing.T, r *driverRow) {
 func contextChangeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	t.Helper()
 
-	contextOf := func(user, plan string) map[string]any { return map[string]any{targetingKey: user, "plan": plan} }
+	contextOf := func(user, plan string) map[string]any { return map[string]any{targetingKey: user, attrPlan: plan} }
 
 	config := r.config(r.key, contextOf("u1", "free"))
 	config.RelayURL, config.Options.PollIntervalMs = r.proxyURL, neverPollMs
@@ -257,7 +318,7 @@ func contextChangeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	sdk := newSDKClient(r.driverURL, r.set)
 	require.Nil(t, sdk.create(ctx, t, config))
 
-	request := evaluationRequest{FlagKey: "plan_flag", Type: typeString, Default: []byte(`"fallback"`)}
+	request := evaluationRequest{FlagKey: planFlag, Type: typeString, Default: []byte(`"fallback"`)}
 
 	last := func() bulkExchange {
 		all := r.proxy.exchanges(r.key)
@@ -271,7 +332,7 @@ func contextChangeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	tag := last().etag
 	require.NotEmpty(t, tag)
 
-	sdk.setContext(ctx, t, contextOf("u1", "pro"))
+	sdk.setContext(ctx, t, contextOf("u1", planPro))
 
 	sameUser := last()
 	assert.Equal(t, bulkExchange{status: http.StatusOK, ifNoneMatch: tag, etag: sameUser.etag}, sameUser)

@@ -5,7 +5,9 @@ package ofrepconformance_test
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -14,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,7 +35,7 @@ const (
 	driverStartTimeout = 5 * time.Minute
 	// rowTimeout bounds one row, with the reloads of the relay it waits for.
 	rowTimeout = 3 * time.Minute
-	// registryEnv names a mirror of ghcr.io.
+	// registryEnv names a mirror of the registries of the images, without a scheme.
 	registryEnv = "PROVIDER_IMAGE_REGISTRY"
 	// relayHost is the name of the forwarded host port in the containers: one label, as the Java providers refuse a
 	// name whose last label is not a public top level domain (testcontainers.HostInternal ends in "internal").
@@ -129,14 +132,22 @@ func aliasRelay(host *container.HostConfig) {
 	}
 }
 
-// startDriver starts the driver of an image and returns its URL. The container is removed by the cleanup of the test,
-// and by the reaper when the test run is killed. The container belongs to owner, the test that outlives the start t.
-func startDriver(t, owner *testing.T, ref string, ports []int) string {
-	t.Helper()
-
-	if registry := os.Getenv(registryEnv); registry != "" {
-		ref = registry + strings.TrimPrefix(ref, "ghcr.io")
+// mirrored is an image reference with its registry replaced by the mirror of registryEnv, when one is set.
+func mirrored(ref string) string {
+	registry := os.Getenv(registryEnv)
+	if registry == "" {
+		return ref
 	}
+
+	_, path, _ := strings.Cut(ref, "/")
+
+	return registry + "/" + path
+}
+
+// startDriver starts the driver of an image and returns its URL. The container is removed by the cleanup of the test,
+// and by the reaper when the test run is killed. It can be called from any goroutine.
+func startDriver(t *testing.T, ref string, ports []int) (string, error) {
+	t.Helper()
 
 	ctx, cancel := context.WithTimeout(t.Context(), driverStartTimeout)
 	defer cancel()
@@ -148,45 +159,40 @@ func startDriver(t, owner *testing.T, ref string, ports []int) string {
 		testcontainers.WithWaitStrategyAndDeadline(driverStartTimeout,
 			wait.ForHTTP("/v1/health").WithPort(driverPort).WithStartupTimeout(driverStartTimeout)),
 	)
-	testcontainers.CleanupContainer(owner, ctr)
-	require.NoError(t, err, ref)
+	testcontainers.CleanupContainer(t, ctr)
 
-	endpoint, err := ctr.PortEndpoint(ctx, driverPort, "http")
-	require.NoError(t, err)
-
-	return endpoint
-}
-
-// startDrivers starts the driver of every image of ../compose.yaml at once and returns their URLs by image name.
-func startDrivers(t *testing.T, ports ...int) map[string]string {
-	t.Helper()
-
-	images := composeImages(t)
-	names := make([]string, 0, len(images))
-
-	for name := range images {
-		names = append(names, name)
+	if err != nil {
+		return "", fmt.Errorf("starting %s: %w", ref, err)
 	}
 
-	slices.Sort(names)
+	endpoint, err := ctr.PortEndpoint(ctx, driverPort, "http")
+	if err != nil {
+		return "", fmt.Errorf("endpoint of %s: %w", ref, err)
+	}
 
+	return endpoint, nil
+}
+
+// startDrivers starts the driver of every image at once and returns their URLs by image name. It uses no subtests, so
+// that -run can select one row.
+func startDrivers(t *testing.T, images map[string]string, ports ...int) map[string]string {
+	t.Helper()
+
+	names := slices.Sorted(maps.Keys(images))
 	urls := make([]string, len(names))
+	failures := make([]error, len(names))
 
-	// the group returns when every parallel start has ended
-	t.Run("start", func(group *testing.T) {
-		for idx, name := range names {
-			group.Run(name, func(step *testing.T) {
-				step.Parallel()
+	var group sync.WaitGroup
 
-				urls[idx] = startDriver(step, t, images[name], ports)
-			})
-		}
-	})
+	for idx, name := range names {
+		group.Go(func() { urls[idx], failures[idx] = startDriver(t, mirrored(images[name]), ports) })
+	}
+
+	group.Wait()
+	require.NoError(t, errors.Join(failures...))
 
 	out := make(map[string]string, len(names))
 	for idx, name := range names {
-		require.NotEmpty(t, urls[idx], "driver %s did not start", name)
-
 		out[name] = urls[idx]
 	}
 
@@ -204,7 +210,9 @@ func TestProviderImages(t *testing.T) {
 	clients := driverClients()
 	segments := fixture.ReadString(t, driverFixtures, "driver_segments.yaml")
 
-	audiences := startAudiences(t)
+	images := composeImages(t)
+	audiences := startAudiences(t, mirrored(images[valkeyService]))
+	delete(images, valkeyService)
 
 	var rows []driverRow
 
@@ -246,19 +254,35 @@ func TestProviderImages(t *testing.T) {
 	exported := t.TempDir()
 	port := startDriverRelay(t, store, exported, audiences.address)
 	proxy := startRelayProxy(t, port)
-	drivers := startDrivers(t, append(ports, port, proxy.port)...)
+	ports = append(ports, port, proxy.port)
+	own := make(map[int]*relayProxy)
+
+	for idx := range rows {
+		if rows[idx].feature.ownProxy {
+			own[idx] = startRelayProxy(t, port)
+			ports = append(ports, own[idx].port)
+		}
+	}
+
+	drivers := startDrivers(t, images, ports...)
 
 	assertDriverHealth(t, drivers, clients)
 
 	relayURL := "http://" + net.JoinHostPort(relayHost, strconv.Itoa(port))
-	proxyURL := "http://" + net.JoinHostPort(relayHost, strconv.Itoa(proxy.port))
+	proxyURL := func(p *relayProxy) string { return "http://" + net.JoinHostPort(relayHost, strconv.Itoa(p.port)) }
 
-	for _, row := range rows {
+	for idx, row := range rows {
 		t.Run(row.client.String()+"/"+row.feature.name, func(t *testing.T) {
 			t.Parallel()
 
 			row.relayURL, row.driverURL, row.exported = relayURL, drivers[row.client.image], exported
-			row.proxy, row.proxyURL = proxy, proxyURL
+			row.proxy = proxy
+
+			if mine, found := own[idx]; found {
+				row.proxy = mine
+			}
+
+			row.proxyURL = proxyURL(row.proxy)
 
 			ctx, cancel := context.WithTimeout(t.Context(), rowTimeout)
 			defer cancel()

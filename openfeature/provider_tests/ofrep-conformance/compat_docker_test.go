@@ -20,8 +20,9 @@ import (
 )
 
 const (
-	valkeyImage = "docker.io/valkey/valkey:9-alpine"
-	valkeyPort  = "6379/tcp"
+	// valkeyService names the Valkey of ../compose.yaml, the one service that is not a driver.
+	valkeyService = "valkey"
+	valkeyPort    = "6379/tcp"
 	// setMarker stands in the segments of a compatibility row for the name of its flag set.
 	setMarker = "@SET@"
 
@@ -75,10 +76,10 @@ type compatCase struct {
 // compatPair is the in process client of a row and the remote client of the same image.
 type compatPair struct{ process, remote sdkClient }
 
-func startAudiences(t *testing.T) *audiences {
+func startAudiences(t *testing.T, image string) *audiences {
 	t.Helper()
 
-	ctr, err := testcontainers.Run(t.Context(), valkeyImage,
+	ctr, err := testcontainers.Run(t.Context(), image,
 		testcontainers.WithExposedPorts(valkeyPort),
 		testcontainers.WithWaitStrategyAndDeadline(driverStartTimeout,
 			wait.ForLog("Ready to accept connections")),

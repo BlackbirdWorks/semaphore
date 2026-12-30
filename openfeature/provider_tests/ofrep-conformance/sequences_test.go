@@ -43,6 +43,9 @@ const (
 // eventRefetch is the type of the notification that tells a client to evaluate again.
 const eventRefetch = "refetchEvaluation"
 
+// streamsByURL is the expectation of an event stream that the bulk answer names by its url.
+const streamsByURL = "url"
+
 // sequenceFile is ../ofrep-scenarios/sequences.json: the language neutral sequences that need a store that changes.
 type sequenceFile struct {
 	Documents   map[string]string         `json:"documents"`
@@ -448,7 +451,7 @@ func streamFailures(parsed map[string]any, want *expectation) []string {
 	}
 
 	//nolint:errcheck // optional type assertion; zero value fails assertion
-	if address, _ := entry["url"].(string); address == "" {
+	if address, _ := entry[streamsByURL].(string); address == "" {
 		out = append(out, "the stream has no url")
 	}
 
@@ -488,7 +491,7 @@ func (r *sequenceRun) connect(t *testing.T, stp *step) {
 
 	probe := *stp
 	probe.Context = "free"
-	probe.Expect = expectation{Status: http.StatusOK, EventStreams: "url"}
+	probe.Expect = expectation{Status: http.StatusOK, EventStreams: streamsByURL}
 
 	res := r.hns.send(t, r.call(t, &probe))
 	require.Empty(t, r.failures(res, &probe))

@@ -8,6 +8,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -41,9 +42,17 @@ const (
 	typeString  = "string"
 
 	targetingKey = "targetingKey"
+	// The attributes of the contexts that more than one feature sets.
+	attrAge  = "age"
+	attrPlan = "plan"
+	planPro  = "pro"
+	// eventChanged is the provider event of a changed configuration.
+	eventChanged = "configurationChanged"
 	stringFlag   = "string_flag"
 	// helloValue is the answer of the string flag as the rows start with it.
 	helloValue = "hello"
+	// unchangedValue is the answer of the integer flag.
+	unchangedValue = 7
 
 	// shortPollMs is the poll interval of the clients that poll.
 	shortPollMs = 1000
@@ -69,6 +78,8 @@ type driverFeature struct {
 	segments string
 	// mode is the change stream a GO Feature Flag web provider follows.
 	mode string
+	// ownProxy gives each row a proxy of its own, for rows that cannot be told apart by their key.
+	ownProxy bool
 }
 
 // driverRow is one client and one feature, with a flag set and a key of its own.
@@ -226,7 +237,12 @@ func (r *driverRow) evaluate(
 }
 
 func defaultContext() map[string]any {
-	return map[string]any{targetingKey: "user-1", attrEmail: "john.doe@gofeatureflag.org", "version": "10.0.1"}
+	return map[string]any{
+		targetingKey: "user-1", attrEmail: "john.doe@gofeatureflag.org", "version": "10.0.0-10",
+		"firstname": "john", "lastname": "doe", "anonymous": false, "professional": true, "rate": 3.14, attrAge: 30,
+		"admin": true, "company_info": map[string]any{"name": "my_company", "size": 120},
+		"labels": []string{planPro, "beta"},
+	}
 }
 
 func assertDetails(t assert.TestingT, want *wantDetails, got *details) {
@@ -249,6 +265,7 @@ func assertDetails(t assert.TestingT, want *wantDetails, got *details) {
 			Value: got.Value, Variant: got.Variant, Reason: got.Reason, ErrorCode: got.ErrorCode,
 			FlagMetadata: metadata,
 		}, "error message: %s", got.ErrorMessage)
+	assert.Equal(t, want.ErrorCode != "", got.ErrorMessage != "", "error message %q", got.ErrorMessage)
 }
 
 func everyClient(providerClient) bool { return true }
@@ -284,8 +301,11 @@ func driverFeatures(t *testing.T) []driverFeature {
 		{name: "relay outage", flags: flags, applies: everyClient, run: outageFeature},
 		{name: "revalidation", flags: flags, applies: providerClient.ofrepWeb, run: revalidationFeature},
 		{name: "context change", flags: flags, applies: providerClient.ofrepWeb, run: contextChangeFeature},
-		{name: "refused key", flags: flags, applies: everyClient, run: refusedKeyFeature("unknown-" + "key")},
-		{name: "missing key", flags: flags, applies: everyClient, run: refusedKeyFeature("")},
+		{
+			name: "refused key", flags: flags, applies: everyClient, ownProxy: true,
+			run: refusedKeyFeature("unknown-" + "key"),
+		},
+		{name: "missing key", flags: flags, applies: everyClient, ownProxy: true, run: refusedKeyFeature("")},
 	}
 }
 
@@ -406,11 +426,6 @@ func scenarioFeature(
 
 		for idx := range scenarios {
 			scen := &scenarios[idx]
-			// a defect of the java driver: it sends a targeting key that is not a string as a string
-			if r.client.image == imageJava && scen.Name == "rollout with a targeting key that is a number" {
-				continue
-			}
-
 			typ, fallback := scenarioType(scen)
 
 			raw, err := json.Marshal(fallback, jsonkit.Wire())
@@ -470,7 +485,19 @@ func (c providerClient) reportsChanges() bool { return c.web() || c.kind == kind
 func changeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	t.Helper()
 
-	sdk := r.start(ctx, t)
+	config := r.config(r.key, defaultContext())
+	if r.client.goffWeb() {
+		// the provider polls only while its stream is down, and never within a row: the stream must tell the change
+		config.RelayURL, config.Options.PollIntervalMs = r.proxyURL, neverPollMs
+	}
+
+	sdk := newSDKClient(r.driverURL, r.set)
+	require.Nil(t, sdk.create(ctx, t, config))
+
+	if r.client.goffWeb() {
+		require.Eventually(t, r.proxy.streaming, rowTimeout/2, changeCheck)
+	}
+
 	request := evaluationRequest{FlagKey: stringFlag, Type: typeString, Default: jsontext.Value(`"fallback"`)}
 
 	if !r.client.web() {
@@ -488,13 +515,15 @@ func changeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	r.publishBye(t)
 
 	if r.client.reportsChanges() {
+		mark := seen
+
 		var changed []providerEvent
 
 		for len(changed) == 0 {
 			answer := sdk.events(ctx, t, seen)
 			seen = answer.Last
 			changed = slices.DeleteFunc(answer.Events, func(e providerEvent) bool {
-				return e.Type != "configurationChanged"
+				return e.Type != eventChanged
 			})
 		}
 
@@ -507,6 +536,16 @@ func changeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 
 		after := sdk.evaluate(ctx, t, &request)
 		assert.Equal(t, "bye", after.Value, after.ErrorMessage)
+		assert.Equal(t, "bye", after.Variant)
+
+		other := sdk.evaluate(ctx, t, unchangedRequest(r.client))
+		assert.EqualValues(t, unchangedValue, other.Value, other.ErrorMessage)
+
+		// one change is told once
+		told := slices.DeleteFunc(sdk.events(ctx, t, mark).Events, func(e providerEvent) bool {
+			return e.Type != eventChanged
+		})
+		assert.Len(t, told, 1)
 
 		return
 	}
@@ -515,9 +554,25 @@ func changeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		after := sdk.evaluate(ctx, c, &request)
 		assert.Equal(c, "bye", after.Value, after.ErrorMessage)
+		assert.Equal(c, "bye", after.Variant)
 	}, rowTimeout/2, changeCheck)
+
+	other := sdk.evaluate(ctx, t, unchangedRequest(r.client))
+	assert.EqualValues(t, unchangedValue, other.Value, other.ErrorMessage)
 }
 
+// unchangedRequest asks for a flag that a change row leaves as it is.
+func unchangedRequest(client providerClient) *evaluationRequest {
+	request := &evaluationRequest{FlagKey: "integer_flag", Type: typeInteger, Default: jsontext.Value(`-1`)}
+	if !client.web() {
+		request.Context = defaultContext()
+	}
+
+	return request
+}
+
+// refusedKeyFeature creates a client with a key that the relay does not know, behind a proxy of its own: the relay
+// must answer every request of the client with 401, and the SDK must answer the code default.
 func refusedKeyFeature(apiKey string) func(context.Context, *testing.T, *driverRow) {
 	return func(ctx context.Context, t *testing.T, r *driverRow) {
 		t.Helper()
@@ -528,21 +583,28 @@ func refusedKeyFeature(apiKey string) func(context.Context, *testing.T, *driverR
 
 		sdk := newSDKClient(r.driverURL, r.set)
 		config := r.config(apiKey, defaultContext())
+		config.RelayURL = r.proxyURL
 
 		if failed := sdk.create(ctx, t, config); failed != nil {
 			assert.Equal(t, want, refusal{AtStart: true, Code: failed.Code, Class: failed.Class}, failed.Message)
+			assert.NotEmpty(t, failed.Message)
+		} else {
+			request := evaluationRequest{FlagKey: stringFlag, Type: typeString, Default: jsontext.Value(`"fallback"`)}
+			if !r.client.web() {
+				request.Context = defaultContext()
+			}
 
-			return
+			got := sdk.evaluate(ctx, t, &request)
+			assert.Equal(t, "fallback", got.Value)
+			assert.Equal(t, reasonError, got.Reason)
+			assert.Equal(t, want, refusal{Code: got.ErrorCode}, got.ErrorMessage)
+			assert.NotEmpty(t, got.ErrorMessage)
 		}
 
-		request := evaluationRequest{FlagKey: stringFlag, Type: typeString, Default: jsontext.Value(`"fallback"`)}
-		if !r.client.web() {
-			request.Context = defaultContext()
-		}
+		require.Eventually(t, func() bool { return len(r.proxy.answered()) > 0 }, rowTimeout/2, changeCheck)
 
-		got := sdk.evaluate(ctx, t, &request)
-		assert.Equal(t, "fallback", got.Value)
-		assert.Equal(t, reasonError, got.Reason)
-		assert.Equal(t, want, refusal{Code: got.ErrorCode}, got.ErrorMessage)
+		for _, answer := range r.proxy.answered() {
+			assert.Equal(t, http.StatusUnauthorized, answer.status, "the relay answered %s", answer.path)
+		}
 	}
 }

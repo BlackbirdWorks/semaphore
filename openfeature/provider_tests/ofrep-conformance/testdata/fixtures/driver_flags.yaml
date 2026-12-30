@@ -26,6 +26,7 @@ disabled_flag:
   variations: {on: true, off: false}
   defaultRule: {variation: on}
   disable: true
+  metadata: {description: this is a test, pr_link: "https://github.com/thomaspoignant/go-feature-flag/pull/916"}
 rollout_flag:
   variations: {on: true, off: false}
   defaultRule:
@@ -110,3 +111,31 @@ targeted_object:
       query: email eq "john.doe@gofeatureflag.org"
       variation: big
   defaultRule: {variation: small}
+nested_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: typed
+      query: company_info.name eq "my_company" and company_info.size eq 120
+      variation: on
+  defaultRule: {variation: off}
+list_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: typed
+      query: '{"in": ["beta", {"var": "labels"}]}'
+      variation: on
+  defaultRule: {variation: off}
+boolean_attribute_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: typed
+      query: admin eq true and professional eq true and anonymous eq false
+      variation: on
+  defaultRule: {variation: off}
+number_attribute_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: typed
+      query: rate eq 3.14 and age eq 30
+      variation: on
+  defaultRule: {variation: off}

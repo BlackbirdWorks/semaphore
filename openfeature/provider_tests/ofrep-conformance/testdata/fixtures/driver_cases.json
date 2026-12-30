@@ -10,10 +10,10 @@
   {"name": "object, static", "flag": "object_flag", "type": "object", "default": {"fallback": true},
    "want": {"value": {"name": "semaphore", "retries": 3, "nested": {"on": true}}, "variant": "config", "reason": "STATIC"}},
   {"name": "disabled flag", "flag": "disabled_flag", "type": "boolean", "default": false,
-   "want": {"value": false, "variant": "SdkDefault", "reason": "DISABLED"},
+   "want": {"value": false, "variant": "SdkDefault", "reason": "DISABLED", "flagMetadata": {"description": "this is a test", "pr_link": "https://github.com/thomaspoignant/go-feature-flag/pull/916"}},
    "clients": {
-     "java/ofrep": {"value": false, "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND", "flagMetadata": {"gofeatureflag_cacheable": true}},
-     "java/goff": {"value": false, "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND", "flagMetadata": {"gofeatureflag_cacheable": true}},
+     "java/ofrep": {"value": false, "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND", "flagMetadata": {"gofeatureflag_cacheable": true, "description": "this is a test", "pr_link": "https://github.com/thomaspoignant/go-feature-flag/pull/916"}},
+     "java/goff": {"value": false, "reason": "ERROR", "errorCode": "FLAG_NOT_FOUND", "flagMetadata": {"gofeatureflag_cacheable": true, "description": "this is a test", "pr_link": "https://github.com/thomaspoignant/go-feature-flag/pull/916"}},
      "dotnet/goff-contrib": {"value": false, "reason": "DISABLED"},
      "js/goff-web": {"value": false, "reason": "ERROR", "errorCode": "TYPE_MISMATCH"}
    }},
@@ -48,7 +48,8 @@
   {"name": "context enrichment of the relay", "flag": "enriched_flag", "type": "string", "default": "fallback",
    "want": {"value": "enriched", "variant": "a", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "enriched"}}},
   {"name": "semantic version rule", "flag": "semver_flag", "type": "boolean", "default": false,
-   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "recent"}}},
+   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "recent"}},
+   "clients": {"go/goff-inprocess": {"value": false, "variant": "off", "reason": "DEFAULT"}}},
   {"name": "semantic version rule that does not match", "flag": "semver_flag", "type": "boolean", "default": true,
    "context": {"version": "10.0.0-2"},
    "want": {"value": false, "variant": "off", "reason": "TARGETING_MATCH"},
@@ -66,5 +67,13 @@
   {"name": "float, targeting match", "flag": "targeted_float", "type": "float", "default": -1.5,
    "want": {"value": 100.25, "variant": "big", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "targeted"}}},
   {"name": "object, targeting match", "flag": "targeted_object", "type": "object", "default": {"fallback": true},
-   "want": {"value": {"name": "big", "size": 120}, "variant": "big", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "targeted"}}}
+   "want": {"value": {"name": "big", "size": 120}, "variant": "big", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "targeted"}}},
+  {"name": "rule on a nested object attribute", "flag": "nested_flag", "type": "boolean", "default": false,
+   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "typed"}}},
+  {"name": "rule on a list attribute", "flag": "list_flag", "type": "boolean", "default": false,
+   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "typed"}}},
+  {"name": "rule on a boolean attribute", "flag": "boolean_attribute_flag", "type": "boolean", "default": false,
+   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "typed"}}},
+  {"name": "rule on a number attribute", "flag": "number_attribute_flag", "type": "boolean", "default": false,
+   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "typed"}}}
 ]

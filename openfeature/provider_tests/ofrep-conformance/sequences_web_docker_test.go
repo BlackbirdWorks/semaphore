@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -44,12 +45,20 @@ type exchange struct {
 type balancer struct {
 	stream, rest *url.URL
 	streamKeys   []string
+	events       []sseEvent
 	exchanges    []exchange
 	port         int
 	mu           sync.Mutex
 }
 
 type balancerContextKey struct{}
+
+// eventTee records the events of a change stream as the provider reads them.
+type eventTee struct {
+	body  io.ReadCloser
+	front *balancer
+	line  []byte
+}
 
 // probe is one web provider of a sequence: its flag set key and its evaluation context.
 type probe struct {
@@ -74,6 +83,7 @@ type webSequence struct {
 	probes    map[string]*probe
 	vars      map[string]map[string]string
 	streamKey string
+	consumed  int
 	published bool
 	streamed  bool
 }
@@ -160,6 +170,7 @@ func (b *balancer) record(resp *http.Response) error {
 		defer b.mu.Unlock()
 
 		b.streamKeys = append(b.streamKeys, query.Get("apiKey"))
+		resp.Body = &eventTee{body: resp.Body, front: b}
 
 		return nil
 	}
@@ -195,6 +206,56 @@ func (b *balancer) record(resp *http.Response) error {
 	})
 
 	return nil
+}
+
+func (e *eventTee) Read(p []byte) (int, error) {
+	count, err := e.body.Read(p)
+	e.line = append(e.line, p[:count]...)
+
+	for {
+		line, rest, found := bytes.Cut(e.line, []byte("\n"))
+		if !found {
+			break
+		}
+
+		e.line = rest
+
+		data, isData := bytes.CutPrefix(line, []byte(sseDataPrefix))
+
+		var event sseEvent
+		if isData && json.Unmarshal(data, &event, jsonkit.Lenient()) == nil {
+			e.front.mu.Lock()
+			e.front.events = append(e.front.events, event)
+			e.front.mu.Unlock()
+		}
+	}
+
+	switch {
+	case errors.Is(err, io.EOF):
+		// the reader of a stream compares with io.EOF itself
+		return count, io.EOF
+	case err != nil:
+		return count, fmt.Errorf("reading the stream: %w", err)
+	default:
+		return count, nil
+	}
+}
+
+func (e *eventTee) Close() error {
+	err := e.body.Close()
+	if err != nil {
+		return fmt.Errorf("closing the stream: %w", err)
+	}
+
+	return nil
+}
+
+// told is the events the stream has carried.
+func (b *balancer) told() []sseEvent {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return slices.Clone(b.events)
 }
 
 func (b *balancer) followed(key string) bool {
@@ -307,7 +368,7 @@ func (prb *probe) assertEvents(ctx context.Context, t require.TestingT) {
 	var got [][]string
 
 	for _, event := range prb.sdk.events(ctx, t, 0).Events {
-		if event.Type == "configurationChanged" {
+		if event.Type == eventChanged {
 			got = append(got, slices.Sorted(slices.Values(event.FlagsChanged)))
 		}
 	}
@@ -337,12 +398,14 @@ func (prb *probe) assertFlags(ctx context.Context, t require.TestingT, want *exp
 	for flag, value := range want.Values {
 		got, _ := prb.ask(ctx, t, flag, value)
 		assert.Equal(t, value, got.Value, "value of %s: %s", flag, got.ErrorMessage)
+		assert.Equal(t, value, items[flag]["value"], "value of %s in the answer of the relay", flag)
 		assert.Empty(t, got.ErrorCode, "error of %s", flag)
 	}
 
 	for flag, reason := range want.Reasons {
 		got, _ := prb.ask(ctx, t, flag, items[flag]["value"])
 		assert.Equal(t, reason, got.Reason, "reason of %s", flag)
+		assert.Equal(t, reason, items[flag]["reason"], "reason of %s in the answer of the relay", flag)
 	}
 
 	for _, flag := range want.NoValue {
@@ -368,6 +431,7 @@ func (prb *probe) assertExtras(ctx context.Context, t require.TestingT, stp *ste
 	for flag, entries := range want.FlagMetadata {
 		got, _ := prb.ask(ctx, t, flag, items[flag]["value"])
 		assert.Subset(t, got.FlagMetadata, entries, "metadata of %s", flag)
+		assert.Subset(t, items[flag]["metadata"], entries, "metadata of %s in the answer of the relay", flag)
 	}
 
 	var answer bulkItems
@@ -388,7 +452,7 @@ func (prb *probe) assertExtras(ctx context.Context, t require.TestingT, stp *ste
 		assert.NotContains(t, items, stp.Single)
 	}
 
-	if want.EventStreams == "url" {
+	if want.EventStreams == streamsByURL {
 		var parsed map[string]any
 
 		require.NoError(t, json.Unmarshal(body, &parsed, jsonkit.Lenient()))
@@ -491,9 +555,13 @@ func (w *webSequence) probeFor(ctx context.Context, t *testing.T, stp *step) (*p
 	sdk := newSDKClient(w.row.driverURL, w.row.set+"-"+strconv.Itoa(len(w.probes)))
 	failed := sdk.create(ctx, t, config)
 
-	if stp.Expect.Status == http.StatusUnauthorized {
+	if stp.Expect.Status == http.StatusUnauthorized || stp.Expect.Status == http.StatusForbidden {
 		require.NotNil(t, failed, "the provider started with a key the relay refuses")
 		assert.Equal(t, "PROVIDER_FATAL", failed.Code, failed.Message)
+
+		log := (&probe{front: w.front, key: stp.Key, context: evalContext}).log()
+		require.NotEmpty(t, log)
+		assert.Equal(t, stp.Expect.Status, log[len(log)-1].status)
 
 		return nil, false
 	}
@@ -549,7 +617,14 @@ func (w *webSequence) request(ctx context.Context, t *testing.T, stp *step) {
 		from = prb.publishMark
 	}
 
+	require.True(t, assertsSomething(&stp.Expect), "the step asserts nothing")
+
+	// a provider that did not hold the answer at once held the one before, and is told of the change
+	attempts := 0
+
 	require.EventuallyWithT(t, func(coll *assert.CollectT) {
+		attempts++
+
 		prb.assertFlags(ctx, coll, &stp.Expect)
 		prb.assertExtras(ctx, coll, stp, w.vars)
 
@@ -563,18 +638,36 @@ func (w *webSequence) request(ctx context.Context, t *testing.T, stp *step) {
 	}
 
 	// a provider that held the old answer is told of the change
-	if stp.Eventually && existed && w.published {
+	if stp.Eventually && (attempts > 1 || existed && w.published) {
 		require.EventuallyWithT(
 			t,
 			func(coll *assert.CollectT) { prb.assertEvents(ctx, coll) },
 			sequenceWait,
 			sequenceTick,
 		)
+
+		changes := changesOf(t, prb.log())
+		require.NotEmpty(t, changes, "the answers of the provider changed nothing")
+
+		names := slices.Concat(
+			slices.Collect(maps.Keys(stp.Expect.Reasons)), slices.Collect(maps.Keys(stp.Expect.Values)),
+			stp.Expect.Absent, stp.Expect.NoValue,
+		)
+		assert.True(t, slices.ContainsFunc(changes[len(changes)-1], func(name string) bool {
+			return slices.Contains(names, name)
+		}), "the last change %v names no flag of the step %v", changes[len(changes)-1], names)
 	}
 }
 
-// event waits until the provider, told of a change by the stream, refetches with the two values of the event and the
-// tag it holds, is answered in full with a new tag, and tells of the change.
+// assertsSomething tells that a request step expects something of the provider.
+func assertsSomething(want *expectation) bool {
+	return want.Status == http.StatusOK || want.ErrorCode != "" || want.ETag != "" || want.Metadata == jsonAbsent ||
+		want.EventStreams == streamsByURL || len(want.Values)+len(want.Reasons)+len(want.FlagMetadata) > 0 ||
+		len(want.NoValue)+len(want.Absent) > 0
+}
+
+// event waits for the refetch notification of the published configuration, and for the provider to refetch with
+// exactly its two values and the tag it holds, to be answered in full with a new tag, and to tell of the change.
 func (w *webSequence) event(ctx context.Context, t *testing.T, stp *step) {
 	t.Helper()
 
@@ -588,21 +681,38 @@ func (w *webSequence) event(ctx context.Context, t *testing.T, stp *step) {
 
 	require.NotNil(t, prb, "no provider follows the stream of %q", w.streamKey)
 
+	var told sseEvent
+
+	require.Eventually(t, func() bool {
+		events := w.front.told()
+
+		for idx := w.consumed; idx < len(events); idx++ {
+			modified, err := strconv.ParseInt(events[idx].LastModified.String(), 10, 64)
+			if events[idx].Type == eventRefetch && err == nil && modified >= w.store.createdAt().Unix() {
+				told, w.consumed = events[idx], idx+1
+
+				return true
+			}
+		}
+
+		return false
+	}, sequenceWait, sequenceTick, "no refetch event after the publish")
+
+	require.NotEmpty(t, told.ETag)
+
+	w.vars[stp.Save] = map[string]string{varETag: told.ETag, "lastModified": told.LastModified.String()}
+
 	require.EventuallyWithT(t, func(coll *assert.CollectT) {
 		log := prb.log()
 		found := slices.IndexFunc(log[prb.publishMark:], func(entry exchange) bool {
-			modified, err := strconv.ParseInt(entry.lastModified, 10, 64)
-
-			return err == nil && modified >= w.store.createdAt().Unix() && entry.status == http.StatusOK
+			return entry.configETag == told.ETag && entry.lastModified == told.LastModified.String()
 		})
-		require.GreaterOrEqual(coll, found, 0, "no refetch after the publish")
+		require.GreaterOrEqual(coll, found, 0, "no refetch with the values of the event")
 
 		refetch := log[prb.publishMark+found]
-		assert.NotEmpty(coll, refetch.configETag)
+		assert.Equal(coll, http.StatusOK, refetch.status)
 		assert.NotEmpty(coll, refetch.ifNoneMatch)
 		assert.NotEqual(coll, refetch.ifNoneMatch, refetch.etag)
-
-		w.vars[stp.Save] = map[string]string{varETag: refetch.configETag, "lastModified": refetch.lastModified}
 
 		prb.assertEvents(ctx, coll)
 	}, sequenceWait, sequenceTick)
