@@ -42,5 +42,9 @@
      "dotnet/goff-contrib": {"value": true, "reason": "DISABLED"}
    }},
   {"name": "static segment member", "flag": "segment_flag", "type": "boolean", "default": false,
-   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "members"}}, "uncacheable": true}
+   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "members"}}, "uncacheable": true},
+  {"name": "context enrichment of the relay", "flag": "enriched_flag", "type": "string", "default": "fallback",
+   "want": {"value": "enriched", "variant": "a", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "enriched"}}},
+  {"name": "semantic version rule", "flag": "semver_flag", "type": "boolean", "default": false,
+   "want": {"value": true, "variant": "on", "reason": "TARGETING_MATCH", "flagMetadata": {"evaluatedRuleName": "recent"}}}
 ]

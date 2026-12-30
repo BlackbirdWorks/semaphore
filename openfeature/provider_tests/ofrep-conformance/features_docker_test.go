@@ -224,7 +224,7 @@ func (r *driverRow) evaluate(
 }
 
 func defaultContext() map[string]any {
-	return map[string]any{targetingKey: "user-1", "email": "john.doe@gofeatureflag.org"}
+	return map[string]any{targetingKey: "user-1", "email": "john.doe@gofeatureflag.org", "version": "10.0.1"}
 }
 
 func assertDetails(t assert.TestingT, want *wantDetails, got *details) {

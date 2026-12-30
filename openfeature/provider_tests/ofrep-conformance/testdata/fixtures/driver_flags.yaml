@@ -68,3 +68,17 @@ plan_flag:
       query: plan eq "pro"
       variation: pro
   defaultRule: {variation: free}
+enriched_flag:
+  variations: {a: enriched, b: plain}
+  targeting:
+    - name: enriched
+      query: environment eq "integration-test"
+      variation: a
+  defaultRule: {variation: b}
+semver_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: recent
+      query: email ew "@gofeatureflag.org" and version ge 10.0.0-10
+      variation: on
+  defaultRule: {variation: off}
