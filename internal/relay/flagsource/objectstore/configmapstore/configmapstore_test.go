@@ -367,7 +367,8 @@ func TestConfigMapStore_Get_Throttled(t *testing.T) {
 		wantRetryAfter time.Duration
 	}{
 		{name: "a short wait", retryAfter: 7, wantRetryAfter: 7 * time.Second},
-		{name: "a wait beyond the bound", retryAfter: 86400, wantRetryAfter: storekit.MaxCloudRetryAfter},
+		{name: "20 minutes in full", retryAfter: 1200, wantRetryAfter: 20 * time.Minute},
+		{name: "a day in full", retryAfter: 86400, wantRetryAfter: 24 * time.Hour},
 	}
 
 	for _, tt := range tests {

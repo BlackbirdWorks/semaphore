@@ -113,7 +113,7 @@ func classifyS3(err error, withVersion bool) error {
 	if respErr, found := errors.AsType[*awshttp.ResponseError](err); found {
 		status = respErr.HTTPStatusCode()
 		if respErr.Response != nil && respErr.Response.Response != nil {
-			wait = storekit.RetryAfter(respErr.Response.Header.Get("Retry-After"), storekit.MaxCloudRetryAfter)
+			wait = storekit.RetryAfter(respErr.Response.Header.Get("Retry-After"))
 		}
 	}
 

@@ -3,6 +3,7 @@ package storekit
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
@@ -25,8 +26,6 @@ const (
 	MaxHTTPRedirects = 10
 	// MaxHTTPTimeout is the largest value of any of the timeouts of an http store.
 	MaxHTTPTimeout = 10 * time.Minute
-	// MaxHTTPRetryAfter bounds the Retry-After the store passes on to the reader.
-	MaxHTTPRetryAfter = 5 * time.Minute
 
 	// DefaultHTTPConnectTimeout bounds the dial, and the TLS handshake on its own.
 	DefaultHTTPConnectTimeout = 10 * time.Second
@@ -247,23 +246,28 @@ func effectivePort(u *url.URL) string {
 	return "80"
 }
 
-// RetryAfter reads a Retry-After value (seconds, or an HTTP date) as a wait, at most bound. A value that is neither
-// is no wait.
-func RetryAfter(value string, bound time.Duration) time.Duration {
-	return RetryAfterAt(value, bound, clock.Now())
+// RetryAfter reads a Retry-After value (seconds, or an HTTP date) as a wait. A value that is neither is no wait. The
+// wait is not capped, as GO Feature Flag caps no rate-limit wait; a number too large for a duration is the longest one.
+func RetryAfter(value string) time.Duration {
+	return RetryAfterAt(value, clock.Now())
 }
 
 // RetryAfterAt is [RetryAfter] for a given current time, which only the HTTP date form reads.
-func RetryAfterAt(value string, bound time.Duration, now time.Time) time.Duration {
+func RetryAfterAt(value string, now time.Time) time.Duration {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return 0
 	}
 
+	const longest = int64(math.MaxInt64 / time.Second)
+
 	seconds, err := strconv.ParseInt(value, 10, 64)
 	if err == nil {
-		// clamped before the multiplication, so that a huge value cannot overflow
-		return min(time.Duration(min(max(seconds, 0), int64(bound/time.Second)+1))*time.Second, bound)
+		if seconds > longest {
+			return math.MaxInt64 // checked before the multiplication, which would overflow
+		}
+
+		return time.Duration(max(seconds, 0)) * time.Second
 	}
 
 	if errors.Is(err, strconv.ErrRange) {
@@ -272,7 +276,7 @@ func RetryAfterAt(value string, bound time.Duration, now time.Time) time.Duratio
 			return 0
 		}
 
-		return bound
+		return math.MaxInt64
 	}
 
 	date, err := http.ParseTime(value)
@@ -280,7 +284,7 @@ func RetryAfterAt(value string, bound time.Duration, now time.Time) time.Duratio
 		return 0
 	}
 
-	return min(max(date.Sub(now), 0), bound)
+	return max(date.Sub(now), 0)
 }
 
 // TransportFailure maps an error of the client: a refused redirect is final, the rest (network, timeout, TLS,

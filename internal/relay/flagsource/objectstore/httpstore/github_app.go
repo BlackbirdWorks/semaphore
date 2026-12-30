@@ -385,7 +385,7 @@ func exchangeStatus(resp *http.Response, hadToken bool, now time.Time) error {
 		status == http.StatusForbidden && (retryAfter != "" || limitHeadersSayNone(resp, "X-RateLimit-Remaining", nil)):
 		return &objectstore.FetchError{
 			Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true,
-			RetryAfter: storekit.RetryAfterAt(retryAfter, storekit.MaxHTTPRetryAfter, now),
+			RetryAfter: storekit.RetryAfterAt(retryAfter, now),
 		}
 	case !hadToken && (status == http.StatusUnauthorized || status == http.StatusForbidden ||
 		status == http.StatusNotFound || status == http.StatusUnprocessableEntity):

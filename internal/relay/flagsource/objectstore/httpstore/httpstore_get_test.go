@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -17,7 +18,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
@@ -308,8 +308,8 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 	}
 }
 
-// TestHTTPStore_RetryAfter: a 429 or a 5xx passes on the wait the server asks for, in seconds or as a date, at most
-// the bound, never negative. A value that is neither is no wait.
+// TestHTTPStore_RetryAfter: a 429 or a 5xx passes on the wait the server asks for, in seconds or as a date, in full
+// (no cap), never negative. A value that is neither is no wait.
 func TestHTTPStore_RetryAfter(t *testing.T) {
 	t.Parallel()
 
@@ -319,7 +319,6 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 	tests := []struct {
 		name       string
 		value      string
-		bound      time.Duration
 		wantWait   time.Duration
 		status     int
 		wantThrott bool
@@ -329,35 +328,17 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 		{name: "seconds on a 500", status: 500, value: " 5 ", wantWait: 5 * time.Second},
 		{name: "zero", status: 429, value: "0", wantWait: 0, wantThrott: true},
 		{name: "negative", status: 503, value: "-30", wantWait: 0},
-		{
-			name:       "above the default bound",
-			status:     429,
-			value:      "86400",
-			wantWait:   storekit.MaxHTTPRetryAfter,
-			wantThrott: true,
-		},
-		{name: "a huge number", status: 503, value: "9223372036854775807", wantWait: storekit.MaxHTTPRetryAfter},
+		{name: "20 minutes in full", status: 429, value: "1200", wantWait: 20 * time.Minute, wantThrott: true},
+		{name: "a day in full", status: 429, value: "86400", wantWait: 24 * time.Hour, wantThrott: true},
+		{name: "a huge number", status: 503, value: "9223372036854775807", wantWait: math.MaxInt64},
 		{
 			name: "a number that does not fit is the longest wait", status: 503, value: "99999999999999999999999",
-			wantWait: storekit.MaxHTTPRetryAfter,
+			wantWait: math.MaxInt64,
 		},
 		{name: "a negative number that does not fit", status: 503, value: "-99999999999999999999999", wantWait: 0},
-		{
-			name:     "above a configured bound",
-			status:   503,
-			value:    "120",
-			bound:    10 * time.Second,
-			wantWait: 10 * time.Second,
-		},
-		{name: "below a configured bound", status: 503, value: "3", bound: 10 * time.Second, wantWait: 3 * time.Second},
 		{name: "a date in the future", status: 503, value: date(90 * time.Second), wantWait: 90 * time.Second},
 		{name: "a date in the past", status: 429, value: date(-time.Hour), wantWait: 0, wantThrott: true},
-		{
-			name:     "a date beyond the bound",
-			status:   503,
-			value:    date(48 * time.Hour),
-			wantWait: storekit.MaxHTTPRetryAfter,
-		},
+		{name: "a date two days ahead", status: 503, value: date(48 * time.Hour), wantWait: 48 * time.Hour},
 		{name: "text", status: 503, value: valueSoon, wantWait: 0},
 		{name: "none", status: 503, value: "", wantWait: 0},
 	}
@@ -373,7 +354,7 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 
 				w.WriteHeader(tt.status)
 			}))
-			store := storeOn(t, srv.URL, func(cfg *httpstore.Config) { cfg.MaxRetryAfter = tt.bound })
+			store := storeOn(t, srv.URL, nil)
 
 			obj, err := getHTTP(t.Context(), store, "a", "")
 
