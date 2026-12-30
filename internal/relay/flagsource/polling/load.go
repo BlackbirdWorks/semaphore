@@ -76,6 +76,8 @@ type want struct {
 	preset []byte
 	size   int64
 	limit  int64
+	// pass is the number of the pass that started the read, which may end after it.
+	pass uint64
 	// rank is the precedence of the source of a flag set file.
 	rank int
 	// absent tells that a listing of this pass says the object does not exist; skipMiss, that it was missing in an
@@ -756,7 +758,7 @@ func (s *lane) fetch(
 
 	obj, err := backend.Store.Get(ctx, req)
 
-	s.note(err)
+	s.noteOf(w.pass, err)
 
 	if errors.Is(err, objectstore.ErrNotModified) && old != nil {
 		if old.listMarker == "" || w.marker == "" {
@@ -773,7 +775,7 @@ func (s *lane) fetch(
 		req.ETag = ""
 		obj, err = backend.Store.Get(ctx, req)
 
-		s.note(err)
+		s.noteOf(w.pass, err)
 	}
 
 	stale := false
@@ -866,7 +868,7 @@ func (s *lane) changedWhileRead(ctx context.Context, backend Backend, w *want, f
 
 	again, getErr := backend.Store.Get(ctx, objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit})
 
-	s.note(getErr)
+	s.noteOf(w.pass, getErr)
 
 	if getErr != nil {
 		ent, readErr := unreadable(getErr, w.limit)

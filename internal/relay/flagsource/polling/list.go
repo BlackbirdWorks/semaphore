@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
@@ -277,10 +278,20 @@ func (s *lane) smallestLimit() (string, int) {
 	return name, limit
 }
 
-// note counts the outcome of a request of the pass: one that the limit refused cuts the pass; one that the store
-// answered (an object that is missing or not modified are answers) is progress; any other failure of the store (a
-// failed round trip, an error of the store) stops the round, as what it kept may not be what the store holds.
+// note counts the outcome of a request that the running pass made itself (see [lane.noteOf]).
 func (s *lane) note(err error) {
+	s.mu.Lock()
+	pass := s.started
+	s.mu.Unlock()
+
+	s.noteOf(pass, err)
+}
+
+// noteOf counts the outcome of a request of the pass of that number: one that the limit refused cuts the pass; one
+// that the store answered (an object that is missing or not modified are answers) is progress; any other failure of
+// the store (a failed round trip, an error of the store) stops the round, as what it kept may not be what the store
+// holds. A read that its pass left behind says nothing of what a later pass was told.
+func (s *lane) noteOf(pass uint64, err error) {
 	var fetch *objectstore.FetchError
 
 	if errors.As(err, &fetch) && fetch.RetryAfter > 0 {
@@ -290,9 +301,9 @@ func (s *lane) note(err error) {
 	switch {
 	case err == nil, errors.Is(err, objectstore.ErrNotFound), errors.Is(err, objectstore.ErrNotModified):
 	case fetch != nil && fetch.Held:
-		s.storeHeld.Store(true)
+		s.markPass(pass, &s.storeHeld)
 	default:
-		s.otherFailed.Store(true)
+		s.markPass(pass, &s.otherFailed)
 	}
 
 	switch {
@@ -305,6 +316,17 @@ func (s *lane) note(err error) {
 		s.spent.Add(1)
 	default:
 		s.hard.Add(1)
+	}
+}
+
+// markPass sets a flag of the pass of that number, unless a newer pass began: under the lock that the start of a pass
+// clears the flags under.
+func (s *lane) markPass(pass uint64, flag *atomic.Bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if pass == s.started {
+		flag.Store(true)
 	}
 }
 
