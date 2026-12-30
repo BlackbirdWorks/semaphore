@@ -1,6 +1,6 @@
 version: 2
 
-# Two pull requests per run, at most, instead of one per package:
+# Two pull requests per run instead of one per package (the provider driver images have a third, of their own):
 #   server  every Go module of the repository, all update types (majors too)
 #   clients everything else: the docs site, the client test projects (npm, Maven, NuGet, pip),
 #           GitHub Actions and Docker base images

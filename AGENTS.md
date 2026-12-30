@@ -137,7 +137,7 @@ task lint && task tidy-check && task test-shards-check && task test-ci-scripts
 go test -race -shuffle=on -count=1 ./...
 task test-unit && task test-integration && task test-e2e   # integration and e2e need Docker
 task coverage COVERAGE_MIN=92                              # coverage floor
-task provider-tests
+task provider-tests                                             # needs Docker
 ```
 
 ## Upstream
