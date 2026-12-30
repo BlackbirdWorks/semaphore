@@ -43,6 +43,56 @@ updates:
     cooldown:
       default-days: 7
 
+  # Go modules: the lint tools module (tools/lint/go.mod), the only place that pins golangci-lint
+  - package-ecosystem: gomod
+    directory: "/tools/lint"
+    multi-ecosystem-group: server
+    patterns: ["*"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    cooldown:
+      default-days: 7
+
+  # Go modules: the example client module
+  - package-ecosystem: gomod
+    directory: "/examples/full/client"
+    multi-ecosystem-group: server
+    patterns: ["*"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    cooldown:
+      default-days: 7
+
+  # GitHub Actions
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    multi-ecosystem-group: clients
+    patterns: ["*"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    cooldown:
+      default-days: 7
+
+  # Base images of the release and local Dockerfiles (pinned by digest)
+  - package-ecosystem: "docker"
+    directories:
+      - "/cmd/relayproxy"
+      - "/cmd/cli"
+    multi-ecosystem-group: clients
+    patterns: ["*"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    cooldown:
+      default-days: 7
+
   # npm: docs site
   - package-ecosystem: "npm"
     directory: "/docs"
