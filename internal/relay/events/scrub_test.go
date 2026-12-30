@@ -295,7 +295,7 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{
 				events.NewExporterDef(&events.ExporterDefParams{
 					Name:     "a",
-					Kind:     "webhook",
+					Kind:     kindWebhook,
 					Identity: "v1",
 					Exporter: sink,
 					Closer:   nil,

@@ -124,12 +124,17 @@ func TestSource_Run_StartRetry(t *testing.T) {
 			want: []time.Duration{usual, 2 * usual},
 		},
 		{
-			name: "a wait over the backoff, no start deadline", first: listFails(asks(10 * time.Minute)), noJitter: true,
-			want: []time.Duration{10 * time.Minute, 10 * time.Minute},
+			name:     "a wait over the backoff, no start deadline",
+			first:    listFails(asks(10 * time.Minute)),
+			noJitter: true,
+			want:     []time.Duration{10 * time.Minute, 10 * time.Minute},
 		},
 		{
-			name: "a wait over the backoff after a read", deadline: time.Minute, then: listFails(asks(10 * time.Minute)),
-			noJitter: true, want: []time.Duration{time.Minute, 10 * time.Minute},
+			name:     "a wait over the backoff after a read",
+			deadline: time.Minute,
+			then:     listFails(asks(10 * time.Minute)),
+			noJitter: true,
+			want:     []time.Duration{time.Minute, 10 * time.Minute},
 		},
 		{
 			name: "a wait over any cap of the backoff", first: listFails(asks(2 * time.Hour)), noJitter: true,
@@ -252,7 +257,8 @@ func TestSource_Nudge_AskedWait(t *testing.T) {
 				})
 				run := start(t, src)
 
-				got := []time.Duration{<-sched.waits}
+				got := make([]time.Duration, 0, len(tt.want))
+				got = append(got, <-sched.waits)
 
 				assert.True(t, src.Nudge())
 				synctest.Wait()

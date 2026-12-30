@@ -66,7 +66,8 @@ type connectionCheckRow struct {
 }
 
 // The start of the relay tells for each use of a connection whether it connects: an exporter is a use, through its
-// connection and through its readConnection; the log exporter of every row is counted as skipped. A connection that nothing uses is skipped at once and never warned about.
+// connection and through its readConnection; the log exporter of every row is counted as skipped. A connection that
+// nothing uses is skipped at once and never warned about.
 func TestCore_ConnectionChecksOfAnExporterOnlyConnection(t *testing.T) {
 	t.Parallel()
 

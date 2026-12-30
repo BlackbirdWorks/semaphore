@@ -101,7 +101,7 @@ func TestBuilder_DynamoDBExporter(t *testing.T) {
 			assert.Same(t, got, built[0].Closer, "the final flush of the counts is the close of the exporter")
 			assert.NotNil(t, built[0].Usage, "the entry reads what it writes")
 
-			client, err := fac.DynamoDB(t.Context(), "ddb")
+			client, err := fac.DynamoDB(t.Context(), connDDB)
 			require.NoError(t, err)
 			assert.Same(t, client, got.Client, "the one client of the connection")
 		})
@@ -158,7 +158,11 @@ func TestBuilder_DynamoDBExporter_Errors(t *testing.T) {
 	t.Parallel()
 
 	usageExp := func(change func(*bootstrap.Exporter)) bootstrap.Exporter {
-		exp := bootstrap.Exporter{Kind: bootstrap.ExporterDynamoDB, Connection: "ddb", EventType: events.EventTypeUsage}
+		exp := bootstrap.Exporter{
+			Kind:       bootstrap.ExporterDynamoDB,
+			Connection: connDDB,
+			EventType:  events.EventTypeUsage,
+		}
 		change(&exp)
 
 		return exp
@@ -306,7 +310,7 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 	assert.Contains(t, fmt.Sprint(lines.All()[0].ContextMap()), store.ErrUnavailable.Error())
 
 	for _, secret := range []string{
-		unreachableHost, "s3cret-dynamo-key-value", testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "semaphore_usage",
+		unreachableHost, "s3cret-dynamo-key-value", testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), usageTableName,
 	} {
 		assert.NotContains(t, fmt.Sprint(lines.All()[0].Message, lines.All()[0].ContextMap()), secret)
 	}

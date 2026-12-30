@@ -35,10 +35,10 @@ type Check struct {
 	// Proves is what a pass shows: "connect" (reachable and logged in) or "connect,transactions" (and MULTI/DISCARD
 	// allowed).
 	Proves string
-	// Bound is the longest the check may take; zero takes [connectcheck.DefaultBound].
-	Bound time.Duration
 	// NotChecked says why the exporter has no check; Run is nil then, and the start says so in place of a result.
 	NotChecked string
+	// Bound is the longest the check may take; zero takes [connectcheck.DefaultBound].
+	Bound time.Duration
 	// pending is true from the time the targets are built until the check wrote its line: the failure lines of the
 	// flushes stay quiet meanwhile, as the check still retries the same failure.
 	pending atomic.Bool

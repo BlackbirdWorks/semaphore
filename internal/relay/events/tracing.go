@@ -76,12 +76,16 @@ func (b Builder) tracing() tracing.Providers {
 // deadline of the caller bounds an upload.
 func (b Builder) azureOptions() *azblob.ClientOptions {
 	providers := b.tracing()
-	if !providers.Enabled() && b.RoundTripper == nil {
+	if !providers.Enabled() && b.seams().RoundTripper == nil {
 		return nil
 	}
 
 	return &azblob.ClientOptions{
-		Transport: httpclient.NewHTTPClient(0, providers.Transport(b.RoundTripper), httpclient.WithoutTimeout()),
+		Transport: httpclient.NewHTTPClient(
+			0,
+			providers.Transport(b.seams().RoundTripper),
+			httpclient.WithoutTimeout(),
+		),
 	}
 }
 
@@ -91,11 +95,11 @@ func (b Builder) azureOptions() *azblob.ClientOptions {
 // sets a field of an interface type only when it is not nil (a nil pointer in an interface is not a nil interface).
 func (b Builder) webhookClient() *http.Client {
 	providers := b.tracing()
-	if !providers.Enabled() && b.RoundTripper == nil {
+	if !providers.Enabled() && b.seams().RoundTripper == nil {
 		return nil
 	}
 
-	client := providers.HTTPClient(0, b.RoundTripper, tracing.WithSecretPath())
+	client := providers.HTTPClient(0, b.seams().RoundTripper, tracing.WithSecretPath())
 	client.CheckRedirect = httpclient.NoRedirect
 
 	return client

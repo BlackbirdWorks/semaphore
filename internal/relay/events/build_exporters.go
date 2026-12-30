@@ -12,11 +12,11 @@ import (
 	"slices"
 	"time"
 
-	"google.golang.org/api/option"
-
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/redshiftdata"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	"google.golang.org/api/option"
+
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/azureexporter"
 	"github.com/blackbirdworks/semaphore/exporter/bigqueryexporter"
@@ -324,10 +324,7 @@ func (b Builder) exporter(
 	def.Usage = built.usage
 	def.ReadOnly = built.readOnly
 	def.UsageLost = built.usageLost
-	if check := built.check; check != nil && check.Connection == "" {
-		// an exporter without a connection of the file is named by its own entry
-		check.Connection, check.Kind = "exporters."+name, exp.Kind
-	}
+	nameOwnCheck(built.check, name, exp.Kind)
 
 	def.Check = built.check
 	def.ReadCheck = built.readCheck
@@ -560,12 +557,12 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 func (b Builder) googleOptions(id *identity, exp *bootstrap.Exporter) ([]option.ClientOption, error) {
 	creds, err := b.secret(id, "googleCredentials", exp.GoogleCredentials)
 	if err != nil || creds == "" {
-		return b.GoogleOptions, err
+		return b.seams().GoogleOptions, err
 	}
 
 	credentials := option.WithAuthCredentialsJSON(googlecreds.Type([]byte(creds)), []byte(creds))
 
-	return append([]option.ClientOption{credentials}, b.GoogleOptions...), nil
+	return append([]option.ClientOption{credentials}, b.seams().GoogleOptions...), nil
 }
 
 func (b Builder) pubsubExporter(id *identity, exp *bootstrap.Exporter) (builtExporter, error) {
@@ -602,7 +599,7 @@ func (b Builder) bigqueryExporter(id *identity, exp *bootstrap.Exporter) (builtE
 
 	bigquery := &bigqueryexporter.Exporter{
 		ProjectID: exp.ProjectID, DatasetID: exp.DatasetID, TableName: exp.TableName,
-		GoogleCredentials: []byte(creds), AutoMigrate: exp.AutoMigrate, ClientOptions: b.GoogleOptions,
+		GoogleCredentials: []byte(creds), AutoMigrate: exp.AutoMigrate, ClientOptions: b.seams().GoogleOptions,
 	}
 
 	check := bigqueryCheck(exp.ProjectID, exp.DatasetID, options)
@@ -789,5 +786,12 @@ func (d *ExporterDef) quietWhileChecking() {
 	wrapper := d.wrapper()
 	if wrapper != nil && d.Check != nil {
 		wrapper.checking = &d.Check.pending
+	}
+}
+
+// nameOwnCheck names the check of an exporter without a connection of the file by its own entry.
+func nameOwnCheck(check *Check, name, kind string) {
+	if check != nil && check.Connection == "" {
+		check.Connection, check.Kind = "exporters."+name, kind
 	}
 }

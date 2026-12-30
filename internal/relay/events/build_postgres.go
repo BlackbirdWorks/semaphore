@@ -105,21 +105,10 @@ func (b Builder) postgresExporter(
 		Now:               b.Now,
 	}
 
-	// a uri that does not parse names no endpoint: the check then fails as the flush does
-	var endpoint string
-
-	parsed, err := pgxpool.ParseConfig(uri)
-	if err == nil {
-		endpoint = hostPort(parsed.ConnConfig.Host, parsed.ConnConfig.Port)
-	}
-
-	check := postgresCheck(endpoint, readerPool)
-	check.Connection, check.Kind = exp.Connection, conn.Type()
-
 	return builtExporter{
 		Exporter: built,
 		closer:   built,
-		check:    check,
+		check:    postgresStartCheck(uri, readerPool, exp.Connection, conn.Type()),
 		usage:    ret.source(openPostgresStore(readerPool, prefix, b.Now, readTimeout), b.Now, b.tracing()),
 	}, nil
 }
@@ -132,4 +121,20 @@ func requestTimeout(t *bootstrap.CloudTimeouts) time.Duration {
 	}
 
 	return time.Duration(*t.Request)
+}
+
+// postgresStartCheck is the start check of the connection. A uri that does not parse names no endpoint: the check then
+// fails as the flush does.
+func postgresStartCheck(uri string, open func() (PostgresReaderPool, error), connection, kind string) *Check {
+	var endpoint string
+
+	parsed, err := pgxpool.ParseConfig(uri)
+	if err == nil {
+		endpoint = hostPort(parsed.ConnConfig.Host, parsed.ConnConfig.Port)
+	}
+
+	check := postgresCheck(endpoint, open)
+	check.Connection, check.Kind = connection, kind
+
+	return check
 }

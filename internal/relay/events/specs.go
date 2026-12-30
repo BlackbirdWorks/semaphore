@@ -16,11 +16,11 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"google.golang.org/api/option"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"google.golang.org/api/option"
 )
 
 // Specs are the sections of the bootstrap file the package reads.
@@ -35,6 +35,15 @@ type Specs struct {
 	Hostname string
 }
 
+// ClientSeams replace parts of the clients of a [Builder], for tests.
+type ClientSeams struct {
+	// RoundTripper is the transport under the HTTP client of the webhook and azure kinds; nil is the default one.
+	// The tracing wrapper stays around it.
+	RoundTripper http.RoundTripper
+	// GoogleOptions are added to the options of the clients of the google cloud kinds, their start check included.
+	GoogleOptions []option.ClientOption
+}
+
 // Builder builds exporters and notifiers from [Specs].
 type Builder struct {
 	// Factory gives the AWS clients and configurations of the connections. It is required for the AWS kinds.
@@ -47,13 +56,9 @@ type Builder struct {
 	// MongoReader makes the client that the usage reader of a mongodb exporter reads through; nil makes a client on
 	// the connection of the entry. A test hands the reader a fake driver with it.
 	MongoReader func() (MongoReaderClient, error)
-	// RoundTripper is the transport under the HTTP client of the webhook and azure kinds; nil is the default. The
-	// tracing wrapper stays around it. It is for tests (they serve the calls from memory); nothing in the bootstrap
-	// file sets it.
-	RoundTripper http.RoundTripper
-	// GoogleOptions are added to the options of the clients of the google cloud kinds, their start check included. It is
-	// for tests (they serve the calls locally); nothing in the bootstrap file sets it.
-	GoogleOptions []option.ClientOption
+	// Seams are what a test serves the calls of the clients with; nil is what the relay uses. Nothing in the bootstrap
+	// file sets them.
+	Seams *ClientSeams
 	// Secrets reads the secrets of the entries (environment and files).
 	Secrets bootstrap.LoadOptions
 }
@@ -230,4 +235,12 @@ func (b Builder) s3Client(ctx context.Context, name string) (*s3.Client, error) 
 	}
 
 	return client, nil
+}
+
+func (b Builder) seams() ClientSeams {
+	if b.Seams == nil {
+		return ClientSeams{}
+	}
+
+	return *b.Seams
 }

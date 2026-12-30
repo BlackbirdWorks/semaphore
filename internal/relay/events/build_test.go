@@ -228,7 +228,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			},
 		},
 		{
-			name: "opentelemetry", wantKind: bootstrap.ExporterOTel,
+			name: kindOTelName, wantKind: bootstrap.ExporterOTel,
 			body: "exporters:\n  e: {kind: opentelemetry, tracerName: tr}\n",
 			want: &opentelemetryexporter.Exporter{TracerName: "tr"},
 		},
@@ -368,7 +368,7 @@ func TestBuilder_AWSExportersTakeTheirClientFromTheFactory(t *testing.T) {
 		byName[built[i].Name] = &built[i]
 	}
 
-	s3Client, err := fac.S3(context.Background(), "s3c")
+	s3Client, err := fac.S3(context.Background(), connS3C)
 	require.NoError(t, err)
 
 	for _, name := range []string{"s3-a", "s3-b"} {
@@ -417,7 +417,7 @@ func TestBuilder_AWSExportersTakeTheirClientFromTheFactory(t *testing.T) {
 	assert.Equal(t, "us-east-2", redshift.AwsConfig.Region)
 
 	// 8 exporters on 4 connections: one configuration (and one S3 client) per connection
-	assert.Equal(t, map[string]int{"s3c": 1, "kin": 1, connSQS: 1, "rs": 1}, fac.Builds())
+	assert.Equal(t, map[string]int{connS3C: 1, connKin: 1, connSQS: 1, "rs": 1}, fac.Builds())
 }
 
 func TestBuilder_ExporterErrors(t *testing.T) {
@@ -511,14 +511,14 @@ func TestBuilder_ExporterErrors(t *testing.T) {
 			wantErr:   events.ErrWrongConnectionKind,
 			wantName:  nameBad,
 			factory:   plainFactory,
-			exporters: exps{nameBad: {Kind: bootstrap.ExporterS3, Connection: "kin"}},
+			exporters: exps{nameBad: {Kind: bootstrap.ExporterS3, Connection: connKin}},
 		},
 		{
 			name:      "kinesis on an s3 connection",
 			wantErr:   events.ErrWrongConnectionKind,
 			wantName:  nameBad,
 			factory:   plainFactory,
-			exporters: exps{nameBad: {Kind: bootstrap.ExporterKinesis, Connection: "s3c"}},
+			exporters: exps{nameBad: {Kind: bootstrap.ExporterKinesis, Connection: connS3C}},
 		},
 		{
 			name:      "sqs on a redshift connection",

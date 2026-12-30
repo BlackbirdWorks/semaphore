@@ -83,6 +83,9 @@ type lane struct {
 	nudge   chan struct{}
 	endCh   chan struct{}
 	retired chan struct{}
+	// askedWake is the wake of a wait that a store asked for: nothing sends on it, so no nudge ends that wait. It is a
+	// channel of the lane, so a [Config.Scheduler] still tells the lanes apart by their wake.
+	askedWake chan struct{}
 	// halted is closed when the [Source.Run] that made the lane stops: no pass starts after it.
 	halted chan struct{}
 	// results are the errors of the last passes by number: the answer of a [Source.Refresh] is the result of the pass
@@ -144,8 +147,6 @@ type lane struct {
 	// unreadPasses counts the passes of a lane until one reads the place, and is [wasRead] from then on; askedWait is
 	// the longest wait that a store asked for in the last pass (see [lane.startWait]).
 	unreadPasses, askedWait atomic.Int64
-	// throttled tells that a store throttled a request of the last pass and asked for no wait.
-	throttled atomic.Bool
 	// refusals counts the requests that the request limit of a connection refused: a pass that moved it was cut.
 	refusals atomic.Int64
 	// spent counts the requests that the store answered, and hard the ones that failed for another reason than the limit;
@@ -159,8 +160,8 @@ type lane struct {
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
-	// unstarted tells that a pass left objects not started because no reader was free: a read that ends wakes the lane.
-	unstarted bool
+	// throttled tells that a store throttled a request of the last pass and asked for no wait.
+	throttled atomic.Bool
 	causesMu  sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
@@ -168,6 +169,8 @@ type lane struct {
 	withDefault bool
 	// roundWarned tells that the open round was warned of.
 	roundWarned bool
+	// unstarted tells that a pass left objects not started because no reader was free: a read that ends wakes the lane.
+	unstarted bool
 }
 
 func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec) *lane {
@@ -181,6 +184,7 @@ func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec
 		partial:       map[string]*partialList{},
 		validated:     map[string]struct{}{},
 		perKeyFolders: map[string]uint64{},
+		askedWake:     make(chan struct{}),
 		nudge: make(
 			chan struct{},
 			1,

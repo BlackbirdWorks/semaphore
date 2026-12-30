@@ -559,7 +559,7 @@ func TestBuilder_UsageEveryKind(t *testing.T) {
 		body    string
 	}{
 		{name: "file", body: "e: {kind: file, outputDir: /o, format: csv}"},
-		{name: "webhook", body: "e: {kind: webhook, endpointUrl: {fromEnv: URL}}"},
+		{name: kindWebhook, body: "e: {kind: webhook, endpointUrl: {fromEnv: URL}}"},
 		{name: "log", body: "e: {kind: log}"},
 		{name: "googleStorage", body: "e: {kind: googleStorage, bucket: b, format: parquet}"},
 		{name: "kafka", body: "e: {kind: kafka, kafka: {topic: t, addresses: ['a:9092']}}"},
@@ -576,7 +576,7 @@ func TestBuilder_UsageEveryKind(t *testing.T) {
 			name: "redshift",
 			body: "e: {kind: redshift, connection: rs, database: db, clusterIdentifier: cl, tableName: tb}",
 		},
-		{name: "opentelemetry", body: "e: {kind: opentelemetry}", wantErr: events.ErrUnsupportedEventType},
+		{name: kindOTelName, body: "e: {kind: opentelemetry}", wantErr: events.ErrUnsupportedEventType},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

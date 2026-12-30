@@ -14,7 +14,6 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
 	"github.com/IBM/sarama"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
 )
 
 const checkConnections = `version: 2
@@ -46,7 +46,31 @@ connections:
         credentials: *static}
   pg: {type: postgresql, uri: {fromEnv: PGURI}}
   mg: {type: mongodb, uri: {fromEnv: MGURI}, database: d}
+  mgodd: {type: mongodb, uri: {fromEnv: MGODD}, database: d}
 `
+
+const (
+	connS3C         = "s3c"
+	connKin         = "kin"
+	connDDB         = "ddb"
+	ownCheckName    = "exporters.e"
+	usageTableName  = "semaphore_usage"
+	azureEndpoint   = "https://acc.blob.core.windows.net/c"
+	s3Endpoint      = "s3://acme-events"
+	pgEndpoint      = "db.test:5433"
+	mongoEndpoint   = "db.test:27018"
+	pgEntry         = "{kind: postgresql, connection: pg, eventType: usage}"
+	gcsEndpoint     = "gs://b"
+	pubsubTopicName = "projects/p/topics/t"
+	kindOTelName    = "opentelemetry"
+)
+
+var errNotUsedByCheck = errors.New("not used")
+
+// pingDouble stands for the pool of postgresql and the client of mongodb: its ping ends with err.
+type pingDouble struct{ err error }
+
+type mongoDouble struct{ pingDouble }
 
 // answerTransport answers every request from memory with one status and body, or fails it with err.
 type answerTransport struct {
@@ -72,19 +96,14 @@ func (a answerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// pingDouble stands for the pool of postgresql and the client of mongodb: its ping ends with err.
-type pingDouble struct{ err error }
-
 func (p pingDouble) Ping(context.Context) error { return p.err }
 
 func (pingDouble) Querier() postgresstore.QueryFunc { return nil }
 
 func (pingDouble) Close() {}
 
-type mongoDouble struct{ pingDouble }
-
 func (mongoDouble) Find(context.Context, string, bson.D, *options.FindOptionsBuilder) (*mongo.Cursor, error) {
-	return nil, errors.New("not used")
+	return nil, errNotUsedByCheck
 }
 
 func (mongoDouble) Disconnect(context.Context) error { return nil }
@@ -93,7 +112,9 @@ func checkEnv() map[string]string {
 	return map[string]string{
 		"AK": testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "SK": "s3cret-check-key-value",
 		"PGURI": "postgres://u@db.test:5433/d", "MGURI": "mongodb://db.test:27018/d",
-		"AZ": "c2VjcmV0", "HOOK": "http://hooks.test/x",
+		// a password with a slash and a question mark that are not escaped
+		"MGODD": testsecret.Decode("bW9uZ29kYjovL3U6cGEvcz9zQGRiLnRlc3Q6MjcwMTgvZA=="),
+		"AZ":    "c2VjcmV0", "HOOK": "http://hooks.test/x",
 	}
 }
 
@@ -115,7 +136,7 @@ func jsonError(status int, code string) answerTransport {
 }
 
 // runCheck builds the one exporter of the entry and runs its check.
-func runCheck(t *testing.T, entry string, builder events.Builder, transport http.RoundTripper) (*events.Check, error) {
+func runCheck(t *testing.T, entry string, builder *events.Builder, transport http.RoundTripper) (*events.Check, error) {
 	t.Helper()
 
 	cfg, opts := parseDoc(t, checkConnections+"exporters:\n  e: "+entry+"\n", checkEnv())
@@ -123,7 +144,7 @@ func runCheck(t *testing.T, entry string, builder events.Builder, transport http
 
 	if transport != nil {
 		builder.Factory = connectionFactory(t, cfg, opts, connection.WithRoundTripper(transport))
-		builder.RoundTripper = transport
+		builder.Seams = &events.ClientSeams{RoundTripper: transport}
 	} else {
 		builder.Factory = connectionFactory(t, cfg, opts)
 	}
@@ -143,7 +164,9 @@ func runCheck(t *testing.T, entry string, builder events.Builder, transport http
 		return check, nil
 	}
 
-	return check, check.Run(t.Context())
+	err = check.Run(t.Context())
+
+	return check, err //nolint:wrapcheck // the test reads the class of the error of the check
 }
 
 // Every exporter kind has a check of its connection: it passes for a store that answers, also one that refuses the call
@@ -175,20 +198,20 @@ func TestBuilder_Exporters_Check(t *testing.T) {
 	}{
 		{
 			name: "s3 up, write only", entry: s3Entry, transport: xmlError("AccessDenied"),
-			wantConnection: "s3c", wantEndpoint: "s3://acme-events",
+			wantConnection: connS3C, wantEndpoint: s3Endpoint,
 		},
 		{
 			name: "s3 down", entry: s3Entry, transport: down, wantClass: connectcheck.ClassRefused,
-			wantConnection: "s3c", wantEndpoint: "s3://acme-events",
+			wantConnection: connS3C, wantEndpoint: s3Endpoint,
 		},
 		{
 			name: "s3 wrong key", entry: s3Entry, transport: xmlError("InvalidAccessKeyId"),
-			wantClass: connectcheck.ClassAuth, wantConnection: "s3c", wantEndpoint: "s3://acme-events",
+			wantClass: connectcheck.ClassAuth, wantConnection: connS3C, wantEndpoint: s3Endpoint,
 		},
-		{name: "kinesis up", entry: kinesisEntry, transport: okJSON, wantConnection: "kin", wantEndpoint: "st"},
+		{name: "kinesis up", entry: kinesisEntry, transport: okJSON, wantConnection: connKin, wantEndpoint: "st"},
 		{
 			name: "kinesis down", entry: kinesisEntry, transport: down, wantClass: connectcheck.ClassRefused,
-			wantConnection: "kin", wantEndpoint: "st",
+			wantConnection: connKin, wantEndpoint: "st",
 		},
 		{
 			name: "sqs up, send only", entry: sqsEntry,
@@ -207,75 +230,81 @@ func TestBuilder_Exporters_Check(t *testing.T) {
 		{
 			name: "dynamodb up, write only", entry: ddbEntry,
 			transport:      jsonError(http.StatusBadRequest, "AccessDeniedException"),
-			wantConnection: "ddb", wantEndpoint: "semaphore_usage",
+			wantConnection: connDDB, wantEndpoint: usageTableName,
 		},
 		{
 			name: "dynamodb no table", entry: ddbEntry,
 			transport: jsonError(http.StatusBadRequest, "ResourceNotFoundException"),
-			wantClass: connectcheck.ClassNotFound, wantConnection: "ddb", wantEndpoint: "semaphore_usage",
+			wantClass: connectcheck.ClassNotFound, wantConnection: connDDB, wantEndpoint: usageTableName,
 		},
 		{
 			name: "dynamodb down", entry: ddbEntry, transport: down, wantClass: connectcheck.ClassRefused,
-			wantConnection: "ddb", wantEndpoint: "semaphore_usage",
+			wantConnection: connDDB, wantEndpoint: usageTableName,
 		},
 		{
 			name: "azure up, write only", entry: azEntry,
 			transport: answerTransport{
 				status: http.StatusForbidden, header: "AuthorizationPermissionMismatch",
 			},
-			wantConnection: "exporters.e", wantEndpoint: "https://acc.blob.core.windows.net/c",
+			wantConnection: ownCheckName, wantEndpoint: azureEndpoint,
 		},
 		{
 			name: "azure wrong key", entry: azEntry,
 			transport:      answerTransport{status: http.StatusForbidden, header: "AuthenticationFailed"},
 			wantClass:      connectcheck.ClassAuth,
-			wantConnection: "exporters.e", wantEndpoint: "https://acc.blob.core.windows.net/c",
+			wantConnection: ownCheckName, wantEndpoint: azureEndpoint,
 		},
 		{
 			name: "azure no container", entry: azEntry,
 			transport:      answerTransport{status: http.StatusNotFound, header: "ContainerNotFound"},
 			wantClass:      connectcheck.ClassNotFound,
-			wantConnection: "exporters.e", wantEndpoint: "https://acc.blob.core.windows.net/c",
+			wantConnection: ownCheckName, wantEndpoint: azureEndpoint,
 		},
 		{
-			name: "postgresql up", entry: "{kind: postgresql, connection: pg, eventType: usage}",
-			wantConnection: "pg", wantEndpoint: "db.test:5433",
+			name: "postgresql up", entry: pgEntry,
+			wantConnection: "pg", wantEndpoint: pgEndpoint,
 		},
 		{
-			name: "postgresql down", entry: "{kind: postgresql, connection: pg, eventType: usage}",
+			name: "postgresql down", entry: pgEntry,
 			ping: refusedDial(), wantClass: connectcheck.ClassRefused,
-			wantConnection: "pg", wantEndpoint: "db.test:5433",
+			wantConnection: "pg", wantEndpoint: pgEndpoint,
 		},
 		{
-			name: "postgresql wrong password", entry: "{kind: postgresql, connection: pg, eventType: usage}",
+			name: "postgresql wrong password", entry: pgEntry,
 			ping: &pgconn.PgError{Code: "28P01"}, wantClass: connectcheck.ClassAuth,
-			wantConnection: "pg", wantEndpoint: "db.test:5433",
+			wantConnection: "pg", wantEndpoint: pgEndpoint,
 		},
 		{
 			name: "mongodb up", entry: "{kind: mongodb, connection: mg, eventType: usage}",
-			wantConnection: "mg", wantEndpoint: "db.test:27018",
+			wantConnection: "mg", wantEndpoint: mongoEndpoint,
 		},
 		{
 			name: "mongodb down", entry: "{kind: mongodb, connection: mg, eventType: usage}",
 			ping: refusedDial(), wantClass: connectcheck.ClassRefused,
-			wantConnection: "mg", wantEndpoint: "db.test:27018",
+			wantConnection: "mg", wantEndpoint: mongoEndpoint,
 		},
 		{
-			name: "webhook", entry: "{kind: webhook, endpointUrl: {fromEnv: HOOK}}",
-			wantConnection: "exporters.e", wantNotChecked: "a webhook has no call that delivers nothing",
+			name:           "mongodb endpoint without the password",
+			entry:          "{kind: mongodb, connection: mgodd, eventType: usage}",
+			wantConnection: "mgodd",
+			wantEndpoint:   mongoEndpoint,
+		},
+		{
+			name: kindWebhook, entry: "{kind: webhook, endpointUrl: {fromEnv: HOOK}}",
+			wantConnection: ownCheckName, wantNotChecked: "a webhook has no call that delivers nothing",
 		},
 		{
 			name: "file", entry: "{kind: file, outputDir: out}",
-			wantConnection: "exporters.e", wantNotChecked: "it writes to the local disk and has no connection",
+			wantConnection: ownCheckName, wantNotChecked: "it writes to the local disk and has no connection",
 		},
 		{
 			name: "log", entry: "{kind: log}",
-			wantConnection: "exporters.e",
+			wantConnection: ownCheckName,
 			wantNotChecked: "it writes to the log of the relay and has no connection",
 		},
 		{
-			name: "opentelemetry", entry: "{kind: opentelemetry}",
-			wantConnection: "exporters.e",
+			name: kindOTelName, entry: "{kind: opentelemetry}",
+			wantConnection: ownCheckName,
 			wantNotChecked: "it sends through the telemetry export of the relay, which reports its own state",
 		},
 	}
@@ -283,7 +312,7 @@ func TestBuilder_Exporters_Check(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			builder := events.Builder{
+			builder := &events.Builder{
 				PostgresReader: func() (events.PostgresReaderPool, error) { return pingDouble{err: tt.ping}, nil },
 				MongoReader: func() (events.MongoReaderClient, error) {
 					return mongoDouble{pingDouble{err: tt.ping}}, nil
@@ -333,21 +362,21 @@ func TestBuilder_Exporters_Check_Google(t *testing.T) {
 		status       int
 		topic        bool
 	}{
-		{name: "gcs up", entry: gcsEntry, status: http.StatusOK, wantEndpoint: "gs://b"},
-		{name: "gcs up, write only", entry: gcsEntry, status: http.StatusForbidden, wantEndpoint: "gs://b"},
+		{name: "gcs up", entry: gcsEntry, status: http.StatusOK, wantEndpoint: gcsEndpoint},
+		{name: "gcs up, write only", entry: gcsEntry, status: http.StatusForbidden, wantEndpoint: gcsEndpoint},
 		{
 			name: "gcs no bucket", entry: gcsEntry, status: http.StatusNotFound,
-			wantClass: connectcheck.ClassNotFound, wantEndpoint: "gs://b",
+			wantClass: connectcheck.ClassNotFound, wantEndpoint: gcsEndpoint,
 		},
 		{name: "bigquery up", entry: bqEntry, status: http.StatusOK, wantEndpoint: "p/d"},
 		{
 			name: "bigquery refused login", entry: bqEntry, status: http.StatusUnauthorized,
 			wantClass: connectcheck.ClassAuth, wantEndpoint: "p/d",
 		},
-		{name: "pubsub up", entry: psEntry, topic: true, wantEndpoint: "projects/p/topics/t"},
+		{name: "pubsub up", entry: psEntry, topic: true, wantEndpoint: pubsubTopicName},
 		{
 			name: "pubsub no topic", entry: psEntry, wantClass: connectcheck.ClassNotFound,
-			wantEndpoint: "projects/p/topics/t",
+			wantEndpoint: pubsubTopicName,
 		},
 	}
 	for _, tt := range tests {
@@ -368,10 +397,11 @@ func TestBuilder_Exporters_Check_Google(t *testing.T) {
 				opts = []option.ClientOption{option.WithEndpoint(server.URL + "/"), option.WithoutAuthentication()}
 			} else {
 				server := pstest.NewServer()
+
 				t.Cleanup(func() { assert.NoError(t, server.Close()) })
 
 				if tt.topic {
-					_, err := server.GServer.CreateTopic(t.Context(), &pubsubpb.Topic{Name: "projects/p/topics/t"})
+					_, err := server.GServer.CreateTopic(t.Context(), &pubsubpb.Topic{Name: pubsubTopicName})
 					require.NoError(t, err)
 				}
 
@@ -381,7 +411,7 @@ func TestBuilder_Exporters_Check_Google(t *testing.T) {
 				}
 			}
 
-			check, err := runCheck(t, tt.entry, events.Builder{GoogleOptions: opts}, nil)
+			check, err := runCheck(t, tt.entry, &events.Builder{Seams: &events.ClientSeams{GoogleOptions: opts}}, nil)
 
 			assert.Equal(t, tt.wantEndpoint, check.Endpoint)
 			assertClass(t, tt.wantClass, err)
@@ -417,10 +447,14 @@ func TestBuilder_Exporters_Check_Kafka(t *testing.T) {
 				broker.Close()
 			}
 
-			check, err := runCheck(t,
-				"{kind: kafka, kafka: {topic: t, version: '2.0.0', addresses: ['"+address+"']}}", events.Builder{}, nil)
+			check, err := runCheck(
+				t,
+				"{kind: kafka, kafka: {topic: t, version: '2.0.0', addresses: ['"+address+"']}}",
+				&events.Builder{},
+				nil,
+			)
 
-			assert.Equal(t, "exporters.e", check.Connection)
+			assert.Equal(t, ownCheckName, check.Connection)
 			assert.Equal(t, address, check.Endpoint)
 			assertClass(t, tt.wantClass, err)
 		})

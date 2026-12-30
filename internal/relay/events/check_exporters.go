@@ -105,8 +105,8 @@ func awsClass(err error) connectcheck.Class {
 }
 
 // statusClass is the class of an HTTP answer that refuses the call.
-func statusClass(status int, err error) connectcheck.Class {
-	switch status {
+func statusClass(code int, err error) connectcheck.Class {
+	switch code {
 	case http.StatusUnauthorized:
 		return connectcheck.ClassAuth
 	case http.StatusForbidden:
@@ -272,14 +272,20 @@ func googleClass(err error) connectcheck.Class {
 		return statusClass(api.Code, err)
 	}
 
-	switch status.Code(err) {
-	case codes.Unauthenticated:
+	code := status.Code(err)
+	if code == codes.Unauthenticated {
 		return connectcheck.ClassAuth
-	case codes.PermissionDenied:
+	}
+
+	if code == codes.PermissionDenied {
 		return connectcheck.ClassPermission
-	case codes.NotFound:
+	}
+
+	if code == codes.NotFound {
 		return connectcheck.ClassNotFound
-	case codes.DeadlineExceeded:
+	}
+
+	if code == codes.DeadlineExceeded {
 		return connectcheck.ClassTimeout
 	}
 
@@ -402,10 +408,13 @@ func hostsOf(uri string) string {
 		return ""
 	}
 
+	// the user info first: a password that is not escaped may hold a slash or a question mark, and no part of it must
+	// be left over
+	rest = rest[strings.LastIndex(rest, "@")+1:]
 	rest, _, _ = strings.Cut(rest, "/")
 	rest, _, _ = strings.Cut(rest, "?")
 
-	return rest[strings.LastIndex(rest, "@")+1:]
+	return rest
 }
 
 // withoutUserinfo is an address without user, password, query and fragment, "" when it does not parse.

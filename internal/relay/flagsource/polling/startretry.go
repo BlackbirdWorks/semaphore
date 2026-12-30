@@ -20,14 +20,14 @@ const (
 )
 
 // wait is the wait of the schedule of the lane: [lane.startWait] of what the schedule asks for, and never less than
-// the longest wait that a store asked for in the last pass, without a cap. That part is waited with no wake, so that a
-// nudge does not cut it; a nudge that comes meanwhile is kept and ends the rest of the wait.
+// the longest wait that a store asked for in the last pass, without a cap of its own. That part is waited on a wake
+// that nothing sends on, so that a nudge does not cut it; a nudge that comes meanwhile is kept and ends the rest.
 func (s *lane) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
 	asked := time.Duration(s.askedWait.Load())
 	rest := s.startWait(d)
 
 	if asked > 0 {
-		err := s.cfg.Scheduler.Wait(ctx, asked, nil)
+		err := s.cfg.Scheduler.Wait(ctx, asked, s.askedWake)
 		if err != nil {
 			return fmt.Errorf("polling: wait that the store asked for: %w", err)
 		}
@@ -48,9 +48,9 @@ func (s *lane) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) 
 
 // startWait shortens the wait of a lane that was never read, while the start deadline has not passed: the source may
 // come back in time. It is at most half of the time that is left, so that a try remains before the deadline, the jitter
-// takes up to half of it (as of the backoff), and it is never longer than the scheduled wait. A store that throttled the
-// last pass and asked for no wait is not asked earlier than the schedule says, as GO Feature Flag polls at its interval
-// then. Every other wait is the scheduled one.
+// takes up to half of it (as of the backoff), and it is never longer than the scheduled wait. A store that throttled
+// the last pass and asked for no wait is not asked earlier than the schedule says, as GO Feature Flag polls at its
+// interval then. Every other wait is the scheduled one.
 //
 // The scheduled wait and the short one are each spread on their own and the shorter is taken, so no wait is spread
 // twice.
