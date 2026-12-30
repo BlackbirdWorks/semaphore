@@ -39,6 +39,9 @@ const (
 	typeBoolean = "boolean"
 	typeString  = "string"
 
+	targetingKey = "targetingKey"
+	stringFlag   = "string_flag"
+
 	// shortPollMs is the poll interval of the clients that poll.
 	shortPollMs = 1000
 	// changeCheck is how often a client without events is asked again.
@@ -69,6 +72,7 @@ type driverRow struct {
 	key       string
 	relayURL  string
 	driverURL string
+	exported  string
 	feature   driverFeature
 }
 
@@ -89,6 +93,8 @@ type driverCase struct {
 	Flag    string                 `json:"flag"`
 	Type    string                 `json:"type"`
 	Default jsontext.Value         `json:"default"`
+	// Uncacheable flags change with time or with a segment: the relay marks no answer of them cacheable.
+	Uncacheable bool `json:"uncacheable"`
 }
 
 // scenarioAnswer is how a provider answers a scenario differently from the relay (provider-answers.json).
@@ -110,6 +116,16 @@ func (c providerClient) String() string { return c.image + "/" + c.kind }
 func (c providerClient) web() bool { return c.kind == kindOfrepWeb }
 
 func (c providerClient) ofrep() bool { return strings.HasPrefix(c.kind, "ofrep") }
+
+// collectsData are the clients that send the usage data of their provider.
+func (c providerClient) collectsData() bool { return c.kind == kindGoff || c.kind == kindInProcess }
+
+// evaluatesOneByOne are the clients whose evaluations reach the exporter: the relay records none for the bulk answer a
+// web client evaluates from.
+func (c providerClient) evaluatesOneByOne() bool { return !c.web() }
+
+// namesChanges are the clients whose change event names the changed flags; Go and .NET in process name none.
+func (c providerClient) namesChanges() bool { return c.image == imageJS || c.image == imageJava }
 
 // options are the options of a client: polling ones poll fast, and none caches an answer or sends usage data.
 func (c providerClient) options() clientOptions {
@@ -194,7 +210,7 @@ func (r *driverRow) evaluate(
 }
 
 func defaultContext() map[string]any {
-	return map[string]any{"targetingKey": "user-1", "email": "john.doe@gofeatureflag.org"}
+	return map[string]any{targetingKey: "user-1", "email": "john.doe@gofeatureflag.org"}
 }
 
 func assertDetails(t assert.TestingT, want *wantDetails, got *details) {
@@ -234,6 +250,12 @@ func driverFeatures(t *testing.T) []driverFeature {
 			name: "scenarios", flags: readFile(t, "ofrep-scenarios", "flags.yaml"), applies: providerClient.ofrep,
 			run: scenarioFeature(loadScenarios(t), javaAnswers(t)),
 		},
+		{
+			name:    "evaluation event",
+			flags:   flags,
+			applies: providerClient.evaluatesOneByOne,
+			run:     evaluationEventFeature,
+		},
 		{name: "flag change", flags: flags, applies: everyClient, run: changeFeature},
 		{name: "refused key", flags: flags, applies: everyClient, run: refusedKeyFeature("unknown-" + "key")},
 		{name: "missing key", flags: flags, applies: everyClient, run: refusedKeyFeature("")},
@@ -265,7 +287,10 @@ func evaluationFeature(cases []driverCase) func(context.Context, *testing.T, *dr
 
 			want, differs := each.Clients[r.client.String()]
 			if !differs {
-				want = relayed(r.client, each.Want)
+				want = each.Want
+				if !each.Uncacheable {
+					want = relayed(r.client, want)
+				}
 			}
 
 			got := r.evaluate(ctx, t, sdk, evaluationRequest{
@@ -416,7 +441,7 @@ func changeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	t.Helper()
 
 	sdk := r.start(ctx, t)
-	request := evaluationRequest{FlagKey: "string_flag", Type: typeString, Default: jsontext.Value(`"fallback"`)}
+	request := evaluationRequest{FlagKey: stringFlag, Type: typeString, Default: jsontext.Value(`"fallback"`)}
 
 	if !r.client.web() {
 		request.Context = defaultContext()
@@ -444,6 +469,13 @@ func changeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 				return e.Type != "configurationChanged"
 			})
 		}
+
+		var want []string
+		if r.client.namesChanges() {
+			want = []string{stringFlag}
+		}
+
+		assert.Equal(t, want, changed[0].FlagsChanged)
 
 		after := sdk.evaluate(ctx, t, &request)
 		assert.Equal(t, "bye", after.Value, after.ErrorMessage)
@@ -475,7 +507,7 @@ func refusedKeyFeature(apiKey string) func(context.Context, *testing.T, *driverR
 			return
 		}
 
-		request := evaluationRequest{FlagKey: "string_flag", Type: typeString, Default: jsontext.Value(`"fallback"`)}
+		request := evaluationRequest{FlagKey: stringFlag, Type: typeString, Default: jsontext.Value(`"fallback"`)}
 		if !r.client.web() {
 			request.Context = defaultContext()
 		}

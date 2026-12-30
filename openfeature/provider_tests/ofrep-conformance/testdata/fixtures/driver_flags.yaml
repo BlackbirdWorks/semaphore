@@ -26,3 +26,38 @@ disabled_flag:
   variations: {on: true, off: false}
   defaultRule: {variation: on}
   disable: true
+rollout_flag:
+  variations: {on: true, off: false}
+  defaultRule:
+    percentage: {on: 50, off: 50}
+progressive_flag:
+  variations: {before: before, after: after}
+  defaultRule:
+    progressiveRollout:
+      initial: {variation: before, date: 2020-01-01T00:00:00Z}
+      end: {variation: after, date: 2020-01-05T00:00:00Z}
+scheduled_flag:
+  variations: {old: old, new: new}
+  defaultRule: {variation: old}
+  scheduledRollout:
+    - date: 2020-04-10T00:00:00Z
+      defaultRule: {variation: new}
+    - date: 2999-01-01T00:00:00Z
+      defaultRule: {variation: old}
+ended_experiment_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: vip
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: on
+  defaultRule: {variation: off}
+  experimentation:
+    start: 2000-01-01T00:00:00Z
+    end: 2001-01-01T00:00:00Z
+segment_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: members
+      query: targetingKey in segment("beta")
+      variation: on
+  defaultRule: {variation: off}

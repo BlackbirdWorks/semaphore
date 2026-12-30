@@ -40,6 +40,7 @@ type (
 		Cache                 string `json:"cache,omitzero"`
 		PollIntervalMs        int    `json:"pollIntervalMs,omitzero"`
 		TimeoutMs             int    `json:"timeoutMs,omitzero"`
+		DataFlushIntervalMs   int    `json:"dataFlushIntervalMs,omitzero"`
 		DisableDataCollection bool   `json:"disableDataCollection,omitzero"`
 	}
 

@@ -24,6 +24,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 const (
@@ -48,7 +49,7 @@ func newRelayStore(t *testing.T) relayStore {
 
 	store := relayStore{dir: t.TempDir()}
 
-	for _, dir := range []string{"flags", "flagsets"} {
+	for _, dir := range []string{"flags", "flagsets", "segments"} {
 		require.NoError(t, os.Mkdir(filepath.Join(store.dir, dir), 0o750))
 	}
 
@@ -64,14 +65,18 @@ func (s relayStore) write(t require.TestingT, name, content string) {
 }
 
 // add declares the flag set of a row and returns its API key.
-func (s relayStore) add(t *testing.T, name, flags string) string {
+func (s relayStore) add(t *testing.T, name, flags, segments string) string {
 	t.Helper()
 
 	key := rand.Text()
 
 	s.publish(t, name, flags)
-	s.write(t, filepath.Join("flagsets", name+".yaml"),
-		fmt.Sprintf("name: %s\napiKeys: [%s]\nflags:\n  - {key: flags/%s.yaml}\n", name, key, name))
+	s.write(t, filepath.Join("segments", name+".yaml"), segments)
+	s.write(t, filepath.Join("flagsets", name+".yaml"), fmt.Sprintf(
+		"name: %[1]s\napiKeys: [%[2]s]\nflags:\n  - {key: flags/%[1]s.yaml}\nsegments:\n  - {key: segments/%[1]s.yaml}\n",
+		name,
+		key,
+	))
 
 	return key
 }
@@ -83,10 +88,16 @@ func (s relayStore) publish(t require.TestingT, name, flags string) {
 
 // startDriverRelay starts the relay of ../bootstrap.yaml in process, on free loopback ports, serving the store, and
 // returns its port.
-func startDriverRelay(t *testing.T, store relayStore) int {
+func startDriverRelay(t *testing.T, store relayStore, exported string) int {
 	t.Helper()
 
-	base := startRelayAt(t, filepath.Join("..", "bootstrap.yaml"), func(cfg *bootstrap.Config) {
+	raw, err := os.ReadFile(filepath.Join("..", "bootstrap.yaml"))
+	require.NoError(t, err)
+
+	config := filepath.Join(t.TempDir(), "bootstrap.yaml")
+	require.NoError(t, os.WriteFile(config, fmt.Appendf(raw, exporterConfig, exported), 0o600))
+
+	base := startRelayAt(t, config, func(cfg *bootstrap.Config) {
 		cfg.Connections["control"].File.Path = store.dir
 	})
 
@@ -182,6 +193,7 @@ func TestProviderImages(t *testing.T) {
 	store := newRelayStore(t)
 	features := driverFeatures(t)
 	clients := driverClients(t)
+	segments := fixture.ReadString(t, driverFixtures, "driver_segments.yaml")
 
 	var rows []driverRow
 
@@ -193,12 +205,17 @@ func TestProviderImages(t *testing.T) {
 
 			name := "r" + strconv.Itoa(len(rows))
 			rows = append(rows, driverRow{
-				feature: feature, client: client, store: store, set: name, key: store.add(t, name, feature.flags),
+				feature: feature,
+				client:  client,
+				store:   store,
+				set:     name,
+				key:     store.add(t, name, feature.flags, segments),
 			})
 		}
 	}
 
-	port := startDriverRelay(t, store)
+	exported := t.TempDir()
+	port := startDriverRelay(t, store, exported)
 	drivers := startDrivers(t, port)
 
 	assertDriverHealth(t, drivers, clients)
@@ -209,7 +226,7 @@ func TestProviderImages(t *testing.T) {
 		t.Run(row.client.String()+"/"+row.feature.name, func(t *testing.T) {
 			t.Parallel()
 
-			row.relayURL, row.driverURL = relayURL, drivers[row.client.image]
+			row.relayURL, row.driverURL, row.exported = relayURL, drivers[row.client.image], exported
 
 			ctx, cancel := context.WithTimeout(t.Context(), rowTimeout)
 			defer cancel()
