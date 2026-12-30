@@ -26,7 +26,7 @@ type startRetryCase struct {
 
 // A source that was never read waits a short, doubling time after each pass while the start deadline has not passed;
 // every other pass keeps its scheduled wait. No wait is less than the store asked for, and a throttled pass with no
-// asked wait keeps the scheduled one. An asked wait that is shorter than the wait is waited first, then the rest.
+// asked wait changes nothing. An asked wait that is shorter than the wait is waited first, then the rest.
 func TestSource_Run_StartRetry(t *testing.T) {
 	t.Parallel()
 
@@ -120,8 +120,9 @@ func TestSource_Run_StartRetry(t *testing.T) {
 			want: []time.Duration{20 * sec, 2 * sec},
 		},
 		{
-			name: "throttled with no wait", deadline: time.Minute, first: listFails(asks(0)), noJitter: true,
-			want: []time.Duration{usual, 2 * usual},
+			name: "throttled with no wait at start keeps the start retry", deadline: time.Minute,
+			first: listFails(asks(0)), noJitter: true,
+			want:  []time.Duration{sec, 2 * sec, 4 * sec},
 		},
 		{
 			name:     "a wait over the backoff, no start deadline",
@@ -147,7 +148,7 @@ func TestSource_Run_StartRetry(t *testing.T) {
 		{
 			name: "a read throttled with no wait", deadline: time.Minute, noJitter: true,
 			first: func(s *memStore) { s.getErr = asks(0) },
-			want:  []time.Duration{usual},
+			want:  []time.Duration{sec},
 		},
 		{
 			name: "jitter takes up to half", deadline: time.Minute, first: listFails(errDown), jitter: 0.5,

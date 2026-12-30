@@ -1,11 +1,16 @@
 package polling_test
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -179,6 +184,161 @@ func TestSource_Run_StoreKinds(t *testing.T) {
 			run.stop(t)
 			assert.Equal(t, wantWaits, waits)
 			assert.Equal(t, wantRequests, sent)
+		})
+	}
+}
+
+// heldStore answers the first read of an object only when release is closed, and then throttles it with the wait asked.
+type heldStore struct {
+	*memStore
+
+	release chan struct{}
+	asked   time.Duration
+	reads   atomic.Int64
+}
+
+func (h *heldStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	if h.reads.Add(1) > 1 {
+		obj, err := h.memStore.Get(ctx, req)
+		if err != nil {
+			return obj, fmt.Errorf("held store: %w", err)
+		}
+
+		return obj, nil
+	}
+
+	select {
+	case <-h.release:
+	case <-ctx.Done():
+		return objectstore.Object{}, fmt.Errorf("held read: %w", context.Cause(ctx))
+	}
+
+	return objectstore.Object{}, &objectstore.FetchError{
+		Err: errDown, Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: h.asked,
+	}
+}
+
+// The wait that the answer of a read asks for is kept when the answer arrives after the pass of the read ended.
+func TestSource_Run_AskedWaitOfASlowRead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		asked     time.Duration
+		wantAsked time.Duration
+	}{
+		{name: "after the pass", asked: 2 * time.Hour, wantAsked: 2 * time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				sched := newWaitScheduler()
+				mem := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+				store := &heldStore{memStore: mem, release: make(chan struct{}), asked: tt.asked}
+				src := newSource(t, mem, func(cfg *polling.Config) {
+					cfg.Backends = map[string]polling.Backend{connSrc: {Store: store, Lister: store}}
+					cfg.Scheduler, cfg.DisableJitter = sched, true
+				})
+				run := start(t, src)
+
+				<-sched.waits // the pass stopped waiting for the read
+
+				close(store.release)
+				synctest.Wait()
+
+				sched.release <- struct{}{}
+
+				assert.Equal(t, tt.wantAsked, <-sched.waits)
+
+				run.stop(t)
+			})
+		})
+	}
+}
+
+// While a place waits as its store asked, a Refresh and a RefreshFiles answer at once with the time the wait ends. A
+// reload that keeps the place keeps the wait, one that removes it ends it.
+func TestSource_Refresh_AskedWait(t *testing.T) {
+	t.Parallel()
+
+	const asked = time.Hour
+
+	other := polling.SourceSpec{Connection: connSrc, Prefix: "other/"}
+
+	tests := []struct {
+		reload      []polling.SourceSpec
+		name        string
+		deadline    time.Duration
+		files       bool
+		wantWaiting bool
+		wantLog     string
+	}{
+		{name: "refresh", wantWaiting: true, wantLog: "flag source: waiting, as its store asked"},
+		{name: "refresh of files", files: true, wantWaiting: true},
+		{
+			name: "past the start deadline", deadline: time.Minute, wantWaiting: true,
+			wantLog: "past the start deadline: the start fails at startTimeout",
+		},
+		{name: "a reload keeps the place", reload: []polling.SourceSpec{sourceSpec(), other}, wantWaiting: true},
+		{name: "a reload removes the place", reload: []polling.SourceSpec{other}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				var logs bytes.Buffer
+
+				sched := newWaitScheduler()
+				store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+				store.failList, store.failErr = true, &objectstore.FetchError{
+					Err: errDown, Reason: objectstore.ReasonError, Retryable: true, RetryAfter: asked,
+				}
+
+				src := newSource(t, store, func(cfg *polling.Config) {
+					cfg.Scheduler, cfg.DisableJitter = sched, true
+					cfg.RefreshInterval = time.Second
+					cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+					if tt.deadline != 0 {
+						cfg.StartDeadline = time.Now().Add(tt.deadline)
+					}
+				})
+				run := start(t, src)
+
+				<-sched.waits
+
+				if tt.reload != nil {
+					store.mu.Lock()
+					store.failList = false
+					store.mu.Unlock()
+
+					_, err := src.SetSources(tt.reload)
+					require.NoError(t, err)
+					synctest.Wait()
+				}
+
+				var err error
+				if tt.files {
+					err = src.RefreshFiles(t.Context(), []flagsource.Ref{{Connection: connSrc, Key: setsPrefix + "a.yaml"}})
+				} else {
+					err = src.Refresh(t.Context())
+				}
+
+				waiting, ok := errors.AsType[*polling.WaitingError](err)
+				assert.Equal(t, tt.wantWaiting, ok, "%v", err)
+
+				if tt.wantWaiting && ok {
+					assert.Equal(t, clock.Now().Add(asked), waiting.Until)
+					assert.EqualError(t, waiting, "polling: the source is waiting, as its store asked, until "+
+						clock.Now().Add(asked).UTC().Format(time.RFC3339))
+				}
+
+				run.stop(t)
+				assert.Contains(t, logs.String(), tt.wantLog)
+			})
 		})
 	}
 }

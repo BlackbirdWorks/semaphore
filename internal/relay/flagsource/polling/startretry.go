@@ -3,6 +3,7 @@ package polling
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -19,44 +20,100 @@ const (
 	wasRead int64 = -1
 )
 
-// wait is the wait of the schedule of the lane: [lane.startWait] of what the schedule asks for, and never less than
-// the longest wait that a store asked for in the last pass, without a cap of its own. That part is waited on a wake
-// that nothing sends on, so that a nudge does not cut it; a nudge that comes meanwhile is kept and ends the rest.
-func (s *lane) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
-	asked := time.Duration(s.askedWait.Load())
-	rest := s.startWait(d)
+// WaitingError is the answer of a [Source.Refresh] for a place that waits, as its store asked, before its next pass:
+// the call does not wait with it.
+type WaitingError struct {
+	// Until is when the wait ends.
+	Until time.Time
+}
 
-	if asked > 0 {
-		err := s.cfg.Scheduler.Wait(ctx, asked, s.askedWake)
-		if err != nil {
-			return fmt.Errorf("polling: wait that the store asked for: %w", err)
+// Error implements error.
+func (e *WaitingError) Error() string {
+	return "polling: the source is waiting, as its store asked, until " + e.Until.UTC().Format(time.RFC3339)
+}
+
+// wait is the wait of the schedule of the lane: [lane.startWait] of what the schedule asks for, and never less than
+// the longest wait that a store asked for, without a cap of its own. That part is waited on a wake that nothing sends
+// on, so that a nudge does not cut it; a nudge that comes meanwhile is kept and ends the rest. A wait asked for by the
+// answer of a read that ended after its pass is taken here too, also one that arrives during this wait.
+func (s *lane) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
+	rest, scheduled := s.startWait(d), false
+
+	for {
+		if asked := time.Duration(s.askedWait.Swap(0)); asked > 0 {
+			err := s.waitAsked(ctx, asked)
+			if err != nil {
+				return err
+			}
+
+			rest -= asked
+
+			continue
 		}
 
-		rest -= asked
-		if rest <= 0 {
+		if scheduled || rest <= 0 {
 			return nil
 		}
-	}
 
-	err := s.cfg.Scheduler.Wait(ctx, rest, wake)
+		err := s.cfg.Scheduler.Wait(ctx, rest, wake)
+		if err != nil {
+			return fmt.Errorf("polling: wait for the next pass: %w", err)
+		}
+
+		scheduled = true
+	}
+}
+
+// waitAsked waits what a store asked for. While it does, a [Source.Refresh] is told so and does not wait.
+func (s *lane) waitAsked(ctx context.Context, asked time.Duration) error {
+	until := s.now().Add(asked)
+	s.logAsked(ctx, asked, until)
+	s.setAskedUntil(until)
+
+	defer s.setAskedUntil(time.Time{})
+
+	err := s.cfg.Scheduler.Wait(ctx, asked, s.askedWake)
 	if err != nil {
-		return fmt.Errorf("polling: wait for the next pass: %w", err)
+		return fmt.Errorf("polling: wait that the store asked for: %w", err)
 	}
 
 	return nil
 }
 
+// setAskedUntil records the end of the asked wait that runs (zero: none) and tells the calls that wait for a pass.
+func (s *lane) setAskedUntil(until time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.askedUntil = until
+	close(s.endCh)
+	s.endCh = make(chan struct{})
+}
+
+func (s *lane) logAsked(ctx context.Context, asked time.Duration, until time.Time) {
+	msg := "flag source: waiting, as its store asked"
+	// the start deadline is a time of the runtime clock
+	if s.unreadPasses.Load() > 0 && !s.cfg.StartDeadline.IsZero() {
+		left := time.Until(s.cfg.StartDeadline)
+		if left > 0 && asked > left {
+			msg = "flag source: waiting, as its store asked, past the start deadline: the start fails at startTimeout"
+		}
+	}
+
+	s.log.LogAttrs(ctx, slog.LevelWarn, msg, slog.String("source", s.label()),
+		slog.String("until", until.UTC().Format(time.RFC3339)))
+}
+
 // startWait shortens the wait of a lane that was never read, while the start deadline has not passed: the source may
 // come back in time. It is at most half of the time that is left, so that a try remains before the deadline, the jitter
-// takes up to half of it (as of the backoff), and it is never longer than the scheduled wait. A store that throttled
-// the last pass and asked for no wait is not asked earlier than the schedule says, as GO Feature Flag polls at its
-// interval then. Every other wait is the scheduled one.
+// takes up to half of it (as of the backoff), and it is never longer than the scheduled wait. A store that throttled a
+// request and asked for no wait changes nothing here. Every other wait is the scheduled one.
 //
 // The scheduled wait and the short one are each spread on their own and the shorter is taken, so no wait is spread
 // twice.
 func (s *lane) startWait(scheduled time.Duration) time.Duration {
 	passes := s.unreadPasses.Load()
-	if passes <= 0 || s.cfg.StartDeadline.IsZero() || s.throttled.Load() {
+	if passes <= 0 || s.cfg.StartDeadline.IsZero() {
 		return scheduled
 	}
 
@@ -77,7 +134,7 @@ func (s *lane) startWait(scheduled time.Duration) time.Duration {
 	return min(scheduled, short)
 }
 
-// noteAsked keeps the longest wait that a store asked for in the pass.
+// noteAsked keeps the longest wait that a store asked for since the last wait took one.
 func (s *lane) noteAsked(wait time.Duration) {
 	for {
 		was := s.askedWait.Load()

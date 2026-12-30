@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
@@ -90,6 +91,10 @@ func (c *Core) refreshPlaces(ctx context.Context, files []flagsource.Ref, scoped
 
 	if passErr != nil {
 		poll = PollResult{Result: service.PollError, Reason: "error"}
+	}
+
+	if waiting, ok := errors.AsType[*polling.WaitingError](passErr); ok {
+		poll.Reason = "waiting, as the store asked, until " + waiting.Until.UTC().Format(time.RFC3339)
 	}
 
 	// the end of the pass is handled by the flag data on its own goroutine: wait for it, also when a place of the pass

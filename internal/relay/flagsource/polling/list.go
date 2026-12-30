@@ -283,12 +283,8 @@ func (s *lane) smallestLimit() (string, int) {
 func (s *lane) note(err error) {
 	var fetch *objectstore.FetchError
 
-	if errors.As(err, &fetch) {
-		if fetch.RetryAfter > 0 {
-			s.noteAsked(fetch.RetryAfter)
-		} else if fetch.Throttled {
-			s.throttled.Store(true)
-		}
+	if errors.As(err, &fetch) && fetch.RetryAfter > 0 {
+		s.noteAsked(fetch.RetryAfter)
 	}
 
 	switch {
