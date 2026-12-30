@@ -35,7 +35,8 @@ const (
 	driverStartTimeout = 5 * time.Minute
 	// rowTimeout bounds one row, with the reloads of the relay it waits for.
 	rowTimeout = 3 * time.Minute
-	// registryEnv names a mirror of the registries of the images, without a scheme.
+	// registryEnv names a mirror of the registries of the images, without a scheme. It must serve the images of all of
+	// them.
 	registryEnv = "PROVIDER_IMAGE_REGISTRY"
 	// relayHost is the name of the forwarded host port in the containers: one label, as the Java providers refuse a
 	// name whose last label is not a public top level domain (testcontainers.HostInternal ends in "internal").

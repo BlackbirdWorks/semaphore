@@ -34,8 +34,8 @@ type bulkExchange struct {
 
 // relayAnswer is one answer of the relay to a client behind the proxy.
 type relayAnswer struct {
-	path   string
-	status int
+	path, key string
+	status    int
 }
 
 // relayProxy stands between some clients and the relay, and knows a client by its API key: it records their bulk
@@ -131,13 +131,13 @@ func (p *relayProxy) record(resp *http.Response) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.answers = append(p.answers, relayAnswer{path: resp.Request.URL.Path, status: resp.StatusCode})
+	key := apiKeyOf(resp.Request)
+	p.answers = append(p.answers, relayAnswer{path: resp.Request.URL.Path, key: key, status: resp.StatusCode})
 
 	if resp.Request.URL.Path != bulkPath {
 		return nil
 	}
 
-	key := apiKeyOf(resp.Request)
 	p.bulk[key] = append(p.bulk[key], bulkExchange{
 		ifNoneMatch: resp.Request.Header.Get("If-None-Match"), etag: resp.Header.Get("ETag"), status: resp.StatusCode,
 	})
@@ -182,10 +182,10 @@ func (p *relayProxy) retried(key string) bool {
 	return false
 }
 
-// streaming tells that the relay has accepted a change stream of a client behind the proxy.
-func (p *relayProxy) streaming() bool {
+// streaming tells that the relay has accepted a change stream of the client with this key.
+func (p *relayProxy) streaming(key string) bool {
 	return slices.ContainsFunc(p.answered(), func(a relayAnswer) bool {
-		return strings.HasPrefix(a.path, streamPrefix) && a.status < http.StatusBadRequest
+		return a.key == key && strings.HasPrefix(a.path, streamPrefix) && a.status < http.StatusBadRequest
 	})
 }
 

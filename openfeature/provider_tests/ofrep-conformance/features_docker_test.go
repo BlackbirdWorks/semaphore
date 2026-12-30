@@ -495,7 +495,8 @@ func changeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	require.Nil(t, sdk.create(ctx, t, config))
 
 	if r.client.goffWeb() {
-		require.Eventually(t, r.proxy.streaming, rowTimeout/2, changeCheck)
+		require.Eventually(t, func() bool { return r.proxy.streaming(r.key) }, rowTimeout/2, changeCheck,
+			"the relay accepted no change stream of this client")
 	}
 
 	request := evaluationRequest{FlagKey: stringFlag, Type: typeString, Default: jsontext.Value(`"fallback"`)}
