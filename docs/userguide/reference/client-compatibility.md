@@ -54,6 +54,7 @@ the WebSocket unless told otherwise, and with `pollingIntervalMs` unset it gets 
 - Java OFREP provider `0.0.2`, a missing targeting key: the application gets `INVALID_CONTEXT` instead of `TARGETING_KEY_MISSING`.
 
 The suites are in [`openfeature/provider_tests/`](https://github.com/BlackbirdWorks/semaphore/tree/main/openfeature/provider_tests); `task provider-tests` runs them.
-Most of them are container images built in
-[BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers) and pinned by digest in
-`openfeature/provider_tests/compose.yaml`; `task provider-images` runs those alone.
+Most clients run in the driver images of
+[BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers), pinned by release and digest in
+`openfeature/provider_tests/compose.yaml`; a Go test of this repository changes the flags and asks each SDK what it
+answers. `task provider-images` runs that test alone.

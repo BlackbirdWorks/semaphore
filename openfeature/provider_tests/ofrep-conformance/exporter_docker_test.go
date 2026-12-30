@@ -80,9 +80,9 @@ func evaluationEventFeature(ctx context.Context, t *testing.T, r *driverRow) {
 		FlagKey: stringFlag, Type: typeString, Default: []byte(`"fallback"`),
 		Context: map[string]any{targetingKey: r.set},
 	})
-	require.Equal(t, "hello", got.Value, got.ErrorMessage)
+	require.Equal(t, helloValue, got.Value, got.ErrorMessage)
 
-	want := featureEvent{Value: "hello", Kind: "feature", UserKey: r.set, Key: stringFlag, Variation: "hello"}
+	want := featureEvent{Value: helloValue, Kind: "feature", UserKey: r.set, Key: stringFlag, Variation: helloValue}
 
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		assert.Contains(c, exportedEvents(c, r.exported, r.set), want)

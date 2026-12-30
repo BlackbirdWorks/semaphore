@@ -4,7 +4,7 @@ Language neutral description of what the relay answers, shared by every suite th
 
 | File | Content |
 | --- | --- |
-| `flags.yaml` | The flags every scenario evaluates. A suite serves this file as the only source of one flag set: `ofrep-conformance` to the API key `authorized_token`, the provider image test to a key it generates. |
+| `flags.yaml` | The flags every scenario evaluates. A suite serves this file as the only source of one flag set: `ofrep-conformance` to the API key `authorized_token`, the client table to keys it generates. |
 | `scenarios.json` | One flag and one evaluation context per entry, with the expected single and bulk answer (fields in the `description` of the file). |
 | `sequences.json` | Flag documents, evaluation contexts and sequences of steps that need time: a store that changes, relays that follow it, a change stream. |
 | `provider-answers.json` | What a provider surfaces for a scenario where it does not follow the answer of the relay (by scenario name). A suite asserts it exactly; see [Provider answers](#provider-answers). |
@@ -18,23 +18,19 @@ Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says 
 | Suite | Provider | Runs |
 | --- | --- | --- |
 | `ofrep-conformance` (Go, in process relay) | none, raw HTTP | every scenario (single and bulk), every sequence, every step |
-| image `go` | OFREP provider for Go | every scenario, single evaluation |
-| image `js-server` | `@openfeature/ofrep-provider` | every scenario, single evaluation |
-| image `js-web` | `@openfeature/ofrep-web-provider` | every scenario (bulk evaluation, one context change per scenario) |
+| `ofrep-conformance`, client table (docker) | the OFREP providers for Go, JavaScript (server and web), Java, .NET and Python | every scenario; the web provider by one context change per scenario |
 | `ofrep-js-web` | `@openfeature/ofrep-web-provider` | the sequences one provider can express, and the context change tests |
-| image `java` | `dev.openfeature.contrib.providers:ofrep` | every scenario, single evaluation |
-| image `dotnet` | `OpenFeature.Providers.Ofrep` | every scenario, single evaluation |
-| image `python` | `openfeature-provider-ofrep` | every scenario, single evaluation |
 
-The images are built in [BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers), where their
-test code is; `../compose.yaml` pins them. `TestProviderImages` of `ofrep-conformance` (`task provider-images`, needs Docker) starts
-one relay from `../bootstrap.yaml` in process on free ports and runs every image against it in a container of its own,
-with this directory mounted read-only as the scenarios.
+The client table (`TestProviderImages`, `task provider-images`, needs Docker) starts the relay in process and the driver
+images of [BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers) that `../compose.yaml`
+pins. A driver holds an SDK and a provider and answers what they answer; the flags and the expectations are here. The
+Java OFREP row leaves out the scenario `rollout with a targeting key that is a number`: the Java driver sends that key
+as a string.
 
 `ofrep-js-web` starts the relay binary itself (`task build-relayproxy` writes `out/bin/semaphore`; `RELAY_BIN` overrides
 the path), each on a free port. The starter counts a relay as ready only after it logged its own address and while it is
 still running, and stops it with a signal, then a kill after a bound (the stop that needed the kill fails the suite).
-`task provider-tests` runs the images and every suite in code.
+`task provider-tests` runs the client table and every suite in code.
 
 ## Sequences per provider
 
@@ -44,9 +40,9 @@ The sequences need bulk evaluation, `ETag` and `If-None-Match`, or the change st
 | --- | --- | --- |
 | `ofrep-conformance` | all 14, every step | raw HTTP |
 | `ofrep-js-web` | all 14, every step except the list below | web provider: bulk, `ETag`, change stream |
-| images `go`, `js-server`, `js-web`, `java`, `dotnet`, `python` | none | they run scenarios only; the providers that evaluate one flag per call send no bulk request, no `If-None-Match`, and open no stream |
+| client table | none of this file | it has sequences of its own: change, relay outage, and for the web provider revalidation and context change |
 
-The single evaluation suites also do not use the bulk fields of a scenario (`bulk`): the bulk answer of every scenario is checked by `ofrep-conformance` and, through the web provider, by the image `js-web`.
+The single evaluation suites also do not use the bulk fields of a scenario (`bulk`): the bulk answer of every scenario is checked by `ofrep-conformance` and, through the web provider, by the client table.
 
 ## What a provider sees
 

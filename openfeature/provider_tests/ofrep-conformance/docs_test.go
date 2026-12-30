@@ -21,9 +21,10 @@ const (
 	tableEnd   = "<!-- compatibility-table:end -->"
 )
 
-// The versions of the clients that no suite of this repository holds any more: their tests are in the provider images
-// of https://github.com/BlackbirdWorks/ofrep-providers that ../compose.yaml pins. When a pin moves to an image with
-// another version of a client, change it here and in the table of the page.
+// The versions of the clients that no suite of this repository holds any more: their SDKs and providers are in the
+// driver images that ../compose.yaml pins. The docker test (drivers_docker_test.go) compares the provider versions the
+// drivers report with the ones of the table; change them here and in the page when a new release moves them. The
+// drivers report no SDK version.
 const (
 	imageGoOfrep           = "0.1.7"
 	imageJSOfrep           = "0.2.5"

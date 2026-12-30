@@ -61,3 +61,10 @@ segment_flag:
       query: targetingKey in segment("beta")
       variation: on
   defaultRule: {variation: off}
+plan_flag:
+  variations: {pro: pro-text, free: free-text}
+  targeting:
+    - name: pro
+      query: plan eq "pro"
+      variation: pro
+  defaultRule: {variation: free}

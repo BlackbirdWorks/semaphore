@@ -360,14 +360,14 @@ tasks:
       - CGO_ENABLED=1 GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -race -count=1 -v ./openfeature/provider_tests/ofrep-conformance/
 
   provider-images:
-    desc: Run the provider images of openfeature/provider_tests/compose.yaml against a relay of this checkout (needs docker)
+    desc: Run the client x feature table with the provider drivers of openfeature/provider_tests/compose.yaml (needs docker)
     env:
       GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - CGO_ENABLED=1 GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -race -count=1 -timeout 30m -v -tags=docker -run '^TestProviderImages$' ./openfeature/provider_tests/ofrep-conformance/
 
   provider-tests:
-    desc: Run the integration tests for the OpenFeature Providers (the provider images, then the suites in code)
+    desc: Run the integration tests for the OpenFeature Providers (the provider drivers, then the suites in code)
     cmds:
       - task: provider-images
       - ./openfeature/provider_tests/integration_tests.sh

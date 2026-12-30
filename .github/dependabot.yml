@@ -183,7 +183,7 @@ updates:
       - dependency-name: "OpenFeature"
       - dependency-name: "OpenFeature.Providers.GOFeatureFlag"
 
-  # The provider images of openfeature/provider_tests/compose.yaml (tag and digest): one pull request moves them all.
+  # The provider driver images of openfeature/provider_tests/compose.yaml (tag and digest): one pull request moves them all.
   # An image with a new client version also changes the compatibility table (see ofrep-conformance/docs_test.go).
   - package-ecosystem: "docker-compose"
     directory: "/openfeature/provider_tests"

@@ -62,7 +62,7 @@ wait_relay_proxy () {
 }
 
 # build and launch the extras relay: it has the exporters the tests read and a store they change. The suites of the
-# provider images run before (`task provider-images`).
+# provider drivers run before (`task provider-images`).
 task build-relayproxy
 WORK=$(mktemp -d)
 RELAY_PIDS=()

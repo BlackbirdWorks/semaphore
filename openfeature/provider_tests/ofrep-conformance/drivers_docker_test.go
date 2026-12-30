@@ -122,7 +122,7 @@ func aliasRelay(host *container.HostConfig) {
 
 // startDriver starts the driver of an image and returns its URL. The container is removed by the cleanup of the test,
 // and by the reaper when the test run is killed. The container belongs to owner, the test that outlives the start t.
-func startDriver(t, owner *testing.T, ref string, relayPort int) string {
+func startDriver(t, owner *testing.T, ref string, ports []int) string {
 	t.Helper()
 
 	if registry := os.Getenv(registryEnv); registry != "" {
@@ -134,7 +134,7 @@ func startDriver(t, owner *testing.T, ref string, relayPort int) string {
 
 	ctr, err := testcontainers.Run(ctx, ref,
 		testcontainers.WithExposedPorts(driverPort),
-		testcontainers.WithHostPortAccess(relayPort),
+		testcontainers.WithHostPortAccess(ports...),
 		testcontainers.WithHostConfigModifier(aliasRelay),
 		testcontainers.WithWaitStrategyAndDeadline(driverStartTimeout,
 			wait.ForHTTP("/v1/health").WithPort(driverPort).WithStartupTimeout(driverStartTimeout)),
@@ -149,7 +149,7 @@ func startDriver(t, owner *testing.T, ref string, relayPort int) string {
 }
 
 // startDrivers starts the driver of every image of ../compose.yaml at once and returns their URLs by image name.
-func startDrivers(t *testing.T, relayPort int) map[string]string {
+func startDrivers(t *testing.T, ports ...int) map[string]string {
 	t.Helper()
 
 	images := composeImages(t)
@@ -169,7 +169,7 @@ func startDrivers(t *testing.T, relayPort int) map[string]string {
 			group.Run(name, func(step *testing.T) {
 				step.Parallel()
 
-				urls[idx] = startDriver(step, t, images[name], relayPort)
+				urls[idx] = startDriver(step, t, images[name], ports)
 			})
 		}
 	})
@@ -216,17 +216,20 @@ func TestProviderImages(t *testing.T) {
 
 	exported := t.TempDir()
 	port := startDriverRelay(t, store, exported)
-	drivers := startDrivers(t, port)
+	proxy := startRelayProxy(t, port)
+	drivers := startDrivers(t, port, proxy.port)
 
 	assertDriverHealth(t, drivers, clients)
 
 	relayURL := "http://" + net.JoinHostPort(relayHost, strconv.Itoa(port))
+	proxyURL := "http://" + net.JoinHostPort(relayHost, strconv.Itoa(proxy.port))
 
 	for _, row := range rows {
 		t.Run(row.client.String()+"/"+row.feature.name, func(t *testing.T) {
 			t.Parallel()
 
 			row.relayURL, row.driverURL, row.exported = relayURL, drivers[row.client.image], exported
+			row.proxy, row.proxyURL = proxy, proxyURL
 
 			ctx, cancel := context.WithTimeout(t.Context(), rowTimeout)
 			defer cancel()

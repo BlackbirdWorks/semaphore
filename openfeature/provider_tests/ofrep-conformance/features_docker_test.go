@@ -41,6 +41,8 @@ const (
 
 	targetingKey = "targetingKey"
 	stringFlag   = "string_flag"
+	// helloValue is the answer of the string flag as the rows start with it.
+	helloValue = "hello"
 
 	// shortPollMs is the poll interval of the clients that poll.
 	shortPollMs = 1000
@@ -73,6 +75,8 @@ type driverRow struct {
 	relayURL  string
 	driverURL string
 	exported  string
+	proxy     *relayProxy
+	proxyURL  string
 	feature   driverFeature
 }
 
@@ -187,6 +191,16 @@ func (r *driverRow) config(apiKey string, evalCtx map[string]any) *clientConfig 
 	return config
 }
 
+// publishBye changes the answer of the string flag from hello to bye.
+func (r *driverRow) publishBye(t *testing.T) {
+	t.Helper()
+
+	const old = "defaultRule: {variation: hello}"
+
+	require.Contains(t, r.feature.flags, old)
+	r.store.publish(t, r.set, strings.Replace(r.feature.flags, old, "defaultRule: {variation: bye}", 1))
+}
+
 // start creates the client of the row, ready, with its key.
 func (r *driverRow) start(ctx context.Context, t *testing.T) sdkClient {
 	t.Helper()
@@ -257,6 +271,9 @@ func driverFeatures(t *testing.T) []driverFeature {
 			run:     evaluationEventFeature,
 		},
 		{name: "flag change", flags: flags, applies: everyClient, run: changeFeature},
+		{name: "relay outage", flags: flags, applies: everyClient, run: outageFeature},
+		{name: "revalidation", flags: flags, applies: providerClient.web, run: revalidationFeature},
+		{name: "context change", flags: flags, applies: providerClient.web, run: contextChangeFeature},
 		{name: "refused key", flags: flags, applies: everyClient, run: refusedKeyFeature("unknown-" + "key")},
 		{name: "missing key", flags: flags, applies: everyClient, run: refusedKeyFeature("")},
 	}
@@ -448,16 +465,14 @@ func changeFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	}
 
 	before := sdk.evaluate(ctx, t, &request)
-	require.Equal(t, "hello", before.Value, before.ErrorMessage)
+	require.Equal(t, helloValue, before.Value, before.ErrorMessage)
 
 	seen := 0
 	if r.client.reportsChanges() {
 		seen = sdk.events(ctx, t, 0).Last
 	}
 
-	const old = "defaultRule: {variation: hello}"
-	require.Contains(t, r.feature.flags, old)
-	r.store.publish(t, r.set, strings.Replace(r.feature.flags, old, "defaultRule: {variation: bye}", 1))
+	r.publishBye(t)
 
 	if r.client.reportsChanges() {
 		var changed []providerEvent

@@ -624,8 +624,8 @@ jobs:
 
   # Protocol compatibility of the relay proxy with the real Java, JavaScript,
   # Go, .NET and Python OpenFeature providers (the GO Feature Flag providers and the
-  # OFREP providers), against locally started proxies: the provider images of
-  # openfeature/provider_tests/compose.yaml (docker), then the suites that are code here. The
+  # OFREP providers), against locally started proxies: the client x feature table with the
+  # provider drivers of openfeature/provider_tests/compose.yaml (docker), then the suites that are code here. The
   # toolchains are those of the latter: the script fails when one is missing in CI.
   provider-tests:
     name: provider-tests
