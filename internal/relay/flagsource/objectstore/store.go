@@ -120,9 +120,13 @@ type FetchError struct {
 	// Throttled marks a throttling answer (429, SlowDown). The store only reports it; what the reader does with it is
 	// up to the reader (today it counts as a failed pass).
 	Throttled bool
+	// Held marks the answer of a store that sent no request, as it keeps a wait that the server asked for before:
+	// RetryAfter is what is left of it.
+	Held bool
 	// RetryAfter is the wait the backend asked for (an HTTP Retry-After), not capped; zero for none. The polling reader
 	// starts no next pass before it. A store that must not be called again before a time (the github store after a rate
-	// limit answer) also enforces that itself, by answering at once without a request.
+	// limit answer, the http and s3 stores after any asked wait) also enforces that itself, by answering at once without
+	// a request.
 	RetryAfter time.Duration
 }
 

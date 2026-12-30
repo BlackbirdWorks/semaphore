@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
@@ -19,6 +20,19 @@ import (
 // s3:ListBucket, which the identity of a flag source needs for its listings anyway. The error is a [connectcheck.Error]
 // read from the API error code of the SDK; it holds no bucket name and no credential.
 func (s *Store) Check(ctx context.Context) error {
+	err := s.held(ctx)
+
+	fetch, held := errors.AsType[*objectstore.FetchError](err)
+	if held && fetch.Held {
+		// the text of the cause is a sentinel and a time: it holds no address and no secret
+		return fmt.Errorf("connection check: %w",
+			connectcheck.FailBecause(connectcheck.ClassWaiting, connectcheck.Fixed(fetch.Err)))
+	}
+
+	if err != nil {
+		return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.ClassOther, err))
+	}
+
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
 		return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.ClassOther, err))
@@ -28,6 +42,9 @@ func (s *Store) Check(ctx context.Context) error {
 	if err == nil {
 		return nil
 	}
+
+	//nolint:errcheck // for the hold only: the check reports its own class
+	_ = s.failed(err, false)
 
 	return fmt.Errorf("connection check: %w", connectcheck.FailBecause(classOf(err), err))
 }

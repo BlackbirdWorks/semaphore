@@ -348,31 +348,6 @@ func TestGitHubStore_Get_WaitsForTheResetConcurrently(t *testing.T) {
 	assert.Len(t, fake.Requests(), 1)
 }
 
-// Without the rate limit headers (a plain http connection) a Retry-After closes nothing: every read is asked.
-func TestHTTPStore_Get_NoWaitWithoutRateLimitHeaders(t *testing.T) {
-	t.Parallel()
-
-	var requests atomic.Int64
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		requests.Add(1)
-		w.Header().Set(headerRetryAfter, "600")
-		w.WriteHeader(http.StatusTooManyRequests)
-	}))
-	t.Cleanup(srv.Close)
-
-	store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL, Now: newGateClock().Now})
-	require.NoError(t, err)
-	t.Cleanup(store.CloseIdleConnections)
-
-	for range 3 {
-		_, err = store.Get(t.Context(), objectstore.GetRequest{Key: ghFileA, Limit: httpLimit})
-		require.Error(t, err)
-	}
-
-	assert.EqualValues(t, 3, requests.Load())
-}
-
 // A key that is a directory is a clear refusal that names the key, not a parse problem of a listing later.
 func TestGitHubStore_Get_Directory(t *testing.T) {
 	t.Parallel()

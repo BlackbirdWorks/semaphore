@@ -71,6 +71,9 @@ var (
 	// ErrHTTPRateLimited is the cause of an answer that says the request limit of the server is used up (see
 	// [Config.RateLimitHeaders]). The error text names the time the server gives for the reset, when it gives one.
 	ErrHTTPRateLimited = errors.New("objectstore: http request limit reached")
+	// ErrHTTPThrottled is the cause of the answer of a request that the store did not send, as a throttling answer
+	// that says nothing of a request limit (429 or 503 with Retry-After) asked for a wait.
+	ErrHTTPThrottled = errors.New("objectstore: throttled by the server, waiting")
 	// ErrHTTPDirectory is the cause of a key that the server answers with a directory listing instead of the object
 	// (see [Config.DirectoryMedia]). The text names the key. It is not retryable.
 	ErrHTTPDirectory = errors.New("objectstore: the key is a directory")
@@ -111,6 +114,9 @@ type Config struct {
 	// an [objectstore.FetchError] for a failure that tells the reader how to treat it; any other error counts as a
 	// retryable one. The value is a secret: it must never be in an error text. Nil means no such header.
 	Authorize func(ctx context.Context, client *http.Client) (string, error) `json:"-" yaml:"-"`
+	// AuthorizeWait, when set, is what is left of a wait that a throttling answer to a request of Authorize asked for.
+	// The store keeps it as its own, also when Authorize answered with a credential that is still valid.
+	AuthorizeWait func() time.Duration `json:"-" yaml:"-"`
 	// Reject is told the Authorization value of a request that the server refused with a 401, so that the credential
 	// source can drop it (an installation token that was revoked early). The store then calls Authorize once more
 	// and, when that returns another value, repeats the request once with it. Nil means a 401 is only an error.
@@ -188,6 +194,11 @@ type Config struct {
 // than two seconds older than the answer is not used as a validator (the digest of the body alone is), so a second
 // write within the same second is seen.
 //
+// A throttling answer (429 or 503) that asks for a wait (Retry-After) closes the store for that long, for every key;
+// a Retry-After of another answer (408, 500) closes nothing. Until then every Get
+// returns the same retryable throttling error, with the time that is left, and sends no request. The wait is kept in
+// full; a later end extends it and an earlier one never shortens it.
+//
 // With [Config.RateLimitHeaders] an answer that says the request limit is used up also closes the store for a while,
 // like the retriever of GO Feature Flag, which does not call GitHub before the reset time: the store remembers, in
 // memory, the time the server gives (the X-RateLimit-Reset time when no request remains, or now plus the Retry-After
@@ -200,15 +211,16 @@ type Config struct {
 type Store struct {
 	objectstore.NoLifecycle
 
-	closedUntil    time.Time // elapsed time (see [Store.elapsed]), never a date
 	listing        func(body []byte) bool
+	denied         error // the last 401 that dropped the credential, while no new credential could be had; under mu
 	transport      *http.Transport
 	headers        map[string]string
 	authorize      func(ctx context.Context, client *http.Client) (string, error)
+	authorizeWait  func() time.Duration
 	reject         func(authorization string)
-	denied         error // the last 401 that dropped the credential, while no new credential could be had; under mu
 	now            func() time.Time
 	client         *http.Client
+	wait           storekit.Hold // the wait the server asked the connection for, on [Store.elapsed]
 	origin         string
 	accept         string
 	query          string
@@ -357,6 +369,7 @@ func New(cfg *Config) (*Store, error) {
 		},
 		headers:        headers,
 		authorize:      cfg.Authorize,
+		authorizeWait:  cfg.AuthorizeWait,
 		reject:         cfg.Reject,
 		base:           strings.TrimRight(base.EscapedPath(), "/"),
 		origin:         base.Scheme + "://" + base.Host,
@@ -517,8 +530,16 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		var authErr error
 
 		auth, authErr = s.authorize(ctx, s.client)
+		// a request for the credential is a request of the connection: its asked wait holds the connection too
+		s.keepAuthorizeWait()
+
 		if authErr != nil {
 			return objectstore.Object{}, s.authFailure(authErr)
+		}
+
+		err = s.closed()
+		if err != nil {
+			return objectstore.Object{}, err
 		}
 
 		httpReq.Header.Set("Authorization", auth)
@@ -571,6 +592,13 @@ func (s *Store) authFailure(authErr error) error {
 	}
 
 	return asFetchError(authErr)
+}
+
+// keepAuthorizeWait holds the connection for the wait that a request for the credential was asked for.
+func (s *Store) keepAuthorizeWait() {
+	if s.authorizeWait != nil {
+		s.wait.Extend(s.elapsed(), s.authorizeWait(), ErrHTTPThrottled)
+	}
 }
 
 // remember keeps the 401 of a read that had a credential to drop, and forgets it after any other answer.
@@ -647,63 +675,69 @@ func (s *Store) elapsed() time.Time {
 // closed returns the throttling error while the store must not call the server, else nil. The wait is decided on
 // elapsed time; the date in the message is the wall date at which that wait ends.
 func (s *Store) closed() error {
-	s.mu.Lock()
-	until := s.closedUntil
-	s.mu.Unlock()
-
-	if until.IsZero() {
-		return nil
+	err := s.wait.Refuse(s.elapsed(), s.current())
+	if err != nil {
+		return fmt.Errorf("fetch object: %w", err)
 	}
 
-	left := until.Sub(s.elapsed())
-	if left <= 0 {
-		return nil
-	}
-
-	return &objectstore.FetchError{
-		Err: fmt.Errorf(
-			"%w: no request before %s", ErrHTTPRateLimited, s.current().Add(left).UTC().Format(time.RFC3339),
-		),
-		Reason:    objectstore.ReasonError,
-		Retryable: true, Throttled: true,
-		RetryAfter: left,
-	}
+	return nil
 }
 
-// hold remembers that the server asked for no request before the reset time or the wait of the answer, whichever
-// is the later. A time that is not in the future closes nothing. The reset time is not capped: like GO Feature Flag,
-// the store waits for the full reset time the server sends. The reset time is a date of the server: it is turned into
-// a wait once, and the store then follows elapsed time. It returns the date at which the hold in force ends (zero
-// when nothing is held; when answers cross, the later hold stays, not the one of this answer).
-func (s *Store) hold(resp *http.Response, wait time.Duration) time.Time {
-	now := s.current()
-	left := max(wait, 0)
+// holdAnswer makes the one hold of an answer, with one cause and one deadline: it is called once for every answer.
+// The server asks for no request before the reset time of its request limit or the wait of a throttling answer,
+// whichever is the later: a 429, a 503 or a rate limit answer. No other answer holds for its wait: with no upper limit,
+// one header on a broken answer (408, 500) must not stop flag changes from arriving. The reset time is not capped: like
+// GO Feature Flag, the store waits for the full reset time the server sends. The reset time is a date of the server: it
+// is turned into a wait once, and the store then follows elapsed time. It returns the date at which the hold in force
+// ends (zero when this answer holds nothing; when answers cross, the later hold stays, not the one of this answer).
+func (s *Store) holdAnswer(resp *http.Response, wait time.Duration) time.Time {
+	limited := s.limitReached(resp)
+	// elapsed time first, then the date, as in closed: both show the same end of the hold
+	arrived, now := s.elapsed(), s.current()
 
-	// no request remains, or a 429 that does not say how many remain: the reset time counts
-	remaining := strings.TrimSpace(resp.Header.Get(s.remaining))
-	if s.noneLeft(resp) || remaining == "" && resp.StatusCode == http.StatusTooManyRequests {
-		reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
-		if err == nil && reset > 0 {
-			left = max(left, untilReset(reset, now))
-		}
+	var left, reset time.Duration
+
+	if limited || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		left = max(wait, 0)
 	}
 
-	if left <= 0 {
+	// a server with extra headers tells its count on every answer, and GO Feature Flag reads it on every one
+	if limited || s.rateLimit && len(s.extra) > 0 {
+		reset = s.resetWait(resp, now)
+	}
+
+	cause := ErrHTTPThrottled
+	if limited || reset > 0 {
+		cause = ErrHTTPRateLimited
+	}
+
+	if left = max(left, reset); left <= 0 {
 		return time.Time{}
 	}
 
-	stamp := s.elapsed()
-	until := stamp.Add(left)
+	// the hold in force, which a slower answer of another request may have set before this one
+	return now.Add(s.wait.Extend(arrived, left, cause)).UTC()
+}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if until.After(s.closedUntil) {
-		s.closedUntil = until
+// resetWait is the wait from now to the reset time of the request limit, when the answer says that the reset time
+// counts: no request remains, or it is a 429 that does not say how many remain. Else it is zero.
+func (s *Store) resetWait(resp *http.Response, now time.Time) time.Duration {
+	remaining := strings.TrimSpace(resp.Header.Get(s.remaining))
+	if !s.noneLeft(resp) && (remaining != "" || resp.StatusCode != http.StatusTooManyRequests) {
+		return 0
 	}
 
-	// the hold in force, which a slower answer of another request may have set before this one
-	return now.Add(s.closedUntil.Sub(stamp)).UTC()
+	return resetIn(resp, s.reset, now)
+}
+
+// resetIn is the wait from now to the reset time in the header of that name, zero when it names none.
+func resetIn(resp *http.Response, name string, now time.Time) time.Duration {
+	reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(name)), 10, 64)
+	if err != nil || reset <= 0 {
+		return 0
+	}
+
+	return untilReset(reset, now)
 }
 
 // untilReset is the wait from now to the reset time (Unix seconds). A reset time too far away to be a duration is the
@@ -813,10 +847,7 @@ func (s *Store) answer(
 	status := resp.StatusCode
 	wait := storekit.RetryAfterAt(resp.Header.Get("Retry-After"), s.current())
 
-	if s.rateLimit && len(s.extra) > 0 {
-		// the count is read on every answer, as GO Feature Flag does
-		s.hold(resp, 0)
-	}
+	until := s.holdAnswer(resp, wait)
 
 	switch {
 	case status == http.StatusOK && s.directory != "" && mediaType(resp) == s.directory:
@@ -843,18 +874,16 @@ func (s *Store) answer(
 		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
-	return s.failure(resp, wait)
+	return objectstore.Object{}, s.failure(resp, wait, until)
 }
 
 // failure maps an answer that is neither the object, nor unchanged, nor missing.
-func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Object, error) {
+func (s *Store) failure(resp *http.Response, wait time.Duration, until time.Time) error {
 	status := resp.StatusCode
 
 	switch {
 	case s.limitReached(resp):
-		until := s.hold(resp, wait)
-
-		return objectstore.Object{}, &objectstore.FetchError{
+		return &objectstore.FetchError{
 			Err:        s.limitError(resp, until),
 			Reason:     objectstore.ReasonError,
 			Retryable:  true,
@@ -862,17 +891,17 @@ func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Ob
 			RetryAfter: wait,
 		}
 	case status == http.StatusUnauthorized:
-		return objectstore.Object{}, &objectstore.FetchError{Err: errUnauthorized, Reason: objectstore.ReasonDenied}
+		return &objectstore.FetchError{Err: errUnauthorized, Reason: objectstore.ReasonDenied}
 	case status == http.StatusForbidden:
-		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}
+		return &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}
 	case status == http.StatusTooManyRequests:
-		return objectstore.Object{}, &objectstore.FetchError{
+		return &objectstore.FetchError{
 			Err: statusError(
 				status,
 			), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
 		}
 	case status >= http.StatusInternalServerError, status == http.StatusRequestTimeout:
-		return objectstore.Object{}, &objectstore.FetchError{
+		return &objectstore.FetchError{
 			Err:        statusError(status),
 			Reason:     objectstore.ReasonError,
 			Retryable:  true,
@@ -880,11 +909,11 @@ func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Ob
 		}
 	case status >= http.StatusBadRequest:
 		// the other client errors do not pass by themselves
-		return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonDenied}
+		return &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonDenied}
 	}
 
 	// 1xx, a 2xx that is not the object (206, 204), a 3xx that was not followed, a 304 to an unconditional request
-	return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonError}
+	return &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonError}
 }
 
 // limitReached reports a 403 or 429 of a server that tells its request limit and says it is used up: no requests

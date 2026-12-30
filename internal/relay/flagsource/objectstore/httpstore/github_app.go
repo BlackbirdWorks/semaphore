@@ -78,6 +78,7 @@ type GitHubAppTokens struct {
 	expires time.Time
 	refresh time.Time
 	next    time.Time
+	asked   time.Time // the end of the wait that a throttled exchange asked for, elapsed time
 	lastErr error
 	key     *rsa.PrivateKey
 	now     func() time.Time // nil: the clock of the module
@@ -255,6 +256,19 @@ func (t *GitHubAppTokens) Reject(authorization string) {
 	t.token, t.expires, t.refresh = storekit.Secret{}, time.Time{}, time.Time{}
 }
 
+// AskedWait is [Config.AuthorizeWait]: what is left of the wait that a throttled exchange (429, 503 or a rate limit
+// answer) asked for, zero when none is. It runs also while [GitHubAppTokens.Authorize] still gives a valid token.
+func (t *GitHubAppTokens) AskedWait() time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.asked.IsZero() {
+		return 0
+	}
+
+	return max(t.asked.Sub(t.elapsed()), 0)
+}
+
 // date is the current date.
 func (t *GitHubAppTokens) date() time.Time {
 	if t.now != nil {
@@ -338,6 +352,10 @@ func (t *GitHubAppTokens) run(
 		if ok && fetch.RetryAfter > appRetryDelay {
 			t.next = t.elapsed().Add(fetch.RetryAfter)
 		}
+
+		if ok && fetch.Throttled && fetch.RetryAfter > 0 {
+			t.asked = t.elapsed().Add(fetch.RetryAfter)
+		}
 	} else {
 		life := min(got.expires.Sub(now), appMaxLife)
 		t.token, t.expires = got.token, now.Add(life)
@@ -392,9 +410,9 @@ func (t *GitHubAppTokens) exchange(
 }
 
 // exchangeStatus maps a refused exchange. A rate limit answer (429, or 403 that says no request remains or asks for a
-// wait, as the store reads the answers of GitHub) is throttling and retryable. A refusal of a first exchange is
-// a denial (wrong key, app or installation); once a token was held, any failure is a retryable one, as the flag sets
-// keep what they served.
+// wait, as the store reads the answers of GitHub) is throttling and retryable, with the wait of [rateLimitWait]. A
+// refusal of a first exchange is a denial (wrong key, app or installation); once a token was held, any failure is a
+// retryable one, as the flag sets keep what they served.
 func exchangeStatus(resp *http.Response, hadToken bool, now time.Time) error {
 	status := resp.StatusCode
 	err := fmt.Errorf("%w: status %d", ErrGitHubAppExchange, status)
@@ -405,7 +423,7 @@ func exchangeStatus(resp *http.Response, hadToken bool, now time.Time) error {
 		status == http.StatusForbidden && (retryAfter != "" || limitHeadersSayNone(resp, "X-RateLimit-Remaining", nil)):
 		return &objectstore.FetchError{
 			Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true,
-			RetryAfter: storekit.RetryAfterAt(retryAfter, now),
+			RetryAfter: rateLimitWait(resp, now),
 		}
 	case !hadToken && (status == http.StatusUnauthorized || status == http.StatusForbidden ||
 		status == http.StatusNotFound || status == http.StatusUnprocessableEntity):
@@ -413,9 +431,23 @@ func exchangeStatus(resp *http.Response, hadToken bool, now time.Time) error {
 	default:
 		return &objectstore.FetchError{
 			Err: err, Reason: objectstore.ReasonError, Retryable: true,
+			Throttled:  status == http.StatusServiceUnavailable,
 			RetryAfter: storekit.RetryAfterAt(retryAfter, now),
 		}
 	}
+}
+
+// rateLimitWait is the wait of a rate limit answer of the exchange: the later of its Retry-After and, when no request
+// remains (or a 429 does not say how many do), its reset time.
+func rateLimitWait(resp *http.Response, now time.Time) time.Duration {
+	wait := storekit.RetryAfterAt(resp.Header.Get("Retry-After"), now)
+	remaining := strings.TrimSpace(resp.Header.Get("X-Ratelimit-Remaining"))
+
+	if remaining == "0" || remaining == "" && resp.StatusCode == http.StatusTooManyRequests {
+		wait = max(wait, resetIn(resp, "X-Ratelimit-Reset", now))
+	}
+
+	return wait
 }
 
 // notAToken is the error of an answer that holds no usable installation token. It never holds the body.

@@ -52,7 +52,7 @@ The relay keeps serving the last good content and says why in `/info`.
 
 | Failure | Result |
 |---|---|
-| The store is down, throttled or slow | The look fails, the previous content stays, the wait before the next look grows up to 5 minutes. A longer wait that the store asks for (`Retry-After`) is kept in full |
+| The store is down, throttled or slow | The look fails, the previous content stays, the wait before the next look grows up to 5 minutes. A longer wait that the store asks for (`Retry-After`) is kept in full. When a throttling answer (429, 503, an S3 throttle code, a GitHub, GitLab or Bitbucket rate limit answer such as a GitHub 403, also to a GitHub App token renewal) asks for it, every source of that `http`, `github`, `gitlab`, `bitbucket` or `s3` connection waits, as the limit belongs to the account or host; see [troubleshooting](../relay-proxy/troubleshooting.md) |
 | A flag set file is invalid | That flag set keeps its last good version, the others go on |
 | The engine refuses the result | The previous generation stays, see the [runbook](runbook.md#a-change-is-rejected-by-the-engine) |
 

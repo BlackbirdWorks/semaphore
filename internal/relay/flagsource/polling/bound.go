@@ -98,6 +98,7 @@ func (s *lane) admit(w *want, key string) (want, *entry, admission) {
 	defer s.mu.Unlock()
 
 	snap := *w
+	snap.pass = s.started
 	snap.old, snap.floor = reusable(s.cache[key], w), s.floors[key]
 
 	late := reusable(s.late[key].ent, w)

@@ -156,7 +156,7 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 	cut := s.refusals.Load() != from.refused
 	s.keep(setEntries, fileEntries, cut)
 
-	trouble := troubleOf(incomplete, setDown, fileDown, reads.silent(setDown, fileDown))
+	trouble := s.passTrouble(incomplete, setDown, fileDown, reads)
 	s.forgetSlow(trouble, cut, units, setWants, fileWants)
 
 	// what the lane lists is present, whether it reads the file or another lane does (see [merged])
@@ -173,6 +173,20 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 		trouble: trouble,
 		listed:  lists.total(),
 	}, nil
+}
+
+// passTrouble is [troubleOf] for a pass that was read. A place that is over its budget is a failure of its own, not a
+// held request.
+func (s *lane) passTrouble(
+	incomplete []flagsource.Incomplete, setDown, fileDown map[string]string, reads *tally,
+) []string {
+	for i := range incomplete {
+		if incomplete[i].Reason == flagsource.ReasonOverBudget {
+			s.otherFailed.Store(true)
+		}
+	}
+
+	return troubleOf(incomplete, setDown, fileDown, reads.silent(setDown, fileDown))
 }
 
 // presentOf are the flag set files that the lane reads and the ones that it lists and another lane reads.
@@ -441,6 +455,9 @@ func (s *lane) discover(ctx context.Context, sources, all []SourceSpec, lists *l
 		wants, skipped := s.pickSetFiles(src, all, got.entries)
 
 		if len(wants) > s.cfg.MaxObjects {
+			// here too, as a pass with no source left fails before [lane.passTrouble]
+			s.otherFailed.Store(true)
+
 			found.incomplete = append(found.incomplete, flagsource.Incomplete{
 				Scope:  flagsource.Scope{Connection: src.Connection, Prefix: src.Prefix},
 				Reason: flagsource.ReasonOverBudget,

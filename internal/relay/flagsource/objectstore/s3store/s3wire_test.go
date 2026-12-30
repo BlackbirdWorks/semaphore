@@ -544,7 +544,7 @@ func TestS3Store_Head_AgreesWithList(t *testing.T) {
 // storeOperations are the three operations of the store, each with the key "k", by name.
 func storeOperations() map[string]func(context.Context, *s3store.Store) error {
 	return map[string]func(context.Context, *s3store.Store) error{
-		"get": func(ctx context.Context, s *s3store.Store) error {
+		opGet: func(ctx context.Context, s *s3store.Store) error {
 			_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
 			if err != nil {
 				return fmt.Errorf("get: %w", err)

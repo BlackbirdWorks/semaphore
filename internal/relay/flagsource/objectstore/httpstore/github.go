@@ -118,6 +118,7 @@ func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
 
 	if tokens != nil {
 		out.Authorize, out.Reject = tokens.Authorize, tokens.Reject
+		out.AuthorizeWait = tokens.AskedWait
 	}
 
 	return out, nil
