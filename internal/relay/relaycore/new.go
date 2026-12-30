@@ -280,7 +280,10 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 		Broadcast:  deps.Broadcast,
 		NewManager: deps.NewManager,
 		Builder: events.Builder{
-			Factory: c.factory, Secrets: deps.Secrets, Now: deps.Now, RoundTripper: deps.HTTPTransport,
+			Factory: c.factory,
+			Secrets: deps.Secrets,
+			Now:     deps.Now,
+			Seams:   &events.ClientSeams{RoundTripper: deps.HTTPTransport},
 		},
 		IdentityKey: &identityKey,
 		Usage:       c.usage,

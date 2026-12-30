@@ -19,8 +19,6 @@ const (
 	MaxCloudKeyBytes = 1024
 	// MaxCloudRequestTimeout is the largest request timeout of a cloud store.
 	MaxCloudRequestTimeout = MaxHTTPTimeout
-	// MaxCloudRetryAfter bounds the Retry-After the stores pass on to the reader.
-	MaxCloudRetryAfter = MaxHTTPRetryAfter
 )
 
 // maxCloudSegments is the number of path segments a blob name may have (Azure: 254).

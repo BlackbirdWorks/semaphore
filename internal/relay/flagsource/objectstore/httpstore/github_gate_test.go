@@ -217,8 +217,8 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			name: "zero seconds", status: http.StatusForbidden, header: http.Header{headerRetryAfter: {"0"}},
 		},
 		{
-			name: "more than the bound", status: http.StatusForbidden, header: http.Header{headerRetryAfter: {"86400"}},
-			wantWait: storekit.MaxHTTPRetryAfter,
+			name: "a day in full", status: http.StatusForbidden, header: http.Header{headerRetryAfter: {"86400"}},
+			wantWait: 24 * time.Hour,
 		},
 		{
 			name: "a 429 that says nothing", status: http.StatusTooManyRequests, header: http.Header{},
@@ -296,7 +296,7 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			var fetch *objectstore.FetchError
 
 			require.ErrorAs(t, err, &fetch)
-			assert.Equal(t, min(tt.wantWait, storekit.MaxHTTPRetryAfter), fetch.RetryAfter)
+			assert.Equal(t, tt.wantWait, fetch.RetryAfter)
 			assert.EqualValues(t, 1, requests.Load(), "no request while the store waits")
 
 			clk.Advance(tt.wantWait - time.Nanosecond)
@@ -441,34 +441,33 @@ func TestHTTPStore_Get_DirectoryMedia(t *testing.T) {
 	}
 }
 
-// A Retry-After wait keeps the bound of the store (MaxRetryAfter, at most 10 minutes by validation), whatever the
-// header asks for; only the reset time is not bounded.
-func TestHTTPStore_Get_RetryAfterKeepsItsBound(t *testing.T) {
+// A Retry-After wait is not capped: the store sends no request before all of it has passed.
+func TestHTTPStore_Get_LongRetryAfter(t *testing.T) {
 	t.Parallel()
 
-	const bound = 10 * time.Minute
+	const asked = 20 * time.Minute
 
 	var requests atomic.Int64
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		requests.Add(1)
-		w.Header().Set(headerRetryAfter, strconv.Itoa(int((2 * time.Hour).Seconds())))
+		w.Header().Set(headerRetryAfter, strconv.Itoa(int(asked.Seconds())))
 		w.WriteHeader(http.StatusTooManyRequests)
 	}))
 	t.Cleanup(srv.Close)
 
 	clk := newGateClock()
 	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
-		cfg.RateLimitHeaders, cfg.Now, cfg.MaxRetryAfter = true, clk.Now, bound
+		cfg.RateLimitHeaders, cfg.Now = true, clk.Now
 	})
 
 	_, err := getHTTP(t.Context(), store, "a.yaml", "")
 	require.ErrorIs(t, err, httpstore.ErrHTTPRateLimited)
 
-	until := clocktest.Instant().Add(bound).UTC().Format(time.RFC3339)
+	until := clocktest.Instant().Add(asked).UTC().Format(time.RFC3339)
 	assert.Contains(t, err.Error(), until)
 
-	clk.Advance(bound - time.Nanosecond)
+	clk.Advance(asked - time.Nanosecond)
 
 	_, err = getHTTP(t.Context(), store, "a.yaml", "")
 	require.ErrorIs(t, err, httpstore.ErrHTTPRateLimited)

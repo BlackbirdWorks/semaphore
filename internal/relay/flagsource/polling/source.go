@@ -226,6 +226,9 @@ func (s *Source) NudgeConnection(connection string) bool {
 // A lane keeps the results of its last 64 passes: a call that waited so long for another place that its own pass of
 // this lane is older than that gets the error of the lane's last pass instead.
 //
+// A place that waits because its store asked it to does not hold the call: the call gets a [WaitingError] with the
+// time, and the pass starts when the wait ends.
+//
 // A place that hangs holds the call until its pass ends or ctx does: the other places are not held back in their own
 // schedule. Before [Source.Run] has made its lanes it waits for the pass of [Source.Poll] or for the first pass of the
 // lanes of Run, as it always did. It waits for the sources that exist when it is called: the lanes are made by
@@ -318,6 +321,12 @@ func (s *lane) waitEnded(ctx context.Context, need uint64) error {
 			s.mu.Unlock()
 
 			return err
+		}
+
+		if until := s.reportedUntil(); !until.IsZero() && s.started < need {
+			s.mu.Unlock()
+
+			return &WaitingError{Until: until}
 		}
 
 		ended := s.endCh
@@ -598,6 +607,10 @@ func (s *Source) askInTurn(ctx context.Context, targets []*lane, need []uint64) 
 	slices.SortStableFunc(order, func(a, b int) int { return slots[a].Compare(slots[b]) })
 
 	for _, i := range order {
+		if s.askWaiting(ctx, targets[i], &need[i]) {
+			continue
+		}
+
 		err := s.waitSlot(ctx, slots[i])
 		if err != nil {
 			return err
@@ -609,6 +622,22 @@ func (s *Source) askInTurn(ctx context.Context, targets []*lane, need []uint64) 
 	}
 
 	return nil
+}
+
+// askWaiting asks a lane that is in an asked wait at once, without a slot: the call is told that the lane waits.
+func (s *Source) askWaiting(ctx context.Context, one *lane, need *uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if one.askedUntil.IsZero() {
+		return false
+	}
+
+	*need = one.started + 1
+
+	one.wakeFor(ctx)
+
+	return true
 }
 
 // askPlace wakes the lane for the call that waited for the slot, unless a call that waited for the same slot did, and

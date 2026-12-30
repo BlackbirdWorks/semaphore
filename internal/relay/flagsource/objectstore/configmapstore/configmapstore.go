@@ -378,7 +378,7 @@ func classify(ctx context.Context, err error) error {
 
 	seconds, suggested := apierrors.SuggestsClientDelay(err)
 	if suggested {
-		wait = min(time.Duration(max(seconds, 0))*time.Second, storekit.MaxCloudRetryAfter)
+		wait = time.Duration(max(seconds, 0)) * time.Second
 	}
 
 	return fmt.Errorf("configmap read: %w", storekit.StatusResult(int(status.Status().Code), wait, false))

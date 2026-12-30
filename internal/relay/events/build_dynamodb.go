@@ -95,9 +95,13 @@ func (b Builder) dynamoExporter(
 		}
 	}
 
+	check := dynamoCheck(client, table)
+	check.Connection, check.Kind = exp.Connection, conn.Type()
+
 	return builtExporter{
 		Exporter: written,
 		closer:   written,
+		check:    check,
 		usage: ret.source(
 			openDynamoStore(client, table, b.Now, cmp.Or(timeout, cloudtimeout.Default)),
 			b.Now, b.tracing(),

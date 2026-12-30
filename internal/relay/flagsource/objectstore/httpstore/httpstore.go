@@ -158,8 +158,6 @@ type Config struct {
 	HeaderTimeout time.Duration
 	// RequestTimeout bounds one Get, body included. Zero means [storekit.DefaultHTTPRequestTimeout].
 	RequestTimeout time.Duration
-	// MaxRetryAfter bounds the Retry-After that is passed on. Zero means [storekit.MaxHTTPRetryAfter].
-	MaxRetryAfter time.Duration
 	// MaxRedirects is the number of redirects followed: zero follows none. A negative value means
 	// [storekit.DefaultHTTPMaxRedirects].
 	MaxRedirects int
@@ -220,7 +218,6 @@ type Store struct {
 	reset          string
 	base           string
 	extra          []string
-	maxRetry       time.Duration
 	requestTimeout time.Duration
 	mu             sync.Mutex
 	rateLimit      bool
@@ -363,7 +360,6 @@ func New(cfg *Config) (*Store, error) {
 		reject:         cfg.Reject,
 		base:           strings.TrimRight(base.EscapedPath(), "/"),
 		origin:         base.Scheme + "://" + base.Host,
-		maxRetry:       positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
 		requestTimeout: requestTimeout,
 		accept:         cfg.Accept,
 		query:          queryOf(cfg.Query),
@@ -385,7 +381,7 @@ func New(cfg *Config) (*Store, error) {
 // checkTimeouts refuses a negative timeout and one above [storekit.MaxHTTPTimeout].
 func checkTimeouts(cfg *Config) error {
 	for _, limit := range []time.Duration{
-		cfg.ConnectTimeout, cfg.HeaderTimeout, cfg.RequestTimeout, cfg.MaxRetryAfter,
+		cfg.ConnectTimeout, cfg.HeaderTimeout, cfg.RequestTimeout,
 	} {
 		if limit < 0 || limit > storekit.MaxHTTPTimeout {
 			return fmt.Errorf(
@@ -670,7 +666,7 @@ func (s *Store) closed() error {
 		),
 		Reason:    objectstore.ReasonError,
 		Retryable: true, Throttled: true,
-		RetryAfter: min(left, s.maxRetry),
+		RetryAfter: left,
 	}
 }
 
@@ -815,7 +811,7 @@ func (s *Store) answer(
 	resp *http.Response, mark, held string, conditional bool, limit int64,
 ) (objectstore.Object, error) {
 	status := resp.StatusCode
-	wait := storekit.RetryAfterAt(resp.Header.Get("Retry-After"), s.maxRetry, s.current())
+	wait := storekit.RetryAfterAt(resp.Header.Get("Retry-After"), s.current())
 
 	if s.rateLimit && len(s.extra) > 0 {
 		// the count is read on every answer, as GO Feature Flag does

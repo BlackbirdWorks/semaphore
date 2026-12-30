@@ -1,6 +1,7 @@
 package relaycore_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,12 +10,16 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
+
+const lastIsError = ": error"
 
 var (
 	errNotListing = errors.New("only the listing is asked for")
@@ -25,9 +30,10 @@ var (
 // status, or with the error when there is one. The first listing waits for the gate, so the test decides when the first
 // pass of the source ends.
 type listFails struct {
-	gate   chan struct{}
-	err    error
-	status int
+	gate       chan struct{}
+	err        error
+	retryAfter string
+	status     int
 }
 
 func (l *listFails) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -45,10 +51,15 @@ func (l *listFails) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, l.err
 	}
 
+	header := http.Header{"Content-Type": {"application/json"}}
+	if l.retryAfter != "" {
+		header.Set("Retry-After", l.retryAfter)
+	}
+
 	return &http.Response{
 		StatusCode: l.status,
 		Status:     http.StatusText(l.status),
-		Header:     http.Header{"Content-Type": {"application/json"}},
+		Header:     header,
 		Body:       io.NopCloser(strings.NewReader(`{"error":{"code":` + http.StatusText(l.status) + `}}`)),
 		Request:    req,
 	}, nil
@@ -62,12 +73,18 @@ func TestCore_Refresh_FirstPassFailsInFull(t *testing.T) {
 
 	tests := map[string]struct {
 		wantLastError string
+		wantReason    string // the reason of the answer, "error" when empty
 		failure       listFails
 	}{
 		"the bucket does not exist": {failure: listFails{status: http.StatusNotFound}, wantLastError: ": not found"},
 		"access is denied":          {failure: listFails{status: http.StatusForbidden}, wantLastError: ": denied"},
-		"the request times out":     {failure: listFails{err: context.DeadlineExceeded}, wantLastError: ": error"},
-		"the store fails":           {failure: listFails{err: errListDown}, wantLastError: ": error"},
+		"the request times out":     {failure: listFails{err: context.DeadlineExceeded}, wantLastError: lastIsError},
+		"the store fails":           {failure: listFails{err: errListDown}, wantLastError: lastIsError},
+		"the store asks for a wait": {
+			failure: listFails{status: http.StatusTooManyRequests, retryAfter: "1200"}, wantLastError: lastIsError,
+			wantReason: "waiting, as the store asked, until " +
+				clock.Now().Add(20*time.Minute).UTC().Format(time.RFC3339),
+		},
 	}
 
 	for name, tt := range tests {
@@ -115,7 +132,7 @@ func TestCore_Refresh_FirstPassFailsInFull(t *testing.T) {
 				assert.Positive(t, status.Source.Failures, "the failed pass is counted")
 				assert.Zero(t, status.Source.Passes, "no pass finished")
 				assert.False(t, status.Data.Ready)
-				assert.Equal(t, "error", got.res.Poll.Reason)
+				assert.Equal(t, cmp.Or(tt.wantReason, "error"), got.res.Poll.Reason)
 			})
 		})
 	}

@@ -66,6 +66,9 @@ type Target struct {
 	Kind string
 	// Endpoint is host:port, or the bucket and the region: built from typed fields, never a URL with credentials.
 	Endpoint string
+	// NotChecked, with a nil Check, says why there is none: one line "connection not checked" tells it, and the result
+	// is skipped.
+	NotChecked string
 	// Attrs are the attributes that name what uses the connection (an exporter, a segment store) and what the check
 	// proves; they come first in every line of the target. Never a secret.
 	Attrs []slog.Attr
@@ -91,7 +94,9 @@ type Result struct {
 	// Endpoint is host:port (or the bucket and the region) of the target, never a URL with credentials.
 	Endpoint string
 	// Use is the value of the "use" attribute of the target (flagSource, segments, exporter), empty when it has none.
-	Use      string
+	Use string
+	// Exporter is the value of the "exporter" attribute of the target: the exporter whose check it is, else empty.
+	Exporter string
 	Result   Verdict
 	Class    Class
 	Duration time.Duration
@@ -174,10 +179,23 @@ func one(ctx context.Context, target *Target) Result {
 		slog.String("connection", target.Name), slog.String("kind", target.Kind),
 		slog.String("endpoint", target.Endpoint))
 
-	res := Result{Name: target.Name, Kind: target.Kind, Endpoint: target.Endpoint, Use: target.use()}
+	res := Result{
+		Name:     target.Name,
+		Kind:     target.Kind,
+		Endpoint: target.Endpoint,
+		Use:      target.use(),
+		Exporter: target.attr("exporter"),
+	}
 
 	if target.Check == nil {
 		res.Result = ResultSkipped
+
+		if target.NotChecked != "" {
+			log.LogAttrs(ctx, slog.LevelInfo, "connection not checked",
+				append(base, slog.String("reason", target.NotChecked))...)
+
+			return res
+		}
 
 		log.LogAttrs(ctx, slog.LevelDebug, "connection check skipped: checked on first use", base...)
 
@@ -409,9 +427,12 @@ func conclude(ctx context.Context, res *Result, out *outcome) Result {
 func Join(addresses []string) string { return strings.Join(addresses, ",") }
 
 // use is the value of the "use" attribute of the target.
-func (t *Target) use() string {
+func (t *Target) use() string { return t.attr("use") }
+
+// attr is the value of the attribute of the target with the key, empty when it has none.
+func (t *Target) attr(key string) string {
 	for _, attr := range t.Attrs {
-		if attr.Key == "use" {
+		if attr.Key == key {
 			return attr.Value.String()
 		}
 	}

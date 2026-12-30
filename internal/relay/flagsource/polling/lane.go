@@ -64,7 +64,12 @@ type lane struct {
 	askedAt      time.Time
 	errAt        time.Time
 	runningSince time.Time
-	lastErr      error
+	// askedUntil is the end of the asked wait that runs, zero when none does; under the lock of the source.
+	askedUntil time.Time
+	// latestAsked is the latest end of a wait that an answer asked for since the last asked wait ended: an answer that
+	// arrives while a wait runs can ask for a later end than askedUntil. Under the lock of the source.
+	latestAsked time.Time
+	lastErr     error
 	// causes are the span contexts of the requests that asked for the next pass (a refresh): the pass links to them, it
 	// is never their child. At most [maxCauseLinks].
 	causes []trace.Link
@@ -83,6 +88,9 @@ type lane struct {
 	nudge   chan struct{}
 	endCh   chan struct{}
 	retired chan struct{}
+	// askedWake is the wake of a wait that a store asked for: nothing sends on it, so no nudge ends that wait. It is a
+	// channel of the lane, so a [Config.Scheduler] still tells the lanes apart by their wake.
+	askedWake chan struct{}
 	// halted is closed when the [Source.Run] that made the lane stops: no pass starts after it.
 	halted chan struct{}
 	// results are the errors of the last passes by number: the answer of a [Source.Refresh] is the result of the pass
@@ -142,8 +150,9 @@ type lane struct {
 	forcedPass  atomic.Bool
 	forcedFails atomic.Int64
 	// unreadPasses counts the passes of a lane until one reads the place, and is [wasRead] from then on; askedWait is
-	// the longest wait that a store asked for in the last pass (see [lane.startWait]).
-	unreadPasses, askedWait atomic.Int64
+	// the latest end of a wait that a store asked for and that no wait took yet, in elapsed nanoseconds from the base of
+	// the source, zero when there is none (see [lane.wait]).
+	unreadPasses, askedDeadline atomic.Int64
 	// refusals counts the requests that the request limit of a connection refused: a pass that moved it was cut.
 	refusals atomic.Int64
 	// spent counts the requests that the store answered, and hard the ones that failed for another reason than the limit;
@@ -157,15 +166,15 @@ type lane struct {
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
-	// unstarted tells that a pass left objects not started because no reader was free: a read that ends wakes the lane.
-	unstarted bool
-	causesMu  sync.Mutex
+	causesMu sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool
 	withDefault bool
 	// roundWarned tells that the open round was warned of.
 	roundWarned bool
+	// unstarted tells that a pass left objects not started because no reader was free: a read that ends wakes the lane.
+	unstarted bool
 }
 
 func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec) *lane {
@@ -179,6 +188,7 @@ func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec
 		partial:       map[string]*partialList{},
 		validated:     map[string]struct{}{},
 		perKeyFolders: map[string]uint64{},
+		askedWake:     make(chan struct{}),
 		nudge: make(
 			chan struct{},
 			1,
@@ -374,7 +384,6 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	//nolint:forbidigo // compares against runtime-clock StartDeadline
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
 	s.unstarted = false
-	s.askedWait.Store(0)
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them
 	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind

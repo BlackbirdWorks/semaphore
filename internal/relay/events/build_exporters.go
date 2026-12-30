@@ -12,6 +12,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/kinesis"
+	"github.com/aws/aws-sdk-go-v2/service/redshiftdata"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"google.golang.org/api/option"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -321,6 +324,8 @@ func (b Builder) exporter(
 	def.Usage = built.usage
 	def.ReadOnly = built.readOnly
 	def.UsageLost = built.usageLost
+	nameOwnCheck(built.check, name, exp.Kind)
+
 	def.Check = built.check
 	def.ReadCheck = built.readCheck
 	def.quietWhileChecking()
@@ -439,17 +444,18 @@ func (b Builder) localExporter(id *identity, exp *bootstrap.Exporter) (builtExpo
 		return builtExporter{Exporter: &fileexporter.Exporter{
 			Format: fs.format, OutputDir: exp.OutputDir, Filename: fs.filename,
 			CsvTemplate: fs.csvTemplate, ParquetCompressionCodec: fs.codec, Hostname: id.hostname,
-		}}, nil
+		}, check: &Check{NotChecked: notCheckedFile}}, nil
 	case bootstrap.ExporterWebhook:
 		return b.webhookExporter(id, exp)
 	case bootstrap.ExporterLog:
 		return builtExporter{
 			Exporter: &logsexporter.Exporter{LogFormat: cmp.Or(exp.LogFormat, defaultLogFormatFor(exp.EventType))},
+			check:    &Check{NotChecked: notCheckedLog},
 		}, nil
 	default: // bootstrap.ExporterOTel
 		return builtExporter{Exporter: &opentelemetryexporter.Exporter{
 			TracerName: exp.TracerName, TracerProvider: b.tracing().TracerProvider,
-		}}, nil
+		}, check: &Check{NotChecked: notCheckedOTel}}, nil
 	}
 }
 
@@ -484,7 +490,7 @@ func (b Builder) webhookExporter(id *identity, exp *bootstrap.Exporter) (builtEx
 		hook.HTTPClient = client
 	}
 
-	return builtExporter{Exporter: hook}, nil
+	return builtExporter{Exporter: hook, check: &Check{NotChecked: notCheckedWebhook}}, nil
 }
 
 // remoteExporter builds the exporters of the other clouds and of kafka. Their credentials are settings of the
@@ -510,7 +516,7 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 			Hostname: id.hostname,
 		}
 
-		return builtExporter{Exporter: gcs, closer: gcs}, nil
+		return builtExporter{Exporter: gcs, closer: gcs, check: gcsCheck(exp.Bucket, options)}, nil
 	case bootstrap.ExporterPubSub:
 		return b.pubsubExporter(id, exp)
 	case bootstrap.ExporterBigQuery:
@@ -540,7 +546,9 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 
 		kafka := &kafkaexporter.Exporter{Format: settings.format, Settings: kafkaCfg, Tracing: b.tracing()}
 
-		return builtExporter{Exporter: kafka, closer: kafka}, nil
+		check := kafkaCheck(kafkaCfg.Config, kafkaCfg.Addresses, b.tracing())
+
+		return builtExporter{Exporter: kafka, closer: kafka, check: check}, nil
 	}
 }
 
@@ -549,10 +557,12 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 func (b Builder) googleOptions(id *identity, exp *bootstrap.Exporter) ([]option.ClientOption, error) {
 	creds, err := b.secret(id, "googleCredentials", exp.GoogleCredentials)
 	if err != nil || creds == "" {
-		return nil, err
+		return b.seams().GoogleOptions, err
 	}
 
-	return []option.ClientOption{option.WithAuthCredentialsJSON(googlecreds.Type([]byte(creds)), []byte(creds))}, nil
+	credentials := option.WithAuthCredentialsJSON(googlecreds.Type([]byte(creds)), []byte(creds))
+
+	return append([]option.ClientOption{credentials}, b.seams().GoogleOptions...), nil
 }
 
 func (b Builder) pubsubExporter(id *identity, exp *bootstrap.Exporter) (builtExporter, error) {
@@ -568,7 +578,7 @@ func (b Builder) pubsubExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 
 	pubsub := &pubsubexporterv2.Exporter{ProjectID: exp.ProjectID, Topic: exp.Topic, Options: options}
 
-	return builtExporter{Exporter: pubsub, closer: pubsub}, nil
+	return builtExporter{Exporter: pubsub, closer: pubsub, check: pubsubCheck(exp.ProjectID, exp.Topic, options)}, nil
 }
 
 func (b Builder) bigqueryExporter(id *identity, exp *bootstrap.Exporter) (builtExporter, error) {
@@ -582,12 +592,19 @@ func (b Builder) bigqueryExporter(id *identity, exp *bootstrap.Exporter) (builtE
 		return builtExporter{}, err
 	}
 
-	bigquery := &bigqueryexporter.Exporter{
-		ProjectID: exp.ProjectID, DatasetID: exp.DatasetID, TableName: exp.TableName,
-		GoogleCredentials: []byte(creds), AutoMigrate: exp.AutoMigrate,
+	options, err := b.googleOptions(id, exp)
+	if err != nil {
+		return builtExporter{}, err
 	}
 
-	return builtExporter{Exporter: bigquery, closer: bigquery}, nil
+	bigquery := &bigqueryexporter.Exporter{
+		ProjectID: exp.ProjectID, DatasetID: exp.DatasetID, TableName: exp.TableName,
+		GoogleCredentials: []byte(creds), AutoMigrate: exp.AutoMigrate, ClientOptions: b.seams().GoogleOptions,
+	}
+
+	check := bigqueryCheck(exp.ProjectID, exp.DatasetID, options)
+
+	return builtExporter{Exporter: bigquery, closer: bigquery, check: check}, nil
 }
 
 func (b Builder) azureExporter(id *identity, exp *bootstrap.Exporter, settings fileSettings) (builtExporter, error) {
@@ -601,6 +618,8 @@ func (b Builder) azureExporter(id *identity, exp *bootstrap.Exporter, settings f
 		return builtExporter{}, err
 	}
 
+	options := b.azureOptions()
+
 	return builtExporter{Exporter: &azureexporter.Exporter{
 		Container:               exp.Container,
 		Format:                  settings.format,
@@ -611,8 +630,8 @@ func (b Builder) azureExporter(id *identity, exp *bootstrap.Exporter, settings f
 		Hostname:                id.hostname,
 		AccountKey:              key,
 		AccountName:             exp.AccountName,
-		ClientOptions:           b.azureOptions(),
-	}}, nil
+		ClientOptions:           options,
+	}, check: azureCheck(exp.AccountName, key, exp.Container, options)}, nil
 }
 
 // awsExporter builds the exporters that use a connection. The client or the configuration comes from the
@@ -659,6 +678,8 @@ func (b Builder) awsExporter(
 		return builtExporter{}, err
 	}
 
+	built.check.Connection, built.check.Kind = exp.Connection, conn.Type()
+
 	return built, nil
 }
 
@@ -682,7 +703,7 @@ func (b Builder) s3Exporter(
 	return builtExporter{Exporter: &s3exporterv2.Exporter{
 		S3Client: client, Bucket: conn.S3.Bucket, Format: fs.format, S3Path: exp.Path, Filename: fs.filename,
 		CsvTemplate: fs.csvTemplate, ParquetCompressionCodec: fs.codec, Hostname: hostname,
-	}}, nil
+	}, check: s3Check(client, conn.S3.Bucket)}, nil
 }
 
 func (b Builder) kinesisExporter(
@@ -710,7 +731,7 @@ func (b Builder) kinesisExporter(
 		Format: fs.format, AwsConfig: &cfg, KinesisOptions: b.Factory.KinesisOptions(),
 		Settings: kinesisexporter.NewSettings(
 			kinesisexporter.WithStreamArn(exp.StreamARN), kinesisexporter.WithStreamName(name)),
-	}}, nil
+	}, check: kinesisCheck(kinesis.NewFromConfig(cfg, b.Factory.KinesisOptions()...), name, exp.StreamARN)}, nil
 }
 
 func (b Builder) sqsExporter(
@@ -732,7 +753,7 @@ func (b Builder) sqsExporter(
 
 	return builtExporter{Exporter: &sqsexporter.Exporter{
 		QueueURL: queue, AwsConfig: &cfg, SQSClientOptions: b.Factory.SQSOptions(),
-	}}, nil
+	}, check: sqsCheck(sqs.NewFromConfig(cfg, b.Factory.SQSOptions()...), queue)}, nil
 }
 
 func (b Builder) redshiftExporter(ctx context.Context, exp *bootstrap.Exporter) (builtExporter, error) {
@@ -754,7 +775,10 @@ func (b Builder) redshiftExporter(ctx context.Context, exp *bootstrap.Exporter) 
 		ClusterIdentifier: exp.ClusterIdentifier, WorkgroupName: exp.WorkgroupName, Database: exp.Database,
 		DBUser: exp.DBUser, SecretArn: exp.SecretARN, TableName: exp.TableName, AwsConfig: &cfg,
 		AutoMigrate: exp.AutoMigrate, RedshiftOptions: b.Factory.RedshiftOptions(),
-	}}, nil
+	}, check: redshiftCheck(
+		redshiftdata.NewFromConfig(cfg, b.Factory.RedshiftOptions()...),
+		cmp.Or(exp.ClusterIdentifier, exp.WorkgroupName),
+	)}, nil
 }
 
 // quietWhileChecking makes the failure lines of the exporter wait for its start check, which retries the same failure.
@@ -762,5 +786,12 @@ func (d *ExporterDef) quietWhileChecking() {
 	wrapper := d.wrapper()
 	if wrapper != nil && d.Check != nil {
 		wrapper.checking = &d.Check.pending
+	}
+}
+
+// nameOwnCheck names the check of an exporter without a connection of the file by its own entry.
+func nameOwnCheck(check *Check, name, kind string) {
+	if check != nil && check.Connection == "" {
+		check.Connection, check.Kind = "exporters."+name, kind
 	}
 }

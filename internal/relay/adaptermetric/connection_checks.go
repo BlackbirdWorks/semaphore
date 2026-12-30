@@ -12,7 +12,8 @@ import (
 var _ prometheus.Collector = (*ConnectionChecks)(nil)
 
 // ConnectionChecks shows the result of the startup check of each connection in
-// semaphore_connection_check{connection,kind,use,result}: 1 for the result of the check (passed, failed, skipped),
+// semaphore_connection_check{connection,kind,use,exporter,result}: 1 for the result of the check
+// (passed, failed, skipped),
 // absent until the check ended. The labels are the name and the kind of the connection (fixed by the bootstrap file),
 // what uses it
 // (flagSource, segments, exporter) and a closed set. It is a [prometheus.Collector] so that the core can unregister it.
@@ -27,7 +28,7 @@ func NewConnectionChecks(reg prometheus.Registerer) (*ConnectionChecks, error) {
 		Name:      "connection_check",
 		Help: "Result of the check of a connection at the start of the relay, 1 for its result (passed, failed, " +
 			"skipped); the check runs once and never changes readiness.",
-	}, []string{"connection", "kind", "use", "result"})
+	}, []string{"connection", "kind", "use", "exporter", "result"})
 
 	err := reg.Register(gauge)
 	if err != nil {
@@ -45,5 +46,5 @@ func (c *ConnectionChecks) Collect(ch chan<- prometheus.Metric) { c.gauge.Collec
 
 // Record sets the series of one result.
 func (c *ConnectionChecks) Record(res *connectcheck.Result) {
-	c.gauge.WithLabelValues(res.Name, res.Kind, res.Use, string(res.Result)).Set(1)
+	c.gauge.WithLabelValues(res.Name, res.Kind, res.Use, res.Exporter, string(res.Result)).Set(1)
 }

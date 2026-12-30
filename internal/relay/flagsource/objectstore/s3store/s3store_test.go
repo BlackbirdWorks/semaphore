@@ -47,6 +47,8 @@ const (
 )
 
 // httpStep is one scripted answer of the transport.
+const headerRetryAfter = "Retry-After"
+
 type httpStep struct {
 	err    error
 	header http.Header
@@ -597,9 +599,25 @@ func TestS3Store_ClassificationOfFailures(t *testing.T) {
 		name          string
 		wantReason    string
 		steps         []httpStep
+		wantAsked     time.Duration // the Retry-After the reader is told
 		wantRetryable bool
 		wantThrottled bool
 	}{
+		{
+			name: "503 SlowDown with Retry-After", wantReason: objectstore.ReasonError,
+			steps: attempts3(httpStep{
+				status: http.StatusServiceUnavailable, body: slowDownXML,
+				header: http.Header{headerRetryAfter: {"7"}},
+			}),
+			wantRetryable: true, wantThrottled: true, wantAsked: 7 * time.Second,
+		},
+		{
+			name: "403 SlowDown with Retry-After", wantReason: objectstore.ReasonError,
+			steps: attempts3(httpStep{
+				status: http.StatusForbidden, body: slowDownXML, header: http.Header{headerRetryAfter: {"9"}},
+			}),
+			wantRetryable: true, wantThrottled: true, wantAsked: 9 * time.Second,
+		},
 		{
 			name: "429 is throttled and retryable", wantReason: objectstore.ReasonError,
 			steps:         attempts3(httpStep{status: http.StatusTooManyRequests, body: slowDownXML}),
@@ -672,6 +690,30 @@ func TestS3Store_ClassificationOfFailures(t *testing.T) {
 			wantRetryable: true,
 			wantThrottled: false,
 		},
+		{
+			name: "400 RequestTimeout with Retry-After", wantReason: objectstore.ReasonError,
+			steps: attempts3(httpStep{
+				status: http.StatusBadRequest, body: xmlHead + `<Error><Code>RequestTimeout</Code></Error>`,
+				header: http.Header{headerRetryAfter: {"11"}},
+			}),
+			wantRetryable: true, wantAsked: 11 * time.Second,
+		},
+		{
+			name: "400 ExpiredToken with Retry-After", wantReason: objectstore.ReasonError,
+			steps: attempts3(httpStep{
+				status: http.StatusBadRequest, body: xmlHead + `<Error><Code>ExpiredToken</Code></Error>`,
+				header: http.Header{headerRetryAfter: {"12"}},
+			}),
+			wantRetryable: true, wantAsked: 12 * time.Second,
+		},
+		{
+			name: "400 RequestTimeTooSkewed with Retry-After", wantReason: objectstore.ReasonError,
+			steps: attempts3(httpStep{
+				status: http.StatusBadRequest, body: xmlHead + `<Error><Code>RequestTimeTooSkewed</Code></Error>`,
+				header: http.Header{headerRetryAfter: {"13"}},
+			}),
+			wantRetryable: true, wantAsked: 13 * time.Second,
+		},
 	}
 
 	for _, tt := range tests {
@@ -692,6 +734,7 @@ func TestS3Store_ClassificationOfFailures(t *testing.T) {
 			assert.Equal(t, tt.wantReason, fetchErr.Reason)
 			assert.Equal(t, tt.wantRetryable, fetchErr.Retryable)
 			assert.Equal(t, tt.wantThrottled, fetchErr.Throttled)
+			assert.Equal(t, tt.wantAsked, fetchErr.RetryAfter)
 		})
 	}
 }

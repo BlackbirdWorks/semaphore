@@ -474,7 +474,7 @@ func classifyGCS(ctx context.Context, err error, conditional bool) error {
 		return &objectstore.FetchError{Err: storekit.ErrCloudNoContainer, Reason: objectstore.ReasonDenied}
 	}
 
-	wait := storekit.RetryAfter(apiErr.Header.Get("Retry-After"), storekit.MaxCloudRetryAfter)
+	wait := storekit.RetryAfter(apiErr.Header.Get("Retry-After"))
 
 	return fmt.Errorf("gcs read: %w", storekit.StatusResult(apiErr.Code, wait, false))
 }

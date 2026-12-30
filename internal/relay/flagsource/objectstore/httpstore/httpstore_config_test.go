@@ -212,11 +212,6 @@ func TestHTTPStore_OtherSettingRules(t *testing.T) {
 			wantErr: msgTimeoutBound,
 		},
 		{
-			name:    "a Retry-After bound above the bound",
-			mod:     func(c *httpstore.Config) { c.MaxRetryAfter = 2 * storekit.MaxHTTPTimeout },
-			wantErr: msgTimeoutBound,
-		},
-		{
 			name:    "a CA bundle that holds no certificate",
 			mod:     func(c *httpstore.Config) { c.CABundlePEM = []byte("not a certificate") },
 			wantErr: "holds no certificate",

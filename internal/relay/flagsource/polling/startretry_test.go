@@ -24,8 +24,9 @@ type startRetryCase struct {
 	flags    bool            // the place is the `flags` block, not a source
 }
 
-// A source that was never read waits a short, doubling time after each pass while the start deadline has not passed,
-// and never less than the store asked for; every other pass keeps its scheduled wait.
+// A source that was never read waits a short, doubling time after each pass while the start deadline has not passed;
+// every other pass keeps its scheduled wait. No wait is less than the store asked for, and a throttled pass with no
+// asked wait changes nothing. An asked wait that is shorter than the wait is waited first, then the rest.
 func TestSource_Run_StartRetry(t *testing.T) {
 	t.Parallel()
 
@@ -100,7 +101,7 @@ func TestSource_Run_StartRetry(t *testing.T) {
 		},
 		{
 			name: "the store asks for a wait", deadline: time.Minute, first: listFails(asks(20 * sec)), noJitter: true,
-			want: []time.Duration{20 * sec, 20 * sec, 20 * sec, 20 * sec, 20 * sec, 30 * sec},
+			want: []time.Duration{20 * sec, 20 * sec, 20 * sec, 20 * sec, 20 * sec, 20 * sec, 10 * sec},
 		},
 		{
 			name: "a wait over the backoff and the deadline", deadline: time.Minute,
@@ -119,8 +120,35 @@ func TestSource_Run_StartRetry(t *testing.T) {
 			want: []time.Duration{20 * sec, 2 * sec},
 		},
 		{
-			name: "throttled with no wait", deadline: time.Minute, first: listFails(asks(0)), noJitter: true,
-			want: []time.Duration{sec, 2 * sec},
+			name: "throttled with no wait at start keeps the start retry", deadline: time.Minute,
+			first: listFails(asks(0)), noJitter: true,
+			want: []time.Duration{sec, 2 * sec, 4 * sec},
+		},
+		{
+			name:     "a wait over the backoff, no start deadline",
+			first:    listFails(asks(10 * time.Minute)),
+			noJitter: true,
+			want:     []time.Duration{10 * time.Minute, 10 * time.Minute},
+		},
+		{
+			name:     "a wait over the backoff after a read",
+			deadline: time.Minute,
+			then:     listFails(asks(10 * time.Minute)),
+			noJitter: true,
+			want:     []time.Duration{time.Minute, 10 * time.Minute},
+		},
+		{
+			name: "a wait over any cap of the backoff", first: listFails(asks(2 * time.Hour)), noJitter: true,
+			want: []time.Duration{2 * time.Hour},
+		},
+		{
+			name: "a wait under the backoff is waited first", first: listFails(asks(20 * sec)), noJitter: true,
+			want: []time.Duration{20 * sec, usual - 20*sec},
+		},
+		{
+			name: "a read throttled with no wait", deadline: time.Minute, noJitter: true,
+			first: func(s *memStore) { s.getErr = asks(0) },
+			want:  []time.Duration{sec},
 		},
 		{
 			name: "jitter takes up to half", deadline: time.Minute, first: listFails(errDown), jitter: 0.5,
@@ -196,4 +224,56 @@ func startWaits(t *testing.T, row *startRetryCase, now time.Time) []time.Duratio
 	run.stop(t)
 
 	return got
+}
+
+// A nudge does not cut a wait that a store asked for: the pass it asked for runs when that wait has ended.
+func TestSource_Nudge_AskedWait(t *testing.T) {
+	t.Parallel()
+
+	const asked = 10 * time.Minute
+
+	tests := []struct {
+		name      string
+		want      []time.Duration // the waits seen, the first one being nudged
+		scheduled time.Duration
+		ask       time.Duration
+		wantWoken bool // the nudge ends the first wait
+	}{
+		{name: "asked wait", ask: asked, want: []time.Duration{asked, asked}},
+		{name: "no asked wait", want: []time.Duration{2 * time.Minute, 4 * time.Minute}, wantWoken: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				sched := newWaitScheduler()
+				store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+				store.failList, store.failErr = true, &objectstore.FetchError{
+					Err: errDown, Reason: objectstore.ReasonError, Retryable: true, RetryAfter: tt.ask,
+				}
+
+				src := newSource(t, store, func(cfg *polling.Config) {
+					cfg.Scheduler, cfg.DisableJitter = sched, true
+				})
+				run := start(t, src)
+
+				got := make([]time.Duration, 0, len(tt.want))
+				got = append(got, <-sched.waits)
+
+				assert.True(t, src.Nudge())
+				synctest.Wait()
+				assert.Equal(t, tt.wantWoken, len(sched.waits) == 1)
+
+				if !tt.wantWoken {
+					sched.release <- struct{}{}
+				}
+
+				got = append(got, <-sched.waits)
+
+				run.stop(t)
+				assert.Equal(t, tt.want, got)
+			})
+		})
+	}
 }
