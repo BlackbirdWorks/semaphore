@@ -727,7 +727,12 @@ func (s *Store) resetWait(resp *http.Response, now time.Time) time.Duration {
 		return 0
 	}
 
-	reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
+	return resetIn(resp, s.reset, now)
+}
+
+// resetIn is the wait from now to the reset time in the header of that name, zero when it names none.
+func resetIn(resp *http.Response, name string, now time.Time) time.Duration {
+	reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(name)), 10, 64)
 	if err != nil || reset <= 0 {
 		return 0
 	}

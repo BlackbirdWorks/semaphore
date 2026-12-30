@@ -410,9 +410,9 @@ func (t *GitHubAppTokens) exchange(
 }
 
 // exchangeStatus maps a refused exchange. A rate limit answer (429, or 403 that says no request remains or asks for a
-// wait, as the store reads the answers of GitHub) is throttling and retryable. A refusal of a first exchange is
-// a denial (wrong key, app or installation); once a token was held, any failure is a retryable one, as the flag sets
-// keep what they served.
+// wait, as the store reads the answers of GitHub) is throttling and retryable, with the wait of [rateLimitWait]. A
+// refusal of a first exchange is a denial (wrong key, app or installation); once a token was held, any failure is a
+// retryable one, as the flag sets keep what they served.
 func exchangeStatus(resp *http.Response, hadToken bool, now time.Time) error {
 	status := resp.StatusCode
 	err := fmt.Errorf("%w: status %d", ErrGitHubAppExchange, status)
@@ -423,7 +423,7 @@ func exchangeStatus(resp *http.Response, hadToken bool, now time.Time) error {
 		status == http.StatusForbidden && (retryAfter != "" || limitHeadersSayNone(resp, "X-RateLimit-Remaining", nil)):
 		return &objectstore.FetchError{
 			Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true,
-			RetryAfter: storekit.RetryAfterAt(retryAfter, now),
+			RetryAfter: rateLimitWait(resp, now),
 		}
 	case !hadToken && (status == http.StatusUnauthorized || status == http.StatusForbidden ||
 		status == http.StatusNotFound || status == http.StatusUnprocessableEntity):
@@ -435,6 +435,19 @@ func exchangeStatus(resp *http.Response, hadToken bool, now time.Time) error {
 			RetryAfter: storekit.RetryAfterAt(retryAfter, now),
 		}
 	}
+}
+
+// rateLimitWait is the wait of a rate limit answer of the exchange: the later of its Retry-After and, when no request
+// remains (or a 429 does not say how many do), its reset time.
+func rateLimitWait(resp *http.Response, now time.Time) time.Duration {
+	wait := storekit.RetryAfterAt(resp.Header.Get("Retry-After"), now)
+	remaining := strings.TrimSpace(resp.Header.Get("X-Ratelimit-Remaining"))
+
+	if remaining == "0" || remaining == "" && resp.StatusCode == http.StatusTooManyRequests {
+		wait = max(wait, resetIn(resp, "X-Ratelimit-Reset", now))
+	}
+
+	return wait
 }
 
 // notAToken is the error of an answer that holds no usable installation token. It never holds the body.
