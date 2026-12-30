@@ -170,9 +170,9 @@ func classifyClientError(err error, apiErr smithy.APIError, isAPI bool, wait tim
 			Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
 		}
 	case isAPI && refreshCode(apiErr.ErrorCode()):
-		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true, RetryAfter: wait}
 	case isAPI && apiErr.ErrorCode() == "RequestTimeout":
-		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true, RetryAfter: wait}
 	}
 
 	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}

@@ -105,7 +105,7 @@ POST /ofrep/v1/evaluate/flags/{flagKey}      (server span, semaphore.work=reques
 - A poll, a flush and a segment check are separate traces by design, each with its own
   root span (`flagsource poll`, `exporter flush`, `segments store check`, `segments version check`,
   `segments hold refresh`, and the client spans of the stores they use). Filter on `semaphore.work` to tell them apart
-  from requests. The start-up connection check is a log line and a metric, not a trace. They arrive every poll interval or flush interval, which is why a quiet relay still shows traces.
+  from requests. The start-up connection check is a log line and a metric, not a trace, except the Kafka check of an exporter, which has a span `exporter kafka connect`. They arrive every poll interval or flush interval, which is why a quiet relay still shows traces.
 - The trace of a caller continues in the relay only with `observability.tracing.trustedCaller: true`. Without it the
   `traceparent` of a request is a span link of a new trace: the trace of your gateway then has no relay spans under it,
   and the relay's trace has a link back. If you look for the relay's spans under the span of your gateway, set

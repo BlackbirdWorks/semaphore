@@ -162,7 +162,7 @@ type lane struct {
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
-	causesMu  sync.Mutex
+	causesMu sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool

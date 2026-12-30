@@ -122,7 +122,7 @@ func TestSource_Run_StartRetry(t *testing.T) {
 		{
 			name: "throttled with no wait at start keeps the start retry", deadline: time.Minute,
 			first: listFails(asks(0)), noJitter: true,
-			want:  []time.Duration{sec, 2 * sec, 4 * sec},
+			want: []time.Duration{sec, 2 * sec, 4 * sec},
 		},
 		{
 			name:     "a wait over the backoff, no start deadline",

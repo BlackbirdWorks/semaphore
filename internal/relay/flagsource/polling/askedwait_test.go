@@ -32,6 +32,15 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
+// heldStore answers the first read of an object only when release is closed, and then throttles it with the wait asked.
+type heldStore struct {
+	*memStore
+
+	release chan struct{}
+	asked   time.Duration
+	reads   atomic.Int64
+}
+
 // storeKind builds the store of one kind against the server at url; now is the clock of the stores that hold their
 // own requests after a rate limit answer.
 type storeKind func(t *testing.T, url string, now func() time.Time) (objectstore.ObjectStore, error)
@@ -188,15 +197,6 @@ func TestSource_Run_StoreKinds(t *testing.T) {
 	}
 }
 
-// heldStore answers the first read of an object only when release is closed, and then throttles it with the wait asked.
-type heldStore struct {
-	*memStore
-
-	release chan struct{}
-	asked   time.Duration
-	reads   atomic.Int64
-}
-
 func (h *heldStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if h.reads.Add(1) > 1 {
 		obj, err := h.memStore.Get(ctx, req)
@@ -265,15 +265,15 @@ func TestSource_Refresh_AskedWait(t *testing.T) {
 
 	const asked = time.Hour
 
-	other := polling.SourceSpec{Connection: connSrc, Prefix: "other/"}
+	other := polling.SourceSpec{Connection: connSrc, Prefix: otherPrefix}
 
 	tests := []struct {
-		reload      []polling.SourceSpec
 		name        string
+		wantLog     string
+		reload      []polling.SourceSpec
 		deadline    time.Duration
 		files       bool
 		wantWaiting bool
-		wantLog     string
 	}{
 		{name: "refresh", wantWaiting: true, wantLog: "flag source: waiting, as its store asked"},
 		{name: "refresh of files", files: true, wantWaiting: true},
@@ -321,8 +321,10 @@ func TestSource_Refresh_AskedWait(t *testing.T) {
 				}
 
 				var err error
+
 				if tt.files {
-					err = src.RefreshFiles(t.Context(), []flagsource.Ref{{Connection: connSrc, Key: setsPrefix + "a.yaml"}})
+					ref := flagsource.Ref{Connection: connSrc, Key: setsPrefix + "a.yaml"}
+					err = src.RefreshFiles(t.Context(), []flagsource.Ref{ref})
 				} else {
 					err = src.Refresh(t.Context())
 				}
@@ -332,7 +334,7 @@ func TestSource_Refresh_AskedWait(t *testing.T) {
 
 				if tt.wantWaiting && ok {
 					assert.Equal(t, clock.Now().Add(asked), waiting.Until)
-					assert.EqualError(t, waiting, "polling: the source is waiting, as its store asked, until "+
+					require.EqualError(t, waiting, "polling: the source is waiting, as its store asked, until "+
 						clock.Now().Add(asked).UTC().Format(time.RFC3339))
 				}
 

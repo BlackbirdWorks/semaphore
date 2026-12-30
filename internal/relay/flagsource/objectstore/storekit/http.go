@@ -270,7 +270,8 @@ func RetryAfterAt(value string, now time.Time) time.Duration {
 		return time.Duration(max(seconds, 0)) * time.Second
 	}
 
-	if errors.Is(err, strconv.ErrRange) {
+	// ParseInt answers ErrRange before it reads past the digits: a text after them is no number
+	if errors.Is(err, strconv.ErrRange) && allDigits(strings.TrimLeft(value, "+-")) {
 		// a number too large for 64 bits: the longest wait, unless it is a negative one
 		if strings.HasPrefix(value, "-") {
 			return 0
@@ -285,6 +286,10 @@ func RetryAfterAt(value string, now time.Time) time.Duration {
 	}
 
 	return max(date.Sub(now), 0)
+}
+
+func allDigits(value string) bool {
+	return strings.IndexFunc(value, func(r rune) bool { return r < '0' || r > '9' }) < 0
 }
 
 // TransportFailure maps an error of the client: a refused redirect is final, the rest (network, timeout, TLS,

@@ -30,13 +30,9 @@ import (
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/aws/smithy-go"
 	"github.com/jackc/pgx/v5/pgconn"
-	otelcodes "go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
-	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
-	"google.golang.org/genproto/googleapis/rpc/errdetails"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
@@ -64,6 +60,12 @@ const (
 	codeAccessDeniedException = "AccessDeniedException"
 )
 
+// codeError is the code word of an answer of a service, as an error whose text is that word.
+type codeError string
+
+// Error implements error.
+func (c codeError) Error() string { return string(c) }
+
 // connectionCheck is a check that proves the connect of a connection (reached, and the login taken): an answer that
 // only refuses the call to the identity is a pass ([allowRefused]), so an identity that may only write needs no more
 // rights than the exporter has.
@@ -89,14 +91,8 @@ func refusal(class connectcheck.Class, code string, err error) error {
 		return failure(class, err)
 	}
 
-	return failure(class, connectcheck.Fixed(refusalCode(code)))
+	return failure(class, connectcheck.Fixed(codeError(code)))
 }
-
-// refusalCode is the code word of an answer of a service.
-type refusalCode string
-
-// Error implements error.
-func (c refusalCode) Error() string { return string(c) }
 
 // plainCode tells whether code is a code word, so that no other text of an answer reaches a line.
 func plainCode(code string) bool {
@@ -115,7 +111,8 @@ func awsCall(endpoint string, creds aws.CredentialsProvider, denied []string,
 ) *Check {
 	return connectionCheck(endpoint, func(ctx context.Context) error {
 		if creds != nil && !aws.IsCredentialsProvider(creds, aws.AnonymousCredentials{}) {
-			if _, err := creds.Retrieve(ctx); err != nil {
+			_, err := creds.Retrieve(ctx)
+			if err != nil {
 				return credentialFailure(err)
 			}
 		}
@@ -170,7 +167,7 @@ func awsFailure(err error, denied []string) error {
 	}
 
 	class := connectcheck.Classify(err)
-	if resp, ok := errors.AsType[*awshttp.ResponseError](err); ok {
+	if resp, found := errors.AsType[*awshttp.ResponseError](err); found {
 		class = statusClass(resp.HTTPStatusCode(), err)
 	}
 
@@ -219,39 +216,59 @@ func kinesisCheck(client *kinesis.Client, name, arn string) *Check {
 		input.StreamName = aws.String(name)
 	}
 
-	return awsCall(cmp.Or(arn, name), client.Options().Credentials, []string{codeAccessDeniedException}, func(ctx context.Context) error {
-		_, err := client.DescribeStreamSummary(ctx, input)
+	return awsCall(
+		cmp.Or(arn, name),
+		client.Options().Credentials,
+		[]string{codeAccessDeniedException},
+		func(ctx context.Context) error {
+			_, err := client.DescribeStreamSummary(ctx, input)
 
-		return err //nolint:wrapcheck // awsCall classifies and wraps it
-	})
+			return err //nolint:wrapcheck // awsCall classifies and wraps it
+		},
+	)
 }
 
 func sqsCheck(client *sqs.Client, queue string) *Check {
-	return awsCall(withoutUserinfo(queue), client.Options().Credentials, []string{codeAccessDeniedException, codeAccessDenied, "AWS.SimpleQueueService.AccessDenied"}, func(ctx context.Context) error {
-		_, err := client.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
-			QueueUrl:       aws.String(queue),
-			AttributeNames: []sqstypes.QueueAttributeName{sqstypes.QueueAttributeNameQueueArn},
-		})
+	return awsCall(
+		withoutUserinfo(queue),
+		client.Options().Credentials,
+		[]string{codeAccessDeniedException, codeAccessDenied, "AWS.SimpleQueueService.AccessDenied"},
+		func(ctx context.Context) error {
+			_, err := client.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
+				QueueUrl:       aws.String(queue),
+				AttributeNames: []sqstypes.QueueAttributeName{sqstypes.QueueAttributeNameQueueArn},
+			})
 
-		return err //nolint:wrapcheck // awsCall classifies and wraps it
-	})
+			return err //nolint:wrapcheck // awsCall classifies and wraps it
+		},
+	)
 }
 
 // redshiftCheck lists one statement of the data API, which the exporter writes through: it wakes no cluster.
 func redshiftCheck(client *redshiftdata.Client, endpoint string) *Check {
-	return awsCall(endpoint, client.Options().Credentials, []string{codeAccessDeniedException}, func(ctx context.Context) error {
-		_, err := client.ListStatements(ctx, &redshiftdata.ListStatementsInput{MaxResults: 1})
+	return awsCall(
+		endpoint,
+		client.Options().Credentials,
+		[]string{codeAccessDeniedException},
+		func(ctx context.Context) error {
+			_, err := client.ListStatements(ctx, &redshiftdata.ListStatementsInput{MaxResults: 1})
 
-		return err //nolint:wrapcheck // awsCall classifies and wraps it
-	})
+			return err //nolint:wrapcheck // awsCall classifies and wraps it
+		},
+	)
 }
 
 func dynamoCheck(client *dynamodb.Client, table string) *Check {
-	return awsCall(table, client.Options().Credentials, []string{codeAccessDeniedException}, func(ctx context.Context) error {
-		_, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(table)})
+	return awsCall(
+		table,
+		client.Options().Credentials,
+		[]string{codeAccessDeniedException},
+		func(ctx context.Context) error {
+			_, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(table)})
 
-		return err //nolint:wrapcheck // awsCall classifies and wraps it
-	})
+			return err //nolint:wrapcheck // awsCall classifies and wraps it
+		},
+	)
 }
 
 // postgresCheck opens a pool of its own on the connection and pings it, which needs no right but to log in and to
@@ -330,7 +347,7 @@ func kafkaCheck(cfg *sarama.Config, addresses []string, providers tracing.Provid
 		err := kafkaConnect(addresses, &check)
 		if err != nil {
 			span.RecordError(err)
-			span.SetStatus(otelcodes.Error, string(connectcheck.ClassOf(err)))
+			span.SetStatus(codes.Error, string(connectcheck.ClassOf(err)))
 		}
 
 		return err
@@ -348,67 +365,6 @@ func kafkaConnect(addresses []string, cfg *sarama.Config) error {
 	}
 
 	return failure(connectcheck.ClassOther, client.Close())
-}
-
-// googleFailure classifies the error of a call of a Google API, over HTTP or gRPC. Only a refusal of the permission
-// of the identity is [connectcheck.ClassPermission]: a disabled API, a closed billing account or a quota is not.
-func googleFailure(err error) error {
-	if err == nil {
-		return nil
-	}
-
-	if errors.Is(err, storage.ErrBucketNotExist) {
-		return failure(connectcheck.ClassNotFound, err)
-	}
-
-	api, ok := errors.AsType[*googleapi.Error](err)
-	if !ok {
-		return grpcFailure(err)
-	}
-
-	reason := ""
-	if len(api.Errors) > 0 {
-		reason = api.Errors[0].Reason
-	}
-
-	switch {
-	case api.Code != http.StatusForbidden:
-		return failure(statusClass(api.Code, err), err)
-	case slices.Contains([]string{"forbidden", "accessDenied", "insufficientPermissions"}, reason):
-		return failure(connectcheck.ClassPermission, err)
-	}
-
-	return refusal(connectcheck.ClassOther, reason, err)
-}
-
-func grpcFailure(err error) error {
-	switch status.Code(err) {
-	case codes.Unauthenticated:
-		return failure(connectcheck.ClassAuth, err)
-	case codes.PermissionDenied:
-		if reason := errorInfoReason(err); reason != "" && reason != "IAM_PERMISSION_DENIED" {
-			return refusal(connectcheck.ClassOther, reason, err)
-		}
-
-		return failure(connectcheck.ClassPermission, err)
-	case codes.NotFound:
-		return failure(connectcheck.ClassNotFound, err)
-	case codes.DeadlineExceeded:
-		return failure(connectcheck.ClassTimeout, err)
-	default:
-		return failure(connectcheck.Classify(err), err)
-	}
-}
-
-// errorInfoReason is the reason that a gRPC answer names, "" when it names none.
-func errorInfoReason(err error) string {
-	for _, detail := range status.Convert(err).Details() {
-		if info, ok := detail.(*errdetails.ErrorInfo); ok {
-			return info.GetReason()
-		}
-	}
-
-	return ""
 }
 
 func gcsCheck(bucket string, options []option.ClientOption) *Check {

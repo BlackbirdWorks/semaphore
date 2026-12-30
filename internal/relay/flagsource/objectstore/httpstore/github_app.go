@@ -334,7 +334,8 @@ func (t *GitHubAppTokens) run(
 		t.lastErr = err
 
 		// no exchange before the time that GitHub asked for
-		if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok && fetch.RetryAfter > appRetryDelay {
+		fetch, ok := errors.AsType[*objectstore.FetchError](err)
+		if ok && fetch.RetryAfter > appRetryDelay {
 			t.next = t.elapsed().Add(fetch.RetryAfter)
 		}
 	} else {

@@ -626,13 +626,15 @@ slow store) raise `startTimeout`.
   - The relay tries again after 1s, then 2s, 4s and so on, up to 30s.
   - Near the deadline it waits at most half of the time left (at least 1s).
   - It does not wait longer than it would without this rule, unless the store asks for that.
-  - A store that throttles with no asked wait is not tried early: the usual polling schedule applies.
+  - A store that throttles and asks for no wait is tried again on the same schedule.
   - After the deadline the usual polling schedule applies.
 - **A wait that a store asks for is always kept**, at start and afterwards: the next look at the store is never earlier.
   - The wait has no upper limit: a store that asks for 20 minutes, or a day, gets it.
   - `http`, `s3`, GitHub, GitLab, Bitbucket, Google Cloud Storage, Azure and ConfigMap stores can ask (`Retry-After`).
   - The relay waits longer than its usual backoff when asked, even when it misses `startTimeout`.
+    The start then fails at `startTimeout`; a `WARN` line before it names the source and the time (UTC) the wait ends.
   - A change notification or a refresh request does not cut that wait short: it takes effect when the wait ends.
+  - A refresh request does not wait either: it answers at once that the source is waiting, and until when.
 
 A key `flagSets.startTimeout` is refused with an error that names `startTimeout`.
 

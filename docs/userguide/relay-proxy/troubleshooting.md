@@ -15,6 +15,7 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 | `/readyz`, `/livez` and `/startupz` answer 503 `waiting-for-connections`, then the relay exits with status 1 | A connection with `startup: wait` did not answer inside `startTimeout`. The `ERROR` line names the connection, its kind, its address and the cause | Fix the address, the route or the credentials as the `error` class says (table below), or raise `startTimeout`. TLS turned on against a plain-text server shows as `timeout`, so it fails at `startTimeout`, not at once. In Kubernetes the `startupProbe` on `/startupz` must cover `startTimeout` plus a margin, see [probes](probes-and-metrics.md) |
 | The file is refused with `startup: fail is gone` | `fail` was removed | Write `startup: wait`: it does the same |
 | `/readyz` stays at `waiting-for-flag-sets` | A source does not answer | Check the connection and its network. A listing that does not answer holds `/readyz` until `startTimeout`; then the relay exits with status 1 and the log names the source. A file that does not answer holds the flag set until `startTimeout`, and it shows as `timeout` in `/info` |
+| The log says `flag source: waiting, as its store asked` | The store answered with `Retry-After` | The next request to it is at the `until` time (UTC). When that is after `startTimeout` and the source was never read, the start fails: raise `startTimeout` or wait out the limit of the store |
 | `/readyz` stays at `flag-source-unread` | A flag source failed its first read, usually access denied (IAM) or a wrong bucket | Read the `ERROR` log line `a flag source cannot be read and has never been read`: it names the source and the cause. Fix the policy, the credentials or the bucket name. The pod becomes ready as soon as the source is read once; after `startTimeout` the relay exits with status 1 and Kubernetes restarts it. A very large first load that needs longer than `startTimeout` exits the same way: raise `startTimeout` |
 | A file shows `timeout` in `/info` | The store takes longer to read the file than the relay waits for it (at least 5 s, at most 30 s, the same for every file; only the first pass at the start has no such bound: it uses the start deadline instead). The read goes on and the file is applied when it ends, up to the `timeouts.request` of the connection | Check the store and the size of the file. `flagSources.slowReads` in the `/info` answer of the ops port counts the reads that still run (absent when none) |
 | `/readyz` says `degraded` | A source that was read before, or a file, has a problem now | Read `config.flagSources` and `config.flagSets[].problems` in `/info` |
@@ -44,7 +45,7 @@ level=WARN msg="connection check failed" connection=audiences kind=valkey endpoi
 level=INFO msg="connections checked" passed=1 failed=1 skipped=0
 ```
 
-The check is one authenticated read-only call through the client the relay reads with: `PING` for Valkey and Redis, `HeadBucket` for an S3 flag source (it needs `s3:ListBucket`, which the flag source needs anyway). The line never holds a password, key or URL. The same result is on `/metrics` as `semaphore_connection_check{connection,kind,use,result}`. Other flag source kinds are checked on their first read.
+The check is one authenticated read-only call through the client the relay reads with: `PING` for Valkey and Redis, `HeadBucket` for an S3 flag source (it needs `s3:ListBucket`, which the flag source needs anyway). The line never holds a password, key or URL. The same result is on `/metrics` as `semaphore_connection_check{connection,kind,use,exporter,result}`. Other flag source kinds are checked on their first read.
 
 | `error` | What to check |
 |---|---|
@@ -61,10 +62,12 @@ The check is one authenticated read-only call through the client the relay reads
 
 Every exporter is checked at the start, with its own connection and settings, and the line names the exporter.
 
-- A check needs no more rights than the exporter. A call that the identity is refused (`AccessDenied`) still passes: the store answered and took the login.
+- A check needs no more rights than the exporter. A call that the permissions of the identity refuse (`AccessDenied`) still passes: the store answered and took the login.
+  - Only such a refusal by the store itself passes. A role or token that cannot be obtained, any other refusal code (a wrong clock, a disabled API or account) and a PostgreSQL user with no right to connect are failures.
 - The call is: a one-key listing (S3), a describe or get of the stream, queue, table, topic, bucket, dataset or container, a statement listing (Redshift), a ping (PostgreSQL, MongoDB), the broker metadata (Kafka).
 - A kind with nothing to call logs `connection not checked` with a `reason`: `file`, `log`, `opentelemetry`, `webhook`.
-- A failed check never stops the relay. An exporter without a `connection` of the file is named `connection=exporters.<name>`.
+  - That line is at `INFO` and counts as `skipped` in `connections checked`.
+- A failed check never stops the relay, except on a connection with `startup: wait` (Valkey, Redis). An exporter without a `connection` of the file is named `connection=exporters.<name>`.
 
 ```text
 level=INFO msg="connection check passed" exporter=usage-out exporterKind=valkey checked=connect,transactions connection=store kind=valkey endpoint=valkey.internal:6379 duration=2ms
@@ -72,7 +75,7 @@ level=WARN msg="connection check failed" exporter=usage-out exporterKind=valkey 
 ```
 
 - `checked=connect,transactions` (Valkey): the relay connected, logged in and ran `MULTI` and `DISCARD`, which the documented exporter ACL grants. No key is written.
-- `checked=connect` (Redis): the relay connected, logged in and ran `PING`. Every other kind says `checked=connect` too.
+- `checked=connect` (Redis): the relay connected, logged in and ran `PING`. Every other kind that is checked says `checked=connect` too.
 - A `readConnection` that differs from `connection` has its own line with `checked=connect`: the relay connected, logged in and sent `PING`. A user whose ACL refuses `PING` passes.
 - The write commands (`HINCRBY`, `ZADD` and the others) are proven by the first flush, not by the check.
 

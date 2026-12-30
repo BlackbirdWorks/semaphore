@@ -91,17 +91,21 @@ func (s *lane) setAskedUntil(until time.Time) {
 }
 
 func (s *lane) logAsked(ctx context.Context, asked time.Duration, until time.Time) {
-	msg := "flag source: waiting, as its store asked"
+	source := slog.String("source", s.label())
+	end := slog.String("until", until.UTC().Format(time.RFC3339))
 	// the start deadline is a time of the runtime clock
 	if s.unreadPasses.Load() > 0 && !s.cfg.StartDeadline.IsZero() {
 		left := time.Until(s.cfg.StartDeadline)
 		if left > 0 && asked > left {
-			msg = "flag source: waiting, as its store asked, past the start deadline: the start fails at startTimeout"
+			s.log.LogAttrs(ctx, slog.LevelWarn,
+				"flag source: waiting, as its store asked, past the start deadline: the start fails at startTimeout",
+				source, end)
+
+			return
 		}
 	}
 
-	s.log.LogAttrs(ctx, slog.LevelWarn, msg, slog.String("source", s.label()),
-		slog.String("until", until.UTC().Format(time.RFC3339)))
+	s.log.LogAttrs(ctx, slog.LevelWarn, "flag source: waiting, as its store asked", source, end)
 }
 
 // startWait shortens the wait of a lane that was never read, while the start deadline has not passed: the source may

@@ -20,15 +20,14 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	otelcodes "go.opentelemetry.io/otel/codes"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-	"go.opentelemetry.io/otel/trace"
-	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/api/option"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -73,6 +72,9 @@ const (
 	s3Endpoint      = "s3://acme-events"
 	pgEndpoint      = "db.test:5433"
 	mongoEndpoint   = "db.test:27018"
+	mongoEntry      = "{kind: mongodb, connection: mg, eventType: usage}"
+	bqEndpoint      = "p/d"
+	spanFailed      = "Error"
 	pgEntry         = "{kind: postgresql, connection: pg, eventType: usage}"
 	gcsEndpoint     = "gs://b"
 	pubsubTopicName = "projects/p/topics/t"
@@ -85,6 +87,9 @@ var errNotUsedByCheck = errors.New("not used")
 type pingDouble struct{ err error }
 
 type mongoDouble struct{ pingDouble }
+
+// finalError is a transport error that the Azure SDK does not try again.
+type finalError struct{ error }
 
 // answerTransport answers every request from memory with one status and body, or fails it with err.
 type answerTransport struct {
@@ -143,18 +148,15 @@ func xmlError(code string) answerTransport {
 	}
 }
 
-func jsonError(status int, code string) answerTransport {
+func jsonError(httpStatus int, code string) answerTransport {
 	return answerTransport{
-		status: status, contentType: "application/x-amz-json-1.0", body: `{"__type":"` + code + `","message":"m"}`,
+		status: httpStatus, contentType: "application/x-amz-json-1.0", body: `{"__type":"` + code + `","message":"m"}`,
 	}
 }
 
-// nonRetriable is a transport error that the Azure SDK does not try again.
-type nonRetriable struct{ error }
+func (finalError) NonRetriable() {}
 
-func (nonRetriable) NonRetriable() {}
-
-func (n nonRetriable) Unwrap() error { return n.error }
+func (f finalError) Unwrap() error { return f.error }
 
 // googleRefusal is the body of a 403 of a Google API with its reason.
 func googleRefusal(reason string) string {
@@ -163,7 +165,7 @@ func googleRefusal(reason string) string {
 
 // runCheck builds the one exporter of the entry and runs its check.
 func runCheck(
-	t *testing.T, entry string, builder *events.Builder, transport http.RoundTripper, options ...connection.Option,
+	t *testing.T, entry string, builder *events.Builder, transport http.RoundTripper, extra ...connection.Option,
 ) (*events.Check, error) {
 	t.Helper()
 
@@ -178,7 +180,7 @@ func runCheck(
 		builder.Factory = connectionFactory(t, cfg, opts, connection.WithRoundTripper(transport))
 		builder.Seams = &events.ClientSeams{RoundTripper: transport}
 	} else {
-		builder.Factory = connectionFactory(t, cfg, opts, options...)
+		builder.Factory = connectionFactory(t, cfg, opts, extra...)
 	}
 
 	defs, err := builder.Exporters(t.Context(), events.SpecsFrom(cfg))
@@ -314,7 +316,7 @@ func TestBuilder_Exporters_Check(t *testing.T) {
 		},
 		{
 			name: "azure down", entry: azEntry,
-			transport: answerTransport{err: nonRetriable{refusedDial()}}, wantClass: connectcheck.ClassRefused,
+			transport: answerTransport{err: finalError{refusedDial()}}, wantClass: connectcheck.ClassRefused,
 			wantConnection: ownCheckName, wantEndpoint: azureEndpoint,
 		},
 		{
@@ -339,7 +341,7 @@ func TestBuilder_Exporters_Check(t *testing.T) {
 			wantConnection: "pg", wantEndpoint: pgEndpoint,
 		},
 		{
-			name: "mongodb wrong password", entry: "{kind: mongodb, connection: mg, eventType: usage}",
+			name: "mongodb wrong password", entry: mongoEntry,
 			ping: mongo.CommandError{Code: 18}, wantClass: connectcheck.ClassAuth,
 			wantConnection: "mg", wantEndpoint: mongoEndpoint,
 		},
@@ -358,11 +360,11 @@ func TestBuilder_Exporters_Check(t *testing.T) {
 			wantConnection: "pg", wantEndpoint: pgEndpoint,
 		},
 		{
-			name: "mongodb up", entry: "{kind: mongodb, connection: mg, eventType: usage}",
+			name: "mongodb up", entry: mongoEntry,
 			wantConnection: "mg", wantEndpoint: mongoEndpoint,
 		},
 		{
-			name: "mongodb down", entry: "{kind: mongodb, connection: mg, eventType: usage}",
+			name: "mongodb down", entry: mongoEntry,
 			ping: refusedDial(), wantClass: connectcheck.ClassRefused,
 			wantConnection: "mg", wantEndpoint: mongoEndpoint,
 		},
@@ -443,10 +445,10 @@ func TestBuilder_Exporters_Check_Google(t *testing.T) {
 
 	// not retried by the storage and bigquery clients
 	unreachable := &net.DNSError{Err: "no such host", Name: "store.test", IsNotFound: true}
-	disabled, err := status.New(codes.PermissionDenied, "m").WithDetails(&errdetails.ErrorInfo{
+	disabled, detailErr := status.New(codes.PermissionDenied, "m").WithDetails(&errdetails.ErrorInfo{
 		Reason: "SERVICE_DISABLED",
 	})
-	require.NoError(t, err)
+	require.NoError(t, detailErr)
 
 	tests := []struct {
 		name         string
@@ -478,18 +480,18 @@ func TestBuilder_Exporters_Check_Google(t *testing.T) {
 			name: "gcs down", entry: gcsEntry, transport: unreachable,
 			wantClass: connectcheck.ClassDNS, wantEndpoint: gcsEndpoint,
 		},
-		{name: "bigquery up", entry: bqEntry, status: http.StatusOK, wantEndpoint: "p/d"},
+		{name: "bigquery up", entry: bqEntry, status: http.StatusOK, wantEndpoint: bqEndpoint},
 		{
 			name: "bigquery up, insert only", entry: bqEntry, status: http.StatusForbidden,
-			body: googleRefusal("accessDenied"), wantEndpoint: "p/d",
+			body: googleRefusal("accessDenied"), wantEndpoint: bqEndpoint,
 		},
 		{
 			name: "bigquery refused login", entry: bqEntry, status: http.StatusUnauthorized,
-			wantClass: connectcheck.ClassAuth, wantEndpoint: "p/d",
+			wantClass: connectcheck.ClassAuth, wantEndpoint: bqEndpoint,
 		},
 		{
 			name: "bigquery down", entry: bqEntry, transport: unreachable,
-			wantClass: connectcheck.ClassDNS, wantEndpoint: "p/d",
+			wantClass: connectcheck.ClassDNS, wantEndpoint: bqEndpoint,
 		},
 		{name: "pubsub up", entry: psEntry, topic: true, wantEndpoint: pubsubTopicName},
 		{
@@ -581,8 +583,8 @@ func closingListener(t *testing.T) string {
 		defer close(done)
 
 		for {
-			conn, err := listener.Accept()
-			if err != nil {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
 				return
 			}
 
@@ -615,18 +617,18 @@ func TestBuilder_Exporters_Check_Kafka(t *testing.T) {
 		name       string
 		extra      string
 		wantClass  connectcheck.Class
-		wantStatus otelcodes.Code
+		wantStatus string
 		up         bool
 		badLogin   bool
 	}{
-		{name: "up", up: true},
-		{name: "down", wantClass: connectcheck.ClassOther, wantStatus: otelcodes.Error},
+		{name: "up", up: true, wantStatus: "Unset"},
+		{name: "down", wantClass: connectcheck.ClassOther, wantStatus: spanFailed},
 		{
 			name: "down, metadata not full", extra: ", metadata: {full: false}",
-			wantClass: connectcheck.ClassOther, wantStatus: otelcodes.Error,
+			wantClass: connectcheck.ClassOther, wantStatus: spanFailed,
 		},
 		{
-			name: "wrong password", badLogin: true, wantClass: connectcheck.ClassAuth, wantStatus: otelcodes.Error,
+			name: "wrong password", badLogin: true, wantClass: connectcheck.ClassAuth, wantStatus: spanFailed,
 			extra: ", net: {sasl: {enable: true, mechanism: PLAIN, user: u, password: {fromEnv: AK}}}",
 		},
 	}
@@ -676,7 +678,7 @@ func TestBuilder_Exporters_Check_Kafka(t *testing.T) {
 			assert.Equal(t, "exporter kafka connect", spans[0].Name())
 			assert.Equal(t, trace.SpanKindClient, spans[0].SpanKind())
 			assert.False(t, spans[0].Parent().IsValid())
-			assert.Equal(t, tt.wantStatus, spans[0].Status().Code)
+			assert.Equal(t, tt.wantStatus, spans[0].Status().Code.String())
 		})
 	}
 }

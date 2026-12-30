@@ -22,7 +22,7 @@ const setAB = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flag
 // file, so the states come in the order they were read whichever lane sends them (see the model test for the random
 // form of these rows).
 
-func otherSpec() polling.SourceSpec { return polling.SourceSpec{Connection: "c", Prefix: "other/"} }
+func otherSpec() polling.SourceSpec { return polling.SourceSpec{Connection: "c", Prefix: otherPrefix} }
 
 // lastValue is the value of the last state of the flag set file in the events, 0 when there is none.
 func lastValue(evs []flagsource.Event) int {

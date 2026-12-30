@@ -118,6 +118,13 @@ func TestCore_ConnectionChecksOfAnExporterOnlyConnection(t *testing.T) {
 				{passedLine, useExporterAttr, onStore},
 			},
 		},
+		"an exporter with no connection to check": {
+			exporter: "  e: {kind: log}\n", wantSummary: "passed=0 failed=0 skipped=3",
+			wantLines: [][]string{{
+				"level=INFO", "connection not checked", useExporterAttr, "exporter=e",
+				`reason="it writes to the log of the relay and has no connection"`,
+			}},
+		},
 		"nothing uses the connection": {wantSummary: "passed=0 failed=0 skipped=2"},
 		"nothing uses the connection, startup skip written out": {
 			startup: ", startup: skip", closed: true,

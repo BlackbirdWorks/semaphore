@@ -461,6 +461,7 @@ func TestRetryAfter(t *testing.T) {
 		{name: "20 minutes in full", input: "1200", want: 20 * time.Minute},
 		{name: "seconds past any duration", input: "9223372036854775807", want: math.MaxInt64},
 		{name: "a number too large for 64 bits", input: "99999999999999999999999", want: math.MaxInt64},
+		{name: "too many digits and then text", input: "99999999999999999999999x", want: 0},
 		{name: "negative", input: "-4", want: 0},
 		{name: "an empty retry-after", input: noInput, want: 0},
 		{name: "text", input: "soon", want: 0},
