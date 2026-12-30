@@ -291,6 +291,7 @@ func TestSource_Refresh_AskedWait(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var logs bytes.Buffer
 
+				now := time.Now() // the time of the bubble, which the start deadline counts from
 				sched := newWaitScheduler()
 				store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
 				store.failList, store.failErr = true, &objectstore.FetchError{
@@ -303,7 +304,7 @@ func TestSource_Refresh_AskedWait(t *testing.T) {
 					cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 
 					if tt.deadline != 0 {
-						cfg.StartDeadline = time.Now().Add(tt.deadline)
+						cfg.StartDeadline = now.Add(tt.deadline)
 					}
 				})
 				run := start(t, src)
