@@ -686,6 +686,8 @@ func (s *lane) list(ctx context.Context, lists *listCache, connection, prefix st
 
 		if len(got.entries) > maxKeys {
 			got.err = ErrTooManyKeys
+			// every request worked: nothing else counts this failure for [lane.answerOf]
+			s.otherFailed.Store(true)
 
 			delete(s.partial, memo)
 

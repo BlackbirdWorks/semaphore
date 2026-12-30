@@ -683,30 +683,56 @@ func (s *Store) closed() error {
 	return nil
 }
 
-// hold remembers that the server asked for no request before the reset time or the wait of the answer, whichever
-// is the later. A time that is not in the future closes nothing. The reset time is not capped: like GO Feature Flag,
-// the store waits for the full reset time the server sends. The reset time is a date of the server: it is turned into
-// a wait once, and the store then follows elapsed time. It returns the date at which the hold in force ends (zero
-// when nothing is held; when answers cross, the later hold stays, not the one of this answer).
-func (s *Store) hold(resp *http.Response, wait time.Duration) time.Time {
-	now := s.current()
-	left := max(wait, 0)
+// holdAnswer makes the one hold of an answer, with one cause and one deadline: it is called once for every answer.
+// The server asks for no request before the reset time of its request limit or the wait of a throttling answer,
+// whichever is the later: a 429, a 503 or a rate limit answer. No other answer holds for its wait: with no upper limit,
+// one header on a broken answer (408, 500) must not stop flag changes from arriving. The reset time is not capped: like
+// GO Feature Flag, the store waits for the full reset time the server sends. The reset time is a date of the server: it
+// is turned into a wait once, and the store then follows elapsed time. It returns the date at which the hold in force
+// ends (zero when this answer holds nothing; when answers cross, the later hold stays, not the one of this answer).
+func (s *Store) holdAnswer(resp *http.Response, wait time.Duration) time.Time {
+	limited := s.limitReached(resp)
+	// elapsed time first, then the date, as in closed: both show the same end of the hold
+	arrived, now := s.elapsed(), s.current()
 
-	// no request remains, or a 429 that does not say how many remain: the reset time counts
-	remaining := strings.TrimSpace(resp.Header.Get(s.remaining))
-	if s.noneLeft(resp) || remaining == "" && resp.StatusCode == http.StatusTooManyRequests {
-		reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
-		if err == nil && reset > 0 {
-			left = max(left, untilReset(reset, now))
-		}
+	var left, reset time.Duration
+
+	if limited || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+		left = max(wait, 0)
 	}
 
-	if left <= 0 {
+	// a server with extra headers tells its count on every answer, and GO Feature Flag reads it on every one
+	if limited || s.rateLimit && len(s.extra) > 0 {
+		reset = s.resetWait(resp, now)
+	}
+
+	cause := ErrHTTPThrottled
+	if limited || reset > 0 {
+		cause = ErrHTTPRateLimited
+	}
+
+	if left = max(left, reset); left <= 0 {
 		return time.Time{}
 	}
 
 	// the hold in force, which a slower answer of another request may have set before this one
-	return now.Add(s.wait.Extend(s.elapsed(), left, ErrHTTPRateLimited)).UTC()
+	return now.Add(s.wait.Extend(arrived, left, cause)).UTC()
+}
+
+// resetWait is the wait from now to the reset time of the request limit, when the answer says that the reset time
+// counts: no request remains, or it is a 429 that does not say how many remain. Else it is zero.
+func (s *Store) resetWait(resp *http.Response, now time.Time) time.Duration {
+	remaining := strings.TrimSpace(resp.Header.Get(s.remaining))
+	if !s.noneLeft(resp) && (remaining != "" || resp.StatusCode != http.StatusTooManyRequests) {
+		return 0
+	}
+
+	reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
+	if err != nil || reset <= 0 {
+		return 0
+	}
+
+	return untilReset(reset, now)
 }
 
 // untilReset is the wait from now to the reset time (Unix seconds). A reset time too far away to be a duration is the
@@ -816,10 +842,7 @@ func (s *Store) answer(
 	status := resp.StatusCode
 	wait := storekit.RetryAfterAt(resp.Header.Get("Retry-After"), s.current())
 
-	if s.rateLimit && len(s.extra) > 0 {
-		// the count is read on every answer, as GO Feature Flag does
-		s.hold(resp, 0)
-	}
+	until := s.holdAnswer(resp, wait)
 
 	switch {
 	case status == http.StatusOK && s.directory != "" && mediaType(resp) == s.directory:
@@ -846,30 +869,15 @@ func (s *Store) answer(
 		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
-	err := s.failure(resp, wait)
-
-	s.holdThrottled(status, wait)
-
-	return objectstore.Object{}, err
-}
-
-// holdThrottled holds the connection for the wait of a throttling answer. No other answer does: with no upper limit,
-// one header on a broken answer (408, 500) must not stop flag changes from arriving. A rate limit answer is held by
-// [Store.failure] already.
-func (s *Store) holdThrottled(status int, wait time.Duration) {
-	if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
-		s.wait.Extend(s.elapsed(), wait, ErrHTTPThrottled)
-	}
+	return objectstore.Object{}, s.failure(resp, wait, until)
 }
 
 // failure maps an answer that is neither the object, nor unchanged, nor missing.
-func (s *Store) failure(resp *http.Response, wait time.Duration) error {
+func (s *Store) failure(resp *http.Response, wait time.Duration, until time.Time) error {
 	status := resp.StatusCode
 
 	switch {
 	case s.limitReached(resp):
-		until := s.hold(resp, wait)
-
 		return &objectstore.FetchError{
 			Err:        s.limitError(resp, until),
 			Reason:     objectstore.ReasonError,

@@ -455,6 +455,9 @@ func (s *lane) discover(ctx context.Context, sources, all []SourceSpec, lists *l
 		wants, skipped := s.pickSetFiles(src, all, got.entries)
 
 		if len(wants) > s.cfg.MaxObjects {
+			// here too, as a pass with no source left fails before [lane.passTrouble]
+			s.otherFailed.Store(true)
+
 			found.incomplete = append(found.incomplete, flagsource.Incomplete{
 				Scope:  flagsource.Scope{Connection: src.Connection, Prefix: src.Prefix},
 				Reason: flagsource.ReasonOverBudget,
