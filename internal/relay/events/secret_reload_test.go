@@ -3,9 +3,12 @@ package events_test
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -35,6 +38,15 @@ connections:
   r: {type: redis, addresses: ["127.0.0.1:2"], password: {fromEnv: SECRET}}
   p: {type: postgresql, uri: {fromEnv: SECRET}}
   m: {type: mongodb, uri: {fromEnv: SECRET}, database: flags}
+`
+	reloadStoreConnections = `version: 2
+connections:
+  v: {type: valkey, addresses: ["127.0.0.1:2"]}
+  r: {type: redis, addresses: ["127.0.0.1:2"]}
+  vp: {type: valkey, addresses: ["127.0.0.1:2"], password: {fromEnv: SECRET}}
+  rp: {type: redis, addresses: ["127.0.0.1:2"], password: {fromEnv: SECRET}}
+  vs: {type: valkey, sentinel: {masterName: m, addresses: ["127.0.0.1:2"], password: {fromEnv: SECRET}}}
+  rs: {type: redis, sentinel: {masterName: m, addresses: ["127.0.0.1:2"], password: {fromEnv: SECRET}}}
 `
 )
 
@@ -329,6 +341,186 @@ func TestRuntime_UsageReader_Secrets(t *testing.T) {
 
 			read()
 			assert.Equal(t, tt.wantOpens, opens.Load())
+		})
+	}
+}
+
+// Every kind of secret the builder compares keeps the entry while it is the same and replaces it when it changes.
+func TestRuntime_Reload_SecretKinds(t *testing.T) {
+	t.Parallel()
+
+	exporters := func(body string) string { return "exporters:\n  e: " + body + "\n" }
+	store := func(kind, conn, read string) string {
+		return exporters("{kind: " + kind + ", connection: " + conn + ", readConnection: " + read +
+			", eventType: usage}")
+	}
+	chatURL := func(secret string) string { return hookURL + "/" + secret }
+	credentials := func(secret string) string {
+		return `{"type":"service_account","private_key_id":"` + secret + `"}`
+	}
+	kafkaExporter := func(sasl string) string {
+		return exporters("{kind: kafka, kafka: {topic: t, addresses: ['h:9092'], net: {sasl: " + sasl + "}}}")
+	}
+
+	tests := []struct {
+		value func(string) string
+		name  string
+		body  string
+	}{
+		{name: "endpoint url", value: chatURL, body: exporters("{kind: webhook, endpointUrl: {fromEnv: SECRET}}")},
+		{
+			name: "chat webhook url", value: chatURL,
+			body: "notifiers:\n  n: {kind: slack, webhookUrl: {fromEnv: SECRET}}\n",
+		},
+		{
+			name: "google credentials of a storage exporter", value: credentials,
+			body: exporters("{kind: googleStorage, bucket: b, googleCredentials: {fromEnv: SECRET}}"),
+		},
+		{
+			name: "google credentials of bigquery", value: credentials,
+			body: exporters("{kind: bigquery, projectId: p, datasetId: d, tableName: tb, " +
+				"googleCredentials: {fromEnv: SECRET}}"),
+		},
+		{
+			name: "azure account key", value: plainValue,
+			body: exporters("{kind: azureBlobStorage, container: c, accountName: a, accountKey: {fromEnv: SECRET}}"),
+		},
+		{
+			name: "kafka password", value: plainValue,
+			body: kafkaExporter("{enable: true, mechanism: PLAIN, user: u, password: {fromEnv: SECRET}}"),
+		},
+		{
+			name: "kafka gssapi password", value: plainValue,
+			body: kafkaExporter("{enable: true, mechanism: GSSAPI, gssapi: {authType: user, username: u, " +
+				"realm: R, serviceName: kafka, kerberosConfigPath: /krb5.conf, password: {fromEnv: SECRET}}}"),
+		},
+		{name: "valkey sentinel password", value: plainValue, body: reloadStore("valkey", "vs")},
+		{name: "redis sentinel password", value: plainValue, body: reloadStore("redis", "rs")},
+		{name: "valkey read password", value: plainValue, body: store("valkey", "v", "vp")},
+		{name: "redis read password", value: plainValue, body: store("redis", "r", "rp")},
+		{name: "valkey read sentinel password", value: plainValue, body: store("valkey", "v", "vs")},
+		{name: "redis read sentinel password", value: plainValue, body: store("redis", "r", "rs")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := map[string]string{envSecret(): tt.value(firstSecret())}
+			cfg, opts := parseDoc(t, reloadStoreConnections+tt.body, env)
+
+			out := &lockedBuffer{}
+			runtime := events.NewRuntime(&events.RuntimeConfig{
+				Logger: textLogger(out), Builder: events.Builder{Secrets: opts},
+			})
+			require.NoError(t, runtime.Start(t.Context(), make(chan flagruntime.Change)))
+			shutdownOnCleanup(t, runtime)
+
+			reload := func() []int {
+				got, err := runtime.Reload(t.Context(), events.SpecsFrom(cfg))
+				require.NoError(t, err)
+
+				// how many entries were kept and how many were replaced
+				return []int{
+					len(got.Exporters.Kept) + len(got.Notifiers.Kept),
+					len(got.Exporters.Replaced) + len(got.Notifiers.Replaced),
+				}
+			}
+
+			reload()
+
+			assert.Equal(t, []int{1, 0}, reload(), "same value: kept, replaced")
+
+			env[envSecret()] = tt.value(secondSecret())
+
+			assert.Equal(t, []int{0, 1}, reload(), "changed value: kept, replaced")
+
+			for _, trace := range secretTraces(firstSecret(), secondSecret()) {
+				assert.NotContains(t, out.String(), trace)
+			}
+		})
+	}
+}
+
+// pkcs8Key encodes the key of keyPEM again: other bytes, the same key, so the certificate still matches it.
+func pkcs8Key(tb testing.TB, keyPEM []byte) []byte {
+	tb.Helper()
+
+	block, _ := pem.Decode(keyPEM)
+	require.NotNil(tb, block)
+
+	key, err := x509.ParseECPrivateKey(block.Bytes)
+	require.NoError(tb, err)
+
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(tb, err)
+
+	return pem.EncodeToMemory(&pem.Block{Type: block.Type[len("EC "):], Bytes: der})
+}
+
+// A changed key of the kafka client certificate replaces the exporter and stays out of the identity, also when one
+// PEM file holds the certificate and the key.
+func TestRuntime_Reload_KafkaClientKey(t *testing.T) {
+	t.Parallel()
+
+	certPEM, keyPEM := pemPair(t)
+	otherKeyPEM := pkcs8Key(t, keyPEM)
+	combined, rotated := slices.Concat(certPEM, keyPEM), slices.Concat(certPEM, otherKeyPEM)
+
+	tests := []struct {
+		before       map[string][]byte
+		after        map[string][]byte
+		name         string
+		keyFile      string
+		wantReplaced int
+	}{
+		{
+			name: "combined file, same", keyFile: clientCertPath,
+			before: map[string][]byte{clientCertPath: combined}, after: map[string][]byte{clientCertPath: combined},
+		},
+		{
+			name: "combined file, changed key", keyFile: clientCertPath, wantReplaced: 1,
+			before: map[string][]byte{clientCertPath: combined}, after: map[string][]byte{clientCertPath: rotated},
+		},
+		{
+			name: "key file, changed key", keyFile: clientKeyPath, wantReplaced: 1,
+			before: map[string][]byte{clientCertPath: certPEM, clientKeyPath: keyPEM},
+			after:  map[string][]byte{clientCertPath: certPEM, clientKeyPath: otherKeyPEM},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, opts := parseDoc(t, "version: 2\n"+kafkaBase+
+				"      net: {tls: {enable: true, certFile: "+clientCertPath+", keyFile: "+tt.keyFile+"}}\n", nil)
+			files := tt.before
+			opts.ReadFile = func(path string) ([]byte, error) { return files[path], nil }
+			builder := events.Builder{Secrets: opts}
+
+			identity := func() string {
+				built, err := builder.Exporters(t.Context(), events.SpecsFrom(cfg))
+				require.NoError(t, err)
+
+				return built[0].Identity
+			}
+
+			runtime := events.NewRuntime(&events.RuntimeConfig{Builder: builder})
+			require.NoError(t, runtime.Start(t.Context(), make(chan flagruntime.Change)))
+			shutdownOnCleanup(t, runtime)
+
+			_, err := runtime.Reload(t.Context(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+
+			before := identity()
+			files = tt.after
+
+			got, err := runtime.Reload(t.Context(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+			assert.Len(t, got.Exporters.Replaced, tt.wantReplaced)
+			assert.Len(t, got.Exporters.Kept, 1-tt.wantReplaced)
+			assert.Equal(t, before, identity())
 		})
 	}
 }

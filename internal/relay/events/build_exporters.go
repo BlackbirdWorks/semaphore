@@ -141,7 +141,7 @@ type ExporterDefParams struct {
 	// Closer is what the definition closes once its manager stopped (nil when the exporter holds no client).
 	Closer io.Closer
 	// Name, Kind and Identity name the exporter in the configuration, the kind of its backend, and the identity that a
-	// reload compares.
+	// reload compares (with the secret values, for a definition of the builder).
 	Name, Kind, Identity string
 	// Secrets are the values that are hidden from the errors of the exporter.
 	Secrets []string
@@ -341,8 +341,8 @@ func (b Builder) exporter(
 // a failed export shows [bootstrap.RedactedValue] in place of each secret, in the forms it can take (raw, escaped
 // for JSON, a query or a path, base64 in both alphabets, padded or not). A secret shorter than eight characters is
 // not looked for. The builder uses it with the secrets of the entry; so does a caller with an exporter of its
-// own. Two definitions of one name with the same identity are the same exporter to a reload (and, for the ones the
-// builder made, with the same secret values).
+// own. Two definitions of one name are the same exporter to a reload when they have the same identity and, for the ones
+// the builder made, the same secret values.
 //
 // closer is what the definition closes once its manager stopped and flushed the exporter: the exporter itself when it
 // holds a client (a producer, a connection), or nil when it holds none. The dispatcher does not look at the exporter

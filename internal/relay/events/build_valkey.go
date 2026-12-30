@@ -38,8 +38,8 @@ func (b Builder) valkeyExporter(
 		return builtExporter{}, settingsError("connection", err.Error())
 	}
 
-	// the passwords are part of the identity: a rotated secret rebuilds the exporter. The dial reads them through the
-	// same function.
+	// the passwords are kept for the reload's secret comparison: a rotated secret rebuilds the exporter. The dial
+	// reads them through the same function.
 	creds, err := valkeydial.ResolveCredentials(conn.Valkey, b.Secrets)
 	if err != nil {
 		return builtExporter{}, fmt.Errorf("%w: connection.%w", ErrUnresolvedSecret, err)
@@ -100,10 +100,10 @@ func (b Builder) valkeyExporter(
 	}, nil
 }
 
-// valkeyReader is the dialer of the usage reader: the one of the readConnection when the exporter names one other than
-// its own connection, else dial, the one of the exporter. The settings and the passwords of the connection are
-// part of the identity, as for the connection of the exporter. The reader only sends read commands, so the connection
-// may be a read-only replica cluster.
+// valkeyReader is the dialer of the usage reader: the one of the readConnection when the exporter names one other
+// than its own connection, else dial, the one of the exporter. The settings of the connection are part of the
+// identity and its passwords are kept for the secret comparison, as for the connection of the exporter. The reader
+// only sends read commands, so the connection may be a read-only replica cluster.
 func (b Builder) valkeyReader(
 	id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection, dial func() (valkey.Client, error),
 ) (func() (valkey.Client, error), error) {

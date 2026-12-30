@@ -25,6 +25,12 @@ import (
 
 const kafkaBroker = "h:1"
 
+// clientCertPath and clientKeyPath name the client certificate and key files of the TLS settings.
+const (
+	clientCertPath = "/cert.pem"
+	clientKeyPath  = "/key.pem"
+)
+
 const kafkaBase = `exporters:
   k:
     kind: kafka
@@ -356,10 +362,10 @@ func pemFiles(tb testing.TB) map[string][]byte {
 	certPEM, keyPEM := pemPair(tb)
 
 	return map[string][]byte{
-		"/ca.pem":   certPEM,
-		"/cert.pem": certPEM,
-		"/key.pem":  keyPEM,
-		"/bad.pem":  []byte("not pem"),
+		"/ca.pem":      certPEM,
+		clientCertPath: certPEM,
+		clientKeyPath:  keyPEM,
+		"/bad.pem":     []byte("not pem"),
 	}
 }
 
