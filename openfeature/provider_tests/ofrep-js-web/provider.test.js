@@ -3,8 +3,8 @@
 // The official OFREP web provider (@openfeature/ofrep-web-provider) with the OpenFeature web SDK, run in Node
 // against a real relay. It evaluates in bulk, sends If-None-Match, polls and follows the flag change stream, so
 // the suite runs every sequence of sequences.json (see ../ofrep-scenarios/README.md for how a step is run through a
-// provider, and for the steps a provider cannot send) and the context change tests. The scenarios of scenarios.json
-// are run by the js-web provider image (../compose.yaml).
+// provider, and for the steps a provider cannot send). The scenarios of scenarios.json and the context change are in
+// the client table (../ofrep-conformance/drivers_docker_test.go).
 
 const { afterAll, beforeAll, describe, expect, test } = require('@jest/globals');
 const { OFREPWebProvider } = require('@openfeature/ofrep-web-provider');
@@ -15,7 +15,6 @@ const {
 } = require('../ofrep-scenarios/js/harness');
 
 const POLL_INTERVAL_MS = 200;
-const NEVER_POLL_MS = 3600000;
 const DETAILS = {
   boolean: 'getBooleanDetails', string: 'getStringDetails', number: 'getNumberDetails', object: 'getObjectDetails',
 };
@@ -439,51 +438,6 @@ describe('sequences', () => {
       });
       probe.assertEvents();
     }
-  });
-});
-
-describe('context change', () => {
-  let store;
-  let relay;
-  let probe;
-
-  beforeAll(async () => {
-    store = new LiveStore(sequenceFile.documents);
-    store.publish([{ name: 'set-a', document: 'v1', keys: ['key-a'] }]);
-    relay = await startRelay(store, { poll: '1h' });
-    probe = new Probe('context-change', relay.url, 'key-a', { targetingKey: 'u1', plan: 'free' }, NEVER_POLL_MS);
-    await probe.start();
-  });
-
-  afterAll(async () => {
-    await OpenFeature.clearProviders();
-    await relay.stop();
-    store.close();
-  });
-
-  // the request of a context change is the one that carries the new context
-  const requestOf = (plan, from) => probe.log.slice(from).find((entry) => entry.context.plan === plan);
-
-  test('the same targeting key keeps its tag and the relay answers the new context in full', async () => {
-    expect(probe.details('plan', 'x').value).toBe('free-text');
-    const before = probe.log.length;
-    const tag = probe.held;
-    await OpenFeature.setContext(probe.domain, { targetingKey: 'u1', plan: 'pro' });
-    const request = requestOf('pro', before);
-    expect(request.ifNoneMatch).toBe(tag);
-    expect(request.status).toBe(200);
-    expect(request.etag).not.toBe(tag);
-    expect(probe.details('plan', 'x').value).toBe('pro-text');
-  });
-
-  test('another targeting key starts without a tag', async () => {
-    const before = probe.log.length;
-    await OpenFeature.setContext(probe.domain, { targetingKey: 'u2', plan: 'other' });
-    const request = requestOf('other', before);
-    expect(request.context.targetingKey).toBe('u2');
-    expect(request.ifNoneMatch).toBeNull();
-    expect(request.status).toBe(200);
-    expect(probe.details('plan', 'x').value).toBe('free-text');
   });
 });
 

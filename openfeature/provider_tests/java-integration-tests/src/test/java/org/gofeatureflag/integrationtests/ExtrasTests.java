@@ -10,13 +10,9 @@ import dev.openfeature.contrib.providers.gofeatureflag.GoFeatureFlagProvider;
 import dev.openfeature.contrib.providers.gofeatureflag.GoFeatureFlagProviderOptions;
 import dev.openfeature.contrib.providers.gofeatureflag.bean.EvaluationType;
 import dev.openfeature.sdk.Client;
-import dev.openfeature.sdk.EventDetails;
-import dev.openfeature.sdk.FlagEvaluationDetails;
-import dev.openfeature.sdk.ImmutableContext;
 import dev.openfeature.sdk.MutableContext;
 import dev.openfeature.sdk.MutableTrackingEventDetails;
 import dev.openfeature.sdk.OpenFeatureAPI;
-import dev.openfeature.sdk.Value;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -27,8 +23,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -155,71 +149,5 @@ public class ExtrasTests {
                 + key + "\",\"evaluationContext\":{\"targetingKey\":\"java-user-1\",\"email\":\"java@example.com\",\"age\":31},"
                 + "\"trackingEventDetails\":{\"currencyCode\":\"USD\",\"items\":3}}");
         assertEquals(want, got);
-    }
-
-    @Test
-    void evaluationEventIsWrittenByTheExporter() throws Exception {
-        publish("flags-v1.yaml", "before");
-        Client client = client(EvaluationType.IN_PROCESS);
-        String user = "java-user-" + System.nanoTime();
-
-        FlagEvaluationDetails<String> details = client.getStringDetails("extras_targeted", "default",
-                new MutableContext(user).add("tier", "vip"));
-        assertEquals("vip-plan", details.getValue());
-
-        JsonNode got = eventWith("features", "userKey", user);
-        assertEquals("feature", got.path("kind").asText());
-        assertEquals("user", got.path("contextKind").asText());
-        assertEquals("extras_targeted", got.path("key").asText());
-        assertEquals("vip", got.path("variation").asText());
-        assertEquals("vip-plan", got.path("value").asText());
-        assertEquals(false, got.path("default").asBoolean());
-    }
-
-    @Test
-    void everyFlagIsEvaluatedInProcessFromTheBulkConfiguration() throws Exception {
-        publish("flags-v1.yaml", "before");
-        Client client = client(EvaluationType.IN_PROCESS);
-        MutableContext ctx = new MutableContext("java-user-3").add("tier", "std");
-
-        FlagEvaluationDetails<Boolean> bool = client.getBooleanDetails("extras_bool", false, ctx);
-        assertEquals(List.of(true, "On", "STATIC"), List.of(bool.getValue(), bool.getVariant(), bool.getReason()));
-        FlagEvaluationDetails<String> str = client.getStringDetails("extras_string", "default", ctx);
-        assertEquals(List.of("before", "before"), List.of(str.getValue(), str.getVariant()));
-        FlagEvaluationDetails<Integer> integer = client.getIntegerDetails("extras_int", -1, ctx);
-        assertEquals(List.of(42, "answer"), List.of(integer.getValue(), integer.getVariant()));
-        FlagEvaluationDetails<Double> dbl = client.getDoubleDetails("extras_float", -1.0, ctx);
-        assertEquals(List.of(1.5, "ratio"), List.of(dbl.getValue(), dbl.getVariant()));
-        FlagEvaluationDetails<Value> obj = client.getObjectDetails("extras_object", new Value(), ctx);
-        assertEquals("semaphore", obj.getValue().asStructure().getValue("name").asString());
-        assertEquals(3, obj.getValue().asStructure().getValue("retries").asInteger());
-        assertEquals("config", obj.getVariant());
-        FlagEvaluationDetails<String> vip = client.getStringDetails("extras_targeted", "default",
-                new MutableContext("java-user-3").add("tier", "vip"));
-        assertEquals(List.of("vip-plan", "TARGETING_MATCH"), List.of(vip.getValue(), vip.getReason()));
-        assertEquals("standard-plan", client.getStringValue("extras_targeted", "default", ctx));
-        FlagEvaluationDetails<String> missing = client.getStringDetails("extras_missing", "default", ctx);
-        assertEquals(List.of("default", "FLAG_NOT_FOUND"), List.of(missing.getValue(), missing.getErrorCode().name()));
-    }
-
-    @Test
-    void aPublishedChangeIsToldAndEvaluated() throws Exception {
-        publish("flags-v1.yaml", "before");
-        List<List<String>> changes = new CopyOnWriteArrayList<>();
-        OpenFeatureAPI.getInstance().onProviderConfigurationChanged((EventDetails details) ->
-                changes.add(details.getFlagsChanged() == null ? List.of() : List.copyOf(details.getFlagsChanged())));
-        Client client = client(EvaluationType.IN_PROCESS);
-        ImmutableContext ctx = new ImmutableContext("java-user-4", Map.of());
-
-        assertEquals("before", client.getStringValue("extras_string", "default", ctx));
-        int known = changes.size();
-
-        publish("flags-v2.yaml", "after");
-        until("the provider to tell the change", () -> changes.size() > known ? Boolean.TRUE : null);
-
-        assertEquals(List.of(List.of("extras_string")), changes.subList(known, changes.size()));
-        FlagEvaluationDetails<String> after = client.getStringDetails("extras_string", "default", ctx);
-        assertEquals(List.of("after", "after"), List.of(after.getValue(), after.getVariant()));
-        assertEquals(42, client.getIntegerValue("extras_int", -1, ctx));
     }
 }

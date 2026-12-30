@@ -19,7 +19,7 @@ Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says 
 | --- | --- | --- |
 | `ofrep-conformance` (Go, in process relay) | none, raw HTTP | every scenario (single and bulk), every sequence, every step |
 | `ofrep-conformance`, client table (docker) | the OFREP providers for Go, JavaScript (server and web), Java, .NET and Python | every scenario; the web provider by one context change per scenario |
-| `ofrep-js-web` | `@openfeature/ofrep-web-provider` | the sequences one provider can express, and the context change tests |
+| `ofrep-js-web` | `@openfeature/ofrep-web-provider` | the sequences one provider can express |
 
 The client table (`TestProviderImages`, `task provider-images`, needs Docker) starts the relay in process and the driver
 images of [BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers) that `../compose.yaml`

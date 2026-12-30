@@ -28,6 +28,7 @@ const (
 type featureEvent struct {
 	Value     any    `json:"value"`
 	Kind      string `json:"kind"`
+	Context   string `json:"contextKind"`
 	UserKey   string `json:"userKey"`
 	Key       string `json:"key"`
 	Variation string `json:"variation"`
@@ -82,7 +83,14 @@ func evaluationEventFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	})
 	require.Equal(t, helloValue, got.Value, got.ErrorMessage)
 
-	want := featureEvent{Value: helloValue, Kind: "feature", UserKey: r.set, Key: stringFlag, Variation: helloValue}
+	want := featureEvent{
+		Value:     helloValue,
+		Kind:      "feature",
+		Context:   "user",
+		UserKey:   r.set,
+		Key:       stringFlag,
+		Variation: helloValue,
+	}
 
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		assert.Contains(c, exportedEvents(c, r.exported, r.set), want)
