@@ -5,6 +5,7 @@ package ofrepconformance_test
 import (
 	"context"
 	"encoding/json/v2"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -109,6 +109,25 @@ func wantTracked(client providerClient, user, name string) trackedEvent {
 	return want
 }
 
+// driverSeconds is the time of the driver, which the providers stamp their events with, as the Date of an answer of
+// its health request says it: the clock of the test is frozen.
+func driverSeconds(ctx context.Context, t require.TestingT, driverURL string) int64 {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, driverURL+"/v1/health", http.NoBody)
+	require.NoError(t, err)
+
+	client := &http.Client{Timeout: callTimeout}
+
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+
+	defer func() { assert.NoError(t, resp.Body.Close()) }()
+
+	date, err := http.ParseTime(resp.Header.Get("Date"))
+	require.NoError(t, err)
+
+	return date.Unix()
+}
+
 // trackingFeature tracks one event and finds it in what the tracking exporter of the relay wrote.
 func trackingFeature(ctx context.Context, t *testing.T, r *driverRow) {
 	t.Helper()
@@ -128,7 +147,7 @@ func trackingFeature(ctx context.Context, t *testing.T, r *driverRow) {
 		request.Context = evalContext
 	}
 
-	startedSec := clock.Now().Unix()
+	startedSec := driverSeconds(ctx, t, r.driverURL)
 
 	sdk.track(ctx, t, request)
 
@@ -138,7 +157,8 @@ func trackingFeature(ctx context.Context, t *testing.T, r *driverRow) {
 		})
 		require.Len(coll, got, 1)
 		assert.GreaterOrEqual(coll, got[0].CreationDate, startedSec)
-		assert.LessOrEqual(coll, got[0].CreationDate, clock.Now().Unix())
+		// a server may write a Date that is up to a second old
+		assert.LessOrEqual(coll, got[0].CreationDate, driverSeconds(ctx, coll, r.driverURL)+1)
 
 		got[0].CreationDate = 0
 		assert.Equal(coll, wantTracked(r.client, r.set, request.Name), got[0])
