@@ -246,8 +246,8 @@ func outageFeature(ctx context.Context, t *testing.T, r *driverRow) {
 }
 
 // awaitOutage waits until the client has met the outage. A client that polls has, once it has asked again. The GO
-// Feature Flag web provider must have given up on its stream, which it tells with a stale event after all its attempts
-// (100 ms doubled ten times): one that reconnects sooner is not told what was published meanwhile and does not ask.
+// Feature Flag web provider has once it reports itself stale, at the latest after all its attempts to connect again
+// (100 ms doubled ten times): one that reconnects before that is not told what was published meanwhile and does not ask.
 func awaitOutage(ctx context.Context, t *testing.T, r *driverRow, sdk sdkClient) {
 	t.Helper()
 
