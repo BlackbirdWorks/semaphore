@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"time"
 
@@ -32,21 +33,24 @@ func (e *WaitingError) Error() string {
 	return "polling: the source is waiting, as its store asked, until " + e.Until.UTC().Format(time.RFC3339)
 }
 
-// wait is the wait of the schedule of the lane: [lane.startWait] of what the schedule asks for, and never less than
-// the longest wait that a store asked for, without a cap of its own. That part is waited on a wake that nothing sends
-// on, so that a nudge does not cut it; a nudge that comes meanwhile is kept and ends the rest. A wait asked for by the
-// answer of a read that ended after its pass is taken here too, also one that arrives during this wait.
+// wait is the wait of the schedule of the lane: [lane.startWait] of what the schedule asks for, and never shorter than
+// until the latest end of a wait that a store asked for, without a cap of its own. That part is waited on a wake that
+// nothing sends on, so that a nudge does not cut it; a nudge that comes meanwhile is kept and ends the rest. A wait
+// asked for by the answer of a read that ended after its pass is taken here too, also one that arrives during it.
 func (s *lane) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
 	rest, scheduled := s.startWait(d), false
 
 	for {
-		if asked := time.Duration(s.askedWait.Swap(0)); asked > 0 {
-			err := s.waitAsked(ctx, asked)
-			if err != nil {
-				return err
-			}
+		if deadline := s.askedDeadline.Swap(0); deadline > 0 {
+			// what is left of the asked wait; nothing when the answer is taken after its end
+			if left := time.Duration(deadline - s.sinceBase()); left > 0 {
+				err := s.waitAsked(ctx, left)
+				if err != nil {
+					return err
+				}
 
-			rest -= asked
+				rest -= left
+			}
 
 			continue
 		}
@@ -138,15 +142,22 @@ func (s *lane) startWait(scheduled time.Duration) time.Duration {
 	return min(scheduled, short)
 }
 
-// noteAsked keeps the longest wait that a store asked for since the last wait took one.
+// noteAsked keeps the end of the wait that the answer which just arrived asks for, the latest one of those that no wait
+// took yet. The end is kept, not the duration: the time until the wait is taken counts against it.
 func (s *lane) noteAsked(wait time.Duration) {
+	now := s.sinceBase()
+	deadline := now + min(int64(wait), math.MaxInt64-now)
+
 	for {
-		was := s.askedWait.Load()
-		if int64(wait) <= was || s.askedWait.CompareAndSwap(was, int64(wait)) {
+		was := s.askedDeadline.Load()
+		if deadline <= was || s.askedDeadline.CompareAndSwap(was, deadline) {
 			return
 		}
 	}
 }
+
+// sinceBase is the elapsed time since the source was made, in nanoseconds.
+func (s *lane) sinceBase() int64 { return int64(s.elapsed().Sub(s.base)) }
 
 // countUnread counts the passes of a lane until one reads the place.
 func (s *lane) countUnread() {

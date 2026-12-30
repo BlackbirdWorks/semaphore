@@ -106,7 +106,10 @@ POST /ofrep/v1/evaluate/flags/{flagKey}      (server span, semaphore.work=reques
   root span (`flagsource poll`, `exporter flush`, `segments store check`, `segments version check`,
   `segments hold refresh`, and the client spans of the stores they use). Filter on `semaphore.work` to tell them apart
   from requests. They arrive every poll interval or flush interval, which is why a quiet relay still shows traces.
-- The start-up connection check is a log line and a metric, not a trace. The one exception is the Kafka check of an exporter, which has a span `exporter kafka connect`.
+- The result of the start-up connection check is a log line and a metric. Only the Kafka check of an exporter has a
+  span of its own, `exporter kafka connect`.
+  - The calls of other checks can still record client spans, for example the AWS calls of the `s3`, `sqs` and
+    `dynamodb` exporter checks. They are root spans of their own, not under a request.
 - The trace of a caller continues in the relay only with `observability.tracing.trustedCaller: true`. Without it the
   `traceparent` of a request is a span link of a new trace: the trace of your gateway then has no relay spans under it,
   and the relay's trace has a link back. If you look for the relay's spans under the span of your gateway, set

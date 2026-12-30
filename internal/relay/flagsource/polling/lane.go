@@ -147,8 +147,9 @@ type lane struct {
 	forcedPass  atomic.Bool
 	forcedFails atomic.Int64
 	// unreadPasses counts the passes of a lane until one reads the place, and is [wasRead] from then on; askedWait is
-	// the longest wait that a store asked for and that no wait took yet (see [lane.wait]).
-	unreadPasses, askedWait atomic.Int64
+	// the latest end of a wait that a store asked for and that no wait took yet, in elapsed nanoseconds from the base of
+	// the source, zero when there is none (see [lane.wait]).
+	unreadPasses, askedDeadline atomic.Int64
 	// refusals counts the requests that the request limit of a connection refused: a pass that moved it was cut.
 	refusals atomic.Int64
 	// spent counts the requests that the store answered, and hard the ones that failed for another reason than the limit;

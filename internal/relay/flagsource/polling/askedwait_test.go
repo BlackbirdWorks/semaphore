@@ -218,16 +218,26 @@ func (h *heldStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 	}
 }
 
-// The wait that the answer of a read asks for is kept when the answer arrives after the pass of the read ended.
+// The wait that the answer of a read asks for is kept when the answer arrives after the pass of the read ended. It ends
+// that long after the answer arrived, however late it is taken: what is left is waited, and nothing when it is over.
 func TestSource_Run_AskedWaitOfASlowRead(t *testing.T) {
 	t.Parallel()
 
+	const interval = time.Minute
+
 	tests := []struct {
-		name      string
-		asked     time.Duration
-		wantAsked time.Duration
+		name string
+		// takenAfter is the time between the arrival of the answer and the end of the wait that runs.
+		asked, takenAfter time.Duration
+		wantWait          time.Duration
+		wantWaiting       bool
 	}{
-		{name: "after the pass", asked: 2 * time.Hour, wantAsked: 2 * time.Hour},
+		{name: "taken at once", asked: 2 * time.Hour, wantWait: 2 * time.Hour, wantWaiting: true},
+		{
+			name: "taken late", asked: 20 * time.Minute, takenAfter: 15 * time.Minute,
+			wantWait: 5 * time.Minute, wantWaiting: true,
+		},
+		{name: "taken after its end", asked: 20 * time.Minute, takenAfter: 25 * time.Minute, wantWait: interval},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -235,11 +245,13 @@ func TestSource_Run_AskedWaitOfASlowRead(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				sched := newWaitScheduler()
+				clk := newNudgeClock()
+				arrived := clk.now()
 				mem := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
 				store := &heldStore{memStore: mem, release: make(chan struct{}), asked: tt.asked}
 				src := newSource(t, mem, func(cfg *polling.Config) {
 					cfg.Backends = map[string]polling.Backend{connSrc: {Store: store, Lister: store}}
-					cfg.Scheduler, cfg.DisableJitter = sched, true
+					cfg.Scheduler, cfg.DisableJitter, cfg.PollInterval, cfg.Now = sched, true, interval, clk.now
 				})
 				run := start(t, src)
 
@@ -247,10 +259,17 @@ func TestSource_Run_AskedWaitOfASlowRead(t *testing.T) {
 
 				close(store.release)
 				synctest.Wait()
+				clk.advance(tt.takenAfter)
 
 				sched.release <- struct{}{}
 
-				assert.Equal(t, tt.wantAsked, <-sched.waits)
+				assert.Equal(t, tt.wantWait, <-sched.waits)
+
+				if tt.wantWaiting {
+					waiting, ok := errors.AsType[*polling.WaitingError](src.Refresh(t.Context()))
+					require.True(t, ok)
+					assert.Equal(t, arrived.Add(tt.asked), waiting.Until)
+				}
 
 				run.stop(t)
 			})

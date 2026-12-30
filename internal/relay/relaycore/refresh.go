@@ -16,7 +16,8 @@ import (
 type PollResult struct {
 	// Result is one of the Poll results of package service.
 	Result string
-	// Reason is the closed code of a failed pass, else empty.
+	// Reason is empty for a pass that did not fail. For a failed one it is "error", or, for a place that waits as its
+	// store asked, a sentence with the time the wait ends (RFC 3339).
 	Reason string
 	// Generation is the generation of the flag data after the pass.
 	Generation uint64
