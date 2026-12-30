@@ -66,6 +66,9 @@ type Target struct {
 	Kind string
 	// Endpoint is host:port, or the bucket and the region: built from typed fields, never a URL with credentials.
 	Endpoint string
+	// NotChecked, with a nil Check, says why there is none: one line "connection not checked" tells it, and the result
+	// is skipped.
+	NotChecked string
 	// Attrs are the attributes that name what uses the connection (an exporter, a segment store) and what the check
 	// proves; they come first in every line of the target. Never a secret.
 	Attrs []slog.Attr
@@ -178,6 +181,13 @@ func one(ctx context.Context, target *Target) Result {
 
 	if target.Check == nil {
 		res.Result = ResultSkipped
+
+		if target.NotChecked != "" {
+			log.LogAttrs(ctx, slog.LevelInfo, "connection not checked",
+				append(base, slog.String("reason", target.NotChecked))...)
+
+			return res
+		}
 
 		log.LogAttrs(ctx, slog.LevelDebug, "connection check skipped: checked on first use", base...)
 

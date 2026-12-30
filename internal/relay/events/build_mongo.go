@@ -112,9 +112,13 @@ func (b Builder) mongoExporter(
 		Now:               b.Now,
 	}
 
+	check := mongoCheck(hostsOf(uri), readerClient)
+	check.Connection, check.Kind = exp.Connection, conn.Type()
+
 	return builtExporter{
 		Exporter: built,
 		closer:   built,
+		check:    check,
 		usage:    ret.source(openMongoStore(readerClient, prefix, b.Now, readTimeout), b.Now, b.tracing()),
 	}, nil
 }

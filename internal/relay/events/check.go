@@ -37,14 +37,16 @@ type Check struct {
 	Proves string
 	// Bound is the longest the check may take; zero takes [connectcheck.DefaultBound].
 	Bound time.Duration
+	// NotChecked says why the exporter has no check; Run is nil then, and the start says so in place of a result.
+	NotChecked string
 	// pending is true from the time the targets are built until the check wrote its line: the failure lines of the
 	// flushes stay quiet meanwhile, as the check still retries the same failure.
 	pending atomic.Bool
 }
 
 // checkTargets turns the checks of the definitions into targets of [connectcheck.Run], in name order: the one of the
-// connection of an exporter, then the one of its readConnection. An exporter kind with no check (a file, a webhook)
-// gives none.
+// connection of an exporter, then the one of its readConnection. An exporter with no check ([Check.NotChecked]) gives a
+// target without one.
 func checkTargets(defs []ExporterDef) []connectcheck.Target {
 	var out []connectcheck.Target
 
@@ -66,13 +68,23 @@ func checkTarget(def *ExporterDef, check *Check) connectcheck.Target {
 		Started: func() { check.pending.Store(true) },
 		Settled: func() { check.pending.Store(false) },
 		Name:    check.Connection, Kind: check.Kind, Endpoint: check.Endpoint, Check: check.Run, Bound: check.Bound,
-		Attrs: []slog.Attr{
-			slog.String("use", "exporter"),
-			slog.String("exporter", def.Name),
-			slog.String("exporterKind", def.Kind),
-			slog.String("checked", check.Proves),
-		},
+		NotChecked: check.NotChecked,
+		Attrs:      checkAttrs(def, check),
 	}
+}
+
+func checkAttrs(def *ExporterDef, check *Check) []slog.Attr {
+	attrs := []slog.Attr{
+		slog.String("use", "exporter"),
+		slog.String("exporter", def.Name),
+		slog.String("exporterKind", def.Kind),
+	}
+
+	if check.Proves != "" {
+		attrs = append(attrs, slog.String("checked", check.Proves))
+	}
+
+	return attrs
 }
 
 // CheckTargets returns the startup checks of the exporters that the last reload built, as targets of

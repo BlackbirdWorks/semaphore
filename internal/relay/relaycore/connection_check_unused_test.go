@@ -27,8 +27,8 @@ const (
 
 	passedLine      = "connection check passed"
 	failedLine      = "connection check failed"
-	onePassed       = "passed=1 failed=0 skipped=0"
-	twoPassed       = "passed=2 failed=0 skipped=0"
+	onePassed       = "passed=1 failed=0 skipped=1"
+	twoPassed       = "passed=2 failed=0 skipped=1"
 	onReplica       = "connection=replica"
 	onStore         = "connection=usagestore"
 	warnLevel       = "level=WARN"
@@ -66,7 +66,7 @@ type connectionCheckRow struct {
 }
 
 // The start of the relay tells for each use of a connection whether it connects: an exporter is a use, through its
-// connection and through its readConnection. A connection that nothing uses is skipped at once and never warned about.
+// connection and through its readConnection; the log exporter of every row is counted as skipped. A connection that nothing uses is skipped at once and never warned about.
 func TestCore_ConnectionChecksOfAnExporterOnlyConnection(t *testing.T) {
 	t.Parallel()
 
@@ -77,7 +77,7 @@ func TestCore_ConnectionChecksOfAnExporterOnlyConnection(t *testing.T) {
 		},
 		"exporter only, down": {
 			exporter: exporterOnly, denyStore: map[string]string{"MULTI": loading},
-			wantSummary: "passed=0 failed=1 skipped=0", wantWarns: 1,
+			wantSummary: "passed=0 failed=1 skipped=1", wantWarns: 1,
 			wantLines: [][]string{
 				{warnLevel, failedLine, useExporterAttr, byUsage, onStore},
 			},
@@ -92,7 +92,7 @@ func TestCore_ConnectionChecksOfAnExporterOnlyConnection(t *testing.T) {
 		},
 		"readConnection down": {
 			exporter: withReader, pingReplica: loading,
-			wantSummary: "passed=1 failed=1 skipped=0", wantWarns: 1,
+			wantSummary: "passed=1 failed=1 skipped=1", wantWarns: 1,
 			wantLines: [][]string{
 				{warnLevel, failedLine, useExporterAttr, byUsage, onReplica},
 			},
@@ -103,7 +103,7 @@ func TestCore_ConnectionChecksOfAnExporterOnlyConnection(t *testing.T) {
 		},
 		"redis readConnection down": {
 			kind: bootstrap.TypeRedis, exporter: redisExporter, pingReplica: loading,
-			wantSummary: "passed=1 failed=1 skipped=0", wantWarns: 1,
+			wantSummary: "passed=1 failed=1 skipped=1", wantWarns: 1,
 			wantLines: [][]string{{warnLevel, useExporterAttr, onReplica}},
 		},
 		"redis readConnection user without PING": {
@@ -117,10 +117,10 @@ func TestCore_ConnectionChecksOfAnExporterOnlyConnection(t *testing.T) {
 				{passedLine, useExporterAttr, onStore},
 			},
 		},
-		"nothing uses the connection": {wantSummary: "passed=0 failed=0 skipped=1"},
+		"nothing uses the connection": {wantSummary: "passed=0 failed=0 skipped=2"},
 		"nothing uses the connection, startup skip written out": {
 			startup: ", startup: skip", closed: true,
-			wantSummary: "passed=0 failed=0 skipped=1",
+			wantSummary: "passed=0 failed=0 skipped=2",
 		},
 	}
 

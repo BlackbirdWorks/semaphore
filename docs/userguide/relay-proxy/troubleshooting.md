@@ -24,15 +24,14 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 
 ## The connection check at start
 
-Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, and each Valkey or Redis connection with `startup: wait` even when nothing uses it yet, and writes one line for it:
+Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, each exporter, and each Valkey or Redis connection with `startup: wait` even when nothing uses it yet, and writes one line for it:
 
 - The line comes once, with `attempts` (the number of tries). It says `passed` when a try worked and `failed` when the bound ended. The state lines of the same connection wait for it.
 - A connection that nothing uses is skipped, unless it has `startup: wait`: that one is dialled and checked anyway.
   - `startup: skip` is the same as no `startup` key: it never makes the relay dial a connection that nothing uses.
   - A skipped line is at `DEBUG` and counts in the summary.
-- An exporter uses its `connection` and its `readConnection`. A Valkey or Redis exporter has one line for each, with `use=exporter` and its name.
+- Every exporter has a line with `use=exporter` and its name (a `readConnection` has one of its own), see [exporters](#how-do-i-know-my-exporter-works).
   - A connection that segments and an exporter both use has one line for each use.
-  - An S3 connection that only an exporter uses is not checked at start: it counts as skipped, and the first write tells.
 - With `startup: skip` (the default) the check runs in the background. The relay does not wait for it, and a failed check never stops it and never changes `/readyz`.
 - With `skip` only a refused connection, a DNS failure and a timeout are tried again quietly until the bound of the check ends. Any other failure (a reset, `LOADING`) ends the check after one try.
 - With `startup: wait` (Valkey and Redis) every failure that waiting can cure is tried again until `startTimeout`: anything but `auth`, `tls` and `permission` (a command that the ACL of the user forbids, `NOPERM`), so a reset and `LOADING` too. Those three end the start at once.
@@ -45,7 +44,7 @@ level=WARN msg="connection check failed" connection=audiences kind=valkey endpoi
 level=INFO msg="connections checked" passed=1 failed=1 skipped=0
 ```
 
-The check is one authenticated read-only call through the client the relay reads with: `PING` for Valkey and Redis, `HeadBucket` for S3 (it needs `s3:ListBucket`, which the flag source needs anyway). The line never holds a password, key or URL. The same result is on `/metrics` as `semaphore_connection_check{connection,kind,use,result}`. Other kinds are checked on their first read.
+The check is one authenticated read-only call through the client the relay reads with: `PING` for Valkey and Redis, `HeadBucket` for an S3 flag source (it needs `s3:ListBucket`, which the flag source needs anyway). The line never holds a password, key or URL. The same result is on `/metrics` as `semaphore_connection_check{connection,kind,use,result}`. Other flag source kinds are checked on their first read.
 
 | `error` | What to check |
 |---|---|
@@ -60,7 +59,12 @@ The check is one authenticated read-only call through the client the relay reads
 
 ## How do I know my exporter works
 
-A Valkey or Redis exporter is checked at the start too, through its own connection and settings, and the line names the exporter:
+Every exporter is checked at the start, with its own connection and settings, and the line names the exporter.
+
+- A check needs no more rights than the exporter. A call that the identity is refused (`AccessDenied`) still passes: the store answered and took the login.
+- The call is: a one-key listing (S3), a describe or get of the stream, queue, table, topic, bucket, dataset or container, a statement listing (Redshift), a ping (PostgreSQL, MongoDB), the broker metadata (Kafka).
+- A kind with nothing to call logs `connection not checked` with a `reason`: `file`, `log`, `opentelemetry`, `webhook`.
+- A failed check never stops the relay. An exporter without a `connection` of the file is named `connection=exporters.<name>`.
 
 ```text
 level=INFO msg="connection check passed" exporter=usage-out exporterKind=valkey checked=connect,transactions connection=store kind=valkey endpoint=valkey.internal:6379 duration=2ms
@@ -68,7 +72,7 @@ level=WARN msg="connection check failed" exporter=usage-out exporterKind=valkey 
 ```
 
 - `checked=connect,transactions` (Valkey): the relay connected, logged in and ran `MULTI` and `DISCARD`, which the documented exporter ACL grants. No key is written.
-- `checked=connect` (Redis): the relay connected, logged in and ran `PING`.
+- `checked=connect` (Redis): the relay connected, logged in and ran `PING`. Every other kind says `checked=connect` too.
 - A `readConnection` that differs from `connection` has its own line with `checked=connect`: the relay connected, logged in and sent `PING`. A user whose ACL refuses `PING` passes.
 - The write commands (`HINCRBY`, `ZADD` and the others) are proven by the first flush, not by the check.
 

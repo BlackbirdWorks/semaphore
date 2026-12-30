@@ -81,9 +81,15 @@ func TestRunOutcomes(t *testing.T) {
 	secret := string(mustDecode(t, "aHVudGVyMi1zZWNyZXQ=")) // built from base64, never a literal
 
 	tests := map[string]struct {
-		check func(context.Context) error
-		want  string
+		check      func(context.Context) error
+		notChecked string
+		want       string
 	}{
+		"not checked": {
+			notChecked: "a webhook has no call that delivers nothing",
+			want: `level=INFO msg="connection not checked" connection=c kind=valkey endpoint=h:1 ` +
+				`reason="a webhook has no call that delivers nothing"`,
+		},
 		"passed": {
 			check: func(context.Context) error { return nil },
 			want:  `level=INFO msg="connection check passed" connection=c kind=valkey endpoint=h:1`,
@@ -135,7 +141,7 @@ func TestRunOutcomes(t *testing.T) {
 			buf := &syncBuffer{}
 			connectcheck.Run(logged(buf), []connectcheck.Target{
 				{
-					Name: "c", Kind: kindValkey, Endpoint: endpoint, Check: tt.check,
+					Name: "c", Kind: kindValkey, Endpoint: endpoint, Check: tt.check, NotChecked: tt.notChecked,
 					Bound: 50 * time.Millisecond, RetryEvery: time.Millisecond,
 				},
 			}, nil)

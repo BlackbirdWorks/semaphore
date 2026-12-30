@@ -76,12 +76,12 @@ func (b Builder) tracing() tracing.Providers {
 // deadline of the caller bounds an upload.
 func (b Builder) azureOptions() *azblob.ClientOptions {
 	providers := b.tracing()
-	if !providers.Enabled() {
+	if !providers.Enabled() && b.RoundTripper == nil {
 		return nil
 	}
 
 	return &azblob.ClientOptions{
-		Transport: httpclient.NewHTTPClient(0, providers.Transport(nil), httpclient.WithoutTimeout()),
+		Transport: httpclient.NewHTTPClient(0, providers.Transport(b.RoundTripper), httpclient.WithoutTimeout()),
 	}
 }
 

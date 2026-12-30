@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"google.golang.org/api/option"
 )
 
 // Specs are the sections of the bootstrap file the package reads.
@@ -46,10 +47,13 @@ type Builder struct {
 	// MongoReader makes the client that the usage reader of a mongodb exporter reads through; nil makes a client on
 	// the connection of the entry. A test hands the reader a fake driver with it.
 	MongoReader func() (MongoReaderClient, error)
-	// RoundTripper is the transport under the HTTP client of the webhook kinds; nil is the default transport. The
+	// RoundTripper is the transport under the HTTP client of the webhook and azure kinds; nil is the default. The
 	// tracing wrapper stays around it. It is for tests (they serve the calls from memory); nothing in the bootstrap
 	// file sets it.
 	RoundTripper http.RoundTripper
+	// GoogleOptions are added to the options of the clients of the google cloud kinds, their start check included. It is
+	// for tests (they serve the calls locally); nothing in the bootstrap file sets it.
+	GoogleOptions []option.ClientOption
 	// Secrets reads the secrets of the entries (environment and files).
 	Secrets bootstrap.LoadOptions
 }

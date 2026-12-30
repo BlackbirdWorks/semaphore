@@ -105,9 +105,21 @@ func (b Builder) postgresExporter(
 		Now:               b.Now,
 	}
 
+	// a uri that does not parse names no endpoint: the check then fails as the flush does
+	var endpoint string
+
+	parsed, err := pgxpool.ParseConfig(uri)
+	if err == nil {
+		endpoint = hostPort(parsed.ConnConfig.Host, parsed.ConnConfig.Port)
+	}
+
+	check := postgresCheck(endpoint, readerPool)
+	check.Connection, check.Kind = exp.Connection, conn.Type()
+
 	return builtExporter{
 		Exporter: built,
 		closer:   built,
+		check:    check,
 		usage:    ret.source(openPostgresStore(readerPool, prefix, b.Now, readTimeout), b.Now, b.tracing()),
 	}, nil
 }
