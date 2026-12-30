@@ -6,6 +6,7 @@ require (
 	cloud.google.com/go/bigquery v1.87.0
 	cloud.google.com/go/pubsub/v2 v2.10.0
 	cloud.google.com/go/storage v1.72.0
+	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.1
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.4
 	github.com/IBM/sarama v1.62.0
@@ -87,7 +88,6 @@ require (
 	cloud.google.com/go/iam v1.16.0 // indirect
 	cloud.google.com/go/monitoring v1.33.0 // indirect
 	dario.cat/mergo v1.0.2 // indirect
-	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.1 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.1 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/storage/internal v0.1.0 // indirect
 	github.com/Azure/go-ansiterm v0.0.0-20261013165250-51075c6ea6bc // indirect
