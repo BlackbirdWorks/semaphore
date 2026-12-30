@@ -16,11 +16,16 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
 )
 
 // requestTimeout bounds every request of the store.
 const requestTimeout = 60 * time.Second
+
+// ErrS3Held is the cause of the answer of a request that the store did not send, as it keeps a wait that the service
+// asked for (see [Store]). It is for [errors.Is]; the reader reports only the reason.
+var ErrS3Held = errors.New("objectstore: s3 requests held, as the service asked")
 
 var _ objectstore.ObjectStore = (*Store)(nil)
 
@@ -35,24 +40,50 @@ type S3Provider interface {
 
 // Store is an [objectstore.ObjectStore] on the S3 client of a connection. It issues GetObject for reads, ListObjectsV2
 // for listings and HeadObject for the description of one key.
+//
+// An answer that asks for a wait (Retry-After) closes the store for that long: until then every Get, List and Head
+// returns a retryable throttling error with the time that is left, Check fails, and none of them sends a request. The
+// wait is kept in full; a later end extends it and an earlier one never shortens it. Stores of other connections are
+// not held.
 type Store struct {
 	objectstore.NoLifecycle
 
 	provider   S3Provider
+	now        func() time.Time
+	wait       storekit.Hold // on [Store.elapsed]
 	connection string
 	bucket     string
+}
+
+// Option sets an optional seam of a [Store].
+type Option func(*Store)
+
+// WithClock sets the clock of the wait that the service asks for; nil means [clock.Now] for the dates and [clock.Mono]
+// for the wait itself. A clock that is set is read for both.
+func WithClock(now func() time.Time) Option {
+	return func(s *Store) { s.now = now }
 }
 
 // New returns the store of bucket on the connection named connectionName. Keys are absolute bucket keys,
 // as the publisher writes them (a key prefix is applied by the publisher only): the store fetches exactly the key
 // it is given and never adds a prefix.
-func New(provider S3Provider, connectionName, bucket string) *Store {
-	return &Store{provider: provider, connection: connectionName, bucket: bucket}
+func New(provider S3Provider, connectionName, bucket string, opts ...Option) *Store {
+	s := &Store{provider: provider, connection: connectionName, bucket: bucket}
+	for _, opt := range opts {
+		opt(s)
+	}
+
+	return s
 }
 
 // Get implements [objectstore.ObjectStore] with GetObject, IfNoneMatch and VersionId. The body is read into one buffer
 // sized from the Content-Length (or from the limit when the answer has none), never beyond the limit.
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	err := s.held(ctx)
+	if err != nil {
+		return objectstore.Object{}, err
+	}
+
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
 		// the connection is unknown or not S3: a configuration problem, not a transient one
@@ -80,7 +111,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	out, err := client.GetObject(ctx, input)
 	if err != nil {
-		return objectstore.Object{}, classifyS3(err, req.VersionID != "")
+		return objectstore.Object{}, s.failed(err, req.VersionID != "")
 	}
 
 	//nolint:errcheck // best-effort HTTP body close after reading or on error path
@@ -101,7 +132,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 // classifyS3 maps an SDK error to the results of [objectstore.ObjectStore]. The 304 comes first: the SDK reports it as
 // an error and it is not one.
-func classifyS3(err error, withVersion bool) error {
+func classifyS3(err error, withVersion bool, now time.Time) error {
 	if awsnotmodified.Is(err) {
 		return objectstore.ErrNotModified
 	}
@@ -113,7 +144,7 @@ func classifyS3(err error, withVersion bool) error {
 	if respErr, found := errors.AsType[*awshttp.ResponseError](err); found {
 		status = respErr.HTTPStatusCode()
 		if respErr.Response != nil && respErr.Response.Response != nil {
-			wait = storekit.RetryAfter(respErr.Response.Header.Get("Retry-After"))
+			wait = storekit.RetryAfterAt(respErr.Response.Header.Get("Retry-After"), now)
 		}
 	}
 
@@ -204,6 +235,11 @@ func isNotFound(err error, status int, withVersion bool) bool {
 // Limit keys (at most 1000) and its token is the continuation token of S3. The marker of an entry is its ETag and size
 // together.
 func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	err := s.held(ctx)
+	if err != nil {
+		return objectstore.ListPage{}, err
+	}
+
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
 		return objectstore.ListPage{}, &objectstore.FetchError{
@@ -227,7 +263,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 		input.ContinuationToken = aws.String(req.Token)
 	}
 
-	out, err := listPage(ctx, client, input)
+	out, err := s.listPage(ctx, client, input)
 	if err != nil {
 		return objectstore.ListPage{}, err
 	}
@@ -262,6 +298,11 @@ func (*Store) CanHead() bool { return true }
 // Head implements [objectstore.Lister] with one HeadObject request: the entry has the marker, size and modification
 // time that ListObjectsV2 gives for the same object.
 func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
+	err := s.held(ctx)
+	if err != nil {
+		return objectstore.ListEntry{}, err
+	}
+
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
 		return objectstore.ListEntry{}, &objectstore.FetchError{
@@ -276,7 +317,7 @@ func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, er
 
 	out, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
 	if err != nil {
-		return objectstore.ListEntry{}, classifyS3(err, false)
+		return objectstore.ListEntry{}, s.failed(err, false)
 	}
 
 	size := aws.ToInt64(out.ContentLength)
@@ -287,14 +328,64 @@ func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, er
 	}, nil
 }
 
+// current is the time of the store.
+func (s *Store) current() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+
+	return clock.Now()
+}
+
+// elapsed is the time of the wait: elapsed time, which a step of the system clock does not change.
+func (s *Store) elapsed() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+
+	return clock.Mono()
+}
+
+// held is the error of a request that the wait of the service stops, else nil. A call whose context ended gets that.
+func (s *Store) held(ctx context.Context) error {
+	refused := s.wait.Refuse(s.elapsed(), s.current(), ErrS3Held)
+	if refused == nil {
+		return nil
+	}
+
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("fetch object: %w", storekit.Interrupted(err))
+	}
+
+	return fmt.Errorf("fetch object: %w", refused)
+}
+
+// failed maps an SDK error and holds the store for the wait the answer asked for.
+func (s *Store) failed(err error, withVersion bool) error {
+	out := classifyS3(err, withVersion, s.current())
+	s.keepWait(out)
+
+	return out
+}
+
+// keepWait holds the store for the wait that a failed answer asked for.
+func (s *Store) keepWait(err error) {
+	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok {
+		s.wait.Extend(s.elapsed(), fetch.RetryAfter)
+	}
+}
+
 // listPage reads one page of a listing, bounded by the request timeout of the reader.
-func listPage(ctx context.Context, client *s3.Client, input *s3.ListObjectsV2Input) (*s3.ListObjectsV2Output, error) {
+func (s *Store) listPage(
+	ctx context.Context, client *s3.Client, input *s3.ListObjectsV2Input,
+) (*s3.ListObjectsV2Output, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
 	out, err := client.ListObjectsV2(ctx, input)
 	if err != nil {
-		return nil, classifyS3(err, false)
+		return nil, s.failed(err, false)
 	}
 
 	return out, nil

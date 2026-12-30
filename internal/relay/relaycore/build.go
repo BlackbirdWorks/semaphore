@@ -127,7 +127,7 @@ func populateObjectStores(
 
 		switch {
 		case conn.S3 != nil:
-			store := s3store.New(factory, name, conn.S3.Bucket)
+			store := s3store.New(factory, name, conn.S3.Bucket, s3store.WithClock(set.now))
 			built.stores[name], built.listers[name] = store, store
 			built.checks = append(built.checks, connectcheck.Target{
 				Attrs: flagSourceUse(), Name: name, Kind: bootstrap.TypeS3, Check: store.Check,

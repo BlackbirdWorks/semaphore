@@ -203,7 +203,8 @@ func failWith(w http.ResponseWriter, fault storetest.Fault) bool {
 	case storetest.FaultTransient:
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 	case storetest.FaultThrottled:
-		w.Header().Set("Retry-After", "30")
+		// no Retry-After: the store would hold the connection for it, past the recovery the suite checks next
+		// (see TestHTTPStore_Get_AskedWait)
 		http.Error(w, "slow down", http.StatusTooManyRequests)
 	case storetest.FaultNone:
 		return false

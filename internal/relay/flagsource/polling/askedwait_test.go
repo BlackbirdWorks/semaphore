@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -84,8 +85,8 @@ func TestSource_Run_StoreKinds(t *testing.T) {
 		name  string
 	}{
 		{
-			name: "http", build: httpKind(func(url string, _ func() time.Time) (*httpstore.Config, error) {
-				return &httpstore.Config{BaseURL: url, MaxRedirects: -1}, nil
+			name: "http", build: httpKind(func(url string, now func() time.Time) (*httpstore.Config, error) {
+				return &httpstore.Config{BaseURL: url, MaxRedirects: -1, Now: now}, nil
 			}),
 		},
 		{
@@ -108,18 +109,11 @@ func TestSource_Run_StoreKinds(t *testing.T) {
 		},
 		{
 			name: "s3",
-			build: func(_ *testing.T, url string, _ func() time.Time) (objectstore.ObjectStore, error) {
+			build: func(_ *testing.T, url string, now func() time.Time) (objectstore.ObjectStore, error) {
 				conns := connection.New()
-				err := conns.Set(connSrc, &connection.S3Spec{
-					Endpoint: url, Region: "us-east-1", Bucket: bucketName, PathStyle: true,
-					Credentials: connection.Credentials{
-						Type: connection.CredentialsStatic, AccessKeyID: secret.New(testsecret.Decode("QUtJRFRFU1Q=")),
-						SecretAccessKey: secret.New(testsecret.Decode("c2VjcmV0LXRlc3Q=")),
-					},
-					Retry: connection.Retry{MaxAttempts: 1, MaxBackoff: time.Millisecond},
-				})
+				err := conns.Set(connSrc, s3SpecAt(url, bucketName))
 
-				return s3store.New(conns, connSrc, bucketName), err
+				return s3store.New(conns, connSrc, bucketName, s3store.WithClock(now)), err
 			},
 		},
 		{
@@ -194,6 +188,18 @@ func TestSource_Run_StoreKinds(t *testing.T) {
 			assert.Equal(t, wantWaits, waits)
 			assert.Equal(t, wantRequests, sent)
 		})
+	}
+}
+
+// s3SpecAt is an s3 connection to the server at url, without retries.
+func s3SpecAt(url, bucket string) *connection.S3Spec {
+	return &connection.S3Spec{
+		Endpoint: url, Region: "us-east-1", Bucket: bucket, PathStyle: true,
+		Credentials: connection.Credentials{
+			Type: connection.CredentialsStatic, AccessKeyID: secret.New(testsecret.Decode("QUtJRFRFU1Q=")),
+			SecretAccessKey: secret.New(testsecret.Decode("c2VjcmV0LXRlc3Q=")),
+		},
+		Retry: connection.Retry{MaxAttempts: 1, MaxBackoff: time.Millisecond},
 	}
 }
 
@@ -432,6 +438,96 @@ func TestSource_Refresh_AskedWait(t *testing.T) {
 				run.stop(t)
 				assert.Contains(t, logs.String(), tt.wantLog)
 			})
+		})
+	}
+}
+
+// Two sources on one connection: the wait asked of one holds the other, which sends nothing and whose first Refresh
+// already tells the wait. A source on another connection to the same host is not held.
+func TestSource_Refresh_AskedWaitOfAConnection(t *testing.T) {
+	t.Parallel()
+
+	const (
+		asked  = 20 * time.Minute
+		bucket = "flags"
+		other  = "other"
+	)
+
+	tests := []struct {
+		name        string
+		second      string // the connection of the second source
+		wantWaiting bool
+		wantSent    int64 // the requests of the look of the second source
+	}{
+		{name: "the same connection", second: connSrc, wantWaiting: true},
+		{name: "another connection to the host", second: other, wantSent: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				throttle atomic.Bool
+				sent     atomic.Int64
+			)
+
+			// an empty listing of a bucket, or the throttled answer
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				sent.Add(1)
+
+				if throttle.Load() {
+					w.Header().Set("Retry-After", "1200")
+					w.WriteHeader(http.StatusTooManyRequests)
+
+					return
+				}
+
+				_, err := io.WriteString(w, `<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>`)
+				assert.NoError(t, err)
+			}))
+			t.Cleanup(srv.Close)
+
+			conns := connection.New()
+			backends := map[string]polling.Backend{}
+
+			for _, name := range []string{connSrc, other} {
+				require.NoError(t, conns.Set(name, s3SpecAt(srv.URL, bucket)))
+
+				store := s3store.New(conns, name, bucket, s3store.WithClock(clock.Now))
+				backends[name] = polling.Backend{Store: store, Lister: store}
+			}
+
+			sched := newWaitScheduler()
+			src := newSource(t, newMemStore(nil), func(cfg *polling.Config) {
+				cfg.Backends, cfg.Scheduler, cfg.DisableJitter = backends, sched, true
+				cfg.Sources = []polling.SourceSpec{
+					{Connection: connSrc, Prefix: setsPrefix},
+					{Connection: tt.second, Prefix: otherPrefix},
+				}
+			})
+			run := start(t, src)
+
+			<-sched.waits
+			<-sched.waits
+
+			throttle.Store(true)
+
+			first := flagsource.Ref{Connection: connSrc, Key: setsPrefix + "a.yaml"}
+			require.Error(t, src.RefreshFiles(t.Context(), []flagsource.Ref{first}))
+
+			before := sent.Load()
+			second := flagsource.Ref{Connection: tt.second, Key: otherPrefix + "a.yaml"}
+			err := src.RefreshFiles(t.Context(), []flagsource.Ref{second})
+
+			waiting, ok := errors.AsType[*polling.WaitingError](err)
+			assert.Equal(t, tt.wantWaiting, ok, "%v", err)
+
+			if ok {
+				assert.Equal(t, clock.Now().Add(asked), waiting.Until)
+			}
+
+			assert.Equal(t, tt.wantSent, sent.Load()-before)
+			run.stop(t)
 		})
 	}
 }

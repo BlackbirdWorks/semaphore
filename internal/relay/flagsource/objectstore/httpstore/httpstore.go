@@ -188,6 +188,10 @@ type Config struct {
 // than two seconds older than the answer is not used as a validator (the digest of the body alone is), so a second
 // write within the same second is seen.
 //
+// An answer that asks for a wait (Retry-After) closes the store for that long, for every key: until then every Get
+// returns the same retryable throttling error, with the time that is left, and sends no request. The wait is kept in
+// full; a later end extends it and an earlier one never shortens it.
+//
 // With [Config.RateLimitHeaders] an answer that says the request limit is used up also closes the store for a while,
 // like the retriever of GO Feature Flag, which does not call GitHub before the reset time: the store remembers, in
 // memory, the time the server gives (the X-RateLimit-Reset time when no request remains, or now plus the Retry-After
@@ -200,15 +204,15 @@ type Config struct {
 type Store struct {
 	objectstore.NoLifecycle
 
-	closedUntil    time.Time // elapsed time (see [Store.elapsed]), never a date
 	listing        func(body []byte) bool
+	denied         error // the last 401 that dropped the credential, while no new credential could be had; under mu
 	transport      *http.Transport
 	headers        map[string]string
 	authorize      func(ctx context.Context, client *http.Client) (string, error)
 	reject         func(authorization string)
-	denied         error // the last 401 that dropped the credential, while no new credential could be had; under mu
 	now            func() time.Time
 	client         *http.Client
+	wait           storekit.Hold // the wait the server asked the connection for, on [Store.elapsed]
 	origin         string
 	accept         string
 	query          string
@@ -570,7 +574,11 @@ func (s *Store) authFailure(authErr error) error {
 		}
 	}
 
-	return asFetchError(authErr)
+	// a request for the credential is a request of the connection: its asked wait holds the connection too
+	err := asFetchError(authErr)
+	s.keepWait(err)
+
+	return err
 }
 
 // remember keeps the 401 of a read that had a credential to drop, and forgets it after any other answer.
@@ -647,27 +655,12 @@ func (s *Store) elapsed() time.Time {
 // closed returns the throttling error while the store must not call the server, else nil. The wait is decided on
 // elapsed time; the date in the message is the wall date at which that wait ends.
 func (s *Store) closed() error {
-	s.mu.Lock()
-	until := s.closedUntil
-	s.mu.Unlock()
-
-	if until.IsZero() {
-		return nil
+	err := s.wait.Refuse(s.elapsed(), s.current(), ErrHTTPRateLimited)
+	if err != nil {
+		return fmt.Errorf("fetch object: %w", err)
 	}
 
-	left := until.Sub(s.elapsed())
-	if left <= 0 {
-		return nil
-	}
-
-	return &objectstore.FetchError{
-		Err: fmt.Errorf(
-			"%w: no request before %s", ErrHTTPRateLimited, s.current().Add(left).UTC().Format(time.RFC3339),
-		),
-		Reason:    objectstore.ReasonError,
-		Retryable: true, Throttled: true,
-		RetryAfter: left,
-	}
+	return nil
 }
 
 // hold remembers that the server asked for no request before the reset time or the wait of the answer, whichever
@@ -692,18 +685,8 @@ func (s *Store) hold(resp *http.Response, wait time.Duration) time.Time {
 		return time.Time{}
 	}
 
-	stamp := s.elapsed()
-	until := stamp.Add(left)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if until.After(s.closedUntil) {
-		s.closedUntil = until
-	}
-
 	// the hold in force, which a slower answer of another request may have set before this one
-	return now.Add(s.closedUntil.Sub(stamp)).UTC()
+	return now.Add(s.wait.Extend(s.elapsed(), left)).UTC()
 }
 
 // untilReset is the wait from now to the reset time (Unix seconds). A reset time too far away to be a duration is the
@@ -843,18 +826,28 @@ func (s *Store) answer(
 		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
-	return s.failure(resp, wait)
+	err := s.failure(resp, wait)
+	s.keepWait(err)
+
+	return objectstore.Object{}, err
+}
+
+// keepWait holds the connection for the wait that a failed answer asked for.
+func (s *Store) keepWait(err error) {
+	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok {
+		s.wait.Extend(s.elapsed(), fetch.RetryAfter)
+	}
 }
 
 // failure maps an answer that is neither the object, nor unchanged, nor missing.
-func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Object, error) {
+func (s *Store) failure(resp *http.Response, wait time.Duration) error {
 	status := resp.StatusCode
 
 	switch {
 	case s.limitReached(resp):
 		until := s.hold(resp, wait)
 
-		return objectstore.Object{}, &objectstore.FetchError{
+		return &objectstore.FetchError{
 			Err:        s.limitError(resp, until),
 			Reason:     objectstore.ReasonError,
 			Retryable:  true,
@@ -862,17 +855,17 @@ func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Ob
 			RetryAfter: wait,
 		}
 	case status == http.StatusUnauthorized:
-		return objectstore.Object{}, &objectstore.FetchError{Err: errUnauthorized, Reason: objectstore.ReasonDenied}
+		return &objectstore.FetchError{Err: errUnauthorized, Reason: objectstore.ReasonDenied}
 	case status == http.StatusForbidden:
-		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}
+		return &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}
 	case status == http.StatusTooManyRequests:
-		return objectstore.Object{}, &objectstore.FetchError{
+		return &objectstore.FetchError{
 			Err: statusError(
 				status,
 			), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
 		}
 	case status >= http.StatusInternalServerError, status == http.StatusRequestTimeout:
-		return objectstore.Object{}, &objectstore.FetchError{
+		return &objectstore.FetchError{
 			Err:        statusError(status),
 			Reason:     objectstore.ReasonError,
 			Retryable:  true,
@@ -880,11 +873,11 @@ func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Ob
 		}
 	case status >= http.StatusBadRequest:
 		// the other client errors do not pass by themselves
-		return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonDenied}
+		return &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonDenied}
 	}
 
 	// 1xx, a 2xx that is not the object (206, 204), a 3xx that was not followed, a 304 to an unconditional request
-	return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonError}
+	return &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonError}
 }
 
 // limitReached reports a 403 or 429 of a server that tells its request limit and says it is used up: no requests
