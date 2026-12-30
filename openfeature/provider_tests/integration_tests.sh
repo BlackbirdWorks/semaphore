@@ -62,7 +62,7 @@ wait_relay_proxy () {
 }
 
 # build and launch the extras relay: it has the exporters the tests read and a store they change. The suites of the
-# provider images run before (provider_images.sh).
+# provider images run before (`task provider-images`).
 task build-relayproxy
 WORK=$(mktemp -d)
 RELAY_PIDS=()
@@ -116,21 +116,19 @@ java_suites() {
   }
   export -f mvn_retry
   export settings
-  local dir surefire_version
-  for dir in java-integration-tests; do
-    surefire_version=$(awk '
-      /<artifactId>maven-surefire-plugin<\/artifactId>/ { found = 1; next }
-      found && /<version>/ { gsub(/.*<version>|<\/version>.*/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }
-      found && /<\/plugin>/ { exit }
-    ' "${TESTS}/${dir}/pom.xml")
-    if [[ -z "${surefire_version}" ]]; then
-      echo "ERROR: could not read maven-surefire-plugin version from ${TESTS}/${dir}/pom.xml" >&2
-      return 1
-    fi
-    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30s retry_cmd bash -c 'mvn_retry "$@"' _ test -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false)
-    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30s retry_cmd bash -c 'mvn_retry "$@"' _ -q dependency:get -Dartifact="org.apache.maven.surefire:surefire-junit-platform:${surefire_version}")
-    (cd "${TESTS}/${dir}" && mvn -s "${settings}" -o test)
-  done
+  local dir=java-integration-tests surefire_version
+  surefire_version=$(awk '
+    /<artifactId>maven-surefire-plugin<\/artifactId>/ { found = 1; next }
+    found && /<version>/ { gsub(/.*<version>|<\/version>.*/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }
+    found && /<\/plugin>/ { exit }
+  ' "${TESTS}/${dir}/pom.xml")
+  if [[ -z "${surefire_version}" ]]; then
+    echo "ERROR: could not read maven-surefire-plugin version from ${TESTS}/${dir}/pom.xml" >&2
+    return 1
+  fi
+  (cd "${TESTS}/${dir}" && RETRY_PAUSE=30s retry_cmd bash -c 'mvn_retry "$@"' _ test -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false)
+  (cd "${TESTS}/${dir}" && RETRY_PAUSE=30s retry_cmd bash -c 'mvn_retry "$@"' _ -q dependency:get -Dartifact="org.apache.maven.surefire:surefire-junit-platform:${surefire_version}")
+  (cd "${TESTS}/${dir}" && mvn -s "${settings}" -o test)
 }
 
 dotnet_suites() {
