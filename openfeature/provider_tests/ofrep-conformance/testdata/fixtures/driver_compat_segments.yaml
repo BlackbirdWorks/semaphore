@@ -1,0 +1,24 @@
+# The segments of driver_compat_flags.yaml. @SET@ is the flag set of the row: each row has keys of its own in the
+# segment store. Nothing listens behind the connection "unreachable".
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - name: compat-beta
+    members: [alice]
+  - {name: compat-lookup, connection: unreachable, mode: lookup}
+  - {name: compat-snapshot, connection: unreachable, mode: snapshot}
+  - name: static-small
+    members: [alice]
+  - name: static-over
+    members: [alice, bob, carol]
+  - name: snap-small
+    connection: audiences
+    mode: snapshot
+    key: "@SET@-snap-small"
+    version: {key: "@SET@-snap-small-ver", interval: 100ms}
+  - name: snap-over
+    connection: audiences
+    mode: snapshot
+    key: "@SET@-snap-over"
+    version: {key: "@SET@-snap-over-ver", interval: 100ms}
+  - {name: lookup-seg, connection: audiences, mode: lookup, key: "@SET@-lookup-seg"}

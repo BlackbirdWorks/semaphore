@@ -1,5 +1,5 @@
-# Relay on port 1032 for the provider tests: the same store and the same key, no evaluation enrichment. The tests
-# against it send a valid, an invalid and an empty API key.
+# Relay of the OFREP conformance suite for the API key cases (ofrep-conformance starts it in process on free ports): the
+# store and the key of bootstrap.yaml, no evaluation enrichment.
 version: 2
 server:
   inProcessEvaluation: true

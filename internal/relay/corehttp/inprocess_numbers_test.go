@@ -97,7 +97,8 @@ experiment-pending:
 // answers (exact up to 64 bits), and refuses the flag that holds an integer outside the 32-bit range (a variation, or a
 // literal of a query): a float with a fraction and a number inside the range are served. An experimentation window is
 // served as it is. The measurement of what a 32-bit evaluator makes of the numbers is in
-// openfeature/provider_tests/go-integration-tests (TestCompat).
+// the "in process compatibility" feature of
+// openfeature/provider_tests/ofrep-conformance (TestProviderImages).
 //
 // The route copies the window as written and evaluates nothing, so no row reads a clock; the dates of the three windows
 // (running, ended, pending) are centuries away from now on both sides anyway.

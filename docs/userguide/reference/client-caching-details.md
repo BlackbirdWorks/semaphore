@@ -363,12 +363,12 @@ Etag: "85-8be9d720345ac7fde8b5aa3d420c3c72fcdff8a9"
 
 ## What the official providers do
 
-The suites in `openfeature/provider_tests/` run the official providers against a real relay (see
+The tests in `openfeature/provider_tests/` run the official providers against a real relay (see
 [client compatibility](client-compatibility.md)).
 
 - The OFREP web provider (`@openfeature/ofrep-web-provider`) evaluates in bulk, sends `If-None-Match`, polls, and follows
   the stream that the bulk answer advertises. On an event it refetches with `flagConfigEtag` and `flagConfigLastModified`
-  from the event and its last tag (`openfeature/provider_tests/ofrep-js-web/provider.test.js`).
+  from the event and its last tag (`openfeature/provider_tests/ofrep-conformance/sequences_web_docker_test.go`).
 - The OFREP providers for Go, JavaScript server, Java, .NET and Python evaluate one flag per call. They send no
   conditional request and follow no stream.
 - The GO Feature Flag providers for Go, JavaScript server, Java and .NET evaluate in process from

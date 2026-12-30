@@ -286,9 +286,8 @@ regexes = [
   '''"key"\s*:\s*"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"''',
 ]
 
-# Public conformance values of the cross-language OpenFeature provider suites (Go, .NET, Java, JavaScript, Python
-# harnesses and the shared store files all name the same values, plus the Go-only `invalid_token` of the separate go-integration-tests module, which cannot use internal/testsecret). They protect nothing: the relay of the suite is local.
-# Follow-up: inject them from the environment in every harness.
+# Public conformance values of the OFREP conformance suite and of the shared store files. They protect nothing: the
+# relay of the suite is local.
 [[allowlists]]
 description = "shared public test values of the provider conformance suites"
 targetRules = ["generic-quoted-generic", "generic-unquoted-generic", "generic-api-key"]

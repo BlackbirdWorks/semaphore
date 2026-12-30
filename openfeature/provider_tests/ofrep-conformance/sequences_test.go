@@ -43,6 +43,9 @@ const (
 // eventRefetch is the type of the notification that tells a client to evaluate again.
 const eventRefetch = "refetchEvaluation"
 
+// streamsByURL is the expectation of an event stream that the bulk answer names by its url.
+const streamsByURL = "url"
+
 // sequenceFile is ../ofrep-scenarios/sequences.json: the language neutral sequences that need a store that changes.
 type sequenceFile struct {
 	Documents   map[string]string         `json:"documents"`
@@ -208,7 +211,7 @@ func (r *sequenceRun) call(t *testing.T, stp *step) *request {
 	base, ok := r.relays[stp.Relay]
 	require.True(t, ok, "relay %q", stp.Relay)
 
-	body, err := json.Marshal(map[string]any{"context": r.file.Contexts[stp.Context]}, jsonkit.Wire())
+	body, err := json.Marshal(map[string]any{jsonContext: r.file.Contexts[stp.Context]}, jsonkit.Wire())
 	require.NoError(t, err)
 
 	target := base + bulkFlagsPath
@@ -400,7 +403,7 @@ func itemFailures(parsed map[string]any, items map[string]map[string]any, want *
 func metadataFailures(parsed map[string]any, items map[string]map[string]any, want *expectation) []string {
 	var out []string
 
-	if _, has := parsed["metadata"]; want.Metadata == "absent" && has {
+	if _, has := parsed["metadata"]; want.Metadata == jsonAbsent && has {
 		out = append(out, fmt.Sprintf("the response has metadata: %v", parsed["metadata"]))
 	}
 
@@ -426,7 +429,7 @@ func streamFailures(parsed map[string]any, want *expectation) []string {
 	switch want.EventStreams {
 	case "":
 		return nil
-	case "absent":
+	case jsonAbsent:
 		if has {
 			return []string{"the response advertises a stream"}
 		}
@@ -448,7 +451,7 @@ func streamFailures(parsed map[string]any, want *expectation) []string {
 	}
 
 	//nolint:errcheck // optional type assertion; zero value fails assertion
-	if address, _ := entry["url"].(string); address == "" {
+	if address, _ := entry[streamsByURL].(string); address == "" {
 		out = append(out, "the stream has no url")
 	}
 
@@ -488,7 +491,7 @@ func (r *sequenceRun) connect(t *testing.T, stp *step) {
 
 	probe := *stp
 	probe.Context = "free"
-	probe.Expect = expectation{Status: http.StatusOK, EventStreams: "url"}
+	probe.Expect = expectation{Status: http.StatusOK, EventStreams: streamsByURL}
 
 	res := r.hns.send(t, r.call(t, &probe))
 	require.Empty(t, r.failures(res, &probe))

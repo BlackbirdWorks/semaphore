@@ -1,0 +1,18 @@
+{
+  "js/ofrep-web": {"code": "PROVIDER_FATAL", "class": "_ProviderFatalError", "atStart": true},
+  "js/ofrep-server": {"code": "GENERAL"},
+  "js/goff": {"code": "GENERAL"},
+  "js/goff-inprocess": {"code": "PROVIDER_FATAL", "class": "_ProviderFatalError", "atStart": true},
+  "go/ofrep": {"code": "GENERAL"},
+  "go/goff": {"code": "GENERAL"},
+  "go/goff-inprocess": {"code": "GENERAL", "class": "*fmt.wrapError", "atStart": true},
+  "python/ofrep": {"code": "GENERAL"},
+  "java/ofrep": {"code": "GENERAL"},
+  "java/goff": {"code": "GENERAL"},
+  "java/goff-inprocess": {"code": "PROVIDER_FATAL", "class": "dev.openfeature.contrib.providers.gofeatureflag.exception.AuthenticationFailure", "atStart": true},
+  "dotnet/ofrep": {"code": "PROVIDER_NOT_READY"},
+  "dotnet/goff": {"code": "PROVIDER_NOT_READY"},
+  "dotnet/goff-inprocess": {"code": "GENERAL", "class": "UnauthorizedException", "atStart": true},
+  "dotnet/goff-contrib": {"code": "GENERAL"},
+  "js/goff-web": {"code": "FLAG_NOT_FOUND", "class": "", "atStart": false}
+}

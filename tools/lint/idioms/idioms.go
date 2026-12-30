@@ -145,7 +145,6 @@ func runWallClock(pass *analysis.Pass) (any, error) {
 	basePkg := strings.TrimSuffix(pkgPath, "_test")
 	if !strings.HasPrefix(pkgPath, rootModulePrefix) ||
 		basePkg == rootModulePrefix+"/modules/core/clock" ||
-		strings.HasPrefix(pkgPath, rootModulePrefix+"/openfeature/provider_tests/go-integration-tests") ||
 		strings.HasPrefix(pkgPath, rootModulePrefix+"/examples/full/client") {
 		return nil, nil
 	}

@@ -1,0 +1,141 @@
+# The flags of the features of the client drivers (drivers_docker_test.go). Each row serves its own copy, under its own
+# key, and changes it as it likes.
+bool_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: by-email
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: on
+  defaultRule: {variation: off}
+  metadata: {description: this is a test, weight: 3, stable: true}
+string_flag:
+  variations: {hello: "hello", bye: "bye"}
+  defaultRule: {variation: hello}
+integer_flag:
+  variations: {seven: 7, nine: 9}
+  defaultRule: {variation: seven}
+float_flag:
+  variations: {pi: 3.25, e: 2.5}
+  defaultRule: {variation: pi}
+object_flag:
+  variations:
+    config: {name: semaphore, retries: 3, nested: {on: true}}
+    other: {name: other}
+  defaultRule: {variation: config}
+disabled_flag:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+  disable: true
+  metadata: {description: this is a test, pr_link: "https://github.com/thomaspoignant/go-feature-flag/pull/916"}
+rollout_flag:
+  variations: {on: true, off: false}
+  defaultRule:
+    percentage: {on: 50, off: 50}
+progressive_flag:
+  variations: {before: before, after: after}
+  defaultRule:
+    progressiveRollout:
+      initial: {variation: before, date: 2020-01-01T00:00:00Z}
+      end: {variation: after, date: 2020-01-05T00:00:00Z}
+scheduled_flag:
+  variations: {old: old, new: new}
+  defaultRule: {variation: old}
+  scheduledRollout:
+    - date: 2020-04-10T00:00:00Z
+      defaultRule: {variation: new}
+    - date: 2999-01-01T00:00:00Z
+      defaultRule: {variation: old}
+ended_experiment_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: vip
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: on
+  defaultRule: {variation: off}
+  experimentation:
+    start: 2000-01-01T00:00:00Z
+    end: 2001-01-01T00:00:00Z
+segment_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: members
+      query: targetingKey in segment("beta")
+      variation: on
+  defaultRule: {variation: off}
+plan_flag:
+  variations: {pro: pro-text, free: free-text}
+  targeting:
+    - name: pro
+      query: plan eq "pro"
+      variation: pro
+  defaultRule: {variation: free}
+enriched_flag:
+  variations: {a: enriched, b: plain}
+  targeting:
+    - name: enriched
+      query: environment eq "integration-test"
+      variation: a
+  defaultRule: {variation: b}
+semver_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: recent
+      query: email ew "@gofeatureflag.org" and version ge 10.0.0-10
+      variation: on
+  defaultRule: {variation: off}
+targeted_string:
+  variations: {yes: "yes", no: "no"}
+  targeting:
+    - name: targeted
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: yes
+  defaultRule: {variation: no}
+targeted_integer:
+  variations: {big: 100, small: 1}
+  targeting:
+    - name: targeted
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: big
+  defaultRule: {variation: small}
+targeted_float:
+  variations: {big: 100.25, small: 1.5}
+  targeting:
+    - name: targeted
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: big
+  defaultRule: {variation: small}
+targeted_object:
+  variations: {big: {name: big, size: 120}, small: {name: small}}
+  targeting:
+    - name: targeted
+      query: email eq "john.doe@gofeatureflag.org"
+      variation: big
+  defaultRule: {variation: small}
+nested_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: typed
+      query: company_info.name eq "my_company" and company_info.size eq 120
+      variation: on
+  defaultRule: {variation: off}
+list_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: typed
+      query: '{"in": ["beta", {"var": "labels"}]}'
+      variation: on
+  defaultRule: {variation: off}
+boolean_attribute_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: typed
+      query: admin eq true and professional eq true and anonymous eq false
+      variation: on
+  defaultRule: {variation: off}
+number_attribute_flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: typed
+      query: rate eq 3.14 and age eq 30
+      variation: on
+  defaultRule: {variation: off}
