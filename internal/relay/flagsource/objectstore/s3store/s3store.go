@@ -107,8 +107,14 @@ func classifyS3(err error, withVersion bool) error {
 	}
 
 	status := 0
+
+	var wait time.Duration // the Retry-After of the answer, where the service gives one
+
 	if respErr, found := errors.AsType[*awshttp.ResponseError](err); found {
 		status = respErr.HTTPStatusCode()
+		if respErr.Response != nil && respErr.Response.Response != nil {
+			wait = storekit.RetryAfter(respErr.Response.Header.Get("Retry-After"), storekit.MaxCloudRetryAfter)
+		}
 	}
 
 	// a missing bucket is a 404 too, but it is the configuration that is wrong, not the object that is missing
@@ -127,10 +133,11 @@ func classifyS3(err error, withVersion bool) error {
 	case status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
 		return &objectstore.FetchError{
 			Err: err, Reason: objectstore.ReasonError, Retryable: true,
-			Throttled: status == http.StatusTooManyRequests || isAPI && throttleCode(apiErr.ErrorCode()),
+			Throttled:  status == http.StatusTooManyRequests || isAPI && throttleCode(apiErr.ErrorCode()),
+			RetryAfter: wait,
 		}
 	case status >= http.StatusBadRequest:
-		return classifyClientError(err, apiErr, isAPI)
+		return classifyClientError(err, apiErr, isAPI, wait)
 	}
 
 	// no HTTP answer: transport error, timeout, cancellation
@@ -156,10 +163,12 @@ func refreshCode(code string) bool {
 
 // classifyClientError maps a 4xx answer: 403 and the other client errors are a denial, unless the service names a
 // throttle, or says that the signature will be good again (renewed credentials, a clock set right).
-func classifyClientError(err error, apiErr smithy.APIError, isAPI bool) error {
+func classifyClientError(err error, apiErr smithy.APIError, isAPI bool, wait time.Duration) error {
 	switch {
 	case isAPI && throttleCode(apiErr.ErrorCode()):
-		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true}
+		return &objectstore.FetchError{
+			Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
+		}
 	case isAPI && refreshCode(apiErr.ErrorCode()):
 		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
 	case isAPI && apiErr.ErrorCode() == "RequestTimeout":

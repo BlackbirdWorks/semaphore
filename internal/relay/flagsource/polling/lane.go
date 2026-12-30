@@ -144,6 +144,8 @@ type lane struct {
 	// unreadPasses counts the passes of a lane until one reads the place, and is [wasRead] from then on; askedWait is
 	// the longest wait that a store asked for in the last pass (see [lane.startWait]).
 	unreadPasses, askedWait atomic.Int64
+	// throttled tells that a store throttled a request of the last pass and asked for no wait.
+	throttled atomic.Bool
 	// refusals counts the requests that the request limit of a connection refused: a pass that moved it was cut.
 	refusals atomic.Int64
 	// spent counts the requests that the store answered, and hard the ones that failed for another reason than the limit;
@@ -375,6 +377,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
 	s.unstarted = false
 	s.askedWait.Store(0)
+	s.throttled.Store(false)
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them
 	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind

@@ -19,9 +19,26 @@ const (
 	wasRead int64 = -1
 )
 
-// wait is the wait of the schedule of the lane: [lane.startWait] of what the schedule asks for.
+// wait is the wait of the schedule of the lane: [lane.startWait] of what the schedule asks for, and never less than
+// the longest wait that a store asked for in the last pass, without a cap. That part is waited with no wake, so that a
+// nudge does not cut it; a nudge that comes meanwhile is kept and ends the rest of the wait.
 func (s *lane) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
-	err := s.cfg.Scheduler.Wait(ctx, s.startWait(d), wake)
+	asked := time.Duration(s.askedWait.Load())
+	rest := s.startWait(d)
+
+	if asked > 0 {
+		err := s.cfg.Scheduler.Wait(ctx, asked, nil)
+		if err != nil {
+			return fmt.Errorf("polling: wait that the store asked for: %w", err)
+		}
+
+		rest -= asked
+		if rest <= 0 {
+			return nil
+		}
+	}
+
+	err := s.cfg.Scheduler.Wait(ctx, rest, wake)
 	if err != nil {
 		return fmt.Errorf("polling: wait for the next pass: %w", err)
 	}
@@ -31,14 +48,15 @@ func (s *lane) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) 
 
 // startWait shortens the wait of a lane that was never read, while the start deadline has not passed: the source may
 // come back in time. It is at most half of the time that is left, so that a try remains before the deadline, the jitter
-// takes up to half of it (as of the backoff), and it is never longer than the scheduled wait. A store that asked for a
-// wait in the last pass is not asked earlier, however long that is. Every other wait is the scheduled one.
+// takes up to half of it (as of the backoff), and it is never longer than the scheduled wait. A store that throttled the
+// last pass and asked for no wait is not asked earlier than the schedule says, as GO Feature Flag polls at its interval
+// then. Every other wait is the scheduled one.
 //
 // The scheduled wait and the short one are each spread on their own and the shorter is taken, so no wait is spread
 // twice.
 func (s *lane) startWait(scheduled time.Duration) time.Duration {
 	passes := s.unreadPasses.Load()
-	if passes <= 0 || s.cfg.StartDeadline.IsZero() {
+	if passes <= 0 || s.cfg.StartDeadline.IsZero() || s.throttled.Load() {
 		return scheduled
 	}
 
@@ -56,7 +74,7 @@ func (s *lane) startWait(scheduled time.Duration) time.Duration {
 
 	short -= time.Duration(float64(short) * s.jitterValue() * (1 - backoffFloor))
 
-	return max(min(scheduled, short), time.Duration(s.askedWait.Load()))
+	return min(scheduled, short)
 }
 
 // noteAsked keeps the longest wait that a store asked for in the pass.
