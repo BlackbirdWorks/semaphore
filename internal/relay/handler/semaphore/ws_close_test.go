@@ -103,18 +103,6 @@ func (o onClosing) Handle(_ context.Context, record slog.Record) error { //nolin
 	return nil
 }
 
-// newWsFlagChange is [semaphore.NewWsFlagChange] for options that are valid.
-func newWsFlagChange(
-	tb testing.TB, broker stream.WebsocketService, sets service.FlagSetResolver, opts ...semaphore.WSOption,
-) *semaphore.WSFlagChange {
-	tb.Helper()
-
-	ctrl, err := semaphore.NewWsFlagChange(broker, sets, opts...)
-	require.NoError(tb, err)
-
-	return ctrl
-}
-
 // closeServer serves the WebSocket stream behind the stream limiter and returns a client of it.
 func closeServer(
 	t *testing.T, limiter *stream.Limiter, ctrl *semaphore.WSFlagChange, logger *slog.Logger,
@@ -197,7 +185,6 @@ func TestWSFlagChange_Handler_close(t *testing.T) {
 	tests := []struct {
 		end       func(t *testing.T, limiter *stream.Limiter, conn *websocket.Conn)
 		name      string
-		wantFirst string
 		wantCode  int
 		withdrawn bool
 		// discards: the relay drops what the client sends unread, so it ends when the client closes its socket
@@ -244,8 +231,8 @@ func TestWSFlagChange_Handler_close(t *testing.T) {
 				}
 			})
 
-			ctrl := newWsFlagChange(t, ordered, sets, semaphore.WithPingInterval(5*time.Millisecond),
-				semaphore.WithCloseBounds(time.Hour, time.Hour))
+			ctrl := semaphore.NewWsFlagChange(ordered, sets, semaphore.WithPingInterval(5*time.Millisecond),
+				semaphore.WithCloseBounds(time.Hour, time.Hour, time.Hour))
 			conn := closeServer(t, limiter, ctrl, slog.New(onClosing{run: revoke}))
 
 			if !tt.withdrawn {
@@ -279,7 +266,7 @@ func TestWSFlagChange_Handler_close(t *testing.T) {
 func TestWSFlagChange_Handler_closeHold(t *testing.T) {
 	t.Parallel()
 
-	// guard is far over every bound of a row: it ends a row whose relay does not close the socket
+	// guard is far over the hold of a row: it ends a row whose relay does not close the socket
 	const guard = 30 * time.Second
 
 	// silent reads the close frame, answers nothing and then sees the relay close the socket
@@ -324,13 +311,21 @@ func TestWSFlagChange_Handler_closeHold(t *testing.T) {
 		assert.Error(t, err, "the relay did not close the socket")
 	}
 
+	// the hold is the only bound that is short
+	short := semaphore.WithCloseBounds(time.Hour, time.Hour, 100*time.Millisecond)
+
 	tests := []struct {
-		client    func(t *testing.T, conn *websocket.Conn)
-		name      string
-		wantConns int
+		client func(t *testing.T, conn *websocket.Conn)
+		name   string
+		opts   []semaphore.WSOption
 	}{
-		{name: "a client that never answers", client: silent},
-		{name: "a client that keeps sending", client: talking},
+		{name: "a client that never answers", client: silent, opts: []semaphore.WSOption{short}},
+		{name: "a client that keeps sending", client: talking, opts: []semaphore.WSOption{short}},
+		{
+			// a frame timeout of -1 that was taken would be over at once, and no close frame would arrive
+			name: "bounds that are not positive keep the ones set before", client: silent,
+			opts: []semaphore.WSOption{short, semaphore.WithCloseBounds(0, -1, 0)},
+		},
 	}
 
 	for _, tt := range tests {
@@ -339,8 +334,7 @@ func TestWSFlagChange_Handler_closeHold(t *testing.T) {
 
 			broker := stream.NewWebsocketBroker()
 			limiter := stream.NewLimiter()
-			ctrl := newWsFlagChange(t, broker, newDefaultFlagsetMgr(),
-				semaphore.WithCloseBounds(time.Hour, 100*time.Millisecond))
+			ctrl := semaphore.NewWsFlagChange(broker, newDefaultFlagsetMgr(), tt.opts...)
 			conn := closeServer(t, limiter, ctrl, slog.New(slog.DiscardHandler))
 
 			require.Eventually(t, func() bool { return broker.Connections() == 1 }, 5*time.Second, time.Millisecond)
@@ -348,47 +342,13 @@ func TestWSFlagChange_Handler_closeHold(t *testing.T) {
 			drainStreams(t, limiter, conn)
 			tt.client(t, conn)
 
-			assert.Equal(t, tt.wantConns, broker.Connections())
-			require.NoError(t, broker.Close(t.Context()))
-		})
-	}
-}
+			assert.Zero(t, broker.Connections())
 
-func TestNewWsFlagChange(t *testing.T) {
-	t.Parallel()
+			// the context only stops a hang: a connection that is still held fails the assertion
+			ctx, cancel := context.WithTimeout(t.Context(), guard)
+			defer cancel()
 
-	tests := []struct {
-		wantErr  error
-		name     string
-		wantText string
-		opts     []semaphore.WSOption
-	}{
-		{name: "the default bounds"},
-		{name: "bounds that are set", opts: []semaphore.WSOption{semaphore.WithCloseBounds(1, 1)}},
-		{
-			name: "no turn wait", opts: []semaphore.WSOption{semaphore.WithCloseBounds(0, time.Second)},
-			wantErr:  &semaphore.CloseBoundsError{Hold: time.Second},
-			wantText: "websocket close bounds must be positive: turn wait 0s, hold 1s",
-		},
-		{
-			name: "a negative hold", opts: []semaphore.WSOption{semaphore.WithCloseBounds(time.Second, -1)},
-			wantErr:  &semaphore.CloseBoundsError{TurnWait: time.Second, Hold: -1},
-			wantText: "websocket close bounds must be positive: turn wait 1s, hold -1ns",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctrl, err := semaphore.NewWsFlagChange(stream.NewWebsocketBroker(), newDefaultFlagsetMgr(), tt.opts...)
-
-			assert.Equal(t, tt.wantErr, err)
-			assert.Equal(t, tt.wantErr == nil, ctrl != nil)
-
-			if tt.wantText != "" {
-				assert.EqualError(t, err, tt.wantText)
-			}
+			require.NoError(t, broker.Close(ctx))
 		})
 	}
 }

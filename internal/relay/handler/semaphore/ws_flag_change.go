@@ -27,8 +27,8 @@ import (
 // writeDeadline is the time the network gets to take a ping.
 const writeDeadline = 10 * time.Second
 
-// closeFrameDeadline is the time the network gets to take the close frame.
-const closeFrameDeadline = 500 * time.Millisecond
+// defaultCloseFrameTimeout is the time the network gets to take the close frame.
+const defaultCloseFrameTimeout = 500 * time.Millisecond
 
 // defaultCloseHold is how long a connection is read after the close frame of the relay, for the close of the client: a
 // socket that is closed with input it has not read sends a reset, and the client then never sees the close frame.
@@ -75,8 +75,8 @@ type threadSafeConn struct {
 	// and returns the function that ends the hold.
 	release func() func()
 	done    func()
-	// turnWait and holdFor are the bounds of the close, see [WithCloseBounds].
-	turnWait, holdFor time.Duration
+	// turnWait, frameTimeout and holdFor are the bounds of the close, see [WithCloseBounds].
+	turnWait, frameTimeout, holdFor time.Duration
 	// mu guards the end of the connection and its read deadline.
 	mu      sync.Mutex
 	holding bool // the close frame is sent: the socket waits for the close of the client
@@ -102,27 +102,19 @@ type WSFlagChange struct {
 	allowedOrigins []string
 	// pingInterval is the keep-alive ping period; defaults to defaultPingInterval.
 	pingInterval time.Duration
-	// closeTurnWait and closeHold are the bounds of the close, see [WithCloseBounds].
-	closeTurnWait, closeHold time.Duration
+	// closeTurnWait, closeFrameTimeout and closeHold are the bounds of the close, see [WithCloseBounds].
+	closeTurnWait, closeFrameTimeout, closeHold time.Duration
 }
 
 // WSOption configures a WSFlagChange.
 type WSOption func(*WSFlagChange)
 
-// CloseBoundsError reports bounds of [WithCloseBounds] that are not positive.
-type CloseBoundsError struct {
-	TurnWait, Hold time.Duration
-}
-
-// Error implements error.
-func (e *CloseBoundsError) Error() string {
-	return fmt.Sprintf("websocket close bounds must be positive: turn wait %v, hold %v", e.TurnWait, e.Hold)
-}
-
-func newThreadSafeConn(conn writeConn, release func() func(), turnWait, hold time.Duration) *threadSafeConn {
+func newThreadSafeConn(
+	conn writeConn, release func() func(), turnWait, frameTimeout, hold time.Duration,
+) *threadSafeConn {
 	return &threadSafeConn{
 		conn: conn, turn: make(chan struct{}, 1), release: release,
-		turnWait: turnWait, holdFor: hold,
+		turnWait: turnWait, frameTimeout: frameTimeout, holdFor: hold,
 	}
 }
 
@@ -182,7 +174,7 @@ func (c *threadSafeConn) sendClose() bool {
 	defer func() { <-c.turn }()
 
 	//nolint:forbidigo // runtime poller clock
-	deadline := time.Now().Add(closeFrameDeadline)
+	deadline := time.Now().Add(c.frameTimeout)
 
 	message := websocket.FormatCloseMessage(websocket.CloseGoingAway, "")
 
@@ -302,39 +294,50 @@ func WithAllowedOrigins(origins []string) WSOption {
 	}
 }
 
-// WithCloseBounds sets the bounds of the close of a connection: turnWait is how long the close waits for a write in
-// progress to end, so that the close frame follows it (default 20ms), and hold how long the connection is read after
-// the close frame for the close of the client (default 500ms). Both must be positive. The relay uses the defaults.
-func WithCloseBounds(turnWait, hold time.Duration) WSOption {
-	return func(f *WSFlagChange) { f.closeTurnWait, f.closeHold = turnWait, hold }
+// WithCloseBounds sets the bounds of the close of a connection; a value of zero or less keeps the bound as it is. The
+// relay uses the defaults; the option is for tests, which must not depend on timing, and for embedders.
+//   - turnWait: how long the close waits for a write in progress to end, so that the close frame follows it (20ms).
+//   - frameTimeout: how long the network gets to take the close frame (500ms).
+//   - hold: how long the connection is read after the close frame, for the close of the client (500ms).
+func WithCloseBounds(turnWait, frameTimeout, hold time.Duration) WSOption {
+	return func(handler *WSFlagChange) {
+		if turnWait > 0 {
+			handler.closeTurnWait = turnWait
+		}
+
+		if frameTimeout > 0 {
+			handler.closeFrameTimeout = frameTimeout
+		}
+
+		if hold > 0 {
+			handler.closeHold = hold
+		}
+	}
 }
 
 // NewWsFlagChange is the constructor to create a new controller to handle websocket
-// request to be notified about flag changes. It fails with a [*CloseBoundsError] for bounds that are not positive.
+// request to be notified about flag changes.
 func NewWsFlagChange(
 	websocketService stream.WebsocketService,
 	flagsetManager service.FlagSetResolver,
 	opts ...WSOption,
-) (*WSFlagChange, error) {
+) *WSFlagChange {
 	handler := &WSFlagChange{
-		websocketService: websocketService,
-		flagsetManager:   flagsetManager,
-		pingInterval:     defaultPingInterval,
-		closeTurnWait:    defaultCloseTurnWait,
-		closeHold:        defaultCloseHold,
+		websocketService:  websocketService,
+		flagsetManager:    flagsetManager,
+		pingInterval:      defaultPingInterval,
+		closeTurnWait:     defaultCloseTurnWait,
+		closeFrameTimeout: defaultCloseFrameTimeout,
+		closeHold:         defaultCloseHold,
 	}
 
 	for _, opt := range opts {
 		opt(handler)
 	}
 
-	if handler.closeTurnWait <= 0 || handler.closeHold <= 0 {
-		return nil, &CloseBoundsError{TurnWait: handler.closeTurnWait, Hold: handler.closeHold}
-	}
-
 	handler.upgrader = websocket.Upgrader{CheckOrigin: handler.checkOrigin, WriteBufferSize: writeBufferBytes}
 
-	return handler, nil
+	return handler
 }
 
 // LegacyHandler is the entry point for the websocket endpoint to get notified when a flag has been edited.
@@ -458,7 +461,7 @@ func (f *WSFlagChange) newConn(ctx context.Context, conn *websocket.Conn) *threa
 		}
 
 		return done
-	}, f.closeTurnWait, f.closeHold)
+	}, f.closeTurnWait, f.closeFrameTimeout, f.closeHold)
 
 	return safeConn
 }

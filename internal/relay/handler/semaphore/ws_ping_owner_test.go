@@ -136,7 +136,7 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
-			ctrl := newWsFlagChange(t, svc, newDefaultFlagsetMgr(), semaphore.WithPingInterval(1))
+			ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), semaphore.WithPingInterval(1))
 			handle := helper.Handle(ctrl.Handler, false)
 			requestCtx, endRequest := context.WithCancel(t.Context())
 			finished := make(chan struct{})

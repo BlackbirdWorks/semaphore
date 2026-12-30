@@ -622,7 +622,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		mux := http.NewServeMux()
 		mux.Handle(
 			getWsV1Route,
-			helper.Handle(newWsFlagChange(t, websocketService, resolver(sets, nil)).Handler, false),
+			helper.Handle(semaphore.NewWsFlagChange(websocketService, resolver(sets, nil)).Handler, false),
 		)
 
 		srv := httptest.NewServer(mux)

@@ -35,7 +35,7 @@ func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.We
 	tb.Helper()
 
 	broker := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	ctrl := newWsFlagChange(tb, broker, newDefaultFlagsetMgr(), opts...)
+	ctrl := semaphore.NewWsFlagChange(broker, newDefaultFlagsetMgr(), opts...)
 	mux := http.NewServeMux()
 	mux.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
 
@@ -144,7 +144,7 @@ func TestWSFlagChange_HeldClientOverflowIsClosed(t *testing.T) {
 	}
 
 	broker := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	ctrl := newWsFlagChange(t, broker, mgr)
+	ctrl := semaphore.NewWsFlagChange(broker, mgr)
 	mux := http.NewServeMux()
 	mux.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
 

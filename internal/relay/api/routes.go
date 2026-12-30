@@ -256,12 +256,7 @@ func (s *Server) initRoutes() error {
 	}
 
 	client := s.newRouteSet(false, "")
-
-	err = s.addClientRoutes(client, userAuth)
-	if err != nil {
-		return err
-	}
-
+	s.addClientRoutes(client, userAuth)
 	s.addHealthRoutes(client)
 
 	if !s.httpMetricsSet {
@@ -309,7 +304,7 @@ func (s *Server) initRoutes() error {
 
 // addClientRoutes registers the endpoints a client SDK calls: the OFREP evaluation, always, then the routes of GO
 // Feature Flag when in-process evaluation is on, and the streams of flag changes that are on.
-func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.ResolvingKeyAuth) error {
+func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.ResolvingKeyAuth) {
 	api := routes.api
 	debug := s.settings.Debug
 
@@ -342,7 +337,7 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 	routes.raw(optionalKey(userAuth, operationOFREPEval(api)), "/ofrep/v1/evaluate/flags/{flagKey}",
 		userAuth.Resolved(cFlagEvalOFREP.EvaluateResolved, debug))
 
-	return s.addStreamRoutes(routes, userAuth.KeyAuth)
+	s.addStreamRoutes(routes, userAuth.KeyAuth)
 }
 
 // addGoFeatureFlagRoutes registers the routes of GO Feature Flag, which are not part of OFREP: the evaluation, the
@@ -387,18 +382,15 @@ func (s *Server) addGoFeatureFlagRoutes(routes *routeSet, userAuth middleware.Re
 
 // addStreamRoutes registers the streams of flag changes that are on: the SSE, the websocket and its legacy alias. A
 // stream that is off has no route and no handler.
-func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) error {
+func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) {
 	api := routes.api
 	debug := s.settings.Debug
 	authorize := middleware.StreamAuthorizer(s.keys, s.flagSets(), debug)
 
 	if !s.settings.DisableWebsocket {
-		cWsFlagChange, err := semaphore.NewWsFlagChange(
+		cWsFlagChange := semaphore.NewWsFlagChange(
 			s.services.WebsocketService, s.flagSets(), semaphore.WithPingInterval(s.settings.WebsocketPingInterval),
 			semaphore.WithAllowedOrigins(s.settings.WebsocketAllowedOrigins))
-		if err != nil {
-			return fmt.Errorf("creating the websocket stream handler: %w", err)
-		}
 
 		routes.raw(
 			optionalKey(userAuth, operationWebsocket(api, false, s.settings.InProcessEvaluation)),
@@ -429,8 +421,6 @@ func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) 
 			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportSSE, s.keys),
 		)
 	}
-
-	return nil
 }
 
 // addOpsRoutes registers the endpoints of the ops listener: the admin API (behind the admin key), the manifest for
@@ -586,12 +576,7 @@ func OpenAPI() (*huma.OpenAPI, error) {
 	}
 
 	client := srv.newRouteSet(false, "")
-
-	err = srv.addClientRoutes(client, userAuth)
-	if err != nil {
-		return nil, err
-	}
-
+	srv.addClientRoutes(client, userAuth)
 	srv.addHealthRoutes(client)
 
 	ops := srv.newRouteSet(true, "")
