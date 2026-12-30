@@ -90,8 +90,9 @@ func TestMetrics_IncAllFlag(t *testing.T) {
 		{
 			name: "flag names counted when enabled",
 			opts: metric.MetricsOpts{
-				EnableBulkMetricFlagNames: true,
-				Version:                   "",
+				DisableInProcessEvaluation: false,
+				EnableBulkMetricFlagNames:  true,
+				Version:                    "",
 			},
 			calls: [][]string{
 				{fixtures.FlagKeyTest},
@@ -377,8 +378,9 @@ func TestNewMetrics(t *testing.T) {
 			t.Parallel()
 
 			metrics, err := metric.NewMetrics(metric.MetricsOpts{
-				Version:                   tt.version,
-				EnableBulkMetricFlagNames: false,
+				DisableInProcessEvaluation: false,
+				Version:                    tt.version,
+				EnableBulkMetricFlagNames:  false,
 			})
 			require.NoError(t, err)
 
@@ -547,8 +549,9 @@ func TestMetrics_RenamedMetricsKeepTheirLegacyNames(t *testing.T) {
 			t.Parallel()
 
 			metrics, err := metric.NewMetrics(metric.MetricsOpts{
-				EnableBulkMetricFlagNames: true,
-				Version:                   "",
+				DisableInProcessEvaluation: false,
+				EnableBulkMetricFlagNames:  true,
+				Version:                    "",
 			})
 			require.NoError(t, err)
 			tt.inc(metrics)

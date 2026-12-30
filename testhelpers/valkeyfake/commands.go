@@ -206,6 +206,21 @@ func (s *Store) applyRanked(name string, args []string) string {
 		return s.zcount(args)
 	}
 
+	return s.applySetRead(name, args)
+}
+
+// applySetRead answers the reads of a set that the start probe of a segment store sends. The fake holds no sets: every
+// set reads as one that does not exist.
+func (*Store) applySetRead(name string, args []string) string {
+	switch name {
+	case "SCARD":
+		return integer(0)
+	case "SMISMEMBER":
+		members := max(len(args)-wordsWithKey, 0)
+
+		return "*" + strconv.Itoa(members) + "\r\n" + strings.Repeat(integer(0), members)
+	}
+
 	return "-ERR unknown command\r\n"
 }
 

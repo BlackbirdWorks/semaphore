@@ -118,7 +118,13 @@ func Test_BulkEvaluate_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 			t.Parallel()
 
 			served, sets := relaymock.NewCountedSets(t, configFlagsLocation, numberFlag)
-			metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: tt.bulkNames, Version: ""})
+			metrics, err := metric.NewMetrics(
+				metric.MetricsOpts{
+					EnableBulkMetricFlagNames:  tt.bulkNames,
+					Version:                    "",
+					DisableInProcessEvaluation: false,
+				},
+			)
 			require.NoError(t, err)
 
 			ctrl := ofrep.NewOFREPEvaluate(sets, metrics, ofrep.EventStream{})

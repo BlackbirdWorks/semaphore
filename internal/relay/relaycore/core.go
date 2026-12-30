@@ -65,7 +65,8 @@ type Deps struct {
 	Scheduler polling.Scheduler
 	// SegmentWait replaces the timer of the watcher of the version keys of the dynamic segments; nil is a timer.
 	SegmentWait segmentruntime.Wait
-	// Jitter replaces the random source of the change source: it returns a value in [0, 1).
+	// Jitter replaces the random source of the change source: it returns a value in [0, 1). Nil is
+	// the random source of pkgs/jitter for the poll of the flag sources.
 	Jitter func() float64
 	// TunePolling changes the configuration of the change source after it was made from the bootstrap file.
 	TunePolling func(*polling.Config)
@@ -73,8 +74,8 @@ type Deps struct {
 	StateFS statedir.FS
 	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
 	NewManager events.NewManagerFunc
-	// Now is the clock of the request limits of the connections and of the schedule ticks; nil is [clock.Mono] for the
-	// limits (elapsed time) and [clock.Now] for the schedule ticks (dates).
+	// Now is the clock of the request limits of the connections, of the wait that an s3 store was asked for and of the
+	// schedule ticks; nil is [clock.Mono] for the limits and the waits (elapsed time) and [clock.Now] for the dates.
 	Now func() time.Time
 	// Hostname is the name of the machine in the messages of the notifiers; empty tells none.
 	Hostname string

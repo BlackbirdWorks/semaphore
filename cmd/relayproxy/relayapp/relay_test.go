@@ -191,11 +191,16 @@ type rigOptions struct {
 	listenFails bool
 	// inProcess turns server.inProcessEvaluation on (POST /v1/flag/configuration).
 	inProcess bool
+	// stagesOutliveStop keeps the timeouts of the stop alive when the shutdown context ends, so that every step of a
+	// hard stop succeeds: a relay with nothing left to cut.
+	stagesOutliveStop bool
 	// noOps starts the relay without an ops listener (the rig opens one otherwise).
 	noOps      bool
 	watchDrain bool
 	// exporterWindow makes the window of the exporter drain a context that the test ends (rig.windowEnd).
 	exporterWindow bool
+	// streamsOff leaves the change streams as the file has them: off unless the extra part turns them on.
+	streamsOff bool
 }
 
 // heldFS is a cache directory file system whose first rename waits for the test: a write that the disk does not finish.
@@ -478,6 +483,10 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		extra = withInProcessEvaluation(extra)
 	}
 
+	if !ropts.streamsOff {
+		extra = withStreams(extra)
+	}
+
 	rig.writeConfig(extra)
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -540,6 +549,10 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		},
 		DrainWait: ropts.drainWait,
 		WithTimeout: func(parent context.Context, bound time.Duration) (context.Context, context.CancelFunc) {
+			if ropts.stagesOutliveStop {
+				parent = context.WithoutCancel(parent)
+			}
+
 			bounded, endTimeout := context.WithCancel(parent)
 
 			if ropts.onTimeout != nil {
@@ -667,6 +680,20 @@ func (r *relayRig) writeConfig(extra string) {
 	}
 
 	require.NoError(r.store.t, os.WriteFile(r.cfgPath, []byte(doc), 0o600))
+}
+
+// withStreams turns both change streams on in the extra part of the bootstrap file, unless it has a streams block.
+func withStreams(extra string) string {
+	const line = "  streams: {sse: {enabled: true}, websocket: {enabled: true}}\n"
+
+	switch {
+	case strings.Contains(extra, "streams:"):
+		return extra
+	case strings.Contains(extra, "server:\n"):
+		return strings.Replace(extra, "server:\n", "server:\n"+line, 1)
+	default:
+		return "server:\n" + line + extra
+	}
 }
 
 // withInProcessEvaluation adds server.inProcessEvaluation to the extra part of the bootstrap file.

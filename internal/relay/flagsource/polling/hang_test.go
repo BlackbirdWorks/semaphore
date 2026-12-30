@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
@@ -49,6 +50,8 @@ const (
 	hangSlowHonour
 	// hangDeadline answers at once with the deadline error of the store's own request timeout.
 	hangDeadline
+	// hangLimited answers at once that the request limit of the connection is reached.
+	hangLimited
 )
 
 // hangMode is what a read of a key does.
@@ -71,6 +74,7 @@ type hangStore struct {
 	// listDelay is the time a listing takes, on the clock of the test.
 	listDelay time.Duration
 	hmu       sync.Mutex
+	answered  sync.Once
 }
 
 // logBuf is a log sink that the readers and the test share.
@@ -114,6 +118,8 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 	}()
 
 	switch mode {
+	case hangLimited:
+		return objectstore.Object{}, fmt.Errorf("get: %w", ratelimit.ErrRateLimited)
 	case hangSlow:
 		obj, err := h.memStore.Get(ctx, req)
 
@@ -188,6 +194,19 @@ func (h *hangStore) mostReadsAtOnce() int {
 	return h.mostTotal
 }
 
+// answer ends the reads that wait in hangIgnore.
+func (h *hangStore) answer() {
+	h.answered.Do(func() { close(h.release) })
+}
+
+// takes sets the time a read of the key takes in the slow modes.
+func (h *hangStore) takes(key string, delay time.Duration) {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+
+	h.delays[key] = delay
+}
+
 func (h *hangStore) hang(key string, mode hangMode, staleBody string) {
 	h.hmu.Lock()
 	defer h.hmu.Unlock()
@@ -242,10 +261,21 @@ func runHangWith(
 ) *hangRun {
 	t.Helper()
 
+	return runHangTuned(t, store, start, interval, readers, 0, more...)
+}
+
+// runHangTuned is runHangWith with the bound of one pass (zero is the default).
+func runHangTuned(
+	t *testing.T, store *hangStore, start time.Time, interval time.Duration, readers int, passTimeout time.Duration,
+	more ...polling.SourceSpec,
+) *hangRun {
+	t.Helper()
+
 	logs := &logBuf{}
 
 	src, err := polling.New(&polling.Config{
-		Backends: map[string]polling.Backend{connSrc: {Store: store, Lister: store}},
+		PassTimeout: passTimeout,
+		Backends:    map[string]polling.Backend{connSrc: {Store: store, Lister: store}},
 		Sources: append(
 			[]polling.SourceSpec{sourceSpec()},
 			more...),

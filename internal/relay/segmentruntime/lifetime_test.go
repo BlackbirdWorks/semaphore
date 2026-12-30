@@ -99,8 +99,10 @@ func lifeEnv(binder segmentruntime.Binder) *segmentruntime.Env {
 	failures := 3
 
 	return &segmentruntime.Env{
-		Binder:   binder,
-		Resolver: &bootstrap.SegmentResolver{Default: bootstrap.SegmentTuning{BreakerFailures: &failures}},
+		Binder: binder,
+		Resolver: &bootstrap.SegmentResolver{Default: bootstrap.SegmentTuning{
+			Breaker: flagspec.BreakerSettings{Failures: &failures},
+		}},
 	}
 }
 

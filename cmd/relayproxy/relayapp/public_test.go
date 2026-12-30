@@ -234,7 +234,7 @@ func TestRunKeylessCallerSeesOnlyThePublicFlags(t *testing.T) {
 func TestRunKeylessCollectorDropsTheEventsOfPrivateFlags(t *testing.T) {
 	t.Parallel()
 
-	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
+	rig := startRelay(t, &rigOptions{inProcess: true, extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	rig.awaitGeneration(1)
 
 	rig.store.publishDocs(publicSets(openSet), map[string]string{
@@ -441,6 +441,13 @@ func TestRunHideBanner(t *testing.T) {
 func startWithOps(t *testing.T, extra string) (*relayRig, string) {
 	t.Helper()
 
+	return startWithOpsMode(t, extra, false)
+}
+
+// startWithOpsMode is [startWithOps] with in-process evaluation on or off.
+func startWithOpsMode(t *testing.T, extra string, inProcess bool) (*relayRig, string) {
+	t.Helper()
+
 	ops, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	//nolint:errcheck // best-effort cleanup in test teardown
@@ -448,6 +455,7 @@ func startWithOps(t *testing.T, extra string) (*relayRig, string) {
 
 	rig := startRelay(t, &rigOptions{
 		extra:         opsListeners + extra,
+		inProcess:     inProcess,
 		serverOptions: []api.Option{api.WithMonitoringListener(ops)},
 	})
 	rig.awaitGeneration(1)
@@ -505,7 +513,7 @@ func TestRunAppliesTheStreamAndValidateSettings(t *testing.T) {
 	t.Parallel()
 
 	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n" +
-		"server:\n  ofrepEventStream: {baseUrl: \"https://flags.example.com\", inactivityDelaySec: 45}\n" +
+		"server:\n  streams: {sse: {enabled: true, publicUrl: \"https://flags.example.com\", inactivityDelaySec: 45}}\n" +
 		"  validateFlags: {maxJsonBodySize: 1KiB}\n"})
 	rig.awaitGeneration(1)
 

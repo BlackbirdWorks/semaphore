@@ -91,6 +91,9 @@ type passRunner struct {
 type BindingsStatus struct {
 	// Connections is the state of the held sets of each connection, sorted by name.
 	Connections []ConnectionSnapshots `json:"connections,omitempty"`
+	// Lookups is the answer cache of each lookup segment and the breaker settings in force, sorted by connection and
+	// name; one that flag sets share is listed once.
+	Lookups []LookupCache `json:"lookups,omitempty"`
 	// Breakers is the number of segments whose circuit breaker is open or half open, for each connection that has
 	// lookup segments, sorted by name.
 	Breakers []ConnectionBreakers `json:"breakers,omitempty"`
@@ -209,7 +212,7 @@ func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
 		known = live
 
 		for _, name := range slices.Sorted(maps.Keys(due)) {
-			run.start(ctx, name, due[name], byConn[name], now)
+			run.start(ctx, name, joinShared(due[name], byConn[name], now), byConn[name], now)
 		}
 
 		for _, name := range slices.Sorted(maps.Keys(byConn)) {
@@ -322,6 +325,7 @@ func (r *passRunner) start(
 			now:      func() time.Time { return time.Unix(0, r.clock.Load()) },
 			progress: func() { state.since.Store(r.clock.Load()) },
 			changed:  r.poll.OnSnapshot,
+			share:    newPassShare(),
 		}
 
 		for _, b := range list {
@@ -478,10 +482,15 @@ func ConnectionNames(views []*View) []string {
 func breakerCounts(bindings []*segBinding) []ConnectionBreakers {
 	byConn := map[string]*ConnectionBreakers{}
 
+	// bindings of two generations may share a resolver: it is counted once
+	counted := map[*resolver.Resolver]struct{}{}
+
 	for _, b := range bindings {
-		if b.res == nil {
+		if _, seen := counted[b.res]; seen || b.res == nil {
 			continue
 		}
+
+		counted[b.res] = struct{}{}
 
 		counts := byConn[b.connection]
 		if counts == nil {
@@ -489,8 +498,9 @@ func breakerCounts(bindings []*segBinding) []ConnectionBreakers {
 			byConn[b.connection] = counts
 		}
 
-		for _, seg := range b.res.Status().Segments {
-			switch seg.Breaker {
+		segments := b.res.Status().Segments
+		for name := range segments {
+			switch segments[name].Breaker {
 			case resolver.BreakerOpen:
 				counts.Open++
 			case resolver.BreakerHalfOpen:
@@ -561,8 +571,13 @@ func Bindings(views []*View) BindingsStatus {
 	out := BindingsStatus{Live: len(bindings)}
 	byConn := map[string]*ConnectionSnapshots{}
 
+	out.Lookups = lookupCaches(bindings)
 	out.Breakers = breakerCounts(bindings)
 	out.UnsupportedFormat = formatCounts(bindings)
+
+	// bindings of two generations may share a holder (a flag set that keeps its flags beside one that follows the file):
+	// one held set is counted once
+	counted := map[*snapshot.Holder]struct{}{}
 
 	for _, b := range bindings {
 		if len(b.holders) == 0 {
@@ -576,6 +591,12 @@ func Bindings(views []*View) BindingsStatus {
 		}
 
 		for _, held := range b.holders {
+			if _, seen := counted[held]; seen {
+				continue
+			}
+
+			counted[held] = struct{}{}
+
 			status := held.Status()
 			conn.Members += status.Members
 

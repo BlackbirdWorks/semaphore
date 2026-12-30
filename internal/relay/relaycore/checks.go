@@ -11,14 +11,23 @@ import (
 // useAttr is the attribute of a check line that says what uses the connection: flagSource, segments or exporter.
 const useAttr = "use"
 
+// The values of [useAttr].
+const (
+	useFlagSource = "flagSource"
+	useSegments   = "segments"
+	useExporter   = "exporter"
+)
+
 // flagSourceUse is the attributes of the check of an object store: it is the check of a flag source.
-func flagSourceUse() []slog.Attr { return []slog.Attr{slog.String(useAttr, "flagSource")} }
+func flagSourceUse() []slog.Attr { return []slog.Attr{slog.String(useAttr, useFlagSource)} }
 
 // oneCheckForEachUse keeps one check line for each use of a connection. Every connection has an object store, and so a
 // flag-source check, but only a connection that a flag source names is used as one: for the others the check is dropped
 // when a segment store or an exporter checks the connection, and is a skipped check (a debug line) when nothing does.
+// The segments check of a connection that has another use says nothing when no segment uses it.
 func oneCheckForEachUse(cfg *bootstrap.Config, targets []connectcheck.Target) []connectcheck.Target {
 	source := flagSourceConnections(cfg)
+	exported := exporterConnections(cfg)
 	other := map[string]struct{}{}
 
 	for i := range targets {
@@ -31,15 +40,19 @@ func oneCheckForEachUse(cfg *bootstrap.Config, targets []connectcheck.Target) []
 
 	for i := range targets {
 		target := targets[i]
+		_, isSource := source[target.Name]
+		_, isExported := exported[target.Name]
 
-		if isFlagSourceCheck(&target) {
-			if _, used := source[target.Name]; !used {
-				if _, elsewhere := other[target.Name]; elsewhere {
-					continue
-				}
+		if hasUse(&target, useSegments) {
+			target.UsedElsewhere = isSource || isExported
+		}
 
-				target.Check = func(context.Context) error { return connectcheck.ErrNotUsed }
+		if isFlagSourceCheck(&target) && !isSource {
+			if _, elsewhere := other[target.Name]; elsewhere {
+				continue
 			}
+
+			target.Check = func(context.Context) error { return connectcheck.ErrNotUsed }
 		}
 
 		out = append(out, target)
@@ -48,9 +61,28 @@ func oneCheckForEachUse(cfg *bootstrap.Config, targets []connectcheck.Target) []
 	return out
 }
 
-func isFlagSourceCheck(target *connectcheck.Target) bool {
+// exporterConnections are the connections that the exporters of the bootstrap file read or write through.
+func exporterConnections(cfg *bootstrap.Config) map[string]struct{} {
+	names := map[string]struct{}{}
+
+	for key := range cfg.Exporters {
+		entry := cfg.Exporters[key]
+
+		for _, name := range []string{entry.Connection, entry.ReadConnection} {
+			if name != "" {
+				names[name] = struct{}{}
+			}
+		}
+	}
+
+	return names
+}
+
+func isFlagSourceCheck(target *connectcheck.Target) bool { return hasUse(target, useFlagSource) }
+
+func hasUse(target *connectcheck.Target, use string) bool {
 	for _, attr := range target.Attrs {
-		if attr.Key == useAttr && attr.Value.String() == "flagSource" {
+		if attr.Key == useAttr && attr.Value.String() == use {
 			return true
 		}
 	}

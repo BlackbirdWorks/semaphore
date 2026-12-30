@@ -66,6 +66,9 @@ type Settings struct {
 	UnixSocketMode *fs.FileMode
 	// UnixSocketPath is the path of the socket in the unix socket mode.
 	UnixSocketPath string
+	// MainPublicURL is the URL that clients reach the main listener at. The API document of the ops listener names it as
+	// the server of the client operations; without it their descriptions name the main listener.
+	MainPublicURL string
 	// WebsocketAllowedOrigins are the origins, besides the relay's own, that may open the websocket change stream from
 	// a browser (see the handler option WithAllowedOrigins).
 	WebsocketAllowedOrigins []string
@@ -94,7 +97,9 @@ type Settings struct {
 	// CollectorMaxEvents is the largest number of events in one request of the data collector; zero is
 	// [semaphore.DefaultCollectorMaxEvents].
 	CollectorMaxEvents int
-	// InProcessEvaluation serves POST /v1/flag/configuration; without it the route and its document entry are left out.
+	// InProcessEvaluation serves the routes of GO Feature Flag besides OFREP: the evaluation (/v1/allflags and
+	// /v1/feature/{flagKey}/eval), the flag configuration, the flag change and the data collector. Without it they have
+	// no route, no document entry and no handler.
 	InProcessEvaluation bool
 	// AllowContextDateTime lets the currentDateTime of a request context move the clock of its evaluation.
 	AllowContextDateTime bool

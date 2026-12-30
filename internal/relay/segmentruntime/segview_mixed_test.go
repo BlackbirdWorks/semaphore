@@ -40,7 +40,7 @@ func mixedView(tb testing.TB, snapshot bool, binder segmentruntime.Binder) *segm
 	}
 
 	builder := flagruntime.NewBuilder(newService(tb), flagruntime.BuilderOptions{
-		SegmentStores: table, Segments: &segmentruntime.Env{Binder: binder},
+		SegmentStores: table, Segments: patient(&segmentruntime.Env{Binder: binder}),
 	})
 
 	built, err := builder.Build(context.Background(), viewContent(tb, doc.String()))
@@ -85,7 +85,7 @@ func TestView_Contains_SnapshotGroupBesideOneLookupGroup(t *testing.T) {
 			)
 
 			for side, snapshot := range []bool{false, true} {
-				binder := &multiBinder{stores: newStores(2, 0), bound: time.Second}
+				binder := &multiBinder{stores: newStores(2, 0)}
 				binder.stores["c0"].fail = tt.fail
 
 				view := mixedView(t, snapshot, binder)

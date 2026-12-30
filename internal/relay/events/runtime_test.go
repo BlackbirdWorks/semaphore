@@ -326,7 +326,7 @@ func exporterDefs(identity string) []events.ExporterDef {
 }
 
 func notifierDefs(identity string, notify notifier.Notifier) []events.NotifierDef {
-	return []events.NotifierDef{events.NewNotifierDef("n", "webhook", identity, notify)}
+	return []events.NotifierDef{events.NewNotifierDef("n", kindWebhook, identity, notify)}
 }
 
 // Overlapping reloads leave one configuration. Reload A waits for the drain of the old exporter (its Stop is gated)

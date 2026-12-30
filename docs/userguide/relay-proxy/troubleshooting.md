@@ -15,6 +15,7 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 | `/readyz`, `/livez` and `/startupz` answer 503 `waiting-for-connections`, then the relay exits with status 1 | A connection with `startup: wait` did not answer inside `startTimeout`. The `ERROR` line names the connection, its kind, its address and the cause | Fix the address, the route or the credentials as the `error` class says (table below), or raise `startTimeout`. TLS turned on against a plain-text server shows as `timeout`, so it fails at `startTimeout`, not at once. In Kubernetes the `startupProbe` on `/startupz` must cover `startTimeout` plus a margin, see [probes](probes-and-metrics.md) |
 | The file is refused with `startup: fail is gone` | `fail` was removed | Write `startup: wait`: it does the same |
 | `/readyz` stays at `waiting-for-flag-sets` | A source does not answer | Check the connection and its network. A listing that does not answer holds `/readyz` until `startTimeout`; then the relay exits with status 1 and the log names the source. A file that does not answer holds the flag set until `startTimeout`, and it shows as `timeout` in `/info` |
+| The log says `flag source: waiting, as its store asked` | The store answered with `Retry-After` | The next request to it is no earlier than the `until` time (UTC); a longer backoff of the relay still applies. When that is after `startTimeout` and the source was never read or restored from the cache directory, the start fails: raise `startTimeout` or wait out the limit of the store. After a throttling answer (429, 503, an S3 throttle code, a rate limit answer such as a GitHub 403) every source of an `http`, `github`, `gitlab`, `bitbucket` or `s3` connection waits; only the time or a restart ends it. A throttled GitHub App token renewal that asks for a wait (`Retry-After`) or names a reset time does the same, also while the token is still valid: GitHub says to send nothing until the wait is over, as going on can extend the limit |
 | `/readyz` stays at `flag-source-unread` | A flag source failed its first read, usually access denied (IAM) or a wrong bucket | Read the `ERROR` log line `a flag source cannot be read and has never been read`: it names the source and the cause. Fix the policy, the credentials or the bucket name. The pod becomes ready as soon as the source is read once; after `startTimeout` the relay exits with status 1 and Kubernetes restarts it. A very large first load that needs longer than `startTimeout` exits the same way: raise `startTimeout` |
 | A file shows `timeout` in `/info` | The store takes longer to read the file than the relay waits for it (at least 5 s, at most 30 s, the same for every file; only the first pass at the start has no such bound: it uses the start deadline instead). The read goes on and the file is applied when it ends, up to the `timeouts.request` of the connection | Check the store and the size of the file. `flagSources.slowReads` in the `/info` answer of the ops port counts the reads that still run (absent when none) |
 | `/readyz` says `degraded` | A source that was read before, or a file, has a problem now | Read `config.flagSources` and `config.flagSets[].problems` in `/info` |
@@ -24,10 +25,14 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 
 ## The connection check at start
 
-Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, and each Valkey or Redis connection with `startup: wait` even when nothing uses it yet, and writes one line for it:
+Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, each exporter, and each Valkey or Redis connection with `startup: wait` even when nothing uses it yet, and writes one line for it:
 
 - The line comes once, with `attempts` (the number of tries). It says `passed` when a try worked and `failed` when the bound ended. The state lines of the same connection wait for it.
-- A connection that nothing uses is skipped, unless it has `startup: wait`: that one is dialled and checked anyway. A skipped line is at `DEBUG` and counts in the summary.
+- A connection that nothing uses is skipped, unless it has `startup: wait`: that one is dialled and checked anyway.
+  - `startup: skip` is the same as no `startup` key: it never makes the relay dial a connection that nothing uses.
+  - A skipped line is at `DEBUG` and counts in the summary.
+- Every exporter has a line with `use=exporter` and its name (a `readConnection` has one of its own), see [exporters](#how-do-i-know-my-exporter-works).
+  - A connection that segments and an exporter both use has one line for each use.
 - With `startup: skip` (the default) the check runs in the background. The relay does not wait for it, and a failed check never stops it and never changes `/readyz`.
 - With `skip` only a refused connection, a DNS failure and a timeout are tried again quietly until the bound of the check ends. Any other failure (a reset, `LOADING`) ends the check after one try.
 - With `startup: wait` (Valkey and Redis) every failure that waiting can cure is tried again until `startTimeout`: anything but `auth`, `tls` and `permission` (a command that the ACL of the user forbids, `NOPERM`), so a reset and `LOADING` too. Those three end the start at once.
@@ -40,7 +45,7 @@ level=WARN msg="connection check failed" connection=audiences kind=valkey endpoi
 level=INFO msg="connections checked" passed=1 failed=1 skipped=0
 ```
 
-The check is one authenticated read-only call through the client the relay reads with: `PING` for Valkey and Redis, `HeadBucket` for S3 (it needs `s3:ListBucket`, which the flag source needs anyway). The line never holds a password, key or URL. The same result is on `/metrics` as `semaphore_connection_check{connection,kind,use,result}`. Other kinds are checked on their first read.
+The check is one authenticated read-only call through the client the relay reads with: `PING` for Valkey and Redis, `HeadBucket` for an S3 flag source (it needs `s3:ListBucket`, which the flag source needs anyway). The line never holds a password, key or URL. The same result is on `/metrics` as `semaphore_connection_check{connection,kind,use,exporter,result}`. Other flag source kinds are checked on their first read.
 
 | `error` | What to check |
 |---|---|
@@ -51,11 +56,20 @@ The check is one authenticated read-only call through the client the relay reads
 | `auth` | The user, the password or the access key |
 | `permission` | The ACL or the policy forbids the call |
 | `not_found` | The bucket does not exist, or the region is wrong |
+| `waiting` | An `s3` flag source was throttled and asked for a wait: the `cause` names the time (UTC). See the `waiting, as its store asked` row above |
 | `other` | Read the log lines of the source that follow |
 
 ## How do I know my exporter works
 
-A Valkey or Redis exporter is checked at the start too, through its own connection and settings, and the line names the exporter:
+Every exporter is checked at the start, with its own connection and settings, and the line names the exporter.
+
+- A check needs no more rights than the exporter. A call that the permissions of the identity refuse (`AccessDenied`) still passes: the store answered and took the login.
+  - Only such a refusal by the store itself passes. A role or token that cannot be obtained, any other refusal code (a wrong clock, a disabled API or account) and a PostgreSQL user with no right to connect are failures.
+  - Three checks do not accept a refusal and fail: the Valkey exporter (`MULTI` or `DISCARD` refused), the Redis exporter (`PING` refused) and PostgreSQL. A `readConnection` of a Valkey or Redis exporter accepts a refused `PING`.
+- The call is: a one-key listing (S3), a describe or get of the stream, queue, table, topic, bucket, dataset or container, a statement listing (Redshift), a ping (PostgreSQL, MongoDB), the broker metadata (Kafka).
+- A kind with nothing to call logs `connection not checked` with a `reason`: `file`, `log`, `opentelemetry`, `webhook`.
+  - That line is at `INFO` and counts as `skipped` in `connections checked`.
+- A failed check never stops the relay, except on a connection with `startup: wait` (Valkey, Redis). An exporter without a `connection` of the file is named `connection=exporters.<name>`.
 
 ```text
 level=INFO msg="connection check passed" exporter=usage-out exporterKind=valkey checked=connect,transactions connection=store kind=valkey endpoint=valkey.internal:6379 duration=2ms
@@ -63,7 +77,8 @@ level=WARN msg="connection check failed" exporter=usage-out exporterKind=valkey 
 ```
 
 - `checked=connect,transactions` (Valkey): the relay connected, logged in and ran `MULTI` and `DISCARD`, which the documented exporter ACL grants. No key is written.
-- `checked=connect` (Redis): the relay connected, logged in and ran `PING`.
+- `checked=connect` (Redis): the relay connected, logged in and ran `PING`. Every other kind that is checked says `checked=connect` too.
+- A `readConnection` that differs from `connection` has its own line with `checked=connect`: the relay connected, logged in and sent `PING`. A user whose ACL refuses `PING` passes.
 - The write commands (`HINCRBY`, `ZADD` and the others) are proven by the first flush, not by the check.
 
 After the start the exporter tells its state changes, never one line per flush:

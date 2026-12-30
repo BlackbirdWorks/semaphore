@@ -846,11 +846,12 @@ func (w *walker) mergeSequence(path *pathElem, target *yaml.Node, textKeys bool)
 	return all, nil
 }
 
-// strictKeys reports the types whose unknown key is an error and no warning: the mapping of lru is new, so that a
-// misspelled key (or the old cache key next to it) cannot silently lose a limit. The rest of the file stays forward
+// strictKeys reports the types whose unknown key is an error and no warning: in the mappings of lru and breaker a
+// misspelled key (or the old cache key next to lru) cannot silently lose a limit. The rest of the file stays forward
 // compatible.
 func strictKeys(typ reflect.Type) bool {
-	return typ == reflect.TypeFor[SegmentLRU]() || typ == reflect.TypeFor[LRUSettings]()
+	return typ == reflect.TypeFor[SegmentLRU]() || typ == reflect.TypeFor[LRUSettings]() ||
+		typ == reflect.TypeFor[BreakerSettings]()
 }
 
 func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {

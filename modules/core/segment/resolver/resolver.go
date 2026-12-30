@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"strings"
@@ -30,6 +31,9 @@ var (
 	// ErrCircuitOpen is returned when the breaker of a segment is open: the lookups are Unknown and the store was
 	// not called.
 	ErrCircuitOpen = errors.New("resolver: circuit open")
+	// ErrOverLimit is returned when every place of the [Gate] of the connection is taken: the lookups that needed a
+	// call of their own are Unknown and the store was not called.
+	ErrOverLimit = errors.New("resolver: over the concurrency limit of the connection")
 	// ErrWaiting is wrapped, with the error of the context, when the context of a caller (or the shared call)
 	// ended while it waited for the store. The lookups it waited for are Unknown; the shared call goes on for the
 	// other callers until its own timeout.
@@ -71,6 +75,8 @@ type call struct {
 	ctx     context.Context //nolint:containedctx // the context of one shared call, passed to the store
 	waitCtx context.Context //nolint:containedctx // ends DefaultWaitGrace after ctx, for waiters and overdue timer
 	cancel  context.CancelFunc
+	// gate holds the place of the call until it is over, nil when there is no cap
+	gate *Gate
 }
 
 // flight is one lookup that a caller has sent to the store; the other callers that ask the same wait on it.
@@ -111,6 +117,7 @@ type segState struct {
 // for concurrent use.
 type Resolver struct {
 	observer       Observer
+	gate           *Gate
 	stopErr        error
 	inner          atomic.Pointer[providerRef]
 	states         atomic.Pointer[map[string]*segState]
@@ -174,6 +181,18 @@ type segAccs struct {
 
 // providerRef holds the provider of a resolver, so that it can be swapped atomically.
 type providerRef struct{ segment.Provider }
+
+// admitLines are the lines that an admission made due: they are written after its locks are given back.
+type admitLines struct {
+	oversized []oversizedID
+	gate      gateLine
+}
+
+// oversizedID is the line that is due about an id over the limit.
+type oversizedID struct {
+	sst    *segState
+	length int
+}
 
 // Error implements error.
 func (*StoreError) Error() string { return "resolver: the call to the store failed" }
@@ -292,7 +311,7 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 
 	res := &Resolver{
 		opts: *opts, observer: opts.Observer, timeout: opts.CallTimeout, maxID: opts.MaxIDBytes,
-		maxOver: opts.MaxOverdue, now: opts.Now,
+		maxOver: opts.MaxOverdue, now: opts.Now, gate: opts.Gate,
 	}
 	if res.now == nil {
 		res.now = clock.Mono
@@ -645,7 +664,7 @@ func (r *Resolver) state(name string) *segState {
 // belong to (nil when there is none). The cache is looked at again under the lock of the registration: an answer
 // that was filled since the first look costs no second call.
 func (r *Resolver) register(
-	ctx context.Context, pend []pending, now time.Time, obs *CallObservation, accs *segAccs,
+	ctx context.Context, pend []pending, now time.Time, obs *CallObservation, accs *segAccs, line *gateLine,
 ) (*call, error) {
 	var memo [4]decision
 
@@ -663,25 +682,7 @@ func (r *Resolver) register(
 
 		sst.mu.Lock()
 
-		flt := sst.flights[pnd.key]
-
-		// a flight whose wait deadline passed without an answer is not joined: it is detached, so that a retry
-		// makes a call of its own (the breaker and the overdue bound decide whether it may); the old call, when it
-		// returns, settles only itself
-		if flt != nil && !isDone(flt) && flt.call.waitCtx.Err() != nil {
-			delete(sst.flights, pnd.key)
-
-			flt = nil
-		}
-
-		if flt != nil {
-			sst.joined.Add(1)
-			sst.mu.Unlock()
-
-			pnd.flt = flt
-			obs.Coalesced++
-			acc.coalesced++
-
+		if joinFlight(pnd, obs, acc) {
 			continue
 		}
 
@@ -694,7 +695,21 @@ func (r *Resolver) register(
 			continue
 		}
 
-		ok, gen := r.allowed(sst, &decided, now)
+		// the registration takes one place, for its one call, and only with a lookup that the call will send
+		var gate *Gate
+		if shared == nil {
+			gate = r.gate
+		}
+
+		ok, gen, full := r.allowed(ctx, sst, gate, &decided, now)
+		if full {
+			refusal = r.refuseCapped(ctx, sst, now, obs, acc, refusal, line)
+
+			sst.mu.Unlock()
+
+			continue
+		}
+
 		if !ok {
 			sst.mu.Unlock()
 
@@ -709,18 +724,112 @@ func (r *Resolver) register(
 
 		if shared == nil {
 			shared = newCall(ctx, r.timeout, DefaultWaitGrace)
+			shared.gate = r.gate
 		}
 
-		flt = &flight{done: make(chan struct{}), call: shared, epoch: sst.epoch.Load()}
-		sst.flights[pnd.key] = flt
-		sst.mu.Unlock()
+		openFlight(pnd, shared, gen, obs, acc)
+	}
 
-		pnd.flt, pnd.leader, pnd.gen = flt, true, gen
-		obs.Misses++
-		acc.misses++
+	if shared != nil && r.gate != nil {
+		// never over a line of refusals of this registration: those are of the same instant
+		*line = max(*line, r.gate.started(now))
 	}
 
 	return shared, refusal
+}
+
+// joinFlight joins pnd to the running call for its id, when there is one. It is called with the lock of the segment
+// held and releases it when it joined.
+func joinFlight(pnd *pending, obs *CallObservation, acc *segAcc) bool {
+	sst := pnd.sst
+	flt := sst.flights[pnd.key]
+
+	// a flight whose wait deadline passed without an answer is not joined: it is detached, so that a retry makes a
+	// call of its own (the breaker and the overdue bound decide whether it may); the old call, when it returns,
+	// settles only itself
+	if flt != nil && !isDone(flt) && flt.call.waitCtx.Err() != nil {
+		delete(sst.flights, pnd.key)
+
+		flt = nil
+	}
+
+	if flt == nil {
+		return false
+	}
+
+	sst.joined.Add(1)
+	sst.mu.Unlock()
+
+	pnd.flt = flt
+	obs.Coalesced++
+	acc.coalesced++
+
+	return true
+}
+
+// openFlight makes pnd the leader of a new flight of the call. It is called with the lock of the segment held and
+// releases it.
+func openFlight(pnd *pending, shared *call, gen uint64, obs *CallObservation, acc *segAcc) {
+	sst := pnd.sst
+	flt := &flight{done: make(chan struct{}), call: shared, epoch: sst.epoch.Load()}
+	sst.flights[pnd.key] = flt
+	sst.mu.Unlock()
+
+	pnd.flt, pnd.leader, pnd.gen = flt, true, gen
+	obs.Misses++
+	acc.misses++
+}
+
+// refuseCapped answers a lookup that needs a call while every place of the connection is taken: it is not sent. The
+// breaker of its segment only says whether it refuses, so that no probe is spent on a call that does not happen. A
+// refusal of the cap counts for no breaker. It returns what the registration has refused so far: an open breaker wins
+// over the cap.
+func (r *Resolver) refuseCapped(
+	ctx context.Context, sst *segState, now time.Time, obs *CallObservation, acc *segAcc, refusal error,
+	line *gateLine,
+) error {
+	obs.ShortCircuited++
+
+	if sst.brk != nil {
+		if refused, ok := sst.brk.WouldRefuse(now); ok {
+			noteRefusal(ctx, refused)
+			acc.mark(ReasonCircuitOpen)
+
+			return ErrCircuitOpen
+		}
+	}
+
+	noteCapped(ctx, r.gate)
+
+	*line = max(*line, r.gate.refused(now))
+
+	acc.mark(ReasonConcurrencyLimit)
+
+	if refusal != nil {
+		return refusal
+	}
+
+	return ErrOverLimit
+}
+
+// lineContext is the context that a line is written with, see [Options.LineContext].
+func (r *Resolver) lineContext(ctx context.Context) context.Context {
+	if r.opts.LineContext == nil {
+		return ctx
+	}
+
+	return r.opts.LineContext(ctx)
+}
+
+// guarded runs work, which tells the observer and may write a line, under a recover whose record goes to the logger
+// of the lines. LineContext is asked under a recover of its own: when it panics, work runs all the same and the record
+// goes to the logger of ctx.
+func (r *Resolver) guarded(ctx context.Context, name string, work func()) {
+	// work has its own recover, so an error here is a panic of LineContext, before work ran
+	err := panicguard.Call(ctx, "segment line context", func() { panicguard.Run(r.lineContext(ctx), name, work) })
+	if err != nil {
+		panicguard.Run(ctx, name, work)
+	}
 }
 
 // skip handles the lookups that need no call: an unsupported format, an answer that the cache has since the first look,
@@ -788,26 +897,64 @@ func newCall(ctx context.Context, timeout, grace time.Duration) *call {
 	}
 }
 
-// allowed asks the breaker of the segment once for each call: a probe is one permission for the whole call.
-func (r *Resolver) allowed(sst *segState, decided *[]decision, now time.Time) (bool, uint64) {
-	if sst.brk == nil {
-		return true, 0
-	}
+// allowed asks the breaker of the segment once for each call: a probe is one permission for the whole call. With a
+// gate, the registration has no place yet: the breaker is asked only while one is free, and its yes takes it. It
+// returns the breaker's yes or no, the generation to report the result with, and whether no place was
+// free, in which case the breaker was not asked.
+func (r *Resolver) allowed(
+	ctx context.Context, sst *segState, gate *Gate, decided *[]decision, now time.Time,
+) (bool, uint64, bool) {
+	var (
+		ok      bool
+		gen     uint64
+		refused breaker.Refusal
+		change  breaker.Transition
+	)
 
-	for _, d := range *decided {
-		if d.sst == sst {
-			return d.ok, d.gen
+	for _, made := range *decided {
+		if made.sst == sst {
+			if !made.ok {
+				noteRefusal(ctx, made.refused)
+			}
+
+			return made.ok, made.gen, false
 		}
 	}
 
-	r.reviveBreaker(sst)
+	if sst.brk != nil {
+		r.reviveBreaker(sst) // it asks the store: not under the lock of the gate
+	}
 
-	ok, gen, tr := sst.brk.Allow(now)
-	r.emit(sst, tr)
+	free := gate.enter(func() bool {
+		if sst.brk == nil {
+			ok = true
+		} else {
+			ok, gen, change = sst.brk.Allow(now, &refused)
+		}
 
-	*decided = append(*decided, decision{sst: sst, ok: ok, gen: gen})
+		return ok
+	})
+	if !free {
+		return false, 0, true
+	}
 
-	return ok, gen
+	if sst.brk == nil {
+		return ok, gen, false
+	}
+
+	// a panic of the observer or of LineContext must not unwind the registration: it holds the lock of the segment and
+	// a place of the gate. The only change here lets a probe through, which has no line.
+	if change.Changed {
+		r.guarded(ctx, "segment breaker observer", func() { r.emit(ctx, sst, change) })
+	}
+
+	if !ok {
+		noteRefusal(ctx, refused)
+	}
+
+	*decided = append(*decided, decision{sst: sst, ok: ok, gen: gen, refused: refused})
+
+	return ok, gen, false
 }
 
 // reviveBreaker lets an open breaker probe at once when the store has opened its lost connection again since the
@@ -839,9 +986,38 @@ func (r *Resolver) storeFailed() {
 	}
 }
 
-func (r *Resolver) emit(sst *segState, tr breaker.Transition) {
-	if tr.Changed && r.observer != nil {
-		r.observer.ObserveBreaker(BreakerEvent{Segment: sst.name, From: tr.From, To: tr.To})
+// emit tells the observer of a change of state of a breaker, and writes the line of an opening and of a closing to
+// the logger of ctx. A failed probe writes none: the outage that opened the breaker goes on.
+func (r *Resolver) emit(ctx context.Context, sst *segState, change breaker.Transition) {
+	if !change.Changed {
+		return
+	}
+
+	if r.observer != nil {
+		r.observer.ObserveBreaker(BreakerEvent{Segment: sst.name, From: change.From, To: change.To})
+	}
+
+	opened := change.From == breaker.Closed && change.To == breaker.Open
+	if !opened && change.To != breaker.Closed {
+		return
+	}
+
+	ctx = r.lineContext(ctx)
+
+	switch {
+	case opened:
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
+			"the circuit breaker of a segment opened: its lookups are not sent to the store and follow the onError "+
+				"of the segment",
+			slog.String("segment", sst.name), slog.String("connection", r.opts.Connection),
+			slog.String("cause", causeName(change.Cause.TimedOut)),
+			slog.Int("consecutive_failures", change.Cause.Failures),
+			slog.Duration("cooldown", sst.opts.BreakerCooldown))
+	case change.To == breaker.Closed:
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo,
+			"the circuit breaker of a segment closed: the store answers its lookups again",
+			slog.String("segment", sst.name), slog.String("connection", r.opts.Connection),
+			slog.Duration("open_for", change.OpenFor))
 	}
 }
 
@@ -907,28 +1083,62 @@ func refuse(obs *CallObservation, acc *segAcc, reason Reason) segment.State {
 	return segment.NotMember
 }
 
-// refuseOversized answers a lookup whose id is over the limit: not a member, counted, and noted in the log.
-func (r *Resolver) refuseOversized(
-	ctx context.Context, sst *segState, obs *CallObservation, acc *segAcc, length int,
+// refuseOversized answers a lookup whose id is over the limit: not a member, counted, and, when the line about it is
+// due, added to lines. It writes nothing: the admission lock is held.
+func refuseOversized(
+	sst *segState, obs *CallObservation, acc *segAcc, length int, lines *admitLines,
 ) segment.State {
 	if sst.oversize.Due() {
-		sst.oversize.Write(ctx, logctx.From(ctx), sst.name, length, r.maxID)
+		lines.oversized = append(lines.oversized, oversizedID{sst: sst, length: length})
 	}
 
 	return refuse(obs, acc, ReasonOversized)
 }
 
-// prepare answers every lookup the cache knows, drops the oversized ones, registers the misses with the flights and the
-// ones that the breaker allows and starts the shared call. It runs under the admission lock, so a call that is
-// started is waited for by Shutdown.
+// prepare admits the lookups (see admitted) and then writes the lines that they made due: with the admission given
+// back, so that a stuck log handler does not hold up Shutdown.
 func (r *Resolver) prepare(
 	ctx context.Context, lookups []segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
 ) ([]pending, error, error) {
+	var lines admitLines
+
+	pend, refusal, err := r.admitted(ctx, lookups, now, obs, accs, &lines)
+
+	// after the locks of the admission, of the segments and of the gate, and after the call is on its way
+	if lines.gate != gateSilent {
+		r.gate.tell(ctx, r.lineContext)
+	}
+
+	for _, over := range lines.oversized {
+		panicguard.Run(ctx, "segment oversized id line", func() {
+			to := r.lineContext(ctx)
+			over.sst.oversize.Write(to, logctx.From(to), over.sst.name, over.length, r.maxID)
+		})
+	}
+
+	return pend, refusal, err
+}
+
+// admitted answers every lookup the cache knows, drops the oversized ones, registers the misses with the flights and
+// the ones that the breaker allows and starts the shared call. It runs under the admission lock, so a call that is
+// started is waited for by Shutdown, and returns [ErrClosed] once Shutdown has started. The unlock is deferred: a log
+// handler that panics on a line written in here leaves no lock held.
+func (r *Resolver) admitted(
+	ctx context.Context, lookups []segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
+	lines *admitLines,
+) ([]pending, error, error) {
+	r.admit.RLock()
+	defer r.admit.RUnlock()
+
+	if r.closed {
+		return nil, nil, ErrClosed
+	}
+
 	// the misses are at most the lookups: the slice is made once, at the first miss, and never grows
 	var pend []pending
 
 	for i := range lookups {
-		sst, key, miss := r.prepareLookup(ctx, &lookups[i], now, obs, accs)
+		sst, key, miss := r.prepareLookup(&lookups[i], now, obs, accs, lines)
 		if !miss {
 			continue
 		}
@@ -955,7 +1165,7 @@ func (r *Resolver) prepare(
 		return nil, nil, fmt.Errorf("%w: %w", ErrWaiting, ctx.Err())
 	}
 
-	shared, refusal := r.register(ctx, pend, now, obs, accs)
+	shared, refusal := r.register(ctx, pend, now, obs, accs, &lines.gate)
 	if shared != nil {
 		obs.StoreCalls = 1 // the only call to the store that this caller makes: one batch for all its misses
 
@@ -1007,7 +1217,7 @@ func (r *Resolver) enter() (func(), error) {
 }
 
 func (r *Resolver) prepareLookup(
-	ctx context.Context, lookup *segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
+	lookup *segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs, lines *admitLines,
 ) (*segState, string, bool) {
 	sst := r.state(lookup.Segment)
 	acc := accs.of(lookup.Segment)
@@ -1025,7 +1235,7 @@ func (r *Resolver) prepareLookup(
 
 	key, reason, tooLong := sst.normalize(lookup.ID, r.maxID)
 	if tooLong {
-		lookup.State = r.refuseOversized(ctx, sst, obs, acc, len(lookup.ID))
+		lookup.State = refuseOversized(sst, obs, acc, len(lookup.ID), lines)
 
 		return nil, "", false
 	}

@@ -866,8 +866,10 @@ func TestSegmentBindingsCountOpenBreakers(t *testing.T) {
 	source.Fail(segmenttest.OpContains, errStoreDown)
 
 	builder := viewBuilderWith(t, &segmentruntime.Env{
-		Binder:   &memBinder{source: source},
-		Resolver: &bootstrap.SegmentResolver{Default: bootstrap.SegmentTuning{BreakerFailures: &failures}},
+		Binder: &memBinder{source: source},
+		Resolver: &bootstrap.SegmentResolver{Default: bootstrap.SegmentTuning{
+			Breaker: flagspec.BreakerSettings{Failures: &failures},
+		}},
 	})
 	built, err := builder.Build(t.Context(), viewContent(t, lookupDoc))
 	require.NoError(t, err)

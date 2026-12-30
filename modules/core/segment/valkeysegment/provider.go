@@ -49,6 +49,9 @@ var (
 type Client interface {
 	B() valkey.Builder
 	DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult
+	// Dedicate takes one connection for the pages of a snapshot scan, which must all reach the server of the first
+	// one, until cancel is called. That connection must not follow a redirect or open again.
+	Dedicate() (client valkey.DedicatedClient, cancel func())
 	// Mode is how the client is deployed: a cluster client sends each set in a transaction of its own.
 	Mode() valkey.ClientMode
 	// Nodes returns one client per known cluster node so shard discovery can bypass a hung node.

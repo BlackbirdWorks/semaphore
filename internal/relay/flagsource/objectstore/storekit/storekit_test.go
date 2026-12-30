@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -305,7 +306,11 @@ func TestRetryAfterAt(t *testing.T) {
 	}{
 		{name: "a date ahead", input: now.Add(30 * time.Second).Format(http.TimeFormat), want: 30 * time.Second},
 		{name: "a date behind", input: now.Add(-time.Minute).Format(http.TimeFormat), want: 0},
-		{name: "a date over the bound", input: now.Add(time.Hour).Format(http.TimeFormat), want: time.Minute},
+		{
+			name:  "a date 20 minutes ahead",
+			input: now.Add(20 * time.Minute).Format(http.TimeFormat),
+			want:  20 * time.Minute,
+		},
 		{name: "seconds", input: "12", want: 12 * time.Second},
 	}
 
@@ -313,7 +318,7 @@ func TestRetryAfterAt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, storekit.RetryAfterAt(tt.input, time.Minute, now))
+			assert.Equal(t, tt.want, storekit.RetryAfterAt(tt.input, now))
 		})
 	}
 }
@@ -446,8 +451,6 @@ func TestHTTPRedirectPolicy(t *testing.T) {
 func TestRetryAfter(t *testing.T) {
 	t.Parallel()
 
-	const bound = time.Minute
-
 	tests := []struct {
 		name  string
 		input string
@@ -455,8 +458,10 @@ func TestRetryAfter(t *testing.T) {
 	}{
 		{name: "seconds", input: "12", want: 12 * time.Second},
 		{name: "spaces around", input: " 5 ", want: 5 * time.Second},
-		{name: "over the bound", input: "99999", want: bound},
-		{name: "a number too large for 64 bits", input: "99999999999999999999999", want: bound},
+		{name: "20 minutes in full", input: "1200", want: 20 * time.Minute},
+		{name: "seconds past any duration", input: "9223372036854775807", want: math.MaxInt64},
+		{name: "a number too large for 64 bits", input: "99999999999999999999999", want: math.MaxInt64},
+		{name: "too many digits and then text", input: "99999999999999999999999x", want: 0},
 		{name: "negative", input: "-4", want: 0},
 		{name: "an empty retry-after", input: noInput, want: 0},
 		{name: "text", input: "soon", want: 0},
@@ -466,7 +471,7 @@ func TestRetryAfter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, storekit.RetryAfter(tt.input, bound))
+			assert.Equal(t, tt.want, storekit.RetryAfter(tt.input))
 		})
 	}
 }

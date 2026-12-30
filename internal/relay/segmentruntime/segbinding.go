@@ -79,6 +79,7 @@ type segmentExpected struct {
 type segBinding struct {
 	tracing        tracing.Providers
 	source         segment.SnapshotSource
+	ownSource      segment.SnapshotSource
 	sizer          segment.Sizer
 	initer         segment.Initializer
 	accel          segment.AcceleratorChecker
@@ -120,6 +121,10 @@ type segBinding struct {
 	accelRunning   atomic.Bool
 	versioned      bool
 	metaLookups    bool
+	// metaFailed is true when the read of the metadata of the running pass failed.
+	metaFailed bool
+	// ownVersions is true when the versioner acts on what it reads, so it reads each version itself.
+	ownVersions bool
 }
 
 // Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -151,6 +156,11 @@ type carriedHolder struct {
 // each segment, the object of the segment (its cache, breaker and version) when the definition of the segment changed.
 type carriedLookup struct {
 	res *resolver.Resolver
+	// frozen is, for each binding on res of a flag set which keeps the flags it had, the identity of every lookup
+	// definition of that binding. The poll of such a binding reads all of them with its own store settings, so res is
+	// taken over only by a binding with exactly the same lookups: any other one would let either binding read, under
+	// its definitions, what the other serves.
+	frozen []map[string]string
 }
 
 type bound struct {
@@ -161,9 +171,9 @@ type bound struct {
 // buildCarry is what a binding takes over from the previous generation of its object.
 type buildCarry struct {
 	holders map[string]carriedHolder
-	lookup  carriedLookup
 	// missing is what a missing key means for each snapshot segment.
 	missing map[string]segment.MissingKey
+	lookup  carriedLookup
 }
 
 // passError is a failure of a pass with the span context of the pass step that failed: the loop logs the failure
@@ -189,6 +199,8 @@ type pollEnv struct {
 	progress func()
 	// changed (optional) is called after a refresh that swapped the member set of a snapshot segment in, or dropped it.
 	changed func()
+	// share (optional) is what the pass has read already, for the bindings that read the same.
+	share *passShare
 }
 
 // failureNote remembers the last failure of one step of a binding, so that a failure that repeats is reported once
@@ -242,7 +254,7 @@ func defIdentity(def *flagspec.SegmentDefinition, lookupLayout segment.Layout) s
 // is still a snapshot definition with the same identity, or a connection that still has definitions. What nobody
 // references is not kept: a set that was not refreshed for a while must not come back as it was. It keeps no reference
 // to the previous cache.
-func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}) *carry {
+func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}, frozen []*View) *carry {
 	out := &carry{holders: map[string]carriedHolder{}, lookups: map[bindKey]carriedLookup{}}
 	if prev == nil {
 		return out
@@ -263,16 +275,64 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 		}
 
 		if _, still := keys[key]; still && held.b.res != nil {
-			out.lookups[key] = carriedLookup{res: held.b.res}
+			out.lookups[key] = carriedLookup{res: held.b.res, frozen: frozenIdentities(frozen, held.b.res)}
 		}
 	}
 
 	return out
 }
 
-// NewCache groups the definitions of a document that the relay can serve. It binds nothing.
+// takenBy tells whether the next binding may take the resolver over. A store with metadata keeps state of its own in
+// each provider, which only the poll of that provider's binding updates: a resolver that a frozen flag set is on keeps
+// the provider it has, so that the binding of the frozen set goes on polling the one that answers it.
+func (c carriedLookup) takenBy(next *segBinding, binding *Binding) bool {
+	if len(c.frozen) > 0 && binding.Meta != nil {
+		return false
+	}
+
+	return c.servedAs(next)
+}
+
+// servedAs tells whether the binding has the lookups of every binding of a frozen flag set on the resolver, no more
+// and no fewer, each defined the same way.
+func (c carriedLookup) servedAs(b *segBinding) bool {
+	return !slices.ContainsFunc(c.frozen, func(ids map[string]string) bool {
+		return len(ids) != len(b.lookups) ||
+			slices.ContainsFunc(b.lookups, func(name string) bool { return ids[name] != b.ids[name] })
+	})
+}
+
+// frozenIdentities is what the bindings of the views that are on res are configured from: the identity of each lookup
+// definition of each of them.
+func frozenIdentities(views []*View, res *resolver.Resolver) []map[string]string {
+	var out []map[string]string
+
+	for _, view := range views {
+		if view == nil {
+			continue
+		}
+
+		for _, group := range view.groups {
+			if group.bind.res != res {
+				continue
+			}
+
+			ids := make(map[string]string, len(group.bind.lookups))
+			for _, name := range group.bind.lookups {
+				ids[name] = group.bind.ids[name]
+			}
+
+			out = append(out, ids)
+		}
+	}
+
+	return out
+}
+
+// NewCache groups the definitions of a document that the relay can serve. It binds nothing. frozen are the views of
+// the flag sets that keep the flags they had: what they look up stays as it is, whatever the document says now.
 func NewCache(
-	env *Env, doc *flagspec.SegmentsDocument, rejected map[string]struct{}, prev *Cache,
+	env *Env, doc *flagspec.SegmentsDocument, rejected map[string]struct{}, prev *Cache, frozen []*View,
 ) *Cache {
 	if !env.Enabled() {
 		return nil
@@ -316,7 +376,7 @@ func NewCache(
 		}
 	}
 
-	cache.carry = carryOf(prev, snapshots, keys)
+	cache.carry = carryOf(prev, snapshots, keys, frozen)
 
 	return cache
 }
@@ -441,13 +501,18 @@ func (e *Env) bindObject(
 	out.arm(segs, binding)
 	out.followMeta(defs, binding, segs)
 
+	lookup := carried.lookups[key]
+	if !lookup.takenBy(out, binding) {
+		lookup = carriedLookup{} // a flag set that keeps its flags keeps the resolver, with its store settings
+	}
+
 	out.build(
 		e,
 		binding,
 		key,
 		segs,
 		values,
-		&buildCarry{holders: reuse, lookup: carried.lookups[key], missing: snapMissing},
+		&buildCarry{holders: reuse, lookup: lookup, missing: snapMissing},
 	)
 
 	return out, nil
@@ -471,6 +536,10 @@ func (b *segBinding) addLookupDef(
 	segs map[string]resolver.SegmentOptions, values map[string]string,
 ) {
 	opts := env.tuning(def.LRU)
+	if def.Breaker != nil {
+		applyBreaker(&opts, def.Breaker)
+	}
+
 	opts.Identity = id
 	// a segment without a cache has no entries that a version could invalidate: its version key is not read
 	opts.Versioned = readsVersionKey(def, opts.NoCache, binding)
@@ -645,12 +714,13 @@ func (b *segBinding) build(
 		b.initer, b.accel = caps.Initializer, caps.Accelerator
 	}
 
+	b.ownSource = binding.Source
 	b.lastClass = map[string]snapshot.Class{}
 	served := b.snapshots[:0:0]
 
 	for _, name := range b.snapshots {
 		if held, ok := take.holders[name]; ok {
-			b.takeHolder(name, held, binding.Source)
+			b.takeHolder(name, held)
 			served = append(served, name)
 
 			continue
@@ -686,27 +756,12 @@ func (b *segBinding) build(
 	b.snapshots = served
 }
 
-// takeHolder keeps the holder of the previous generation with the set and the token it holds. Its source is the one of
-// the new binding, switched when the generation is committed: the metadata that gives the version is read (refreshed)
-// by the provider of the binding that polls, never by the provider of a binding that is retired.
-func (b *segBinding) takeHolder(name string, held carriedHolder, source segment.SnapshotSource) {
+// takeHolder keeps the holder of the previous generation with the set and the token it holds. It reads through the
+// provider of the binding that refreshes it, see [segBinding.refreshHolders].
+func (b *segBinding) takeHolder(name string, held carriedHolder) {
 	b.holders[name] = held.holder
 	b.srcs[name] = held.src
 	b.lastClass[name] = held.holder.Status().LastError
-
-	if source == nil || held.src == nil {
-		return
-	}
-
-	prior := b.apply
-
-	b.apply = func() {
-		if prior != nil {
-			prior()
-		}
-
-		held.src.set(source)
-	}
 }
 
 // reuseResolver keeps the resolver of the previous generation and gives it the segments of this one: a segment whose
@@ -735,7 +790,7 @@ func (b *segBinding) reuseResolver(
 		}
 	}
 
-	b.res, b.versioner = prev.res, binding.Versioner
+	b.res, b.versioner, b.ownVersions = prev.res, binding.Versioner, binding.VersionerKeepsState
 	b.versioned = b.versioned && binding.Versioner != nil
 }
 
@@ -765,7 +820,7 @@ func (b *segBinding) openResolver(
 		res.SetVersion(name, value)
 	}
 
-	b.res, b.versioner = res, binding.Versioner
+	b.res, b.versioner, b.ownVersions = res, binding.Versioner, binding.VersionerKeepsState
 	b.versioned = b.versioned && binding.Versioner != nil
 }
 
@@ -1037,7 +1092,7 @@ func (b *segBinding) pollLookups(
 
 	if versionsDue {
 		call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
-		err = b.res.RefreshVersions(call, b.versioner)
+		err = b.res.RefreshVersions(call, sharedVersioner{bind: b, share: env.share})
 
 		cancel()
 		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
@@ -1182,6 +1237,7 @@ func (b *segBinding) refreshMeta(ctx context.Context) []error {
 	cancel()
 
 	b.inspectMeta(ctx, err)
+	b.metaFailed = err != nil
 
 	if err == nil {
 		b.metaErr.clear()
@@ -1313,6 +1369,15 @@ func (b *segBinding) reportMismatchState(ctx context.Context, name string, meta 
 		slog.String("segment", name))
 }
 
+// readThroughOwn points the holder of the segment at the provider of this binding. The holder is shared with the
+// bindings of other generations, and only the provider of the binding that refreshes it has just read the metadata that
+// gives the version, whichever binding bound the holder last.
+func (b *segBinding) readThroughOwn(name string) {
+	if swap := b.srcs[name]; swap != nil && b.ownSource != nil {
+		swap.set(b.ownSource)
+	}
+}
+
 // refreshHolders refreshes every holder, each under a deadline of its own.
 func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 	var errs []error
@@ -1321,6 +1386,12 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 		holder := b.holders[name]
 
 		env.alive()
+
+		if b.takeRefresh(name, holder, env) {
+			continue
+		}
+
+		b.readThroughOwn(name)
 
 		before, _ := holder.Held()
 
@@ -1331,6 +1402,10 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 		if after, _ := holder.Held(); after != before && env.changed != nil {
 			env.changed()
+		}
+
+		if env.share != nil {
+			env.share.holders[holder] = true
 		}
 
 		class := holder.Status().LastError
@@ -1351,6 +1426,31 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 	}
 
 	return errs
+}
+
+// takeRefresh takes over the outcome of the refresh that another binding of this pass did of the holder, if one did.
+// A set that follows the metadata of the writer is refreshed by each binding, after it has read the metadata: the
+// refresh that another binding did may have used an older read than the one this binding made. It is taken over when
+// it worked and either there is no version (no metadata item: it pulled the members whole, so it is not done twice) or
+// the read of this binding failed (its own refresh could only fail). One that failed is not taken over, as it may have
+// failed on a read of the metadata that this binding has since made again.
+func (b *segBinding) takeRefresh(name string, holder *snapshot.Holder, env *pollEnv) bool {
+	if env.share == nil || !env.share.holders[holder] {
+		return false
+	}
+
+	status := holder.Status()
+	class := status.LastError
+	worked := class == snapshot.ClassNone || class == snapshot.ClassMissing
+
+	if b.sources[name] == VersionFromSDK && (!worked || status.Version != "" && !b.metaFailed) {
+		return false
+	}
+
+	b.refreshed(name, holder, worked, env.now())
+	b.lastClass[name] = class
+
+	return true
 }
 
 // refreshed records the outcome of a refresh: a refresh that worked clears the overdue mark of the holder.
@@ -1418,8 +1518,9 @@ func (b *segBinding) lookupFailing() bool {
 		return true
 	}
 
-	for _, seg := range b.res.Status().Segments {
-		if seg.Breaker == resolver.BreakerOpen {
+	segments := b.res.Status().Segments
+	for name := range segments {
+		if segments[name].Breaker == resolver.BreakerOpen {
 			return true
 		}
 	}

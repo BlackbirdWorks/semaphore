@@ -97,7 +97,7 @@ func skippedContent(tb testing.TB, gen uint64, round *skippedRound) *flagruntime
 
 	if round.alsoB {
 		sets = append(sets, flagspec.FlagSet{
-			Name: "b", Sources: src("f1"), SegmentSources: src(segTwo), APIKeys: []string{"key-b"},
+			Name: "b", Sources: src("f1"), SegmentSources: src(segTwo), APIKeys: []string{keyB},
 		})
 	}
 
@@ -230,8 +230,9 @@ func TestBuilder_Build_SkippedDefinitionIsNotLoaded(t *testing.T) {
 				},
 				{
 					first: staticTaker, second: snapshotPair, alsoC: true, invalidA: true,
-					// the frozen catalog of a keeps the binding of the content it was built from: gamma counts twice, is polled twice
-					wantBound: []string{gammaName}, wantVersions: 2, wantLoaded: 2, wantMembers: 2, wantDegraded: 1,
+					// the frozen catalog of a keeps the binding of the content it was built from: gamma is polled by both
+					// bindings, and the one set that they hold is counted once
+					wantBound: []string{gammaName}, wantVersions: 2, wantLoaded: 1, wantMembers: 1, wantDegraded: 1,
 				},
 			},
 		},

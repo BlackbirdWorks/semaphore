@@ -70,6 +70,7 @@ type Provider struct {
 	stopCtx   context.Context //nolint:containedctx // ends the calls in flight when Shutdown runs out of time
 	client    Client
 	primaries PrimaryFinder // the primary of a key, nil when the client is not a cluster
+	node      *redis.Client // the node client of a client that is no cluster, when the caller gave it
 	observer  Observer
 	segs      map[string]*segmentConfig
 	closeDone chan struct{}
@@ -219,6 +220,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 
 	prov.cluster = opts.Deployment == DeploymentCluster
 	prov.primaries = opts.Primaries
+	prov.node = opts.Node
 
 	prov.stopCtx, prov.stopStore = context.WithCancel(context.Background())
 

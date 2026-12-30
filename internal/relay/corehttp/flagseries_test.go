@@ -49,7 +49,9 @@ func TestAdapter_CountWith_SeriesFollowTheRuntime(t *testing.T) {
 	rig := newV2(t)
 	adapter := corehttp.NewAdapter(rig.core)
 
-	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: true, Version: ""})
+	metrics, err := metric.NewMetrics(
+		metric.MetricsOpts{EnableBulkMetricFlagNames: true, Version: "", DisableInProcessEvaluation: false},
+	)
 	require.NoError(t, err)
 
 	// the views that were made before the metrics were given count on them too
@@ -350,7 +352,9 @@ func newReloadRun(t *testing.T) *reloadRun {
 	rig := newV2(t)
 	adapter := corehttp.NewAdapter(rig.core)
 
-	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: true, Version: ""})
+	metrics, err := metric.NewMetrics(
+		metric.MetricsOpts{EnableBulkMetricFlagNames: true, Version: "", DisableInProcessEvaluation: false},
+	)
 	require.NoError(t, err)
 
 	adapter.CountWith(metrics)

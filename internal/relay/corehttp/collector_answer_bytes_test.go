@@ -52,7 +52,10 @@ func TestCollector_AnswerBytes(t *testing.T) {
 
 			if tt.capped {
 				source := &capped{Core: rig.core, budget: tt.budget}
-				srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{}, Streams: rig.streams})
+				srv, err := corehttp.New(
+					source,
+					&corehttp.Config{Settings: &api.Settings{InProcessEvaluation: true}, Streams: rig.streams},
+				)
 				require.NoError(t, err)
 
 				url = serve(t, &srv)

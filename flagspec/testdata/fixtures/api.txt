@@ -25,6 +25,10 @@ const (
 	ObjectVersion1	= 1
 )
 const (
+	BreakerKeyFailures	= "failures"
+	BreakerKeyCooldown	= "cooldown"
+)
+const (
 	CodeUnresolvedSource	Code	= "unresolved-source"
 
 	CodeDuplicateKey	Code	= "duplicate-key"
@@ -107,6 +111,7 @@ func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error
 func (*KindError) Is(target error) bool
 func (*UnsupportedVersionError) Is(target error) bool
 func (*ValidationError) Is(target error) bool
+func (b *BreakerSettings) Problems() []BreakerProblem
 func (d *Duration) UnmarshalYAML(node *"gopkg.in/yaml.v3".Node) error
 func (d Duration) MarshalText() ([]byte, error)
 func (d Duration) Std() "time".Duration
@@ -162,6 +167,18 @@ func ValidateSegmentsFirstWins(doc *SegmentsDocument) (*SegmentsDocument, []stri
 func ValidateVariationValues(flags Flags) error
 func WithMaxObjects(limit int) ValidateOption
 func WithMaxSteps(limit int) ReadOption
+type BreakerProblem struct {
+	Key	string
+
+	Reason	string
+}
+type BreakerSettings struct {
+	Enabled	*bool	`json:"enabled,omitempty" yaml:"enabled,omitempty"`
+
+	Failures	*int	`json:"failures,omitempty" jsonschema:"minimum=1" yaml:"failures,omitempty"`
+
+	Cooldown	*Duration	`json:"cooldown,omitempty" yaml:"cooldown,omitempty"`
+}
 type Checksum struct {
 	Algorithm	string	`json:"algorithm" yaml:"algorithm"`
 
@@ -347,6 +364,8 @@ type SegmentDefinition struct {
 	Version	*SegmentVersion	`json:"version,omitzero" yaml:"version,omitempty"`
 
 	LRU	*SegmentLRU	`json:"lru,omitzero" yaml:"lru,omitempty"`
+
+	Breaker	*BreakerSettings	`json:"breaker,omitzero" yaml:"breaker,omitempty"`
 }
 type SegmentLRU struct {
 	LRUSettings	`yaml:",inline"`

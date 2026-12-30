@@ -12,10 +12,19 @@ import (
 // MetaFormat is the current metadata format version that readers and writers support.
 const MetaFormat = 1
 
+// MaxScanRestarts is how many times [ReadScan] starts an interrupted read again before it gives up.
+const MaxScanRestarts = 2
+
 // ErrSegmentMissing is yielded by [SnapshotSource.Members] for a segment that does not exist in the store. A segment
 // that exists and has no member yields nothing: missing and empty are different. What a missing segment means (no
 // member by default, or Unknown) is the policy of the consumer, see [MissingKey].
 var ErrSegmentMissing = errors.New("the segment does not exist in the store")
+
+// ErrScanInterrupted is wrapped by the error of [SnapshotSource.Members] when the read could not continue on the server
+// and connection it started on: the store redirected it, or the connection was lost or replaced between two pages. A
+// scan cursor only means something to the server that returned it, so the members read so far are not a part of any
+// set: the caller throws them away and reads again from the start, see [ReadScan].
+var ErrScanInterrupted = errors.New("the read of the members was interrupted and has to start again")
 
 // ErrNoVersion is wrapped by the error of a [Versioner] that has no version for the segment (no version key is
 // configured). A snapshot holder then cannot tell a change and pulls the members on every Refresh: that costs one full
@@ -46,7 +55,8 @@ type Versioner interface {
 // SnapshotSource is the contract of a store that serves the snapshot mode. Version is the cheap change token;
 // Members streams the members, never as one slice: a failure while streaming is yielded as ("", err) and ends the
 // sequence, a segment that does not exist yields ("", [ErrSegmentMissing]) and an existing empty one yields nothing.
-// The caller reads the version before the members, so a write between the two is picked up by the next poll.
+// The caller reads the version before the members, so a write between the two is picked up by the next poll. A read
+// that fails with [ErrScanInterrupted] is thrown away and started again, see [ReadScan].
 type SnapshotSource interface {
 	Versioner
 	Members(ctx context.Context, segment string) iter.Seq2[string, error]
@@ -95,6 +105,9 @@ type StoreCapabilities struct {
 	// the metadata of the segment writer for every lookup segment that declares no version, with or without a cache of
 	// the relay, so that a change of the members is seen and the store cache can be bypassed for a while.
 	MetaForUncached bool
+	// VersionerKeepsState is true for a kind whose provider acts itself on a version that it reads (DynamoDB reads with
+	// consistency for a while after the version moved): each provider then reads its own, never one that another read.
+	VersionerKeepsState bool
 	// LookupBound (optional) is the time that a lookup of this store may take: the lookupTimeout of its connection. The
 	// resolver passes the smaller of this and its CallTimeout to the store, and waiters and the overdue check allow
 	// resolver.DefaultWaitGrace (50ms) past it. A client library can
@@ -240,4 +253,20 @@ func IsStoreAnswered(err error) bool {
 	}](err)
 
 	return ok && answered.StoreAnswered()
+}
+
+// ReadScan runs read, one whole read of the members of a segment, and runs it again while it fails with
+// [ErrScanInterrupted], at most [MaxScanRestarts] more times and not after ctx ends. Each run of read starts with
+// nothing: no member of an earlier run is kept. It returns the error of the last run.
+func ReadScan(ctx context.Context, read func() error) error {
+	err := read()
+	for range MaxScanRestarts {
+		if !errors.Is(err, ErrScanInterrupted) || ctx.Err() != nil {
+			break
+		}
+
+		err = read()
+	}
+
+	return err
 }

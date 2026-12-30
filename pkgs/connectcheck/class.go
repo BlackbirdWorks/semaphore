@@ -30,6 +30,9 @@ const (
 	ClassNotFound Class = "not_found"
 	// ClassPermission is a command or an action that the ACL or the policy of the identity forbids.
 	ClassPermission Class = "permission"
+	// ClassWaiting is a check that was not sent, as the service asked for a wait that has not ended. Waiting cures it
+	// (see [WaitCuresGated]).
+	ClassWaiting Class = "waiting"
 	// ClassOther is any other failure.
 	ClassOther Class = "other"
 )
@@ -78,6 +81,8 @@ func Cause(class Class) string {
 		return "the bucket, table or database does not exist: check its name and the region"
 	case ClassPermission:
 		return "the identity may not run the check: check the ACL or the policy"
+	case ClassWaiting:
+		return "the service asked for a wait: the check was not sent, nothing is asked before the time it names"
 	case ClassOther:
 		return "the check failed"
 	}

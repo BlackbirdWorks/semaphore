@@ -3,6 +3,27 @@
     "$id": "https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/segments-schema.json",
     "$ref": "#/$defs/SegmentsDocument",
     "$defs": {
+        "BreakerSettings": {
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Enabled turns the breaker on or off. Default true."
+                },
+                "failures": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Failures is the number of consecutive failed calls that open the breaker, 1 or more."
+                },
+                "cooldown": {
+                    "type": "string",
+                    "pattern": "^\\+?(?=.*[1-9])(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$",
+                    "description": "Cooldown is how long the breaker stays open before one probe, a duration such as \"10s\"."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "description": "BreakerSettings are the settings of the circuit breaker of lookup segments: the bootstrap file gives them for every segment (segments.resolver.default.breaker) and a segment overrides the keys it writes."
+        },
         "MemberList": {
             "items": {
                 "type": "string"
@@ -51,6 +72,10 @@
                 "lru": {
                     "$ref": "#/$defs/SegmentLRU",
                     "description": "LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. `lru:` with no\nvalue (null) is the same as leaving it out."
+                },
+                "breaker": {
+                    "$ref": "#/$defs/BreakerSettings",
+                    "description": "Breaker is the circuit breaker of a lookup segment: each key written overrides\nsegments.resolver.default.breaker of the bootstrap file."
                 }
             },
             "additionalProperties": false,

@@ -117,6 +117,9 @@ type Connections struct {
 	// wake makes Run dial now: a connection that became needed (the first generation binds after Run started) is
 	// not left to wait for the next tick, which would answer STORE_ERROR to the first requests of a healthy store.
 	wake chan struct{}
+	// known is closed once the segment definitions of the first complete read are bound: a connection that is not
+	// needed then is one that no segment uses.
+	known chan struct{}
 	// stopped is closed when Run ends: a lookup that waits for a first dial stops waiting then.
 	stopped       chan struct{}
 	timer         func(time.Duration) <-chan time.Time
@@ -125,9 +128,10 @@ type Connections struct {
 	tracing tracing.Providers
 	// dialers are the goroutines of the dialer calls, which may ignore their context (see dialUntil): a call that
 	// outlives its dial is closed by its own goroutine, and Shutdown waits for them within its context.
-	dialers  ctxwait.Group
-	retry    time.Duration
-	stopOnce sync.Once
+	dialers   ctxwait.Group
+	retry     time.Duration
+	stopOnce  sync.Once
+	knownOnce sync.Once
 }
 
 type connection struct {
@@ -210,6 +214,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 		retry:         opts.RetryInterval,
 		wake:          make(chan struct{}, 1),
 		stopped:       make(chan struct{}),
+		known:         make(chan struct{}),
 		timer:         opts.Timer,
 		startDeadline: opts.StartDeadline,
 	}
@@ -259,11 +264,12 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 			}
 			out.conns[name].check.done = make(chan struct{})
 
-			if conn.Startup() != "" {
+			// startup: skip is the same as no setting: nothing is dialled until something uses the connection
+			if conn.Startup() == bootstrap.StartupWait {
 				// the operator asked the start to wait for this store: it is dialled now, whether or not a segment
 				// is bound to it yet (the definitions arrive later with the flag files)
 				out.conns[name].eager = true
-				out.conns[name].gated = conn.Startup() == bootstrap.StartupWait
+				out.conns[name].gated = true
 				out.conns[name].needed.Store(true)
 			}
 		}
@@ -311,10 +317,17 @@ func (c *Connections) Bind(
 		binding.Meta = lazy // only a kind that reads the metadata of the segment writer
 	}
 
+	binding.VersionerKeepsState = c.StoreTable[connection].Capabilities.VersionerKeepsState
 	binding.MetaForUncached = conn.metaForUncached
 	binding.LookupBound = conn.wait
 
 	return binding, nil
+}
+
+// DefinitionsKnown says that every segment definition of the first complete read is bound: the start checks of the
+// connections that no segment uses end at once instead of at their bound. It is safe to call it again.
+func (c *Connections) DefinitionsKnown() {
+	c.knownOnce.Do(func() { close(c.known) })
 }
 
 // Run dials the connections that are needed and not connected, now and every retry interval, until ctx ends. It is

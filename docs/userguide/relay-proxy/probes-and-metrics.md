@@ -107,7 +107,7 @@ histograms.
 | `semaphore_flagsource_state_saves_total` | `result` (`ok`, `partial`, `error`) | Writes of the cache directory |
 | `semaphore_flagsource_state_restore_total` | `result` (`restored`, `partial`, `empty`, `failed`, `disabled`) | Restore of the cache directory at start |
 | `semaphore_s3_requests_total` | `connection`, `operation`, `result` | S3 requests, one per attempt of the SDK. `result` is `ok`, `not_modified`, `not_found`, `throttled`, `client_error`, `redirect`, `server_error` or `error` |
-| `semaphore_connection_check` | `connection`, `kind`, `use`, `result` | `1` for the result (`passed`, `failed`, `skipped`) of the start-up check of a connection. It never changes readiness |
+| `semaphore_connection_check` | `connection`, `kind`, `use`, `exporter`, `result` | `1` for the result (`passed`, `failed`, `skipped`) of the start-up check of a connection. It never changes readiness |
 | `semaphore_connection_requests_refused_total` | `connection` | Requests not made because `maxRequestsPerSecond` was reached |
 | `semaphore_flagsource_events_messages_total` | `connection`, `result` (`matched`, `skipped`, `malformed`) | Messages of the S3 event queue |
 | `semaphore_flagsource_events_polls_total` | `connection`, `result` (`requested`, `unneeded`) | Polls asked for by the event queue |

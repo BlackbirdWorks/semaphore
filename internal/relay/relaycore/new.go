@@ -280,7 +280,10 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 		Broadcast:  deps.Broadcast,
 		NewManager: deps.NewManager,
 		Builder: events.Builder{
-			Factory: c.factory, Secrets: deps.Secrets, Now: deps.Now, RoundTripper: deps.HTTPTransport,
+			Factory: c.factory,
+			Secrets: deps.Secrets,
+			Now:     deps.Now,
+			Seams:   &events.ClientSeams{RoundTripper: deps.HTTPTransport},
 		},
 		IdentityKey: &identityKey,
 		Usage:       c.usage,
@@ -417,12 +420,23 @@ func (c *Core) recordRound(ctx context.Context, res *flagruntime.RoundResult) {
 	c.noteUnknownFields(ctx, res)
 	c.noteLiveSegments(ctx, res)
 	c.noteReadySets(ctx, res)
+	c.noteDefinitionsKnown(c.holder.Load())
+}
+
+// noteDefinitionsKnown tells the segment stores, once the runtime holds the whole of what the sources hold, that the
+// connections no segment uses by now are unused: their start checks end. A read that holds no flag set says nothing
+// about the segments that are used, so the checks go on to their bound then.
+func (c *Core) noteDefinitionsKnown(current *flagruntime.Runtime) {
+	if c.readComplete(current) && len(current.Status.FlagSets) > 0 {
+		c.segs.DefinitionsKnown()
+	}
 }
 
 // firstPullComplete evaluates, once the first pull is complete, what a round tells only against a complete read: the
 // last round may have been applied while the read was open, and the end of the read may bring no round of its own.
 // Both reports tell a state once, so a round that follows tells nothing twice.
 func (c *Core) firstPullComplete(ctx context.Context) {
+	c.noteDefinitionsKnown(c.holder.Load())
 	c.warnUnresolved(ctx, c.holder.Load())
 	c.warnUnusedAccelerators(ctx, c.holder.Load())
 	c.reportUnknownFields(ctx)

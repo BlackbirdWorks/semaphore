@@ -91,7 +91,7 @@ func TestStreams_AllowedOrigins(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			doc := settingsBase + "server:\n  streams: {allowedOrigins: [" + tt.entries + "]}\n"
+			doc := settingsBase + "server:\n  streams: {websocket: {enabled: true}, allowedOrigins: [" + tt.entries + "]}\n"
 
 			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 			if tt.wantErr != "" {

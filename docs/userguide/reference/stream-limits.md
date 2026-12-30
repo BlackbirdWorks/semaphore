@@ -14,6 +14,7 @@ flagSets:
     - {connection: control, prefix: flagsets/}
 server:
   streams:
+    sse: {enabled: true}
     maxConnections: 5000
     reconnectMin: 2s
     reconnectMax: 30s
@@ -23,6 +24,8 @@ server:
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
+| `server.streams.sse.enabled` | boolean | `false` | serves the SSE change stream |
+| `server.streams.websocket.enabled` | boolean | `false` | serves the WebSocket change stream |
 | `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off, or a positive number |
 | `server.streams.reconnectMin` | duration | `1s` | `0s` up to `reconnectMax` |
 | `server.streams.reconnectMax` | duration | `15s` | `0s` turns the hint off, at most `10m` |
@@ -46,6 +49,12 @@ server:
   - It can be up to a second above `reconnectMax`: a window of `1500ms` to `1500ms` sends `Retry-After: 2`.
   - A window of `0s` sends no `retry:` field and `Retry-After: 1`.
 - A refused client still evaluates and polls as before: only the push of changes waits.
+
+## Closing a WebSocket
+
+- When the relay closes a WebSocket (shutdown, revoked access, a message over the limit), it sends a close frame, then
+  waits up to 500 ms for the answer before it closes the socket. The stream no longer counts against the limits then.
+- Exception: a connection with a stuck write (over 20 ms) or a broken one is closed at once, with no close frame.
 
 ## Shutdown
 

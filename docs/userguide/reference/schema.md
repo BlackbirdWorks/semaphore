@@ -303,9 +303,12 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `segments.resolver` | object |  |  | restart |  |  |
 | `segments.resolver.callTimeout` | duration |  |  | restart |  |  |
 | `segments.resolver.default` | object |  |  | restart |  |  |
-| `segments.resolver.default.breakerCooldown` | duration |  |  | restart |  |  |
-| `segments.resolver.default.breakerFailures` | integer |  |  | restart | at least 1 |  |
-| `segments.resolver.default.noBreaker` | boolean |  |  | restart |  |  |
+| `segments.resolver.default.breaker` | object |  |  | restart |  |  |
+| `segments.resolver.default.breaker.cooldown` | duration |  |  | restart |  |  |
+| `segments.resolver.default.breaker.enabled` | boolean |  |  | restart |  |  |
+| `segments.resolver.default.breaker.failures` | integer |  |  | restart | at least 1 |  |
+| `segments.resolver.default.concurrency` | object |  |  | restart |  |  |
+| `segments.resolver.default.concurrency.limit` | integer |  |  | restart | at least 0 |  |
 | `segments.resolver.default.normalize` | string |  |  | restart | one of `none`, `trimLower` |  |
 | `segments.resolver.maxIdBytes` | integer |  |  | restart | at least 1 |  |
 | `segments.resolver.maxOverdue` | integer |  |  | restart | at least 1 |  |
@@ -342,12 +345,12 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.listeners[].tls.minVersion` | string |  | `1.2` | restart | one of `1.2`, `1.3` |  |
 | `server.listeners[].tls.selfSigned` | object |  |  | restart |  |  |
 | `server.listeners[].tls.selfSigned.hosts` | list of string |  |  | restart |  |  |
-| `server.ofrepEventStream` | object |  |  | restart |  |  |
-| `server.ofrepEventStream.baseUrl` | string |  |  | restart |  |  |
-| `server.ofrepEventStream.inactivityDelaySec` | integer |  |  | restart | at least 0 |  |
 | `server.ops` | object |  |  | restart |  |  |
 | `server.ops.pprof` | object |  |  | restart |  |  |
 | `server.ops.pprof.enabled` | boolean |  | `false` | restart |  |  |
+| `server.ops.swagger` | object |  |  | restart |  |  |
+| `server.ops.swagger.enabled` | boolean |  | `false` | restart |  |  |
+| `server.ops.swagger.publicUrl` | string |  |  | restart |  |  |
 | `server.shutdown` | object |  |  | restart |  |  |
 | `server.shutdown.drainDelay` | duration |  | `0s` | restart |  |  |
 | `server.shutdown.timeout` | duration |  | `15s` | restart |  |  |
@@ -358,8 +361,12 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.streams.maxConnectionsPerKey` | integer |  |  | restart | at least 0 |  |
 | `server.streams.reconnectMax` | duration |  | `15s` | restart |  |  |
 | `server.streams.reconnectMin` | duration |  | `1s` | restart |  |  |
-| `server.streams.sse` | boolean |  |  | restart |  |  |
-| `server.streams.websocket` | boolean |  |  | restart |  |  |
+| `server.streams.sse` | object |  |  | restart |  |  |
+| `server.streams.sse.enabled` | boolean |  | `false` | restart |  |  |
+| `server.streams.sse.inactivityDelaySec` | integer |  |  | restart | at least 0 |  |
+| `server.streams.sse.publicUrl` | string |  |  | restart |  |  |
+| `server.streams.websocket` | object |  |  | restart |  |  |
+| `server.streams.websocket.enabled` | boolean |  | `false` | restart |  |  |
 | `server.unixSocketMode` | string |  | `0660` | restart |  |  |
 | `server.unixSocketPath` | string |  |  | restart |  |  |
 | `server.validateFlags` | object |  |  | restart |  |  |
@@ -397,6 +404,10 @@ A segments file, named by a flag set file. File: `.schema/segments-schema.json`.
 | `apiVersion` | string | yes |  |  | APIVersion is the document version, "semaphore/v1". Empty means the current version when marshalling. |
 | `kind` | string | yes |  |  | Kind is "Segments". Empty means "Segments" when marshalling. |
 | `segments` | list of object | yes |  |  | Segments are the definitions. |
+| `segments[].breaker` | object |  |  |  | Breaker is the circuit breaker of a lookup segment: each key written overrides segments.resolver.default.breaker of the bootstrap file. |
+| `segments[].breaker.cooldown` | string |  |  |  | Cooldown is how long the breaker stays open before one probe, a duration such as "10s". |
+| `segments[].breaker.enabled` | boolean |  |  |  | Enabled turns the breaker on or off. Default true. |
+| `segments[].breaker.failures` | integer |  |  | at least 1 | Failures is the number of consecutive failed calls that open the breaker, 1 or more. |
 | `segments[].connection` | string |  |  |  | Connection names a connection of the relay bootstrap file: a dynamic segment. |
 | `segments[].key` | string |  |  |  | Key is the key of the set (layout set) or the prefix of the member keys (layout keys) in the store. |
 | `segments[].layout` | string |  |  |  | Layout is "set" or "keys". The keys layout is lookup only. Unset means "set" on a Redis or Valkey connection and on a snapshot segment, and "keys" for a lookup segment on a DynamoDB connection. |

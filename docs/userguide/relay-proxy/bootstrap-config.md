@@ -161,27 +161,30 @@ When two files claim the same flag set name or API key, the source listed first 
 | `unixSocketPath` | string | none | Serve the API on a unix socket instead of an `api` listener |
 | `unixSocketMode` | string | `0660` | Permission bits of the socket file, three or four octal digits |
 | `ops.pprof.enabled` | boolean | `false` | Serve the Go profiler on the `ops` listener |
+| `ops.swagger.enabled` | boolean | `false` | Serve the OpenAPI document and Swagger UI on the `ops` listener, see [endpoints](endpoints.md#swagger) |
+| `ops.swagger.publicUrl` | string | none | URL where clients reach the main listener, used by "Try it out". Needs `ops.swagger.enabled`. Accepted forms: [endpoints](endpoints.md#swagger) |
 | `hideBanner` | boolean | `false` | Keep the banner out of standard output |
 | `versionHeader` | boolean | `true` | Send `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of every listener. `false` sends neither. A change needs a restart |
 | `allowContextDateTime` | boolean | `true` | `false` removes a `currentDateTime` that a client sends in its context, so a caller cannot open a [scheduled rollout](../configure-flags/rollouts.md) early. Context enrichment can still set it. A change needs a restart |
 | `evaluation.maxBodySize` | size | `64KiB` | Largest body of an evaluation request: OFREP single and bulk, `POST /v1/feature/{flagKey}/eval` and `POST /v1/allflags`. Zero, a negative size and a size over `16MiB` are refused. A larger body gets `413` on the two GO Feature Flag routes and `400` with `INVALID_CONTEXT` on OFREP, see [endpoints](endpoints.md) |
 | `configSync.minInterval` | duration | `1s` | Shortest time between two flag source checks that clients start, for all callers together. From `1s`; not above the wait of a request, and not above `flagSets.pollInterval` |
-| `inProcessEvaluation` | boolean or object | `false` | Serve `POST /v1/flag/configuration` for the in-process providers of GO Feature Flag. Off, the route is not there. An object also sets the bounds of the segments written into the rules (`maxInlinedSegmentSize`, `maxInlinedFlagBytes`, `maxInlinedFlagSetBytes`), see [endpoints](endpoints.md#in-process-providers). On, the members of inlined (static and snapshot) segments are sent only to the clients that hold the key of the flag set (a flag set without keys never gets members inlined); lookup segments are never sent |
+| `inProcessEvaluation` | boolean or object | `false` | Serve the GO Feature Flag routes (`/v1/allflags`, `/v1/feature/{flagKey}/eval`, `/v1/data/collector`, `/v1/flag/change`, `/v1/flag/configuration`). Off, these routes answer 404: the relay serves OFREP, health and the probes, and the streams that are switched on by their own keys. An object also sets the bounds of the segments written into the rules (`maxInlinedSegmentSize`, `maxInlinedFlagBytes`, `maxInlinedFlagSetBytes`), see [endpoints](endpoints.md#in-process-providers). On, the members of inlined (static and snapshot) segments are sent only to the clients that hold the key of the flag set (a flag set without keys never gets members inlined); lookup segments are never sent |
 | `validateFlags.maxJsonBodySize` | size | `1MiB` | Largest body of the flag validate call (JSON) |
 | `validateFlags.maxYamlBodySize` | size | `64KiB` | The same for YAML |
 | `validateFlags.maxTomlBodySize` | size | `64KiB` | The same for TOML |
 | `collector.maxBodySize` | size | `16MiB` | Largest body of `POST /v1/data/collector` |
 | `collector.maxInFlightSize` | size | `32MiB` | Most bytes of collector request bodies decoded and handled at one time; more gets `503` |
 | `collector.maxEvents` | integer | `20000` | Most events in one collector request |
-| `streams.sse` | boolean | `true` | `false` switches the SSE change stream off. Not with `ofrepEventStream.baseUrl` |
-| `streams.websocket` | boolean | `true` | `false` switches the WebSocket change stream and its old alias off |
+| `streams.sse.enabled` | boolean | `false` | Serves the SSE change stream |
+| `streams.sse.publicUrl` | string | none | Public URL of the relay. When set, OFREP answers tell clients about the change stream. Needs `enabled: true` |
+| `streams.sse.inactivityDelaySec` | integer | `0` (not sent) | Seconds after which a client takes the stream as inactive |
+| `streams.websocket.enabled` | boolean | `false` | Serves the WebSocket change stream and its old alias |
 | `streams.maxConnections` | integer | `10000` | Most open change streams, `0` for no cap |
 | `streams.maxConnectionsPerKey` | integer | half of `maxConnections`, at least `1`; none when `maxConnections` is `0` | Most change streams one API key may hold. `0` turns the limit off |
 | `streams.maxAnonymousConnections` | integer | a quarter of `maxConnections`, at least `1`; none when `maxConnections` is `0` | Most change streams that callers without an API key (a [public flag set](public-flag-sets.md)) hold together. `0` turns the limit off |
 | `streams.allowedOrigins` | list of strings | none | Origins, besides the relay's own, that a browser may open the WebSocket change stream from. The relay's own origin is its host with `https` on a TLS connection; on plain HTTP (also behind a TLS-terminating proxy) it is the host with `http` or `https`. Each is `scheme://host[:port]` with `http` or `https`; case does not matter. `"*"` allows every origin |
 | `streams.reconnectMin` | duration | `1s` | Shortest delay a stream tells its client to wait before it reconnects |
 | `streams.reconnectMax` | duration | `15s` | Longest such delay, up to `10m`. `0s` sends no hint |
-| `ofrepEventStream.baseUrl` | string | none | Public URL of the relay. When set, OFREP answers tell clients about the change stream |
 
 ```yaml
 server:

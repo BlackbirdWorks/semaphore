@@ -125,7 +125,10 @@ func viewBuilderWith(tb testing.TB, env *segmentruntime.Env) *flagruntime.Builde
 
 	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 
-	return flagruntime.NewBuilder(newService(tb), flagruntime.BuilderOptions{SegmentStores: stores, Segments: env})
+	return flagruntime.NewBuilder(
+		newService(tb),
+		flagruntime.BuilderOptions{SegmentStores: stores, Segments: patient(env)},
+	)
 }
 
 func viewContent(tb testing.TB, doc string) *flagruntime.Content {
@@ -201,7 +204,7 @@ func TestRunSegmentVersions(t *testing.T) {
 		flagruntime.WithSegmentStores(
 			segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}},
 		),
-		flagruntime.WithSegments(&segmentruntime.Env{Binder: &memBinder{source: source}}),
+		flagruntime.WithSegments(patient(&segmentruntime.Env{Binder: &memBinder{source: source}})),
 	)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -238,14 +241,6 @@ func TestRunSegmentVersions(t *testing.T) {
 		})
 	}()
 
-	bounded := func(what string, ch <-chan struct{}) {
-		select {
-		case <-ch:
-		case <-time.After(5 * time.Second):
-			assert.Fail(t, what)
-		}
-	}
-
 	source.Fail(segmenttest.OpVersion, errStoreDown)
 
 	// the ticks of one second: the first poll is due at once, the next one five seconds later
@@ -268,9 +263,9 @@ func TestRunSegmentVersions(t *testing.T) {
 
 	cancel()
 
-	for _, stopped := range []chan struct{}{done, engineDone} {
-		bounded("a loop did not stop when its context ended", stopped)
-	}
+	// both loops stop when their context ends
+	<-done
+	<-engineDone
 }
 
 // A view reports what it serves.
@@ -303,7 +298,7 @@ func TestSegmentViewGroupsAndSettings(t *testing.T) {
 
 	var (
 		counters resolver.Counters
-		calls    = time.Second
+		calls    = time.Hour
 		entries  = 100
 	)
 

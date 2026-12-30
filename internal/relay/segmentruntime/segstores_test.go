@@ -106,7 +106,7 @@ func TestCheckDynamic(t *testing.T) {
 			wantReasons: []string{
 				`segments[0].key: a "dynamodb" connection names the items by the segment name: remove key`,
 			},
-			wantNames: []string{"vip"},
+			wantNames: []string{vipName},
 		},
 		{
 			name: "redis keeps its key",
@@ -116,7 +116,7 @@ func TestCheckDynamic(t *testing.T) {
 			name:        "a connection that does not exist",
 			def:         "  - name: vip\n    connection: nope\n    mode: lookup\n",
 			wantReasons: []string{`segments[0].connection: "nope" is not a connection of the bootstrap file`},
-			wantNames:   []string{"vip"},
+			wantNames:   []string{vipName},
 		},
 		{
 			name: "a definition with no connection is static",

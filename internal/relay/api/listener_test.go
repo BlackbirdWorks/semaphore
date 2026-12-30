@@ -74,6 +74,8 @@ type failingListener struct{}
 // opsConfig is a configuration of the ops listener.
 type opsConfig struct {
 	pprof, swagger, probes, metrics bool
+	// defaults leaves in-process evaluation and the change streams off, as a configuration that sets neither does.
+	defaults bool
 }
 
 // answer is what a handler says to a request.
@@ -282,6 +284,17 @@ func clientRoutes(probes bool) []string {
 	return out
 }
 
+// defaultClientRoutes are all the routes of the main listener while every switch is at its default: the OFREP
+// evaluation, the health, the probes and the 404 of the rest.
+func defaultClientRoutes(probes bool) []string {
+	out := append(healthRoutes(probes),
+		catchAll, "POST /ofrep/v1/evaluate/flags", "POST /ofrep/v1/evaluate/flags/{flagKey}")
+
+	slices.Sort(out)
+
+	return out
+}
+
 // healthRoutes are the routes that both listeners serve: the health, and the probes when they are served.
 func healthRoutes(probes bool) []string {
 	out := []string{"GET /health"}
@@ -419,6 +432,11 @@ func routesServer(t *testing.T, conf opsConfig) api.Server {
 	cfg.settings.Swagger = conf.swagger
 	cfg.flags = newDefaultFlags(t, nil)
 
+	if conf.defaults {
+		cfg.withoutInProcess = true
+		cfg.settings.DisableSSE, cfg.settings.DisableWebsocket = true, true
+	}
+
 	return newTestServer(t, cfg, &service.Services{
 		Metrics:           metrics,
 		WebsocketService:  stream.NewWebsocketBroker(stream.WithFlagDetails(true)),
@@ -492,6 +510,11 @@ func TestServer_ListenerRoutes(t *testing.T) {
 		{name: "swagger only", conf: opsConfig{swagger: true}},
 		{name: "probes only", conf: opsConfig{probes: true}},
 		{name: "metrics only", conf: opsConfig{metrics: true}},
+		{name: "every client switch at its default", conf: opsConfig{defaults: true, probes: true}},
+		{
+			name: "every client switch at its default, ops on",
+			conf: opsConfig{defaults: true, pprof: true, swagger: true, probes: true, metrics: true},
+		},
 	}
 
 	for _, tt := range tests {
@@ -501,7 +524,12 @@ func TestServer_ListenerRoutes(t *testing.T) {
 			srv := routesServer(t, tt.conf)
 			got := srv.Routes()
 
-			assert.Equal(t, clientRoutes(tt.conf.probes), got.Main, decideOwnerOfPath)
+			want := clientRoutes(tt.conf.probes)
+			if tt.conf.defaults {
+				want = defaultClientRoutes(tt.conf.probes)
+			}
+
+			assert.Equal(t, want, got.Main, decideOwnerOfPath)
 			assert.Equal(t, opsRoutes(tt.conf), got.Ops, decideOwnerOfPath)
 
 			// the routes of both listeners are the catch-all and the health and the probes, nothing else: any other

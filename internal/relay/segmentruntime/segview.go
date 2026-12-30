@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -115,8 +116,8 @@ type Env struct {
 	// Tracing are the providers of the span of the lookups, as values. Not enabled, the span comes from the global
 	// tracer provider (what Traced always did).
 	Tracing tracing.Providers
-	// Logger (optional) writes the line about an id over segments.resolver.maxIdBytes that a snapshot segment refuses
-	// (the lookup segments log through the context of their call).
+	// Logger (optional) writes the lines of the resolvers of the lookup segments, and the line about an id over
+	// segments.resolver.maxIdBytes that a snapshot segment refuses.
 	Logger *slog.Logger
 	// Binder gives the providers. Nil means no dynamic segment is served.
 	Binder Binder
@@ -128,6 +129,9 @@ type Env struct {
 	Resolver *bootstrap.SegmentResolver
 	// LRU is segments.lru, the cache of the lookup segments. Nil means the defaults.
 	LRU *flagspec.LRUSettings
+	// gates holds the cap of each connection that has one, see [Env.gate].
+	gates   map[string]*resolver.Gate
+	gatesMu sync.Mutex
 	// PullTimeout is the deadline of the refresh of one snapshot segment (the version read and the pull of the
 	// members). Zero means [DefaultPullTimeout].
 	PullTimeout time.Duration
@@ -227,8 +231,6 @@ func intOr(p *int) int {
 
 	return *p
 }
-
-func boolOr(p *bool) bool { return p != nil && *p }
 
 // NewView binds the named dynamic segments of a flag set: each name takes the binding of the segments object that
 // defines it (caches maps a name to the [Cache] of that object), built once for the object and shared by every flag
@@ -340,7 +342,7 @@ func (e *Env) newNormalized(name string, held segment.Live, connection string) *
 }
 
 func (e *Env) options(connection string) *resolver.Options {
-	opts := &resolver.Options{Observer: e.Observer}
+	opts := &resolver.Options{Observer: e.Observer, Connection: connection, LineContext: e.lineContext}
 	if e.ObserverFor != nil {
 		opts.Observer = e.ObserverFor(connection)
 	}
@@ -356,21 +358,47 @@ func (e *Env) options(connection string) *resolver.Options {
 	opts.MaxIDBytes = intOr(r.MaxIDBytes)
 	opts.Default = e.tuning(nil)
 
+	if limit := r.Default.Concurrency.Limit; limit != nil {
+		opts.Gate = e.gate(connection, *limit)
+	}
+
 	return opts
 }
 
+// gate returns the gate of the connection, one for all its resolvers whatever flag set or generation asked for them,
+// and nil with no cap. The limit comes from the bootstrap file, so it is the same for every call.
+func (e *Env) gate(connection string, limit int) *resolver.Gate {
+	e.gatesMu.Lock()
+	defer e.gatesMu.Unlock()
+
+	if gate := e.gates[connection]; gate != nil {
+		return gate
+	}
+
+	if e.gates == nil {
+		e.gates = map[string]*resolver.Gate{}
+	}
+
+	gate := resolver.NewGate(connection, limit)
+	e.gates[connection] = gate
+
+	return gate
+}
+
+// lineContext gives the lines of a resolver the logger of the segments: a request context carries none, and the
+// shared call of a resolver runs on such a context.
+func (e *Env) lineContext(ctx context.Context) context.Context { return logctx.With(ctx, e.Logger) }
+
 // tuning is the settings of a segment. Each cache key comes from the lru of the definition, then segments.lru, then the
-// built-in default; `enabled: false` on the definition turns the cache of the segment off. The breaker and the
-// normalization are the process default.
+// built-in default; `enabled: false` on the definition turns the cache of the segment off. The normalization is the
+// process default, and so is the breaker unless the definition overrides it (see [applyBreaker]).
 func (e *Env) tuning(lru *flagspec.SegmentLRU) resolver.SegmentOptions {
 	var out resolver.SegmentOptions
 
 	if e.Resolver != nil {
 		def := &e.Resolver.Default
-		out = resolver.SegmentOptions{
-			Normalize: resolver.Normalization(def.Normalize), BreakerFailures: intOr(def.BreakerFailures),
-			BreakerCooldown: durationOr(def.BreakerCooldown), NoBreaker: boolOr(def.NoBreaker),
-		}
+		out.Normalize = resolver.Normalization(def.Normalize)
+		applyBreaker(&out, &def.Breaker)
 	}
 
 	if e.LRU != nil {
@@ -385,6 +413,19 @@ func (e *Env) tuning(lru *flagspec.SegmentLRU) resolver.SegmentOptions {
 	applyLRU(&out, &lru.LRUSettings)
 
 	return out
+}
+
+// applyBreaker puts the keys that settings writes over the breaker settings of out.
+func applyBreaker(out *resolver.SegmentOptions, settings *flagspec.BreakerSettings) {
+	out.BreakerCooldown = durationOver(settings.Cooldown, out.BreakerCooldown)
+
+	if settings.Failures != nil {
+		out.BreakerFailures = *settings.Failures
+	}
+
+	if settings.Enabled != nil {
+		out.NoBreaker = !*settings.Enabled
+	}
 }
 
 // applyLRU puts the keys that settings writes over the cache settings of out (the definitions were validated).

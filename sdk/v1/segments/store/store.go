@@ -208,11 +208,17 @@ type Locker interface {
 type Reader interface {
 	// Scan reads the member ids a page at a time, with a cursor (never the whole set in one reply), and hands each page
 	// to page. An id may come more than once. page returning an error stops the scan with that error.
+	//
+	// The pages of one scan come from one server. A scan that could not go on there (a failover, a moved slot, a lost
+	// connection) fails with an error that wraps segment.ErrScanInterrupted of modules/core/segment: the caller throws
+	// away what it read and scans again.
 	Scan(ctx context.Context, ref *Ref, page func(ids []string) error) error
 	// Contains tells for each id whether it is a member, in one round trip.
 	Contains(ctx context.Context, ref *Ref, ids []string) ([]bool, error)
 	// Count counts the members. It may stop at limit: more is true when it did, and count is then at least limit;
-	// otherwise count is exact. A missing segment has none.
+	// otherwise count is exact. A missing segment has none. It should end with ctx: the count a writer makes for the
+	// record of a change is not waited for longer, and a Count that goes on runs beside the writer's next calls. Stat and
+	// a swap call Count directly and wait until it returns.
 	Count(ctx context.Context, ref *Ref, limit int) (count int64, more bool, err error)
 	// Value reads the version key; ok is false when it does not exist.
 	Value(ctx context.Context, key string) (value string, ok bool, err error)

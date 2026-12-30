@@ -9,8 +9,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
-// switchSource is the source of a snapshot holder that a new generation of the segments object takes over: the holder
-// keeps its set and its token, and reads from the provider of the binding that polls it from then on.
+// switchSource is the source of a snapshot holder that more than one generation of the segments object may use: the
+// holder keeps its set and its token, and reads from the provider of the binding that refreshes it.
 type switchSource struct {
 	cur atomic.Pointer[segment.SnapshotSource]
 }

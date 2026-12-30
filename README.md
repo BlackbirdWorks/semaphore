@@ -11,7 +11,8 @@ maintainers, and it is unrelated to other products or services that share the na
 ## Compatibility with GO Feature Flag
 
 The wire protocol is unchanged: the relay proxy serves the same HTTP endpoints (`/ofrep/v1/...`, `/v1/...`), so the
-standard OpenFeature SDKs and the GO Feature Flag OpenFeature providers keep working against it, and the compatibility
+standard OpenFeature SDKs work against it with OFREP. The GO Feature Flag OpenFeature providers use the `/v1` routes,
+which need `server.inProcessEvaluation: true` in the bootstrap file. The compatibility
 tests of `openfeature/provider_tests` run those upstream providers against this relay proxy. The names that GO Feature
 Flag used (the `gofeatureflag` evaluation context key, the `gofeatureflag_cacheable` metadata, the
 `X-GOFEATUREFLAG-VERSION` header, the `gofeatureflag_` metric prefix) are still accepted or emitted next to the Semaphore

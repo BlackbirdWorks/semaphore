@@ -18,6 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
+// provesConnect is what the check of a connection that only reads, or only sends PING, shows.
+const provesConnect = "connect"
+
 // Check is the startup check of the connection of an exporter: one round trip through the client and the settings
 // that the exporter itself flushes with. It proves what Proves says and nothing more: the write commands are proven by
 // the first flush (see the line "the exporter delivered its first batch" and the failure lines).
@@ -32,6 +35,8 @@ type Check struct {
 	// Proves is what a pass shows: "connect" (reachable and logged in) or "connect,transactions" (and MULTI/DISCARD
 	// allowed).
 	Proves string
+	// NotChecked says why the exporter has no check; Run is nil then, and the start says so in place of a result.
+	NotChecked string
 	// Bound is the longest the check may take; zero takes [connectcheck.DefaultBound].
 	Bound time.Duration
 	// pending is true from the time the targets are built until the check wrote its line: the failure lines of the
@@ -39,34 +44,47 @@ type Check struct {
 	pending atomic.Bool
 }
 
-// checkTargets turns the checks of the definitions into targets of [connectcheck.Run], in name order. An exporter kind
-// with no check (a file, a webhook) gives none.
+// checkTargets turns the checks of the definitions into targets of [connectcheck.Run], in name order: the one of the
+// connection of an exporter, then the one of its readConnection. An exporter with no check ([Check.NotChecked]) gives a
+// target without one.
 func checkTargets(defs []ExporterDef) []connectcheck.Target {
 	var out []connectcheck.Target
 
 	for i := range defs {
-		check := defs[i].Check
-		if check == nil {
-			continue
-		}
+		for _, check := range []*Check{defs[i].Check, defs[i].ReadCheck} {
+			if check == nil {
+				continue
+			}
 
-		out = append(out, connectcheck.Target{
-			Started: func() { check.pending.Store(true) },
-			Settled: func() { check.pending.Store(false) },
-			Name:    check.Connection, Kind: check.Kind, Endpoint: check.Endpoint, Check: check.Run, Bound: check.Bound,
-			Attrs: []slog.Attr{
-				slog.String(
-					"use",
-					"exporter",
-				),
-				slog.String("exporter", defs[i].Name),
-				slog.String("exporterKind", defs[i].Kind),
-				slog.String("checked", check.Proves),
-			},
-		})
+			out = append(out, checkTarget(&defs[i], check))
+		}
 	}
 
 	return out
+}
+
+func checkTarget(def *ExporterDef, check *Check) connectcheck.Target {
+	return connectcheck.Target{
+		Started: func() { check.pending.Store(true) },
+		Settled: func() { check.pending.Store(false) },
+		Name:    check.Connection, Kind: check.Kind, Endpoint: check.Endpoint, Check: check.Run, Bound: check.Bound,
+		NotChecked: check.NotChecked,
+		Attrs:      checkAttrs(def, check),
+	}
+}
+
+func checkAttrs(def *ExporterDef, check *Check) []slog.Attr {
+	attrs := []slog.Attr{
+		slog.String("use", "exporter"),
+		slog.String("exporter", def.Name),
+		slog.String("exporterKind", def.Kind),
+	}
+
+	if check.Proves != "" {
+		attrs = append(attrs, slog.String("checked", check.Proves))
+	}
+
+	return attrs
 }
 
 // CheckTargets returns the startup checks of the exporters that the last reload built, as targets of
@@ -105,6 +123,42 @@ func valkeyCheck(dial func() (valkey.Client, error)) func(ctx context.Context) e
 
 		return nil
 	}
+}
+
+// valkeyReadCheck is the check of the readConnection of a valkey usage exporter: it dials with the dialer of the reader
+// and sends PING. The user of a reader needs no write command, and none for PING: a refused PING still shows that the
+// store is reached and the login taken.
+func valkeyReadCheck(dial func() (valkey.Client, error)) func(ctx context.Context) error {
+	return func(ctx context.Context) error {
+		client, err := dial()
+		if errors.Is(err, dialkit.ErrCredentials) {
+			return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassAuth))
+		}
+
+		if err != nil {
+			return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.ClassOf(err), err))
+		}
+
+		defer client.Close()
+
+		return allowRefused(valkeyReplyClass(ctx, client.Do(ctx, client.B().Ping().Build()).Error()))
+	}
+}
+
+// allowRefused is nil for a command that the ACL of the user refuses: the store answered a user that is logged in.
+func allowRefused(err error) error {
+	if connectcheck.ClassOf(err) == connectcheck.ClassPermission {
+		return nil
+	}
+
+	return err
+}
+
+// redisReadCheck is [redisCheck] for the readConnection of a redis usage exporter, with the rule of [allowRefused].
+func redisReadCheck(dial func() (redis.UniversalClient, error)) func(ctx context.Context) error {
+	check := redisCheck(dial)
+
+	return func(ctx context.Context) error { return allowRefused(check(ctx)) }
 }
 
 func valkeyReplyClass(ctx context.Context, err error) error {

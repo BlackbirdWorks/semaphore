@@ -46,6 +46,12 @@ A segment that lives in a store has a mode. A definition with no `mode` is a `sn
     `STORE_ERROR`; the relay is ready, and the loop retries every second.
   - A held set that cannot be refreshed keeps answering with `STALE`, and so does one that was not refreshed
     successfully for three poll intervals.
+  - A `redis` or `valkey` set is published only when it was read whole. All pages of one read go over one connection.
+  - A `valkey` read, its connection included, has the one minute of the refresh, not the `lookupTimeout`.
+  - When the server redirects that read (a cluster failover, a slot migration) or the connection is lost, the relay
+    throws away what it read and starts again, at most two more times.
+  - If it still cannot finish, the last good set stays and the next refresh tries again, also with no version change.
+    While a slot is being migrated a refresh can fail until the migration ends.
   - A new or changed snapshot definition starts empty. An unchanged definition keeps its held set across a new
     generation.
 - **One broken set is not a store that fails.** When the store answers with an error about one set (a key of the wrong
@@ -247,8 +253,21 @@ The stores are `redis` and `valkey` [connections](../relay-proxy/bootstrap-confi
 - `segmentStores`: each connection is `idle`, `connecting`, `connected`, `error` or `closed`.
 - For each flag set, the served dynamic segments by health: `dynamicStates.healthy` and `dynamicStates.storeError` (a
   snapshot that is stale or never loaded counts as `storeError`).
+- `segmentBindings.lookups`: each `lookup` segment with its `connection`, `name`, the number of cached `entries` and the
+  `breaker` in force (`enabled`, `failures`, `cooldown`).
 - `segmentBindings`: the number of live shared bindings (`live`) and, for each connection with snapshot segments, the
   held sets by state (`loaded`, `stale`, `missing`, `neverLoaded`) and `members`, all sets together.
+  - A flag set that keeps its last good version looks up its segments as that version defined them (key, layout and
+    the rest), also when another flag set follows a newer version of the same segments file.
+  - A held set that both use is counted once. When the two definitions of a segment differ, the relay holds two sets
+    and counts both, with their members.
+  - The two share the lookup cache of a connection only while the file defines the same lookup segments there, each in
+    the same way. When that stops being so, the newer version starts fresh for every lookup segment there: an empty
+    cache, closed breakers and no held lookup sets. A polled version (`version.key` or the writer's) is unknown until
+    the next poll; a `version.value` applies at once. A later change to the file then resets only the lookup segments it
+    changes, unless another flag set is by then frozen on that newer version. While the flag set stays frozen, the held
+    lookup sets of unchanged segments are held and read twice, and `breakers` counts an unchanged segment that is open
+    in both twice.
 
 The metrics are in [probes](probes.md).
 
@@ -272,7 +291,8 @@ segments:
   lru: {ttl: 30s, negativeTtl: 5s}
   resolver:
     callTimeout: 2s
-    default: {breakerFailures: 5}
+    default:
+      breaker: {enabled: true, failures: 5, cooldown: 10s}
 ```
 
 ## Pages

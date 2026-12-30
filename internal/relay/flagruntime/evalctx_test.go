@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
@@ -180,7 +181,7 @@ func newCtxRigWith(t *testing.T, providers tracing.Providers, after func()) *ctx
 		Tracing:  providers,
 		Resolver: &bootstrap.SegmentResolver{
 			CallTimeout: &callTimeout,
-			Default:     bootstrap.SegmentTuning{BreakerFailures: &failures},
+			Default:     bootstrap.SegmentTuning{Breaker: flagspec.BreakerSettings{Failures: &failures}},
 		},
 	})
 

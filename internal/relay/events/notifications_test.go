@@ -1019,7 +1019,10 @@ func TestNotifications_ReloadKeepsTheOrderOfAFlagSet(t *testing.T) {
 		_ = notes.Shutdown(ctx)
 	})
 
-	_, err := notes.Apply(context.Background(), []events.NotifierDef{events.NewNotifierDef("n", "webhook", "v1", oldN)})
+	_, err := notes.Apply(
+		context.Background(),
+		[]events.NotifierDef{events.NewNotifierDef("n", kindWebhook, "v1", oldN)},
+	)
 	require.NoError(t, err)
 
 	changes <- addedChange("0")
@@ -1042,7 +1045,7 @@ func TestNotifications_ReloadKeepsTheOrderOfAFlagSet(t *testing.T) {
 
 		_, applyErr := notes.Apply(
 			context.Background(),
-			[]events.NotifierDef{events.NewNotifierDef("n", "webhook", "v2", newN)},
+			[]events.NotifierDef{events.NewNotifierDef("n", kindWebhook, "v2", newN)},
 		)
 		assert.NoError(t, applyErr)
 	}()
@@ -1128,7 +1131,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 
 			_, err := notes.Apply(
 				context.Background(),
-				[]events.NotifierDef{events.NewNotifierDef("n", "webhook", "v1", stuck)},
+				[]events.NotifierDef{events.NewNotifierDef("n", kindWebhook, "v1", stuck)},
 			)
 			require.NoError(t, err)
 

@@ -63,8 +63,9 @@ func startRelayWithEventStream(t *testing.T, baseURL string, inactivityDelaySec 
 	t.Helper()
 
 	return startRelayAt(t, filepath.Join("..", "bootstrap-authenticated.yaml"), func(cfg *bootstrap.Config) {
-		cfg.Server.OFREPEventStream = bootstrap.OFREPEventStream{
-			BaseURL:            baseURL,
+		cfg.Server.Streams.SSE = bootstrap.SSEStream{
+			Enabled:            true,
+			PublicURL:          baseURL,
 			InactivityDelaySec: inactivityDelaySec,
 		}
 	})

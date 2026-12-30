@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/weborigin"
 )
 
 const settingsBase = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n"
@@ -50,6 +51,7 @@ type serverSettingsRow struct {
 	wantErr        string
 	wantStreamURL  string
 	wantWindow     string
+	wantSwaggerURL string
 	wantDelay      int
 	wantJSON       int64
 	wantYAML       int64
@@ -59,6 +61,9 @@ type serverSettingsRow struct {
 	wantMax        int
 	wantPprof      bool
 	wantHide       bool
+	wantSSE        bool
+	wantWebsocket  bool
+	wantSwagger    bool
 }
 
 // The settings that returned with the relay: the file is strict, the errors name the path, and the defaults are the
@@ -71,7 +76,7 @@ func TestServerSettings(t *testing.T) {
 			name: "everything set", wantPprof: true, wantHide: true,
 			doc: settingsBase + opsListeners +
 				"  hideBanner: true\n  ops: {pprof: {enabled: true}}\n" +
-				"  ofrepEventStream: {baseUrl: \"https://flags.example.com/base\", inactivityDelaySec: 30}\n" +
+				"  streams: {sse: {enabled: true, publicUrl: \"https://flags.example.com/base\", inactivityDelaySec: 30}}\n" +
 				"  validateFlags: {maxJsonBodySize: 2MiB, maxYamlBodySize: 100KiB, maxTomlBodySize: 1500B}\n",
 			wantStreamURL: "https://flags.example.com/base", wantDelay: 30,
 			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
@@ -195,38 +200,92 @@ func TestServerSettings(t *testing.T) {
 				"pprof is never served on the api listener",
 		},
 		{
+			name: "swagger is off by default", doc: settingsBase + opsListeners,
+			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+		},
+		{
+			name: "swagger with the public URL of the api listener", wantSwagger: true,
+			doc: settingsBase + opsListeners +
+				"  ops: {swagger: {enabled: true, publicUrl: \"https://flags.example.com\"}}\n",
+			wantSwaggerURL: "https://flags.example.com",
+			wantMax:        bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+		},
+		{
+			name:    "swagger needs an ops listener",
+			doc:     settingsBase + "server:\n  ops: {swagger: {enabled: true}}\n",
+			wantErr: "server.ops.swagger.enabled (line 7): invalid value: needs a listener with role ops",
+		},
+		{
+			name:    "a swagger public URL needs swagger",
+			doc:     settingsBase + "server:\n  ops: {swagger: {publicUrl: \"https://flags.example.com\"}}\n",
+			wantErr: "needs server.ops.swagger.enabled: true",
+		},
+		{
 			name:    "an unknown key under ops",
 			doc:     settingsBase + "server:\n  ops: {pprof: {enable: true}}\n",
 			wantErr: bootstrap.ErrUnknownKey.Error(),
 		},
 		{
 			name:    "a stream URL that is not http",
-			doc:     settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"ftp://flags.example.com\"}\n",
-			wantErr: "server.ofrepEventStream.baseUrl (line 7): invalid value: expected an http or https URL",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true, publicUrl: \"ftp://flags.example.com\"}}\n",
+			wantErr: "server.streams.sse.publicUrl (line 7): invalid value: expected an http or https URL",
 		},
 		{
 			name: "a stream URL with credentials",
-			doc: settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"https://user:" + testsecret.Decode(
+			doc: settingsBase + "server:\n  streams: {sse: {enabled: true, publicUrl: \"https://user:" + testsecret.Decode(
 				"cHc=",
-			) + "@flags.example.com\"}\n",
-			wantErr: "credentials in the URL are not allowed, use a secret reference",
+			) + "@flags.example.com\"}}\n",
+			wantErr: "server.streams.sse.publicUrl (line 7): invalid value: credentials in the URL are not allowed",
 		},
 		{
-			name:    "a stream URL with a query",
-			doc:     settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"https://flags.example.com/?a=b\"}\n",
+			name: "a stream URL with a query",
+			doc: settingsBase +
+				"server:\n  streams: {sse: {enabled: true, publicUrl: \"https://flags.example.com/?a=b\"}}\n",
 			wantErr: "a query or a fragment is not allowed",
 		},
 		{
 			name: "a stream URL with the SSE stream off",
-			doc: settingsBase + "server:\n  streams: {sse: false}\n" +
-				"  ofrepEventStream: {baseUrl: \"https://flags.example.com\"}\n",
-			wantErr: "server.ofrepEventStream.baseUrl (line 8): invalid value: must not be set while " +
-				"server.streams.sse is false",
+			doc:  settingsBase + "server:\n  streams: {sse: {enabled: false, publicUrl: \"https://flags.example.com\"}}\n",
+			wantErr: "server.streams.sse.publicUrl (line 7): invalid value: must not be set while " +
+				"server.streams.sse.enabled is not true, as the answers would point clients at a stream that is not " +
+				"served: set server.streams.sse.enabled: true, or remove publicUrl",
+		},
+		{
+			name:    "a stream URL with enabled left out",
+			doc:     settingsBase + "server:\n  streams: {sse: {publicUrl: \"https://flags.example.com\"}}\n",
+			wantErr: "set server.streams.sse.enabled: true, or remove publicUrl",
 		},
 		{
 			name:    "a negative inactivity delay",
-			doc:     settingsBase + "server:\n  ofrepEventStream: {inactivityDelaySec: -1}\n",
-			wantErr: "server.ofrepEventStream.inactivityDelaySec (line 7): invalid value: expected zero or more seconds",
+			doc:     settingsBase + "server:\n  streams: {sse: {inactivityDelaySec: -1}}\n",
+			wantErr: "server.streams.sse.inactivityDelaySec (line 7): invalid value: expected zero or more seconds",
+		},
+		{
+			name: "the removed ofrepEventStream key",
+			doc:  settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"https://flags.example.com\"}\n",
+			wantErr: "server.ofrepEventStream (line 7): unknown key: \"ofrepEventStream\" is removed: write " +
+				"server.streams.sse.publicUrl",
+		},
+		{
+			name: "the removed true form of sse",
+			doc:  settingsBase + "server:\n  streams: {sse: true}\n",
+			wantErr: "server.streams.sse (line 7): invalid YAML: expected a mapping, the true or false form is removed: " +
+				"write sse: {enabled: true}",
+		},
+		{
+			name:    "the removed false form of websocket",
+			doc:     settingsBase + "server:\n  streams: {websocket: false}\n",
+			wantErr: "write websocket: {enabled: true} or {enabled: false}",
+		},
+		{
+			name:    "an unknown key under sse",
+			doc:     settingsBase + "server:\n  streams: {sse: {enable: true}}\n",
+			wantErr: bootstrap.ErrUnknownKey.Error(),
+		},
+		{
+			name:    "an unknown key under websocket",
+			doc:     settingsBase + "server:\n  streams: {websocket: {publicUrl: x}}\n",
+			wantErr: bootstrap.ErrUnknownKey.Error(),
 		},
 		{
 			name:    "a size that is a bare number",
@@ -262,6 +321,19 @@ func TestServerSettings_Streams(t *testing.T) {
 			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
 		},
 		{
+			name: "each stream object is read", wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, websocket: {enabled: true}}\n",
+			wantSSE: true, wantWebsocket: true,
+		},
+		{
+			name: "an omitted object is off", wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+			doc: settingsBase + "server:\n  streams: {sse: {enabled: true}}\n", wantSSE: true,
+		},
+		{
+			name: "a stream without enabled is off", wantMax: bootstrap.DefaultMaxStreams,
+			wantWindow: defaultWindow, doc: settingsBase + "server:\n  streams: {sse: {}, websocket: {}}\n",
+		},
+		{
 			name: "the change streams: a cap and a reconnect window", wantMax: 500, wantWindow: "2s-30s",
 			doc: settingsBase + "server:\n  streams: {maxConnections: 500, reconnectMin: 2s, reconnectMax: 30s}\n",
 		},
@@ -277,39 +349,40 @@ func TestServerSettings_Streams(t *testing.T) {
 		},
 		{
 			name:    "a negative cap",
-			doc:     settingsBase + "server:\n  streams: {maxConnections: -1}\n",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, maxConnections: -1}\n",
 			wantErr: "server.streams.maxConnections (line 7): invalid value: expected zero (no cap) or more",
 		},
 		{
 			name:    "a negative limit per key",
-			doc:     settingsBase + "server:\n  streams: {maxConnectionsPerKey: -1}\n",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, maxConnectionsPerKey: -1}\n",
 			wantErr: "server.streams.maxConnectionsPerKey (line 7): invalid value: expected zero (no limit) or more",
 		},
 		{
 			name:    "a negative limit for the callers without a key",
-			doc:     settingsBase + "server:\n  streams: {maxAnonymousConnections: -1}\n",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, maxAnonymousConnections: -1}\n",
 			wantErr: "server.streams.maxAnonymousConnections (line 7): invalid value: expected zero (no limit) or more",
 		},
 		{
 			name:       "the limits per key and anonymous, and the allowed origins, are read",
+			wantSSE:    true,
 			wantMax:    500,
 			wantWindow: defaultWindow,
-			doc: settingsBase + "server:\n  streams: {maxConnections: 500, maxConnectionsPerKey: 100, " +
+			doc: settingsBase + "server:\n  streams: {sse: {enabled: true}, maxConnections: 500, maxConnectionsPerKey: 100, " +
 				"maxAnonymousConnections: 0, allowedOrigins: [\"https://app.example\"]}\n",
 		},
 		{
 			name:    "a reconnect window above ten minutes",
-			doc:     settingsBase + "server:\n  streams: {reconnectMax: 11m}\n",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, reconnectMax: 11m}\n",
 			wantErr: "server.streams.reconnectMax (line 7): invalid value: expected at most 10m0s",
 		},
 		{
 			name:    "a lower end above the upper end",
-			doc:     settingsBase + "server:\n  streams: {reconnectMin: 20s, reconnectMax: 5s}\n",
+			doc:     settingsBase + "server:\n  streams: {sse: {enabled: true}, reconnectMin: 20s, reconnectMax: 5s}\n",
 			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
 		},
 		{
 			name:    "one stream off and a bad window is still refused",
-			doc:     settingsBase + "server:\n  streams: {sse: false, reconnectMin: 20s, reconnectMax: 5s}\n",
+			doc:     settingsBase + "server:\n  streams: {websocket: {enabled: true}, reconnectMin: 20s, reconnectMax: 5s}\n",
 			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
 		},
 		{
@@ -317,12 +390,105 @@ func TestServerSettings_Streams(t *testing.T) {
 			wantMax:    bootstrap.DefaultMaxStreams,
 			wantWindow: "20s-5s",
 			doc: settingsBase +
-				"server:\n  streams: {sse: false, websocket: false, reconnectMin: 20s, reconnectMax: 5s}\n",
+				"server:\n  streams: {sse: {enabled: false}, websocket: {enabled: false}, reconnectMin: 20s, reconnectMax: 5s}\n",
 		},
 		{
 			name:    "an unknown key under streams",
 			doc:     settingsBase + "server:\n  streams: {maxConnection: 5}\n",
 			wantErr: bootstrap.ErrUnknownKey.Error(),
+		},
+	})
+}
+
+// A public URL of the Swagger settings that the content security policy of the page cannot carry is refused.
+func TestServerSettings_SwaggerURL(t *testing.T) {
+	t.Parallel()
+
+	const swaggerURLErr = "server.ops.swagger.publicUrl (line 10): invalid value: "
+
+	swaggerURL := func(url string) string {
+		return settingsBase + opsListeners + "  ops: {swagger: {enabled: true, publicUrl: \"" + url + "\"}}\n"
+	}
+
+	runServerSettings(t, []serverSettingsRow{
+		{
+			name: "a swagger public URL that is not absolute",
+			doc: settingsBase + opsListeners +
+				"  ops: {swagger: {enabled: true, publicUrl: \"flags.example.com\"}}\n",
+			wantErr: "expected an http or https URL",
+		},
+		{
+			name: "a swagger public URL with credentials",
+			doc: settingsBase + opsListeners +
+				"  ops: {swagger: {enabled: true, publicUrl: \"https://user:" + testsecret.Decode(
+				"cHc=",
+			) + "@flags.example.com\"}}\n",
+			wantErr: swaggerURLErr + weborigin.ErrUserInfo.Error(),
+		},
+		{
+			name:    "a swagger public URL with an IPv6 zone",
+			doc:     swaggerURL("http://[::1%25%20https:%20]"),
+			wantErr: swaggerURLErr + weborigin.ErrIPv6.Error(),
+		},
+		{
+			name:    "a swagger public URL with an IPv6 address",
+			doc:     swaggerURL("http://[::1]:8080"),
+			wantErr: swaggerURLErr + weborigin.ErrIPv6.Error(),
+		},
+		{
+			name:    "a swagger public URL with a space",
+			doc:     swaggerURL("https://a b.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrURL.Error(),
+		},
+		{
+			name:    "a swagger public URL with an encoded space",
+			doc:     swaggerURL("https://a%20b.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrURL.Error(),
+		},
+		{
+			name:    "a swagger public URL with a semicolon",
+			doc:     swaggerURL("https://a;b.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with a comma",
+			doc:     swaggerURL("https://a,b.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with a quote",
+			doc:     swaggerURL("https://a'b.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with a wildcard",
+			doc:     swaggerURL("https://*.example.com"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with an underscore",
+			doc:     swaggerURL("https://my_host"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL that is not ASCII",
+			doc:     swaggerURL("https://bücher.example"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with a port only",
+			doc:     swaggerURL("http://:8080"),
+			wantErr: swaggerURLErr + weborigin.ErrHost.Error(),
+		},
+		{
+			name:    "a swagger public URL with a port out of range",
+			doc:     swaggerURL("https://flags.example.com:65536"),
+			wantErr: swaggerURLErr + weborigin.ErrPort.Error(),
+		},
+		{
+			name:    "a swagger public URL with a query",
+			doc:     swaggerURL("https://flags.example.com?a=b"),
+			wantErr: swaggerURLErr + weborigin.ErrQuery.Error(),
 		},
 	})
 }
@@ -349,14 +515,19 @@ func runServerSettings(t *testing.T, tests []serverSettingsRow) {
 
 			assert.Equal(t, tt.wantPprof, cfg.Server.Ops.Pprof.Enabled)
 			assert.Equal(t, tt.wantHide, cfg.Server.HideBanner)
+			assert.Equal(t, tt.wantSwagger, cfg.Server.Ops.Swagger.Enabled)
+			assert.Equal(t, tt.wantSwaggerURL, cfg.Server.Ops.Swagger.PublicURL)
 			assert.Equal(t, tt.wantMax, *cfg.Server.Streams.MaxConnections)
 			assert.Equal(
 				t,
 				tt.wantWindow,
 				cfg.Server.Streams.ReconnectMin.String()+"-"+cfg.Server.Streams.ReconnectMax.String(),
 			)
-			assert.Equal(t, tt.wantStreamURL, cfg.Server.OFREPEventStream.BaseURL)
-			assert.Equal(t, tt.wantDelay, cfg.Server.OFREPEventStream.InactivityDelaySec)
+			assert.Equal(t, tt.wantSSE || tt.wantStreamURL != "", cfg.Server.Streams.SSEOn())
+			assert.Equal(t, tt.wantWebsocket, cfg.Server.Streams.WebsocketOn())
+
+			assert.Equal(t, tt.wantStreamURL, cfg.Server.Streams.SSE.PublicURL)
+			assert.Equal(t, tt.wantDelay, cfg.Server.Streams.SSE.InactivityDelaySec)
 			assert.Equal(t, tt.wantJSON, sizeOf(cfg.Server.ValidateFlags.MaxJSONBodySize))
 			assert.Equal(t, tt.wantYAML, sizeOf(cfg.Server.ValidateFlags.MaxYAMLBodySize))
 			assert.Equal(t, tt.wantTOML, sizeOf(cfg.Server.ValidateFlags.MaxTOMLBodySize))

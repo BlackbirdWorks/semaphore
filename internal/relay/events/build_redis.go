@@ -82,7 +82,19 @@ func (b Builder) redisExporter(
 		Now:               b.Now,
 	}
 
+	var readCheck *Check
+
+	if exp.ReadConnection != "" && exp.ReadConnection != exp.Connection {
+		read := conns[exp.ReadConnection].Redis
+		readCheck = &Check{
+			Run: redisReadCheck(readDial), Connection: exp.ReadConnection, Kind: bootstrap.TypeRedis,
+			Endpoint: endpointOf(read.Sentinel.Addresses, read.Addresses),
+			Proves:   provesConnect, Bound: checkBound(redisConnect(read.Timeouts)),
+		}
+	}
+
 	return builtExporter{
+		readCheck: readCheck,
 		Exporter:  built,
 		closer:    built,
 		usage:     redisUsageSource(built, readDial, ret, b),
@@ -91,7 +103,7 @@ func (b Builder) redisExporter(
 		check: &Check{
 			Run: redisCheck(dial), Connection: exp.Connection, Kind: bootstrap.TypeRedis,
 			Endpoint: endpointOf(conn.Redis.Sentinel.Addresses, conn.Redis.Addresses),
-			Proves:   "connect", Bound: checkBound(redisConnect(conn.Redis.Timeouts)),
+			Proves:   provesConnect, Bound: checkBound(redisConnect(conn.Redis.Timeouts)),
 		},
 	}, nil
 }

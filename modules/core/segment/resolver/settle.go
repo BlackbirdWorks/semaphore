@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -23,10 +24,19 @@ type segmentResult struct {
 	unknown int
 }
 
+// leave gives the place of the call back, once. Only the goroutine of the call uses it after it started.
+func (c *call) leave() {
+	if c.gate != nil {
+		c.gate.release()
+		c.gate = nil
+	}
+}
+
 // run is the shared call to the store.
 func (r *Resolver) run(shared *call, leaders []leader) {
 	defer r.wg.Done()
 	defer shared.cancel()
+	defer shared.leave() // a panic of the resolver itself frees the place too
 
 	if panicguard.Call(shared.ctx, "segment resolver run", func() {
 		r.runGuarded(shared, leaders)
@@ -70,7 +80,7 @@ func (r *Resolver) runGuarded(shared *call, leaders []leader) {
 		defer close(fired)
 
 		state.Expire(func() {
-			r.settleOverdue(leaders, r.now())
+			r.settleOverdue(shared.ctx, leaders, r.now())
 			r.overdue.Add(1)
 		})
 	})
@@ -81,6 +91,9 @@ func (r *Resolver) runGuarded(shared *call, leaders []leader) {
 	}
 
 	callErr := r.call(shared.ctx, sub)
+
+	// the call is over: its place is free before a waiter has its answer
+	shared.leave()
 
 	late := r.disarm(state, stop, fired)
 
@@ -95,7 +108,7 @@ func (r *Resolver) runGuarded(shared *call, leaders []leader) {
 
 	now := r.now()
 
-	neutral := r.settle(leaders, sub, callErr, now, late)
+	neutral := r.settle(shared.ctx, leaders, sub, callErr, now, late)
 
 	defer r.confirmNotLoaded(shared.ctx, neutral, now) // after the answers are delivered: it holds nobody back
 
@@ -145,6 +158,7 @@ func deliver(leaders []leader, sub []segment.Lookup, callErr error, now time.Tim
 // segment is not loaded: that is neither a success nor a failure of the store, and the segment is not asked again
 // for a while.
 func (r *Resolver) settle(
+	ctx context.Context,
 	leaders []leader,
 	sub []segment.Lookup,
 	callErr error,
@@ -177,7 +191,7 @@ func (r *Resolver) settle(
 			// the call ended because the caller left: it says nothing of the store
 			verdict = breaker.Neutral
 		case callErr != nil:
-			verdict = breaker.Failure
+			verdict = failureOf(callErr)
 			failed = true
 		case res.unknown == res.total:
 			verdict = breaker.Neutral
@@ -187,7 +201,7 @@ func (r *Resolver) settle(
 
 		// a call that was overdue was counted as a failure when it became overdue: its late result counts once
 		if res.sst.brk != nil && !late {
-			r.emit(res.sst, res.sst.brk.Record(res.gen, verdict, now))
+			r.emit(ctx, res.sst, res.sst.brk.Record(res.gen, verdict, now))
 		}
 	}
 
@@ -199,9 +213,20 @@ func (r *Resolver) settle(
 	return neutral
 }
 
+// failureOf is the outcome of a failed call: an answer with an error, or no answer in time.
+func failureOf(callErr error) breaker.Outcome {
+	if errors.Is(callErr, context.DeadlineExceeded) || errors.Is(callErr, os.ErrDeadlineExceeded) {
+		return breaker.TimedOut
+	}
+
+	return breaker.Failure
+}
+
 // settleOverdue records a failure for each segment of a call that passed its timeout without returning.
-func (r *Resolver) settleOverdue(leaders []leader, now time.Time) {
-	r.storeFailed()
+func (r *Resolver) settleOverdue(ctx context.Context, leaders []leader, now time.Time) {
+	// this runs on the goroutine of the deadline, where nothing else recovers: a panic of the observer or of
+	// LineContext is logged and goes no further
+	r.guarded(ctx, "segment store failure observer", r.storeFailed)
 
 	var seen []*segState
 
@@ -213,7 +238,9 @@ func (r *Resolver) settleOverdue(leaders []leader, now time.Time) {
 
 		seen = append(seen, sst)
 
-		r.emit(sst, sst.brk.Record(leaders[i].gen, breaker.Failure, now))
+		change := sst.brk.Record(leaders[i].gen, breaker.TimedOut, now)
+
+		r.guarded(ctx, "segment breaker observer", func() { r.emit(ctx, sst, change) })
 	}
 }
 

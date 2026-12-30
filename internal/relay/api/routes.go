@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/danielgtaylor/huma/v2"
@@ -26,13 +28,19 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/weborigin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
+// documentedPort is the port of the main listener that the committed API document names.
+const documentedPort = 1031
+
 // routeSet is the router of one listener and the huma API that describes and serves its operations.
 type routeSet struct {
-	api huma.API
-	mux *http.ServeMux
+	// docsOrigin is the origin that the Swagger UI page may call next to its own, see [connectAlso].
+	docsOrigin string
+	api        huma.API
+	mux        *http.ServeMux
 	// patterns are the routes of the mux (method and path, as registered), in the order of the registration.
 	patterns []string
 }
@@ -46,9 +54,13 @@ type noUsage struct{}
 // Handle registers a route. It is the only place that registers on the mux: every route of the listener, the ones of
 // huma (it registers its operations and its documents through [routeSet.HandleFunc]) included, is recorded here, so
 // that the routes a listener serves are known, not inferred from the documents.
-func (rs *routeSet) Handle(pattern string, h http.Handler) {
+func (rs *routeSet) Handle(pattern string, handler http.Handler) {
+	if pattern == docsPagePattern && rs.docsOrigin != "" {
+		handler = connectAlso(handler, rs.docsOrigin)
+	}
+
 	rs.patterns = append(rs.patterns, pattern)
-	rs.mux.Handle(pattern, h)
+	rs.mux.Handle(pattern, handler)
 }
 
 // HandleFunc registers a route, for huma.
@@ -67,8 +79,10 @@ func (rs *routeSet) routes() []string {
 	return out
 }
 
-func (s *Server) newRouteSet(docs bool) *routeSet {
-	set := &routeSet{mux: http.NewServeMux()}
+// newRouteSet builds an empty route set. docsOrigin is the origin of the main listener, which the Swagger UI page may
+// call, empty for none.
+func (s *Server) newRouteSet(docs bool, docsOrigin string) *routeSet {
+	set := &routeSet{mux: http.NewServeMux(), docsOrigin: docsOrigin}
 	// what no route serves, a request with a method that the route does not serve included, is a 404.
 	set.Handle("/", helper.Handle(func(http.ResponseWriter, *http.Request) error { return helper.ErrNotFound },
 		s.settings.Debug))
@@ -91,6 +105,33 @@ func mergeOpenAPI(dst, src *huma.OpenAPI) {
 	for name, schema := range src.Components.Schemas.Map() {
 		if _, ok := known[name]; !ok {
 			known[name] = schema
+		}
+	}
+}
+
+// locateOperations says where the operations of the main listener are served, as the Swagger UI would call them on
+// the ops listener: each names the public URL of the main listener as its server, or the main listener in its
+// description when the setting is not there. The paths that the ops listener serves too are left alone.
+func (s *Server) locateOperations(client, ops *huma.OpenAPI) {
+	where := "port " + strconv.Itoa(s.settings.Port)
+	if s.settings.Mode == ServerModeUnixSocket {
+		where = "unix socket"
+	}
+
+	for path, item := range client.Paths {
+		if _, both := ops.Paths[path]; both {
+			continue
+		}
+
+		for _, operation := range []*huma.Operation{item.Get, item.Post} {
+			switch {
+			case operation == nil:
+			case s.settings.MainPublicURL != "":
+				operation.Servers = []*huma.Server{{URL: s.settings.MainPublicURL}}
+			default:
+				operation.Description = strings.TrimSpace(operation.Description +
+					"\n\nServed by the main listener (" + where + "), not by the ops listener.")
+			}
 		}
 	}
 }
@@ -214,7 +255,7 @@ func (s *Server) initRoutes() error {
 		return err
 	}
 
-	client := s.newRouteSet(false)
+	client := s.newRouteSet(false, "")
 	s.addClientRoutes(client, userAuth)
 	s.addHealthRoutes(client)
 
@@ -232,7 +273,17 @@ func (s *Server) initRoutes() error {
 		return nil
 	}
 
-	ops := s.newRouteSet(s.settings.Swagger)
+	var docsOrigin string
+
+	if s.settings.Swagger && s.settings.MainPublicURL != "" {
+		// the origin goes into the content security policy of the Swagger UI page
+		docsOrigin, err = weborigin.Parse(s.settings.MainPublicURL)
+		if err != nil {
+			return fmt.Errorf("reading the public URL of the main listener: %w", err)
+		}
+	}
+
+	ops := s.newRouteSet(s.settings.Swagger, docsOrigin)
 	s.addOpsRoutes(ops, userAuth)
 
 	if s.settings.Swagger {
@@ -240,6 +291,7 @@ func (s *Server) initRoutes() error {
 		// and host an ingress serves it with.
 		ops.api.OpenAPI().Info.Version = s.settings.Version
 		// one document describes the whole API: the operations of both listeners, served by the ops listener.
+		s.locateOperations(client.api.OpenAPI(), ops.api.OpenAPI())
 		mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
 		primeDocs(ops)
 	}
@@ -250,20 +302,13 @@ func (s *Server) initRoutes() error {
 	return nil
 }
 
-// addClientRoutes registers the endpoints a client SDK calls: the evaluation (GO Feature Flag and OFREP), the data
-// collector and the streams of flag changes.
+// addClientRoutes registers the endpoints a client SDK calls: the OFREP evaluation, always, then the routes of GO
+// Feature Flag when in-process evaluation is on, and the streams of flag changes that are on.
 func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.ResolvingKeyAuth) {
 	api := routes.api
 	debug := s.settings.Debug
 
-	// the controllers
 	providers := s.tracingProviders()
-	traced := semaphore.WithTracing(providers)
-	exposed := semaphore.WithExposeErrors(debug)
-	dateOption := semaphore.WithAllowContextDateTime(s.settings.AllowContextDateTime)
-	bodyLimit := semaphore.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes)
-	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit, dateOption, exposed)
-	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit, exposed, dateOption)
 	s.configGate = configsync.NewGate().
 		WithMinInterval(s.settings.ConfigSyncMinInterval).
 		WithTelemetry(s.logger, providers)
@@ -278,12 +323,41 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		ofrep.WithExposeErrors(debug),
 		ofrep.WithAllowContextDateTime(s.settings.AllowContextDateTime),
 	)
+
+	if s.settings.InProcessEvaluation {
+		s.addGoFeatureFlagRoutes(routes, userAuth)
+	}
+
+	// /ofrep/v1: OpenFeature Remote Evaluation Protocol
+	routes.raw(
+		optionalKey(userAuth, operationOFREPBulk(api)),
+		"/ofrep/v1/evaluate/flags",
+		userAuth.Resolved(cFlagEvalOFREP.BulkEvaluateResolved, debug),
+	)
+	routes.raw(optionalKey(userAuth, operationOFREPEval(api)), "/ofrep/v1/evaluate/flags/{flagKey}",
+		userAuth.Resolved(cFlagEvalOFREP.EvaluateResolved, debug))
+
+	s.addStreamRoutes(routes, userAuth.KeyAuth)
+}
+
+// addGoFeatureFlagRoutes registers the routes of GO Feature Flag, which are not part of OFREP: the evaluation, the
+// flag change, the data collector and the flag configuration. Their handlers and limits are built here only.
+func (s *Server) addGoFeatureFlagRoutes(routes *routeSet, userAuth middleware.ResolvingKeyAuth) {
+	api := routes.api
+	debug := s.settings.Debug
+	traced := semaphore.WithTracing(s.tracingProviders())
+	exposed := semaphore.WithExposeErrors(debug)
+	dateOption := semaphore.WithAllowContextDateTime(s.settings.AllowContextDateTime)
+	bodyLimit := semaphore.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes)
+
+	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit, dateOption, exposed)
+	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit, exposed, dateOption)
 	cEvalDataCollector := semaphore.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).
 		WithLogEnabled(s.logger.Enabled).
 		WithMaxInFlightBytes(s.settings.CollectorMaxInFlightBytes)
 	cFlagChangeAPI := semaphore.NewAPIFlagChange(s.flagSets())
-	// /v1: the evaluation API
+
 	op := optionalKey(userAuth, operationAllFlags(api))
 	routes.raw(op, "/v1/allflags", userAuth.Resolved(cAllFlags.HandlerResolved, debug))
 	op = optionalKey(userAuth, operationFlagEval(api))
@@ -303,20 +377,7 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		userAuth.HumaKeyOnlyValidated(etag.Policy{}),
 	)
 
-	if s.settings.InProcessEvaluation {
-		s.addFlagConfigurationRoute(routes, userAuth, traced, exposed)
-	}
-
-	// /ofrep/v1: OpenFeature Remote Evaluation Protocol
-	routes.raw(
-		optionalKey(userAuth, operationOFREPBulk(api)),
-		"/ofrep/v1/evaluate/flags",
-		userAuth.Resolved(cFlagEvalOFREP.BulkEvaluateResolved, debug),
-	)
-	routes.raw(optionalKey(userAuth, operationOFREPEval(api)), "/ofrep/v1/evaluate/flags/{flagKey}",
-		userAuth.Resolved(cFlagEvalOFREP.EvaluateResolved, debug))
-
-	s.addStreamRoutes(routes, userAuth.KeyAuth)
+	s.addFlagConfigurationRoute(routes, userAuth, traced, exposed)
 }
 
 // addStreamRoutes registers the streams of flag changes that are on: the SSE, the websocket and its legacy alias. A
@@ -407,9 +468,10 @@ func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.ResolvingKey
 		return out, nil
 	})
 
-	api.OpenAPI().AddOperation(operationMetrics())
-
+	// the document lists the routes that are on, so each operation is added where its route is
 	if s.services.Metrics.Enabled() {
+		api.OpenAPI().AddOperation(operationMetrics())
+
 		gatherer := s.services.Metrics.Gatherer(s.settings.ExposeLegacyMetrics)
 
 		h := promhttp.HandlerFor(gatherer, promhttp.HandlerOpts{DisableCompression: true})
@@ -420,9 +482,9 @@ func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.ResolvingKey
 		routes.Handle("GET /metrics", h)
 	}
 
-	api.OpenAPI().AddOperation(operationPprof())
-
 	if s.settings.Pprof {
+		api.OpenAPI().AddOperation(operationPprof())
+
 		const prefix = "/debug/pprof"
 		for name, handler := range map[string]http.HandlerFunc{
 			"/{$}":          pprof.Index,
@@ -513,12 +575,15 @@ func OpenAPI() (*huma.OpenAPI, error) {
 		return nil, err
 	}
 
-	client := srv.newRouteSet(false)
+	client := srv.newRouteSet(false, "")
 	srv.addClientRoutes(client, userAuth)
 	srv.addHealthRoutes(client)
 
-	ops := srv.newRouteSet(true)
+	ops := srv.newRouteSet(true, "")
 	srv.addOpsRoutes(ops, userAuth)
+	// this server has no metrics to serve: the committed document describes their route all the same
+	ops.api.OpenAPI().AddOperation(operationMetrics())
+	srv.locateOperations(client.api.OpenAPI(), ops.api.OpenAPI())
 	mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
 
 	return ops.api.OpenAPI(), nil
@@ -542,7 +607,7 @@ func OpenAPIJSON() ([]byte, error) {
 
 // documentedSettings are the settings of the server that describes every endpoint.
 func documentedSettings() Settings {
-	return Settings{Pprof: true, Swagger: true, InProcessEvaluation: true}
+	return Settings{Pprof: true, Swagger: true, InProcessEvaluation: true, Port: documentedPort}
 }
 
 // collectorLimit is the largest body of the data collector: the setting, or the default when it is not set.
@@ -598,8 +663,7 @@ func (s *Server) addUsageRoutes(routes *routeSet, adminAuth middleware.KeyAuth) 
 }
 
 // addFlagConfigurationRoute registers POST /v1/flag/configuration, which the in-process providers of GO Feature Flag
-// read: it is not part of OFREP, so the route exists only when server.inProcessEvaluation is on. The body is bounded
-// like the other bodies of the API.
+// read. The body is bounded like the other bodies of the API.
 func (s *Server) addFlagConfigurationRoute(
 	routes *routeSet, userAuth middleware.ResolvingKeyAuth, traced, exposed semaphore.Option,
 ) {

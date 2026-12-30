@@ -1,12 +1,18 @@
 package segment_test
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
+
+var errBroken = errors.New("broken")
 
 func TestErrUnsupportedFormat(t *testing.T) {
 	t.Parallel()
@@ -69,6 +75,55 @@ func TestSDKMeta_FormatLabel(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, tt.meta.FormatLabel())
+		})
+	}
+}
+
+func TestReadScan(t *testing.T) {
+	t.Parallel()
+
+	cut := fmt.Errorf("moved: %w", segment.ErrScanInterrupted)
+
+	tests := []struct {
+		wantErr  error
+		name     string
+		results  []error // of each run, in order
+		wantRuns int
+		canceled bool
+	}{
+		{name: "a whole read", results: []error{nil}, wantRuns: 1},
+		{name: "another failure is not read again", results: []error{errBroken}, wantRuns: 1, wantErr: errBroken},
+		{name: "interrupted once", results: []error{cut, nil}, wantRuns: 2},
+		{
+			name: "always interrupted", results: []error{cut, cut, cut, nil},
+			wantRuns: 1 + segment.MaxScanRestarts, wantErr: segment.ErrScanInterrupted,
+		},
+		{
+			name: "nothing is read again after the end of the context", results: []error{cut, nil}, canceled: true,
+			wantRuns: 1, wantErr: segment.ErrScanInterrupted,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
+			if tt.canceled {
+				cancel()
+			}
+
+			runs := 0
+			err := segment.ReadScan(ctx, func() error {
+				runs++
+
+				return tt.results[runs-1]
+			})
+
+			assert.Equal(t, tt.wantRuns, runs)
+			require.ErrorIs(t, err, tt.wantErr)
 		})
 	}
 }

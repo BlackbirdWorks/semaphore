@@ -64,7 +64,12 @@ type lane struct {
 	askedAt      time.Time
 	errAt        time.Time
 	runningSince time.Time
-	lastErr      error
+	// askedUntil is the end of the asked wait that runs, zero when none does; under the lock of the source.
+	askedUntil time.Time
+	// latestAsked is the latest end of a wait that an answer asked for since the last asked wait ended: an answer that
+	// arrives while a wait runs can ask for a later end than askedUntil. Under the lock of the source.
+	latestAsked time.Time
+	lastErr     error
 	// causes are the span contexts of the requests that asked for the next pass (a refresh): the pass links to them, it
 	// is never their child. At most [maxCauseLinks].
 	causes []trace.Link
@@ -83,6 +88,9 @@ type lane struct {
 	nudge   chan struct{}
 	endCh   chan struct{}
 	retired chan struct{}
+	// askedWake is the wake of a wait that a store asked for: nothing sends on it, so no nudge ends that wait. It is a
+	// channel of the lane, so a [Config.Scheduler] still tells the lanes apart by their wake.
+	askedWake chan struct{}
 	// halted is closed when the [Source.Run] that made the lane stops: no pass starts after it.
 	halted chan struct{}
 	// results are the errors of the last passes by number: the answer of a [Source.Refresh] is the result of the pass
@@ -141,6 +149,10 @@ type lane struct {
 	// passes started by a nudge that failed one after the other: the floor between two nudges grows with it.
 	forcedPass  atomic.Bool
 	forcedFails atomic.Int64
+	// unreadPasses counts the passes of a lane until one reads the place, and is [wasRead] from then on; askedWait is
+	// the latest end of a wait that a store asked for and that no wait took yet, in elapsed nanoseconds from the base of
+	// the source, zero when there is none (see [lane.wait]).
+	unreadPasses, askedDeadline atomic.Int64
 	// refusals counts the requests that the request limit of a connection refused: a pass that moved it was cut.
 	refusals atomic.Int64
 	// spent counts the requests that the store answered, and hard the ones that failed for another reason than the limit;
@@ -154,15 +166,19 @@ type lane struct {
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
-	// unstarted tells that a pass left objects not started because no reader was free: a read that ends wakes the lane.
-	unstarted bool
-	causesMu  sync.Mutex
+	causesMu sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool
 	withDefault bool
 	// roundWarned tells that the open round was warned of.
 	roundWarned bool
+	// unstarted tells that a pass left objects not started because no reader was free: a read that ends wakes the lane.
+	unstarted bool
+	// storeHeld tells that the store held a request of the pass, sending nothing, as it keeps a wait that was asked for.
+	storeHeld atomic.Bool
+	// otherFailed tells that the pass also failed for another reason than such a held request.
+	otherFailed atomic.Bool
 }
 
 func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec) *lane {
@@ -176,6 +192,7 @@ func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec
 		partial:       map[string]*partialList{},
 		validated:     map[string]struct{}{},
 		perKeyFolders: map[string]uint64{},
+		askedWake:     make(chan struct{}),
 		nudge: make(
 			chan struct{},
 			1,
@@ -325,15 +342,16 @@ func (s *lane) loop(ctx context.Context, out outlet) error {
 	return nil
 }
 
-// loopConfig is the schedule of the passes: the interval spread by the jitter, a backoff after a failed pass, the start
-// phase that spreads the replicas, and the nudge.
+// loopConfig is the schedule of the passes: the first one at once, the interval spread by the jitter, a backoff after a
+// failed pass, the start phase that spreads the replicas (it shortens the wait after the first pass, so that the start
+// waits for nothing), and the nudge.
 func (s *lane) loopConfig() *poller.Config {
 	cfg := &poller.Config{
 		Interval:  s.cfg.PollInterval,
 		MinWait:   MinPollInterval,
 		Immediate: true,
 		Wake:      s.nudge,
-		Wait:      s.cfg.Scheduler.Wait,
+		Wait:      s.wait,
 		Rand:      s.jitterValue,
 		Backoff: poller.Backoff{
 			// a cap below the doubled interval is the first wait of a failed pass
@@ -370,6 +388,8 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	//nolint:forbidigo // compares against runtime-clock StartDeadline
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
 	s.unstarted = false
+	s.storeHeld.Store(false)
+	s.otherFailed.Store(false)
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them
 	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
@@ -387,11 +407,13 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 
 	s.starting.Store(false)
 	s.countForced(ctx, err)
+	s.countUnread()
 
 	s.mu.Lock()
 	s.ended = s.started
-	s.lastErr = err
-	s.results[s.ended] = err
+	answer := s.answerOf(err)
+	s.lastErr = answer
+	s.results[s.ended] = answer
 	delete(s.results, s.ended-resultsKept)
 	s.runningSince = time.Time{}
 	close(s.endCh)
@@ -399,6 +421,17 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.mu.Unlock()
 
 	return err
+}
+
+// answerOf is what a [Source.Refresh] is told of a pass. A pass that failed only as its store held requests, sending
+// nothing, is a place that waits as its store asked, although its own wait starts only after the pass. A pass that
+// also failed for another reason keeps its error, as does one that ended after the wait. The caller holds the lock.
+func (s *lane) answerOf(err error) error {
+	if err == nil || !s.storeHeld.Load() || s.otherFailed.Load() || !s.latestAsked.After(s.now()) {
+		return err
+	}
+
+	return &WaitingError{Until: s.latestAsked}
 }
 
 // guardedPass runs the pass under a recover: a panic is a failed pass like any other (counted, logged once, the
@@ -409,6 +442,8 @@ func (s *lane) guardedPass(ctx context.Context, out outlet, causes []trace.Link)
 
 	perr := panicguard.Call(ctx, "flag source pass", func() { err = s.pass(ctx, out, causes) })
 	if perr != nil {
+		s.otherFailed.Store(true)
+
 		err = fmt.Errorf("%w: %w", ErrPass, perr)
 		s.failed(ctx, err, false)
 
@@ -461,6 +496,8 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	err = out.send(ctx, s, res)
 	if err != nil {
 		err = fmt.Errorf("polling: %w", err)
+
+		s.otherFailed.Store(true)
 		s.endPass(ctx, span, res, err)
 
 		return err
@@ -470,6 +507,8 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	s.stats.Passes++
 	s.stats.LastPass, s.stats.LastPassAt = s.now(), clock.Start()
 	s.mu.Unlock()
+
+	s.noteWasRead(res)
 
 	if len(res.trouble) > 0 {
 		// the pass delivered what it could: the places that failed stay as they were, and the failure is recorded

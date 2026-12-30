@@ -201,14 +201,14 @@ func TestGCSStore_Get(t *testing.T) {
 			},
 		},
 		{
-			name: "429 with a wait over the bound",
+			name: "429 with a long wait",
 			resp: storetest.Answer{Status: 429, Headers: map[string]string{hdrRetryAfter: "99999"}},
 			req:  plain,
 			want: storetest.WantGet{
 				Reason:     objectstore.ReasonError,
 				Retryable:  true,
 				Throttled:  true,
-				RetryAfter: storekit.MaxCloudRetryAfter,
+				RetryAfter: 99999 * time.Second,
 			},
 		},
 		{

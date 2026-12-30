@@ -50,18 +50,16 @@ func TestStore_ContextAgainstOutage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			server := newFake(t)
-			reader, err := valkeystore.New(server.client)
-			require.NoError(t, err)
-
-			server.store.Close()
+			// a server that drops the client and keeps its port: a closed fake frees its port, which a server of
+			// another test can take before the client connects again
+			reader := storeOn(t, "", "")
 
 			ctx, cancel := tt.ctx(t.Context())
 			defer cancel()
 
 			from := yesterday(9)
 
-			_, err = reader.Counts(ctx, "s", usage.Hour, from, from.Add(time.Hour), []string{"f"})
+			_, err := reader.Counts(ctx, "s", usage.Hour, from, from.Add(time.Hour), []string{"f"})
 			require.ErrorIs(t, err, tt.wantIs)
 
 			if tt.wantNot != nil {

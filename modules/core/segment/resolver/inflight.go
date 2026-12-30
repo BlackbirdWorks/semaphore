@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/breaker"
 )
 
 const (
@@ -31,9 +32,10 @@ type Inflight struct {
 
 // decision is what the breaker of a segment said to this call.
 type decision struct {
-	sst *segState
-	gen uint64
-	ok  bool
+	sst     *segState
+	gen     uint64
+	refused breaker.Refusal
+	ok      bool
 }
 
 // flightVerdict is how the wait for one flight ended.
@@ -57,17 +59,10 @@ func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflig
 
 	var accs segAccs
 
-	r.admit.RLock()
-
-	if r.closed {
-		r.admit.RUnlock()
-
+	pend, refusal, err := r.prepare(ctx, lookups, start, &obs, &accs)
+	if errors.Is(err, ErrClosed) {
 		return nil, ErrClosed
 	}
-
-	pend, refusal, err := r.prepare(ctx, lookups, start, &obs, &accs)
-
-	r.admit.RUnlock()
 
 	if err == nil && waits(pend) {
 		return &Inflight{

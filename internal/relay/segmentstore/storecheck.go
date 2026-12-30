@@ -188,7 +188,8 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 
 				return []slog.Attr{slog.String("segments", names), slog.Int("segmentsBound", total)}
 			},
-			Check: conn.runCheck,
+			Check:  conn.runCheck,
+			Unused: func() bool { return !conn.needed.Load() },
 		})
 	}
 
@@ -198,30 +199,48 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 // runCheck is one try of the start check: the outcome of the first dial and of the Init of the provider, taken when
 // there is one, else what the connection shows when the bound of the try ends.
 func (c *connection) runCheck(ctx context.Context) error {
+	outcome := c.check.wait()
+
 	select {
-	case <-c.check.wait():
+	case <-outcome:
 		return c.check.take()
-	case <-ctx.Done():
+	case <-c.owner.known:
 		if !c.needed.Load() {
 			return connectcheck.ErrNotUsed
 		}
-
-		probe := c.check.lastProbe()
-		if probe != nil {
-			return probe // the Init failed and no later attempt passed before the bound ended
-		}
-
-		if c.handle.Load() != nil {
-			return nil // connected, and no provider has an Init to run (snapshots only)
-		}
-
-		last := c.check.lastDial()
-		if last != nil {
-			return last // the bound ended while the dials kept failing: the class of the last one
-		}
-
-		return fmt.Errorf("segment store check: %w", ctx.Err())
+	case <-ctx.Done():
+		return c.atBound(ctx)
 	}
+
+	select {
+	case <-outcome:
+		return c.check.take()
+	case <-ctx.Done():
+		return c.atBound(ctx)
+	}
+}
+
+// atBound is what the connection shows when the bound of a try ends before the outcome of its check.
+func (c *connection) atBound(ctx context.Context) error {
+	if !c.needed.Load() {
+		return connectcheck.ErrNotUsed
+	}
+
+	probe := c.check.lastProbe()
+	if probe != nil {
+		return probe // the Init failed and no later attempt passed before the bound ended
+	}
+
+	if c.handle.Load() != nil {
+		return nil // connected, and no provider has an Init to run (snapshots only)
+	}
+
+	last := c.check.lastDial()
+	if last != nil {
+		return last // the bound ended while the dials kept failing: the class of the last one
+	}
+
+	return fmt.Errorf("segment store check: %w", ctx.Err())
 }
 
 // dialFailed tells the check that a dial failed: the class is the one the dialer tagged (refused, dns, tls, auth,

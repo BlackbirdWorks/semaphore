@@ -366,7 +366,7 @@ func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *a
 
 	return fmt.Errorf(
 		"azure read: %w",
-		storekit.StatusResult(status, storekit.RetryAfter(header, storekit.MaxCloudRetryAfter), throttled),
+		storekit.StatusResult(status, storekit.RetryAfter(header), throttled),
 	)
 }
 

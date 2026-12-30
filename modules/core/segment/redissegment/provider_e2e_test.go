@@ -927,7 +927,7 @@ func TestE2ECluster(t *testing.T) {
 	client := startCluster(t)
 	ctx := context.Background()
 
-	names := []string{"alpha", segBeta, "gamma"}
+	names := []string{snapAlpha, segBeta, "gamma"}
 	segs := map[string]redissegment.SegmentOptions{}
 
 	for _, name := range names {
@@ -974,7 +974,7 @@ func TestE2ECluster(t *testing.T) {
 
 			lookups := []segment.Lookup{
 				lk(
-					"alpha",
+					snapAlpha,
 					idAlice,
 				),
 				lk(segBeta, "zed"),
@@ -1122,7 +1122,7 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 				t.Parallel()
 
 				env := newSnapEnv(t, srv, ids.Add(1))
-				holder, err := snapshot.New("alpha", env.prov, snapshot.Options{})
+				holder, err := snapshot.New(snapAlpha, env.prov, snapshot.Options{})
 				require.NoError(t, err)
 
 				const members = 25_000
@@ -1132,15 +1132,15 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 					big[i] = "user-" + strconv.Itoa(i)
 				}
 
-				require.NoError(t, env.seed("alpha", big))
+				require.NoError(t, env.seed(snapAlpha, big))
 				require.NoError(t, holder.Refresh(context.Background()))
 				assert.Equal(t, members, holder.Status().Members, "25 pages of SSCAN make one set")
 
-				require.NoError(t, env.seed("alpha", []string{"only"}))
+				require.NoError(t, env.seed(snapAlpha, []string{"only"}))
 				require.NoError(t, holder.Refresh(context.Background()))
 				assert.Equal(t, 1, holder.Status().Members, "the writer bumped the version, the holder pulled again")
 
-				require.NoError(t, srv.client.Del(context.Background(), env.setKey("alpha")).Err())
+				require.NoError(t, srv.client.Del(context.Background(), env.setKey(snapAlpha)).Err())
 				require.NoError(t, holder.Refresh(context.Background()), "the version did not move: nothing is pulled")
 				assert.Equal(t, 1, holder.Status().Members)
 			})
@@ -1167,7 +1167,7 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 			}
 
 			segs := map[string]redissegment.SegmentOptions{
-				"alpha": {Key: "seg:{alpha}", VersionKey: "seg:alpha:version", Snapshot: true},
+				snapAlpha: {Key: "seg:{alpha}", VersionKey: "seg:alpha:version", Snapshot: true},
 			}
 
 			tests := []struct {

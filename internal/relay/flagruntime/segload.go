@@ -23,6 +23,7 @@ import (
 // sets that keep the catalog they have.
 func (st *stage) loadSegments(lists map[string][]string, frozen []*setState) {
 	skipped := st.skippedNames(lists, frozen)
+	views := frozenViews(frozen)
 
 	for _, name := range slices.Sorted(maps.Keys(st.segs)) {
 		held := st.segs[name]
@@ -30,12 +31,25 @@ func (st *stage) loadSegments(lists map[string][]string, frozen []*setState) {
 			continue
 		}
 
-		st.putSeg(name, st.loadSegment(name, held, skipped[name]))
+		st.putSeg(name, st.loadSegment(name, held, skipped[name], views))
 
 		if !slices.Contains(st.chSegs, name) {
 			st.chSegs = append(st.chSegs, name)
 		}
 	}
+}
+
+// frozenViews are the dynamic segments that the frozen flag sets serve.
+func frozenViews(frozen []*setState) []*segmentruntime.View {
+	var views []*segmentruntime.View
+
+	for _, set := range frozen {
+		if set.fs != nil && set.fs.Segments != nil && set.fs.Segments.View != nil {
+			views = append(views, set.fs.Segments.View)
+		}
+	}
+
+	return views
 }
 
 // sourceLists adds the segmentSources of a flag set to the lists, each distinct list once.
@@ -156,7 +170,9 @@ func keepFirst(
 
 // loadSegment is the state with the definitions loaded that are not skipped: the member sets of the static ones and the
 // bindings of the dynamic ones.
-func (st *stage) loadSegment(name string, held *segState, skipped map[string]struct{}) *segState {
+func (st *stage) loadSegment(
+	name string, held *segState, skipped map[string]struct{}, frozen []*segmentruntime.View,
+) *segState {
 	next := *held
 	next.skipped, next.built, next.prior = skipped, true, nil
 
@@ -168,7 +184,7 @@ func (st *stage) loadSegment(name string, held *segState, skipped map[string]str
 
 	doc := withoutNames(held.doc, skipped)
 	next.sets = memberSets(doc, held.sets)
-	next.binds = segmentruntime.NewCache(st.b.opts.Segments, doc, held.rejected, prevBinds(prior))
+	next.binds = segmentruntime.NewCache(st.b.opts.Segments, doc, held.rejected, prevBinds(prior), frozen)
 
 	st.noteRejected(name, held, skipped)
 

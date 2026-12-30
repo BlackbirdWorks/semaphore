@@ -1,6 +1,7 @@
 package valkeyadmin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,12 +13,16 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 const (
+	// learnTries bounds the search for a key in a slot that no scanned master serves. The hash tags up to it reach
+	// every slot.
+	learnTries = 1 << 17
 	// scriptArgs is how many arguments the apply script takes before the members.
 	scriptArgs = 3
 	// stageArgs is how many arguments the stage script takes before the members.
@@ -81,6 +86,15 @@ func New(client valkey.Client) *Store {
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
 	return fmt.Errorf("valkey admin: %w", segmentadmin.StoreErr(command, err, ReplyText(err)))
+}
+
+// scanErr is the failure of a page of a scan, see [segmentadmin.Interrupted].
+func scanErr(ctx context.Context, pages int, redirected bool, command string, err error) error {
+	if !segmentadmin.Interrupted(ctx, pages, redirected || segmentadmin.Lost(err)) {
+		return storeErr(command, err)
+	}
+
+	return fmt.Errorf("%w: %w", segment.ErrScanInterrupted, storeErr(command, err))
 }
 
 // ReplyText is the text of the error reply of the store in err, found through any wrap of the step that failed, as
@@ -344,16 +358,20 @@ func (s *Store) KeyTTL(ctx context.Context, key string) (bool, time.Duration, er
 	return exists, ttl, nil
 }
 
-// CountKeys implements [segmentadmin.Store].
+// CountKeys implements [segmentadmin.Store]. An interrupted scan is counted again from the start.
 func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
-	counter := segmentadmin.NewKeyCounter(limit)
+	var counter *segmentadmin.KeyCounter
 
-	err := s.EachKey(ctx, prefix, func(keys []string) error {
-		if counter.Add(keys) {
-			return errCounted
-		}
+	err := segment.ReadScan(ctx, func() error {
+		counter = segmentadmin.NewKeyCounter(limit)
 
-		return nil
+		return s.EachKey(ctx, prefix, func(keys []string) error {
+			if counter.Add(keys) {
+				return errCounted
+			}
+
+			return nil
+		})
 	})
 	if err != nil && !errors.Is(err, errCounted) {
 		return counter.Count(), counter.More(), err
@@ -388,9 +406,31 @@ func (s *Store) EachKey(ctx context.Context, prefix string, userVisit func(keys 
 		return err
 	}
 
+	if s.client.Mode() != valkey.ClientModeCluster {
+		return scanNodes(ctx, nodes, prefix, visit)
+	}
+
+	view := func(ctx context.Context) (string, error) { return s.slotView(ctx, nodes, prefix) }
+
+	err = segmentadmin.ScanSlots(ctx, view, func() error { return scanNodes(ctx, nodes, prefix, visit) })
+	if err != nil {
+		return fmt.Errorf("scan the cluster: %w", err)
+	}
+
+	return nil
+}
+
+// scanNodes reads the keys of every node.
+func scanNodes(
+	ctx context.Context, nodes []masterNode, prefix string, visit func(keys []string) error,
+) error {
+	var err error
+
 	if len(nodes) == 1 {
-		return guardedCall(ctx, "scan of node "+nodes[0].name, func() error {
-			return scanNode(ctx, nodes[0].client, prefix, visit)
+		name := "scan of node " + nodes[0].name
+
+		return guardedCall(ctx, name, func() error {
+			return scanNode(ctx, nodes[0].client, name, prefix, visit)
 		})
 	}
 
@@ -425,7 +465,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, userVisit func(keys 
 			// a panic of the client in this goroutine would end the process, which may be the host of the writer SDK:
 			// it is the error of the scan, and the other nodes are stopped like for any other error
 			panicErr := panicguard.Call(scanCtx, "scan of node "+node.name, func() {
-				scanErr = scanNode(scanCtx, node.client, prefix, func(keys []string) error {
+				scanErr = scanNode(scanCtx, node.client, "scan of node "+node.name, prefix, func(keys []string) error {
 					select {
 					case pages <- keys:
 						return nil
@@ -493,14 +533,80 @@ func guardedCall(ctx context.Context, name string, call func() error) error {
 	return callErr
 }
 
-// scanNode reads the keys of one node.
-func scanNode(ctx context.Context, node valkey.Client, prefix string, visit func(keys []string) error) error {
+// scanNode reads the keys of one node, all pages on one connection of it. A panic of the client is an error that
+// wraps [panicguard.ErrPanic] and names the work: it is caught while the connection is held, which then goes back.
+func scanNode(
+	ctx context.Context, node valkey.Client, name, prefix string, visit func(keys []string) error,
+) error {
+	err := onDedicated(ctx, node, func(conn valkey.DedicatedClient) error {
+		return guardedCall(ctx, name, func() error { return scanPages(ctx, conn, prefix, visit) })
+	})
+	if err != nil {
+		return fmt.Errorf("valkey admin: %w", err)
+	}
+
+	return nil
+}
+
+// onDedicated runs use on a connection of client that is taken for it, and gives up when ctx ends before there is
+// one: the client takes no context for that and waits while its blocking pool is full. A connection that arrives after
+// ctx ended goes back to the pool. use runs on the goroutine of the caller, and the connection is back when this
+// returns. A panic of the client in the take is the error of the call.
+func onDedicated(
+	ctx context.Context, client valkey.Client, use func(conn valkey.DedicatedClient) error,
+) (useErr error) {
+	var (
+		taken    = make(chan valkey.DedicatedClient)
+		done     = make(chan struct{})
+		returned = make(chan error, 1)
+	)
+
+	go func() {
+		var takeErr error
+
+		panicErr := panicguard.Call(ctx, "scan connection", func() {
+			takeErr = client.Dedicated(func(conn valkey.DedicatedClient) error {
+				select {
+				case taken <- conn:
+					<-done
+				case <-ctx.Done():
+				}
+
+				return nil
+			})
+		})
+
+		returned <- errors.Join(takeErr, panicErr)
+	}()
+
+	select {
+	case conn := <-taken:
+		// deferred: the connection goes back also when use panics
+		defer func() {
+			close(done)
+
+			useErr = errors.Join(useErr, <-returned)
+		}()
+
+		return use(conn)
+	case err := <-returned:
+		// ctx ended as the connection arrived, or the client failed or panicked
+		return storeErr("SCAN", cmp.Or(err, ctx.Err()))
+	case <-ctx.Done():
+		return storeErr("SCAN", ctx.Err())
+	}
+}
+
+// scanPages reads the keys of the node of conn, page by page.
+func scanPages(
+	ctx context.Context, conn valkey.DedicatedClient, prefix string, visit func(keys []string) error,
+) error {
 	var cursor uint64
 
-	for {
-		entry, err := node.Do(
+	for pages := 0; ; pages++ {
+		entry, err := conn.Do(
 			ctx,
-			node.B().
+			conn.B().
 				Scan().
 				Cursor(cursor).
 				Match(segmentadmin.ScanPattern(prefix)).
@@ -508,7 +614,7 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, visit func
 				Build(),
 		).AsScanEntry()
 		if err != nil {
-			return storeErr("SCAN", err)
+			return scanErr(ctx, pages, false, "SCAN", err)
 		}
 
 		if len(entry.Elements) > 0 { // a missing set has no page
@@ -527,28 +633,46 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, visit func
 
 // EachMember implements [segmentadmin.Store].
 func (s *Store) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
-	var cursor uint64
+	var (
+		pages   int
+		pageErr error
+	)
 
-	for {
-		entry, err := s.client.Do(
-			ctx, s.client.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.WriterScanCount).Build(),
-		).AsScanEntry()
-		if err != nil {
-			return storeErr("SSCAN", err)
-		}
+	// a dedicated connection follows no redirect and is never opened again, so the cursor stays with its server
+	err := onDedicated(ctx, s.client, func(conn valkey.DedicatedClient) error {
+		var cursor uint64
 
-		if len(entry.Elements) > 0 { // a missing set has no page
-			err = visit(entry.Elements)
-			if err != nil {
-				return err
+		for ; ; pages++ {
+			entry, doErr := conn.Do(
+				ctx, conn.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.WriterScanCount).Build(),
+			).AsScanEntry()
+			if doErr != nil {
+				pageErr = doErr
+
+				break
+			}
+
+			if len(entry.Elements) > 0 { // a missing set has no page
+				visitErr := visit(entry.Elements)
+				if visitErr != nil {
+					return visitErr
+				}
+			}
+
+			cursor = entry.Cursor
+			if cursor == 0 {
+				break
 			}
 		}
 
-		cursor = entry.Cursor
-		if cursor == 0 {
-			return nil
-		}
+		return nil
+	})
+	if pageErr != nil {
+		// the connection is back: the command of moved may need the place that it had in the pool
+		return scanErr(ctx, pages, s.moved(ctx, key, pageErr), "SSCAN", pageErr)
 	}
+
+	return err
 }
 
 // Fields implements [segmentadmin.Store].
@@ -737,6 +861,26 @@ func (s *Store) Announce(ctx context.Context, guard *segmentadmin.Guard, key, va
 	return nil
 }
 
+// moved tells whether the store redirected a page of the set of key. A dedicated connection does not learn the new
+// owner of a slot, the client does so for a command that it routes itself: one is sent, and its reply is not used.
+func (s *Store) moved(ctx context.Context, key string, err error) bool {
+	reply, ok := valkeyerr.Reply(err)
+	if !ok {
+		return false
+	}
+
+	if _, moved := reply.IsMoved(); moved {
+		// the next read reports a failure of this one
+		s.client.Do(ctx, s.client.B().Sscan().Key(key).Cursor(0).Count(1).Build())
+
+		return true
+	}
+
+	_, ask := reply.IsAsk()
+
+	return ask
+}
+
 // masters are the nodes that hold keys: the client itself, or every master of a cluster.
 func (s *Store) masters(ctx context.Context) ([]masterNode, error) {
 	if s.client.Mode() != valkey.ClientModeCluster {
@@ -770,4 +914,81 @@ func (s *Store) masters(ctx context.Context) ([]masterNode, error) {
 	}
 
 	return nodes, nil
+}
+
+// slotView is who serves which slots, as the masters say themselves, see [segmentadmin.SlotMap].
+func (s *Store) slotView(ctx context.Context, nodes []masterNode, prefix string) (string, error) {
+	var slots segmentadmin.SlotMap
+
+	// a prefix with a hash tag keeps every one of its keys in one slot: only its owner has to be scanned
+	err := guardedCall(ctx, "slot of the prefix", func() error {
+		slot := s.slotOf(prefix)
+		if s.slotOf(prefix+"{0}") == slot && s.slotOf(prefix+"{1}") == slot {
+			slots.Need(slot)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+
+	for _, node := range nodes {
+		err = guardedCall(ctx, "slots of node "+node.name, func() error {
+			reply, replyErr := node.client.Do(ctx, node.client.B().ClusterNodes().Build()).ToString()
+			if replyErr != nil {
+				return storeErr("CLUSTER NODES", replyErr)
+			}
+
+			slots.Add(node.name, reply)
+
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+	}
+
+	view, viewErr := slots.View()
+	if viewErr == nil {
+		return view, nil
+	}
+
+	// only a slot that no scanned master serves is one to learn: a slot that migrates alone leaves nothing to ask
+	if !slots.Whole() {
+		learnErr := guardedCall(ctx, "learning the slots", func() error {
+			s.learn(ctx, &slots, prefix)
+
+			return nil
+		})
+		if learnErr != nil {
+			return "", learnErr
+		}
+	}
+
+	return "", fmt.Errorf("slots of the cluster: %w", viewErr)
+}
+
+func (s *Store) slotOf(key string) int {
+	cmd := s.client.B().Exists().Key(key).Build()
+
+	return int(cmd.Slot())
+}
+
+// learn makes the client learn a master that it does not know yet (a replica that was promoted), which a SCAN never
+// does: it asks for a key under the prefix in a slot that no scanned master serves, and the redirect tells the client
+// the owner. The reply does not matter.
+func (s *Store) learn(ctx context.Context, slots *segmentadmin.SlotMap, prefix string) {
+	for i := range learnTries {
+		key := prefix
+		if i > 0 {
+			key += "{" + strconv.Itoa(i) + "}"
+		}
+
+		if !slots.Covers(s.slotOf(key)) {
+			s.client.Do(ctx, s.client.B().Exists().Key(key).Build())
+
+			return
+		}
+	}
 }

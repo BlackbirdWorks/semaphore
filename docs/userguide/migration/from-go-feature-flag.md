@@ -111,12 +111,13 @@ as a `key` line. All settings are in [flag sources](../relay-proxy/flag-sources.
 | Environment variables | Only `SEMAPHORE_*` variables |
 
 A `flushInterval` is a duration (`60s`, not `60000`). Remove settings with no equivalent: `studio`, the AWS Lambda
-mode, Swagger, `fileFormat`, `startWithRetrieverError`, `exporterCleanQueueInterval`. A file in the old format is
+mode, `fileFormat`, `startWithRetrieverError`, `exporterCleanQueueInterval`. A file in the old format is
 refused with `version 2 required`.
 
 ## What keeps working
 
-- OpenFeature providers and the routes `/v1/feature/...`, `/v1/allflags`, `/v1/data/collector`, `/ofrep/v1/...`, see
+- OpenFeature providers and the routes `/ofrep/v1/...`. The routes `/v1/feature/...`, `/v1/allflags` and
+  `/v1/data/collector`, which GO Feature Flag providers call, need `server.inProcessEvaluation: true`, see
   [endpoints](../relay-proxy/endpoints.md). API keys go in the `X-API-Key` or `Authorization` header.
 - The flag file format, in YAML, JSON or TOML.
 - The names `gofeatureflag` (context key), `X-GOFEATUREFLAG-VERSION` and `gofeatureflag_` metrics (with

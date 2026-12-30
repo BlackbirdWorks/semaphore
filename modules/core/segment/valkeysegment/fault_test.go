@@ -27,10 +27,12 @@ type timeoutError struct{}
 // fakeClient is the seam of the provider: it builds commands with the builder of a real client, and lets a test
 // replace what the client answers.
 type fakeClient struct {
-	inner  valkey.Client
-	mutate func([]valkey.ValkeyResult) []valkey.ValkeyResult
-	panics bool
-	panicB bool
+	inner   valkey.Client
+	mutate  func([]valkey.ValkeyResult) []valkey.ValkeyResult
+	budgets chan bool // when set, the dedicated connections record whether their deadline is a budget
+	panics  bool
+	panicB  bool
+	panicD  bool
 }
 
 func (timeoutError) Error() string { return "i/o timeout" }
@@ -54,6 +56,20 @@ func (f *fakeClient) B() valkey.Builder {
 func (*fakeClient) Mode() valkey.ClientMode { return valkey.ClientModeStandalone }
 
 func (*fakeClient) Nodes() map[string]valkey.Client { return nil }
+
+//nolint:ireturn // implements valkeysegment.Client
+func (f *fakeClient) Dedicate() (valkey.DedicatedClient, func()) {
+	if f.panicD {
+		panic("client bug")
+	}
+
+	conn, release := f.inner.Dedicate()
+	if f.budgets != nil {
+		return &budgetConn{DedicatedClient: conn, budgets: f.budgets}, release
+	}
+
+	return conn, release
+}
 
 func (f *fakeClient) DoMulti(ctx context.Context, cmds ...valkey.Completed) []valkey.ValkeyResult {
 	if f.panics {

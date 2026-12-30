@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -97,6 +98,7 @@ func (s *lane) admit(w *want, key string) (want, *entry, admission) {
 	defer s.mu.Unlock()
 
 	snap := *w
+	snap.pass = s.started
 	snap.old, snap.floor = reusable(s.cache[key], w), s.floors[key]
 
 	late := reusable(s.late[key].ent, w)
@@ -477,6 +479,47 @@ func (s *lane) noteRead(key string, w *want, slow bool) {
 
 		s.slowBack[key] = struct{}{}
 	}
+}
+
+// forgetSlow forgets the slow objects (reported, or noted by an abandoned pass and not yet reported) that no flag set
+// names any more, or that the store does not hold, and that have no read running: they are told again when they are
+// slow again, and nothing piles up for them. named are the objects of the pass. Only a pass that read everything knows
+// them: one with trouble, one that the request limit cut and one with a flag set file whose names are not all known,
+// whatever the reason (it has a problem, or does not parse), forget nothing.
+func (s *lane) forgetSlow(trouble []string, cut bool, units []*unit, named ...[]want) {
+	if len(trouble) > 0 || cut || slices.ContainsFunc(units, func(unt *unit) bool {
+		return unt.problem != nil || unt.file == nil
+	}) {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.slowLogged) == 0 && len(s.slowSeen) == 0 {
+		return
+	}
+
+	held := map[string]struct{}{}
+
+	for _, wants := range named {
+		for i := range wants {
+			if !wants[i].absent {
+				held[wants[i].cacheKey()] = struct{}{}
+			}
+		}
+	}
+
+	gone := func(key, _ string) bool {
+		_, isHeld := held[key]
+		_, running := s.reading[key]
+
+		return !isHeld && !running
+	}
+
+	maps.DeleteFunc(s.slowLogged, gone)
+	// else the report of this pass would take back what is forgotten here, and warn again
+	maps.DeleteFunc(s.slowSeen, gone)
 }
 
 // reportSlow logs, once a pass has read everything, the objects that started to reach their bound (a warning) and the

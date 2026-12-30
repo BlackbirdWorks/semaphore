@@ -244,38 +244,45 @@ func (r *Resolver) readWhole(
 			return nil
 		}
 
-		builder := segment.NewMemberSetBuilder(size)
-
-		for id, readErr := range source.Members(ctx, sst.name) {
-			switch {
-			case errors.Is(readErr, segment.ErrSegmentMissing):
-				out = emptyIfNotMember(sst) // deleted between the count and the read
-
-				return nil
-			case readErr != nil:
-				return wrapStore(readErr)
-			}
-
-			if len(id) > r.maxID {
-				continue // it can never be asked: a longer id is answered Oversized before any lookup
-			}
-
-			builder.Add(id)
-
-			if builder.Len() > sst.opts.MaxEntries {
-				return nil // it grew past the capacity while it was read
-			}
-		}
-
-		out = builder.Build()
-
-		return nil
+		return segment.ReadScan(ctx, func() error { return r.readMembers(ctx, sst, source, size, &out) })
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	return out, nil
+}
+
+// readMembers reads the members of the segment once into a new set, which it puts in out when it is whole and fits.
+func (r *Resolver) readMembers(
+	ctx context.Context, sst *segState, source segment.SnapshotSource, size int, out **segment.MemberSet,
+) error {
+	builder := segment.NewMemberSetBuilder(size)
+
+	for id, readErr := range source.Members(ctx, sst.name) {
+		switch {
+		case errors.Is(readErr, segment.ErrSegmentMissing):
+			*out = emptyIfNotMember(sst) // deleted between the count and the read
+
+			return nil
+		case readErr != nil:
+			return wrapStore(readErr)
+		}
+
+		if len(id) > r.maxID {
+			continue // it can never be asked: a longer id is answered Oversized before any lookup
+		}
+
+		builder.Add(id)
+
+		if builder.Len() > sst.opts.MaxEntries {
+			return nil // it grew past the capacity while it was read
+		}
+	}
+
+	*out = builder.Build()
+
+	return nil
 }
 
 // emptyIfNotMember is the set to hold for a segment that does not exist: empty when a missing segment means no member,

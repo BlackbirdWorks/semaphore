@@ -23,8 +23,10 @@ func Capabilities() segment.StoreCapabilities {
 		Provider:  (*Provider)(nil),
 		Source:    (*Provider)(nil),
 		Versioner: (*Provider)(nil),
-		Sizer:     (*Provider)(nil),
-		Meta:      (*Provider)(nil),
+		// a version that moved opens the consistent window of the provider that read it
+		VersionerKeepsState: true,
+		Sizer:               (*Provider)(nil),
+		Meta:                (*Provider)(nil),
 		// the item of a segment is named by the segment, and the version of an explicit definition is an item of the table
 		RefusesKey: true,
 		// an omitted layout of a lookup segment is the keys layout

@@ -114,8 +114,8 @@ func NewRuntime(cfg *RuntimeConfig) *Runtime {
 
 	if cfg.Usage != nil {
 		runtime.usage = NewUsageEmitter(&UsageEmitterConfig{
-			Ledger: cfg.Usage, Collect: runtime.Dispatcher.Collect, Now: cfg.Now, Ticks: cfg.UsageTicks,
-			Logger: cfg.Logger,
+			Ledger: cfg.Usage, Collect: runtime.Dispatcher.Collect, Queued: runtime.Dispatcher.FlushUsage,
+			Now: cfg.Now, Ticks: cfg.UsageTicks, Logger: cfg.Logger,
 		})
 	}
 

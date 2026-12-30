@@ -54,6 +54,9 @@ type DynamicStatesInfo struct {
 type SegmentBindingsInfo struct {
 	// Snapshots is the state of the held sets (snapshot mode) of each connection.
 	Snapshots []SegmentSnapshotInfo `json:"snapshots,omitempty"`
+	// Lookups is the answer cache of each lookup segment, sorted by connection and name; one that flag sets share is
+	// listed once.
+	Lookups []SegmentLookupCacheInfo `json:"lookups,omitempty"`
 	// Live is the number of bindings that the served runtime uses.
 	Live int `json:"live"`
 }

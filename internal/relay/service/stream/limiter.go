@@ -55,6 +55,9 @@ type Transport uint8
 // Reason is why a stream was refused.
 type Reason uint8
 
+// slotKey is the context key of [WithSlot].
+type slotKey struct{}
+
 // callerKind tells which share of the cap a stream counts against.
 type callerKind uint8
 
@@ -309,6 +312,22 @@ func (l *Limiter) AcquireFor(ctx context.Context, transport Transport, caller Ca
 	return slot, 0, true
 }
 
+// WithSlot returns ctx with the slot of the stream it serves, for [SlotFrom].
+func WithSlot(ctx context.Context, slot *Slot) context.Context {
+	return context.WithValue(ctx, slotKey{}, slot)
+}
+
+// SlotFrom returns the slot of the stream of ctx, nil when it has none. A handler releases it before it returns for a
+// connection that only waits for its client to close, which is not an open stream.
+func SlotFrom(ctx context.Context) *Slot {
+	slot, ok := ctx.Value(slotKey{}).(*Slot)
+	if !ok {
+		return nil
+	}
+
+	return slot
+}
+
 // Bind gives the slot the function that ends its stream: [Limiter.Drain] calls it. When the slot was closed before the
 // bind, it is called at once.
 func (s *Slot) Bind(cancel context.CancelFunc) {
@@ -383,9 +402,12 @@ func (l *Limiter) RetryAfter() []string {
 	return l.retryAfter[min(max(int(seconds), 1), len(l.retryAfter)-1)]
 }
 
-// Stats returns the counts now.
+// Stats returns the counts now; a nil limiter (no stream is served) counts nothing.
 func (l *Limiter) Stats() Stats {
 	var out Stats
+	if l == nil {
+		return out
+	}
 
 	out.Max = l.max
 	out.MaxPerKey, out.MaxAnonymous = l.perKey, l.anonymous
@@ -415,15 +437,28 @@ func (l *Limiter) Open() int { return int(l.total.Load()) }
 // gets a moment within it from the jitter source, so that the clients reconnect to other replicas over the window and
 // not at the same instant. wait is the wait of the shutdown (it returns an error when its context ends); the waits add
 // up to the window. A window of zero or less ends no stream: the streams close with the server. It returns when the
-// window is over or ctx ended; a stream that is still open then is closed with the server.
+// window is over or ctx ended; a stream that is still open then is closed with the server. A nil limiter (no stream
+// is served) has no stream to end and waits the window all the same.
 func (l *Limiter) Drain(
 	ctx context.Context,
 	window time.Duration,
 	wait func(context.Context, time.Duration) error,
 ) error {
-	l.draining.Store(true)
+	if l != nil {
+		l.draining.Store(true)
+	}
 
 	if window <= 0 {
+		return nil
+	}
+
+	// no stream is served: nothing to close, but the window is the drain delay of the relay and is waited all the same
+	if l == nil {
+		err := wait(ctx, window)
+		if err != nil {
+			return fmt.Errorf("drain the streams: %w", err)
+		}
+
 		return nil
 	}
 

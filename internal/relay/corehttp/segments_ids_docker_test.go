@@ -104,7 +104,7 @@ func TestE2E_BlankIDIsNotAMemberOnAHealthyStore(t *testing.T) {
 	rigs := map[string]*v2{}
 
 	for _, onError := range []string{onErrMember, onErrNot} {
-		rigs[onError] = idRig(t, store, kindValkey, "    default: {noBreaker: true, normalize: trimLower}\n",
+		rigs[onError] = idRig(t, store, kindValkey, "    default: {breaker: {enabled: false}, normalize: trimLower}\n",
 			"    mode: lookup\n    key: blank:"+onError+"\n    onError: "+onError+"\n    lru: {hold: false}\n",
 			onErrorFlags)
 		awaitEval(t, rigs[onError], idsAlice, isMember, "the store answers")
@@ -177,7 +177,7 @@ func TestE2E_MaxIDBytesReachesTheStoreProvider(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := idRig(t, store, tt.kind, tt.resolver+"    default: {noBreaker: true}\n",
+			rig := idRig(t, store, tt.kind, tt.resolver+"    default: {breaker: {enabled: false}}\n",
 				"    mode: lookup\n    key: '"+key+"'\n"+layouts[tt.layout].definition, dynFlagsYAML)
 			awaitEval(t, rig, idsAlice, isMember, "the store answers")
 
@@ -257,7 +257,7 @@ func TestE2E_SegmentWrittenWithNormalizeIsReadTheSameWay(t *testing.T) {
 			rig := newV2With(t, &v2Options{
 				connections: "  audiences: {type: valkey, addresses: [\"" + store.address + "\"], " + singleClient +
 					"keyPrefix: '" + prefix + "', lookupTimeout: 2s, timeouts: {connect: 2s}}\n",
-				extra: "segments:\n  resolver:\n    callTimeout: 2s\n    default: {noBreaker: true, normalize: " + string(
+				extra: "segments:\n  resolver:\n    callTimeout: 2s\n    default: {breaker: {enabled: false}, normalize: " + string(
 					tt.normalize,
 				) + "}\n",
 				cold: true,
@@ -370,7 +370,7 @@ func TestE2E_SnapshotServesNormalisedAndRawMembers(t *testing.T) {
 			rig := newV2With(t, &v2Options{
 				connections: "  audiences: {type: valkey, addresses: [\"" + store.address + "\"], " + singleClient +
 					"keyPrefix: '" + prefix + "', lookupTimeout: 2s, timeouts: {connect: 2s}}\n",
-				extra: "segments:\n  resolver:\n    callTimeout: 2s\n    default: {noBreaker: true, normalize: " + string(
+				extra: "segments:\n  resolver:\n    callTimeout: 2s\n    default: {breaker: {enabled: false}, normalize: " + string(
 					tt.normalize,
 				) + "}\n",
 				cold: true,

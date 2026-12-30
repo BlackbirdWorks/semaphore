@@ -486,7 +486,7 @@ func TestSource_Poll_RateLimitReloadDropsRound(t *testing.T) {
 
 	tokens := len(rig.store.listTokens())
 
-	changed, err := rig.src.SetSources([]polling.SourceSpec{sourceSpec(), {Connection: connSrc, Prefix: "other/"}})
+	changed, err := rig.src.SetSources([]polling.SourceSpec{sourceSpec(), {Connection: connSrc, Prefix: otherPrefix}})
 	require.NoError(t, err)
 	require.True(t, changed)
 

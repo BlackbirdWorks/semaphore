@@ -6,7 +6,7 @@ conditional endpoints, and the change stream. [What is not there yet](#what-is-n
 
 The exchanges below use the flag set `web` of [getting started with a file store](../relay-proxy/getting-started.md), with
 two flags: `checkout-banner` (static) and `holiday-promo` (with an `experimentation` window). The flag set serves the API
-key `<your-api-key>`, and the relay advertises its stream with `server.ofrepEventStream.baseUrl`. Header names are
+key `<your-api-key>`, and the relay advertises its stream with `server.streams.sse.publicUrl`. Header names are
 case-insensitive: the relay writes `Etag`, an SDK must read it in any case.
 
 ## What the relay sends
@@ -76,7 +76,7 @@ An `ETag` is strong and in double quotes: treat it as opaque. A request that car
 | `POST /v1/flag/configuration` | yes | what the answer is made of: the definitions of the flags of the request (the client evaluates in process), the segments their rules use, and the enrichment the answer shows (not the environment name); it does not change with `Last-Modified` or with a flag the request does not list |
 | `POST /v1/feature/{flag_key}/eval`, `POST /v1/allflags` | no | not applicable |
 
-`POST /v1/flag/configuration` is served only when `server.inProcessEvaluation: true` is set; the in-process GO Feature Flag providers need it.
+The `/v1` routes are served only when `server.inProcessEvaluation: true` is set; GO Feature Flag providers need it.
 
 The tag of the bulk evaluation follows what the client receives, not what the store holds. A change in a flag file that does
 not alter the answer for this context (another flag, a rule that matches another user) keeps the tag, so the client gets
@@ -94,9 +94,10 @@ The relay has two streams of flag changes, both `GET`:
 - `/stream/v1/ws/flag/change`: a WebSocket, kept for the GO Feature Flag web provider (the older path `/ws/v1/flag/change`
   is a deprecated alias). Its message names the flags that were `added`, `updated` and `deleted`.
 
-Both are authenticated with the API key in the `apiKey` query parameter (the `X-API-Key` header is not read on a stream:
+Each is served only when the operator turns it on (`server.streams.sse.enabled`, `server.streams.websocket.enabled`;
+both are off by default). Both are authenticated with the API key in the `apiKey` query parameter (the `X-API-Key` header is not read on a stream:
 the answer is `401`). A relay with no evaluation keys serves the streams without a key. Only a relay with
-`server.ofrepEventStream.baseUrl` set advertises a stream: the bulk response then has an `eventStreams` entry with that
+`server.streams.sse.publicUrl` set advertises a stream: the bulk response then has an `eventStreams` entry with that
 URL, the key of the request included (none when the request had none), and the `inactivityDelaySec` that the operator
 configured (left out when it is `0`):
 
@@ -226,6 +227,8 @@ that changes with time. The stream is an optimisation on top of polling, not a r
 
 ### 1. Start-up
 
+The stream exists only when the bootstrap file turns it on, see [The change stream](#the-change-stream).
+
 Evaluate in bulk (a client-side provider) or evaluate on demand (a server-side provider). Keep the `ETag`. Read
 `eventStreams` from the bulk answer and connect to the first entry of type `sse`. The stream URL is only in the bulk
 answer: a server-side provider that evaluates one flag per call makes one bulk request (any context, `{"context":{}}`
@@ -338,7 +341,7 @@ an event. Then stop polling at the fast rate.
 
 ### 5. Poll only, with no stream
 
-A client that cannot hold a connection (or a relay without `server.ofrepEventStream`: then `eventStreams` is absent)
+A client that cannot hold a connection (or a relay without `server.streams.sse.publicUrl`: then `eventStreams` is absent)
 runs step 2 on its own, with the interval as the only bound of staleness. The same request, the same `304`. A server-side
 provider with no stream has no event to end an entry: it gives every cached single result a maximum age and re-evaluates
 after it, even when the marker is present. For a client

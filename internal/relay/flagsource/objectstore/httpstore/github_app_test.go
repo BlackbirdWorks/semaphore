@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -1348,4 +1349,160 @@ func TestNewGitHubAppTokens_Endpoint(t *testing.T) {
 
 func appTokenMarker() string {
 	return testsecret.Decode("Z2hzX1BMQU5URUQtSU5TVEFMTEFUSU9OLVRPS0VOLQ==")
+}
+
+// No exchange starts before the time that GitHub asked for, however long: a read meanwhile is told what is left.
+func TestGitHubAppTokens_Authorize(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		status        int
+		advance       time.Duration
+		wantLeft      time.Duration
+		wantExchanges int
+		wantHeld      bool
+	}{
+		{
+			name: "throttled, inside the wait", status: http.StatusTooManyRequests, advance: 6 * time.Minute,
+			wantLeft: 14 * time.Minute, wantExchanges: 1, wantHeld: true,
+		},
+		{
+			name: "unavailable, inside the wait", status: http.StatusServiceUnavailable, advance: 19 * time.Minute,
+			wantLeft: time.Minute, wantExchanges: 1, wantHeld: true,
+		},
+		{
+			name: "after the wait", status: http.StatusTooManyRequests, advance: 20 * time.Minute,
+			wantLeft: 20 * time.Minute, wantExchanges: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := startApp(t, "", nil)
+			env.fail.Store(int64(tt.status))
+			env.fake.ExchangeHeader("Retry-After", "1200")
+
+			_, err := env.get(t.Context())
+			require.Error(t, err)
+
+			env.clock.Advance(tt.advance)
+
+			_, err = env.get(t.Context())
+
+			var fetch *objectstore.FetchError
+
+			require.ErrorAs(t, err, &fetch)
+			assert.Equal(t, tt.wantLeft, fetch.RetryAfter)
+			assert.Equal(t, tt.wantHeld, fetch.Held)
+			assert.Equal(t, tt.wantHeld, errors.Is(err, httpstore.ErrHTTPThrottled), "%v", err)
+			assert.Len(t, env.fake.Exchanges(), tt.wantExchanges)
+		})
+	}
+}
+
+// A renewal that is throttled with a wait holds the reads of the connection, though the token that was held is still
+// valid; a renewal that fails in another way, or asks no wait, leaves them with that token.
+func TestGitHubAppTokens_AskedWait(t *testing.T) {
+	t.Parallel()
+
+	const reset = 3 * time.Minute
+
+	tests := []struct {
+		name       string
+		retryAfter string
+		remaining  string
+		reset      time.Duration // from the renewal; zero sends no reset time
+		status     int
+		wantHeld   bool
+		wantReads  int
+		wantLeft   time.Duration // of a held row
+	}{
+		{
+			name: "429", status: http.StatusTooManyRequests, retryAfter: "120", wantHeld: true, wantReads: 1,
+			wantLeft: 2 * time.Minute,
+		},
+		{
+			name: "503", status: http.StatusServiceUnavailable, retryAfter: "120", wantHeld: true, wantReads: 1,
+			wantLeft: 2 * time.Minute,
+		},
+		{
+			name: "403 with a reset time only", status: http.StatusForbidden, remaining: "0", reset: reset,
+			wantHeld: true, wantReads: 1, wantLeft: reset,
+		},
+		{
+			name: "429 with a reset time and no count", status: http.StatusTooManyRequests, reset: reset,
+			wantHeld: true, wantReads: 1, wantLeft: reset,
+		},
+		{
+			name: "403 with a reset time in the past", status: http.StatusForbidden, remaining: "0",
+			reset: -time.Minute, wantReads: 3,
+		},
+		{
+			name: "403 with the reset later than the wait", status: http.StatusForbidden, remaining: "0",
+			retryAfter: "120", reset: reset, wantHeld: true, wantReads: 1, wantLeft: reset,
+		},
+		{
+			name: "403 with the wait later than the reset", status: http.StatusForbidden, remaining: "0",
+			retryAfter: "240", reset: reset, wantHeld: true, wantReads: 1, wantLeft: 4 * time.Minute,
+		},
+		{
+			name: "429 with requests left takes no reset time", status: http.StatusTooManyRequests, remaining: "7",
+			reset: reset, wantReads: 3,
+		},
+		{name: "500 asks no hold", status: http.StatusInternalServerError, retryAfter: "120", wantReads: 3},
+		{name: "503 that asks no wait", status: http.StatusServiceUnavailable, wantReads: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := startApp(t, "", nil)
+
+			_, err := env.get(t.Context())
+			require.NoError(t, err)
+
+			env.fail.Store(int64(tt.status))
+
+			if tt.retryAfter != "" {
+				env.fake.ExchangeHeader("Retry-After", tt.retryAfter)
+			}
+
+			env.clock.Advance(56 * time.Minute) // inside the renewal margin of the token
+
+			if tt.remaining != "" {
+				env.fake.ExchangeHeader("X-RateLimit-Remaining", tt.remaining)
+			}
+
+			if tt.reset != 0 {
+				atSec := env.clock.Now().Add(tt.reset).Unix()
+				env.fake.ExchangeHeader("X-RateLimit-Reset", strconv.FormatInt(atSec, 10))
+			}
+
+			for range 2 {
+				_, err = env.get(t.Context())
+				assert.Equal(t, tt.wantHeld, errors.Is(err, httpstore.ErrHTTPThrottled), "%v", err)
+			}
+
+			assert.Len(t, env.fake.Requests(), tt.wantReads)
+			assert.Len(t, env.fake.Exchanges(), 2)
+
+			if !tt.wantHeld {
+				return
+			}
+
+			// the hold ends at the time that was asked for, not before
+			env.clock.Advance(tt.wantLeft - time.Nanosecond)
+
+			_, err = env.get(t.Context())
+			require.ErrorIs(t, err, httpstore.ErrHTTPThrottled)
+
+			env.fail.Store(0)
+			env.clock.Advance(time.Nanosecond)
+
+			_, err = env.get(t.Context())
+			require.NotErrorIs(t, err, httpstore.ErrHTTPThrottled)
+		})
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
@@ -15,7 +16,8 @@ import (
 type PollResult struct {
 	// Result is one of the Poll results of package service.
 	Result string
-	// Reason is the closed code of a failed pass, else empty.
+	// Reason is empty for a pass that did not fail. For a failed one it is "error", or, for a place that waits as its
+	// store asked, a sentence with the time the wait ends (RFC 3339).
 	Reason string
 	// Generation is the generation of the flag data after the pass.
 	Generation uint64
@@ -90,6 +92,10 @@ func (c *Core) refreshPlaces(ctx context.Context, files []flagsource.Ref, scoped
 
 	if passErr != nil {
 		poll = PollResult{Result: service.PollError, Reason: "error"}
+	}
+
+	if waiting, ok := errors.AsType[*polling.WaitingError](passErr); ok {
+		poll.Reason = "waiting, as the store asked, until " + waiting.Until.UTC().Format(time.RFC3339)
 	}
 
 	// the end of the pass is handled by the flag data on its own goroutine: wait for it, also when a place of the pass

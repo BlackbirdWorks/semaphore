@@ -23,7 +23,7 @@ func TestProvider_ErrorRepliesAreNeverAnAnswer(t *testing.T) {
 		{"ERR", "-ERR something broke\r\n"},
 		{"LOADING", "-LOADING Valkey is loading the dataset in memory\r\n"},
 		{"READONLY", "-READONLY You can't write against a read only replica.\r\n"},
-		{"MOVED", "-MOVED 3999 127.0.0.1:6381\r\n"},
+		{replyMoved, "-MOVED 3999 127.0.0.1:6381\r\n"},
 		{"CLUSTERDOWN", "-CLUSTERDOWN The cluster is down\r\n"},
 		{"NOAUTH", "-NOAUTH Authentication required.\r\n"},
 		{"WRONGTYPE", replyWrongType},

@@ -42,6 +42,8 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		ExposeLegacyMetrics:       cfg.Observability.Metrics.LegacyNames,
 		DisableSemaphoreMetadata:  cfg.Evaluation.DisableSemaphoreMetadata,
 		Pprof:                     cfg.Server.Ops.Pprof.Enabled,
+		Swagger:                   cfg.Server.Ops.Swagger.Enabled,
+		MainPublicURL:             cfg.Server.Ops.Swagger.PublicURL,
 		ValidateFlags:             validateFlagsLimits(&cfg.Server.ValidateFlags),
 		EvaluationMaxBodyBytes:    evaluationMaxBodyBytes(&cfg.Server.Evaluation),
 		CollectorMaxBodyBytes:     collectorMaxBodyBytes(&cfg.Server.Collector),
@@ -68,11 +70,11 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 	}
 
 	stream, streamErr := ofrep.NewEventStream(
-		cfg.Server.OFREPEventStream.BaseURL,
-		cfg.Server.OFREPEventStream.InactivityDelaySec,
+		cfg.Server.Streams.SSE.PublicURL,
+		cfg.Server.Streams.SSE.InactivityDelaySec,
 	)
 	if streamErr != nil {
-		return api.Settings{}, fmt.Errorf("server.ofrepEventStream: %w", streamErr)
+		return api.Settings{}, fmt.Errorf("server.streams.sse: %w", streamErr)
 	}
 
 	settings.OfrepEventStream = stream

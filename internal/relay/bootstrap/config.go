@@ -27,9 +27,12 @@ type Config struct {
 	CacheDir    string                `json:"cacheDir,omitempty"    validate:"-" yaml:"cacheDir,omitempty"`
 	// StartTimeout bounds the start of everything that must come up before the relay is ready: every flag source, and
 	// the segment stores. It is one deadline from the start of the process, handed to each component as the deadline
-	// of its set-up call, not a time for each. Every flag set is served as soon as its own source has loaded; when the
-	// time is over a set-up that is not finished is cancelled and reported as an error, the relay is ready, and the
-	// source keeps trying by its normal polling. It must be positive; the default is one minute.
+	// of its set-up call, not a time for each. Every flag set is served as soon as its own source has loaded. A source
+	// that was not read is tried again while the time runs (after 1s, doubling to 30s, sooner near its end, and never
+	// before the wait that its store asked for). When the time is
+	// over and a flag source was never read (nor restored from the cache directory), the start fails and the relay
+	// exits; otherwise the relay is ready and what was not finished keeps trying by its normal polling. It must be
+	// positive; the default is one minute.
 	StartTimeout  *Duration       `json:"startTimeout,omitempty" validate:"-"              yaml:"startTimeout,omitempty"`
 	Flags         *DefaultFlagSet `json:"flags,omitzero"         yaml:"flags,omitempty"`
 	FlagSets      *FlagSets       `json:"flagSets,omitzero"      yaml:"flagSets,omitempty"`
@@ -60,8 +63,6 @@ type Server struct {
 	Shutdown Shutdown `json:"shutdown,omitzero" yaml:"shutdown,omitempty"`
 	// Ops tunes the ops listener.
 	Ops Ops `json:"ops,omitzero" yaml:"ops,omitempty"`
-	// OFREPEventStream advertises the flag change stream in the OFREP bulk evaluation.
-	OFREPEventStream OFREPEventStream `json:"ofrepEventStream,omitzero" yaml:"ofrepEventStream,omitempty"`
 	// Streams limits the change streams of a replica and spreads the reconnections of their clients.
 	Streams Streams `json:"streams,omitzero" yaml:"streams,omitempty"`
 	// ValidateFlags limits the body of the validate flags endpoint.
@@ -87,6 +88,10 @@ type Server struct {
 	VersionHeader *bool `json:"versionHeader,omitempty" validate:"-" yaml:"versionHeader,omitempty"`
 	// HideBanner keeps the banner out of the standard output at start.
 	HideBanner bool `json:"hideBanner,omitzero" validate:"-" yaml:"hideBanner,omitempty"`
+
+	// streamsGiven is what the file gave of Streams, noted before the defaults fill the same fields. It is kept
+	// outside Streams, which a reload compares: only the effective settings count there.
+	streamsGiven StreamLimitsGiven
 }
 
 // Listener is one address the relay listens on.

@@ -58,11 +58,17 @@ type Target struct {
 	// written. Until then the lines that tell the state changes of the same connection stay quiet: the check is
 	// still retrying the failure.
 	Settled func()
+	// Unused, when not nil, is asked when the bound ends before the check did: true means that nothing uses the
+	// connection, so the result is skipped, like a check that returns [ErrNotUsed].
+	Unused func() bool
 	// Name is the name in the bootstrap file, Kind its type.
 	Name string
 	Kind string
 	// Endpoint is host:port, or the bucket and the region: built from typed fields, never a URL with credentials.
 	Endpoint string
+	// NotChecked, with a nil Check, says why there is none: one line "connection not checked" tells it, and the result
+	// is skipped.
+	NotChecked string
 	// Attrs are the attributes that name what uses the connection (an exporter, a segment store) and what the check
 	// proves; they come first in every line of the target. Never a secret.
 	Attrs []slog.Attr
@@ -75,6 +81,10 @@ type Target struct {
 	// Gated is true for the check of a connection that says startup: wait ([NewGate] sets it): the check is retried
 	// for every failure but auth, tls and permission ([WaitCuresGated]). Any other check keeps [WaitCures].
 	Gated bool
+	// UsedElsewhere says that something else uses the connection, and another target tells of that use: when this
+	// check finds that nothing has its own use of the connection ([ErrNotUsed], Unused), no line is written, no result
+	// is recorded and the summary does not count it.
+	UsedElsewhere bool
 }
 
 // Result is the outcome of one check.
@@ -84,7 +94,9 @@ type Result struct {
 	// Endpoint is host:port (or the bucket and the region) of the target, never a URL with credentials.
 	Endpoint string
 	// Use is the value of the "use" attribute of the target (flagSource, segments, exporter), empty when it has none.
-	Use      string
+	Use string
+	// Exporter is the value of the "exporter" attribute of the target: the exporter whose check it is, else empty.
+	Exporter string
 	Result   Verdict
 	Class    Class
 	Duration time.Duration
@@ -122,7 +134,7 @@ func Run(ctx context.Context, targets []Target, record func(*Result)) {
 	for i := range targets {
 		wg.Go(func() {
 			res := one(ctx, &targets[i])
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || res.Result == "" {
 				return
 			}
 
@@ -167,10 +179,23 @@ func one(ctx context.Context, target *Target) Result {
 		slog.String("connection", target.Name), slog.String("kind", target.Kind),
 		slog.String("endpoint", target.Endpoint))
 
-	res := Result{Name: target.Name, Kind: target.Kind, Endpoint: target.Endpoint, Use: target.use()}
+	res := Result{
+		Name:     target.Name,
+		Kind:     target.Kind,
+		Endpoint: target.Endpoint,
+		Use:      target.use(),
+		Exporter: target.attr("exporter"),
+	}
 
 	if target.Check == nil {
 		res.Result = ResultSkipped
+
+		if target.NotChecked != "" {
+			log.LogAttrs(ctx, slog.LevelInfo, "connection not checked",
+				append(base, slog.String("reason", target.NotChecked))...)
+
+			return res
+		}
 
 		log.LogAttrs(ctx, slog.LevelDebug, "connection check skipped: checked on first use", base...)
 
@@ -227,6 +252,10 @@ func one(ctx context.Context, target *Target) Result {
 		target.Settled()
 	}
 
+	if target.UsedElsewhere && errors.Is(err, ErrNotUsed) {
+		return Result{}
+	}
+
 	return conclude(ctx, &res, &outcome{
 		err: err, bound: bounded && last.Load() == nil && recordedFailure == nil, attrs: base,
 	})
@@ -250,6 +279,12 @@ func await(
 		bounded = checkCtx.Err() != nil && errors.Is(err, checkCtx.Err())
 	case <-checkCtx.Done():
 		err, bounded = checkCtx.Err(), true
+	}
+
+	// a check that only learns at its bound that nothing uses the connection has not returned yet: the target is asked,
+	// so that the deadline does not hide the answer
+	if bounded && target.Unused != nil && target.Unused() {
+		return false, ErrNotUsed, nil
 	}
 
 	// the target keeps retrying until its check returns
@@ -377,7 +412,7 @@ func conclude(ctx context.Context, res *Result, out *outcome) Result {
 	}
 
 	cause := Cause(res.Class)
-	if detail := Detail(out.err); res.Class == ClassOther && detail != "" {
+	if detail := Detail(out.err); (res.Class == ClassOther || res.Class == ClassWaiting) && detail != "" {
 		cause += " (" + detail + ")"
 	}
 
@@ -392,9 +427,12 @@ func conclude(ctx context.Context, res *Result, out *outcome) Result {
 func Join(addresses []string) string { return strings.Join(addresses, ",") }
 
 // use is the value of the "use" attribute of the target.
-func (t *Target) use() string {
+func (t *Target) use() string { return t.attr("use") }
+
+// attr is the value of the attribute of the target with the key, empty when it has none.
+func (t *Target) attr(key string) string {
 	for _, attr := range t.Attrs {
-		if attr.Key == "use" {
+		if attr.Key == key {
 			return attr.Value.String()
 		}
 	}

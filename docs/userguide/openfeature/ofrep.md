@@ -22,7 +22,8 @@ One page per language, each with the provider package, an install command and a 
 - [Python](sdk-python.md)
 
 For other languages use the OFREP provider listed in the [OpenFeature ecosystem](https://openfeature.dev/ecosystem).
-The browser provider uses the bulk call below and the change stream, see [client caching](client-caching.md).
+The browser provider uses the bulk call below and the change stream, see [client caching](client-caching.md). The stream
+is off until the bootstrap file sets `server.streams.sse.enabled: true` and `server.streams.sse.publicUrl`.
 
 ## With curl
 
@@ -56,7 +57,7 @@ Etag: "266-44a9224b2be19d48459c617726c385b89e97c0f9"
 {"flags":[{"key":"banner-text","value":"Sale","reason":"STATIC","variant":"short"},{"key":"new-checkout","value":true,"reason":"STATIC","variant":"enabled"}],"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1031/stream/v1/sse/flag/change?apiKey=<your-api-key>"}]}
 ```
 
-The `eventStreams` entry appears only when `server.ofrepEventStream.baseUrl` is set in the bootstrap file, see
+The `eventStreams` entry appears only when `server.streams.sse.publicUrl` is set in the bootstrap file, see
 [client caching](client-caching.md). Its URL holds the API key, so treat it as a secret.
 
 ## The `reason` of an answer

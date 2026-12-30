@@ -31,7 +31,7 @@ func (c *Consumer) expire(ctx context.Context) {
 			Incomplete: scopesAsIncomplete(c.cfg.Expected),
 		}
 
-		c.decide(ctx, last)
+		c.decide(ctx, last, false)
 	} else {
 		c.mu.Lock()
 		c.stats.StartTimedOut = true

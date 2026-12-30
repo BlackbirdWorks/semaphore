@@ -49,7 +49,6 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.unixSocketMode` | restart | `server.unixSocketMode` |
 | `server.shutdown` | restart | `server.shutdown` |
 | `server.ops` | restart | `server.ops` |
-| `server.ofrepEventStream` | restart | `server.ofrepEventStream` |
 | `server.streams` | restart | `server.streams` |
 | `server.validateFlags` | restart | `server.validateFlags` |
 | `server.collector` | restart | `server.collector` |
@@ -217,17 +216,19 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.versionHeader` | boolean | `true` | sends `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of every listener; `false` sends none |
 | `server.allowContextDateTime` | boolean | `true` | keeps the `currentDateTime` that a client sends in its evaluation context (`semaphore.currentDateTime`, `gofeatureflag.currentDateTime`), as GO Feature Flag does; `false` removes it, so that a caller of a relay exposed to untrusted callers cannot open a scheduled rollout early; the server's `evaluationContextEnrichment` can still set it |
 | `server.configSync.minInterval` | duration | `1s` | the shortest time between two flag source checks that clients start with `flagConfigEtag` or `flagConfigLastModified`, for the whole relay; at least `1s`, at most `2s` (the longest a request waits for a check) and at most `flagSets.pollInterval` |
-| `server.inProcessEvaluation` | boolean or object | `false` | serves `POST /v1/flag/configuration`, which the in-process providers of GO Feature Flag read; it is not part of OFREP, so without it the route is not there. An object takes `enabled`, `maxInlinedSegmentSize: {ids, bytes}`, `maxInlinedFlagBytes` and `maxInlinedFlagSetBytes`, see [endpoints](../relay-proxy/endpoints.md#in-process-providers) |
+| `server.inProcessEvaluation` | boolean or object | `false` | serves the GO Feature Flag routes (`/v1/allflags`, `/v1/feature/{flagKey}/eval`, `/v1/data/collector`, `/v1/flag/change`, `/v1/flag/configuration`); off, these routes answer 404; OFREP, health, the probes and the streams switched on by their own keys are still served. An object takes `enabled`, `maxInlinedSegmentSize: {ids, bytes}`, `maxInlinedFlagBytes` and `maxInlinedFlagSetBytes`, see [endpoints](../relay-proxy/endpoints.md#in-process-providers) |
 | `server.inProcessEvaluation.enabled` | boolean | `false` | the object form of the boolean above |
 | `server.inProcessEvaluation.maxInlinedSegmentSize.ids` | integer | `1000` | most ids of a segment written into the rules of a flag, 1 to 10000 |
 | `server.inProcessEvaluation.maxInlinedSegmentSize.bytes` | size | `64KiB` | most bytes of the ids of a segment written into the rules, 1 byte to `1MiB` |
 | `server.inProcessEvaluation.maxInlinedFlagBytes` | size | `256KiB` | most bytes that the segments of one flag write into its rules, at most `4MiB` |
 | `server.inProcessEvaluation.maxInlinedFlagSetBytes` | size | `8MiB` | most bytes that the segments of all the flags of one flag set write into their rules, 1 byte to `64MiB`; the flags past it, in the order of their keys, are served in the refused form |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
-| `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
-| `server.ofrepEventStream.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |
-| `server.streams.sse` | boolean | `true` | `false` serves no SSE change stream; `server.ofrepEventStream.baseUrl` must then be unset |
-| `server.streams.websocket` | boolean | `true` | `false` serves no WebSocket change stream and no `/ws/v1/flag/change` alias |
+| `server.ops.swagger.enabled` | boolean | `false` | serves the OpenAPI document and Swagger UI under `/swagger/` of the ops listener; needs a listener with `role: ops` |
+| `server.ops.swagger.publicUrl` | string | none | where clients reach the api listener; the document names it for the client operations; needs `enabled: true`; `http` or `https`, a DNS name or IPv4 address, see [endpoints](../relay-proxy/endpoints.md#swagger) |
+| `server.streams.sse.enabled` | boolean | `false` | serves the SSE change stream |
+| `server.streams.sse.publicUrl` | string | none (not advertised) | absolute `http` or `https` URL, no credentials, query or fragment; needs `enabled: true` |
+| `server.streams.sse.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |
+| `server.streams.websocket.enabled` | boolean | `false` | serves the WebSocket change stream and its `/ws/v1/flag/change` alias |
 | `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off; see [Change stream limits](stream-limits.md) |
 | `server.streams.maxConnectionsPerKey` | integer | half of `maxConnections`, at least `1`; `0` (no limit) when `maxConnections` is `0` | most streams one API key may hold; `0` turns the limit off |
 | `server.streams.maxAnonymousConnections` | integer | a quarter of `maxConnections`, at least `1`; `0` (no limit) when `maxConnections` is `0` | most streams all callers without an API key may hold together; `0` turns the limit off |
@@ -254,10 +255,11 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - The shutdown settings are described in [Shutdown](#shutdown).
 - `server.ops.pprof.enabled` serves the Go profiler under `/debug/pprof/` on the `ops` listener and never on the `api`
   listener; see Profiling. With no `ops` listener the validation refuses it.
-- `server.ofrepEventStream.baseUrl` is the public base URL clients use to reach the relay. When it is set, the OFREP bulk
+- `server.streams.sse.publicUrl` is the public base URL clients use to reach the relay. When it is set, the OFREP bulk
   evaluation advertises the flag change stream (`/stream/v1/sse/flag/change`) in `eventStreams`, with the API key of the
-  caller in the URL, so that a provider subscribes instead of polling. `inactivityDelaySec` is the delay after which a
-  client takes the stream as inactive; `0` leaves it out.
+  caller in the URL, so that a provider subscribes instead of polling. The key in the query of that URL appears in the
+  access logs of proxies in front of the relay. `inactivityDelaySec` is the delay after which a client takes the stream
+  as inactive; `0` leaves it out.
 - `server.validateFlags.*` limit the body of `POST /admin/v1/flags/validate` by format. A larger body gets a `413`.
 - `server.collector.maxBodySize` limits the body of `POST /v1/data/collector`. A larger body gets a `413` and nothing of it
   is queued. The default holds the largest batch an official provider sends (10000 events, up to twice that after a
@@ -271,9 +273,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - `server.collector.maxEvents` limits the number of events in one request. A request with more events gets a `413` and
   nothing of it is queued. The default (`20000`) refuses no official provider: it sends at most 10000 pending events, and
   twice that after a failed flush.
-- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector`, `server.hideBanner`, `server.versionHeader`, `server.allowContextDateTime` or `server.configSync` on `SIGHUP` is listed
-  in `pendingRestart` (`server.ops`, ...) and applies after a restart. `server.versionHeader: false` stops the version headers on every listener (default true), and there is no
-  Swagger UI: the OpenAPI document of the relay is enough.
+- A change of `server.ops`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector`, `server.hideBanner`, `server.versionHeader`, `server.allowContextDateTime` or `server.configSync` on `SIGHUP` is listed
+  in `pendingRestart` (`server.ops`, ...) and applies after a restart. `server.versionHeader: false` stops the version headers on every listener (default true).
 
 ### TLS and HTTP/2
 
@@ -457,7 +458,7 @@ the timeout.
 The longest a shutdown takes is therefore `drainDelay + timeout + the stage 2 window (the longest exporter drainTimeout, at least 10 seconds) + 3 seconds`; with
 `SEMAPHORE_SHUTDOWN_DRAIN_DELAY=10s` and the defaults it is 10 + 15 + 10 + 3 = 38 seconds. A clean shutdown exits with 0;
 one that cut a request or an exporter, or stopped a part that did not answer, logs `shutdown: stopped hard` with what was
-cut and exits with 1. A notifier call that is cut at the end of stage 2 alone does not change the exit status (0) and
+cut and exits with 1. A second signal does the same, also when nothing was left to cut. A notifier call that is cut at the end of stage 2 alone does not change the exit status (0) and
 logs no `shutdown: stopped hard`: the `warn` line "the notifiers were cut at the end of the drain window" names them, and
 the changes they did not deliver are counted as dropped. Nothing waits for ever: the context of a notifier call in progress is cancelled at the end of stage 2,
 and a call to a store or a notifier that ignores its context cannot be cancelled, so the relay stops waiting for it at its
@@ -517,11 +518,12 @@ A flag set file with **`public: true`** (and no `apiKeys`) is public: a request 
 - A request **with** a key behaves as before: a wrong key is `401`, it never falls back to the public flags.
 - When no flag set file is public, a request without a key is refused (`401`). When the last public flag set gets API keys or is removed, the open streams of the clients without a key are closed (they reconnect and are refused).
 - **What a caller without a key can do:** it is a caller of the public flags only. It evaluates them (single, bulk,
-  OFREP), reads their configuration, change hashes and the OpenFeature manifest, follows their changes on the streams, and sends
-  evaluation events for them. It sees nothing of the flags of a flag set with a key: they answer as flags that do not
+  OFREP), reads the OpenFeature manifest, follows their changes on the streams that are on and, with
+  `server.inProcessEvaluation: true`, uses the `/v1` routes: it evaluates, reads their configuration and change hashes,
+  and sends evaluation events for them. It sees nothing of the flags of a flag set with a key: they answer as flags that do not
   exist, and an evaluation event for any other flag key is dropped and counted (`semaphore_events_dropped_total` with
   `reason="not_public"`), with the same answer as for any other batch. The admin endpoints need an admin key.
-- **Tracking events without a key:** a caller without a key can send tracking events to `POST /v1/data/collector`, as it can send evaluation events (a request without a key is refused when no flag set is public).
+- **Tracking events without a key:** a caller without a key can send tracking events to `POST /v1/data/collector` (with `server.inProcessEvaluation: true`), as it can send evaluation events (a request without a key is refused when no flag set is public).
   - They have no flag key, so nothing is dropped for them, and they go to the exporters of event type `tracking`.
   - Example: `{"events":[{"kind":"tracking","key":"checkout","userKey":"u1","creationDate":1700000000,"evaluationContext":{},"trackingEventDetails":{}}]}` without an API key is counted in `ingestedContentCount`.
   - Security: with a public flag set, anyone who can reach the relay can write tracking events to the tracking exporters.
@@ -619,6 +621,21 @@ slow store) raise `startTimeout`.
   only a source that was never read can fail the start.
 - **Serving and readiness are separate.** A flag set is served as soon as its own source has loaded, while another source
   is still loading. The deadline decides only when `/readyz` stops waiting.
+- **A failed first read is tried again while the time runs.** This holds for a source, or the `flags` section, whose
+  flags could not be read:
+  - The relay tries again after 1s, then 2s, 4s and so on, up to 30s.
+  - Near the deadline it waits at most half of the time left (at least 1s).
+  - It does not wait longer than it would without this rule, unless the store asks for that.
+  - A store that throttles and asks for no wait is tried again on the same schedule.
+  - After the deadline the usual polling schedule applies.
+- **A wait that a store asks for is always kept**, at start and afterwards: the next look at the store is never earlier.
+  - The wait has no upper limit: a store that asks for 20 minutes, or a day, gets it.
+  - `http`, `s3`, GitHub, GitLab, Bitbucket, Google Cloud Storage, Azure and ConfigMap stores can ask (`Retry-After`).
+  - The relay waits longer than its usual backoff when asked, even when it misses `startTimeout`.
+    The start then fails at `startTimeout` only for a source that was never read: nothing of it was read and the cache
+    directory restored nothing of it. A `WARN` line names the source and the time (UTC) the wait ends.
+  - A change notification or a refresh request does not cut that wait short: it takes effect when the wait ends.
+  - A refresh request does not wait either: it answers at once that the source is waiting, and until when.
 
 A key `flagSets.startTimeout` is refused with an error that names `startTimeout`.
 
@@ -824,10 +841,11 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 | `lru.negativeTtl` | duration | `5s` | a positive duration; how long a non-member is cached |
 | `lru.maxEntries` | integer | `10000` | 1 or more |
 | `lru.shards` | integer | `16` | 1 or more |
-| `resolver.default.breakerFailures` | integer | `5` | 1 or more |
-| `resolver.default.breakerCooldown` | duration | `10s` | positive |
+| `resolver.default.breaker.enabled` | boolean | `true` | turns the circuit breaker of the `lookup` segments on |
+| `resolver.default.breaker.failures` | integer | `5` | 1 or more; failed calls in a row that open the breaker |
+| `resolver.default.breaker.cooldown` | duration | `10s` | positive; how long it stays open before one probe. A segment writes its own `breaker` keys in its segments file |
+| `resolver.default.concurrency.limit` | integer | `0` (no cap) | 0 or more; lookup calls that run at once on one segment connection, see [Limit on lookup calls](../configure-flags/segments-dynamic.md#limit-on-lookup-calls) |
 | `lru` | object | | the settings that every lookup segment starts from (settings only: there is no switch here). A segment writes its own keys in its segments file and turns its cache off with `enabled: false` |
-| `resolver.default.noBreaker` | boolean | `false` | |
 
 ### `exporters.<name>`
 
@@ -1003,7 +1021,9 @@ server:
   hideBanner: false
   ops:
     pprof: {enabled: true}
-  ofrepEventStream: {baseUrl: "https://flags.example.com", inactivityDelaySec: 120}
+  streams:
+    sse: {enabled: true, publicUrl: "https://flags.example.com", inactivityDelaySec: 120}
+    websocket: {enabled: true}
   validateFlags: {maxJsonBodySize: 2MiB, maxYamlBodySize: 128KiB, maxTomlBodySize: 128KiB}
 observability:
   logging: {level: info, format: json}
@@ -1127,5 +1147,5 @@ segments:
     shutdownGrace: 5s
     maxOverdue: 8
     maxIdBytes: 512
-    default: {normalize: trimLower, breakerFailures: 5, breakerCooldown: 10s}
+    default: {normalize: trimLower, breaker: {enabled: true, failures: 5, cooldown: 10s}}
 ```
