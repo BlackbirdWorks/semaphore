@@ -57,8 +57,8 @@ const (
 type Spec interface {
 	// Kind is the connection type (s3, kinesis, sqs, redshift, ...).
 	Kind() string
-	// Identity is a stable fingerprint of everything that affects the client: two specs with the same
-	// identity build interchangeable clients. It never contains a secret in clear.
+	// Identity is a stable fingerprint of everything but the secret values that affects the client: two specs with
+	// the same identity and the same secrets build interchangeable clients. It holds nothing of the secrets.
 	Identity() string
 	// Validate reports the first invalid field, as a [SpecError].
 	Validate() error
@@ -158,8 +158,8 @@ type AWSSpec struct {
 	DAXEndpoint string `json:"daxEndpoint"`
 }
 
-// fingerprint writes length prefixed fields (so no two field lists collide) to a SHA-256. A secret enters
-// as its own SHA-256, and the result is hashed again: the identity never contains a secret in clear.
+// fingerprint writes length prefixed fields (so no two field lists collide) to a SHA-256. No secret enters it:
+// the factory compares the secret values apart, see [Credentials.secretValues].
 type fingerprint struct {
 	h hash.Hash
 }
@@ -371,25 +371,39 @@ func (c *Credentials) fingerprint(fprint *fingerprint) {
 	fprint.str("credentials.type", string(credType))
 
 	switch credType {
-	case CredentialsStatic:
-		fprint.secret("credentials.accessKeyId", c.AccessKeyID)
-		fprint.secret("credentials.secretAccessKey", c.SecretAccessKey)
-		fprint.secret("credentials.sessionToken", c.SessionToken)
 	case CredentialsAssumeRole:
-		fprint.secret("credentials.accessKeyId", c.AccessKeyID)
-		fprint.secret("credentials.secretAccessKey", c.SecretAccessKey)
-		fprint.secret("credentials.sessionToken", c.SessionToken)
 		fprint.str("credentials.roleArn", c.RoleARN)
 		fprint.str("credentials.sessionName", c.SessionName)
-		fprint.str("credentials.externalId", c.ExternalID)
 		fprint.str("credentials.stsEndpoint", c.STSEndpoint)
 	case CredentialsWebIdentity:
 		fprint.str("credentials.roleArn", c.RoleARN)
 		fprint.str("credentials.sessionName", c.SessionName)
 		fprint.str("credentials.tokenFile", c.TokenFile)
 		fprint.str("credentials.stsEndpoint", c.STSEndpoint)
-	case CredentialsChain:
+	case CredentialsStatic, CredentialsChain:
 	}
+}
+
+// secretValues returns the secret values that matter for the type, each with its length, for the constant time
+// comparison of the factory. They are never hashed, printed or written.
+func (c *Credentials) secretValues() []byte {
+	var values []string
+
+	switch c.Type {
+	case CredentialsStatic:
+		values = []string{c.AccessKeyID.Reveal(), c.SecretAccessKey.Reveal(), c.SessionToken.Reveal()}
+	case CredentialsAssumeRole:
+		values = []string{c.AccessKeyID.Reveal(), c.SecretAccessKey.Reveal(), c.SessionToken.Reveal(), c.ExternalID}
+	case "", CredentialsChain, CredentialsWebIdentity:
+	}
+
+	var out []byte
+
+	for _, value := range values {
+		out = fmt.Appendf(out, "%d:%s", len(value), value)
+	}
+
+	return out
 }
 
 func newFingerprint(kind string) *fingerprint {
@@ -402,17 +416,6 @@ func newFingerprint(kind string) *fingerprint {
 func (f *fingerprint) str(key, value string) {
 	//nolint:errcheck // hash.Hash.Write never returns an error
 	_, _ = fmt.Fprintf(f.h, "%d:%s=%d:%s;", len(key), key, len(value), value)
-}
-
-func (f *fingerprint) secret(key string, value secret.Secret) {
-	if value.IsZero() {
-		f.str(key, "")
-
-		return
-	}
-
-	sum := sha256.Sum256([]byte(value.Reveal()))
-	f.str(key, "sha256:"+hex.EncodeToString(sum[:]))
 }
 
 func (f *fingerprint) sum() string {

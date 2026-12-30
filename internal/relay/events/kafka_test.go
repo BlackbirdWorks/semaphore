@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,6 +25,12 @@ import (
 )
 
 const kafkaBroker = "h:1"
+
+// clientCertPath and clientKeyPath name the client certificate and key files of the TLS settings.
+const (
+	clientCertPath = "/cert.pem"
+	clientKeyPath  = "/key.pem"
+)
 
 const kafkaBase = `exporters:
   k:
@@ -356,10 +363,10 @@ func pemFiles(tb testing.TB) map[string][]byte {
 	certPEM, keyPEM := pemPair(tb)
 
 	return map[string][]byte{
-		"/ca.pem":   certPEM,
-		"/cert.pem": certPEM,
-		"/key.pem":  keyPEM,
-		"/bad.pem":  []byte("not pem"),
+		"/ca.pem":      certPEM,
+		clientCertPath: certPEM,
+		clientKeyPath:  keyPEM,
+		"/bad.pem":     []byte("not pem"),
 	}
 }
 
@@ -393,6 +400,43 @@ func TestKafkaTLSFilesAreInTheIdentity(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotEqual(t, before.Identity, after.Identity)
+}
+
+// TestKafkaCAFileIdentity checks that only the certificates of the CA file are in the identity, not a key that a
+// combined file holds.
+func TestKafkaCAFileIdentity(t *testing.T) {
+	t.Parallel()
+
+	caPEM, key := pemPair(t)
+	otherCA, _ := pemPair(t)
+
+	tests := []struct {
+		name string
+		ca   []byte
+		same bool
+	}{
+		{name: "an added key block", ca: slices.Concat(caPEM, key), same: true},
+		{name: "a changed certificate", ca: otherCA},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := pemFiles(t)
+			files["/ca.pem"] = caPEM
+
+			_, before, err := buildKafka(t, kafkaTLSFull, files)
+			require.NoError(t, err)
+
+			files["/ca.pem"] = tt.ca
+
+			_, after, err := buildKafka(t, kafkaTLSFull, files)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.same, before.Identity == after.Identity)
+		})
+	}
 }
 
 func TestKafkaTLSErrors(t *testing.T) {

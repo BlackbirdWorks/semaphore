@@ -3,6 +3,7 @@ package connection
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
@@ -48,7 +49,7 @@ var errNoCertificate = errors.New("the bundle holds no PEM certificate")
 type Option func(*Factory)
 
 // Factory holds the specs of the connections by name and builds exactly one AWS configuration (and S3
-// client) per connection and identity. It is safe for concurrent use.
+// client) per connection, identity and secrets. It is safe for concurrent use.
 //
 // No lock is held while a callback runs (logger, observer, ReadFile, Spec methods); a build holds only the lock
 // of its own entry, and a reload waits for a build in progress on a replaced entry before closing it.
@@ -86,6 +87,8 @@ type entry struct {
 	spec     Spec
 	kind     string
 	identity string
+	// credentials are the secret values of spec, which the identity leaves out.
+	credentials []byte
 	// lock is held while the entry is built or used; once the entry left the factory nothing is built on it.
 	lock lease.Lock
 }
@@ -96,6 +99,8 @@ type prepared struct {
 	roots    *x509.CertPool
 	kind     string
 	identity string
+	// credentials are the secret values of spec, which the identity leaves out.
+	credentials []byte
 }
 
 // httpChoice is the HTTP client of a connection, and the client the factory built (and so closes), if any.
@@ -167,8 +172,8 @@ func New(opts ...Option) *Factory {
 	return fac
 }
 
-// Set adds or updates the connection name. The client built for it is kept when the identity of spec is
-// the one already held, and rebuilt on next use otherwise (the idle connections of the old one are
+// Set adds or updates the connection name. The client built for it is kept when the identity and the secrets of
+// spec are the ones already held, and rebuilt on next use otherwise (the idle connections of the old one are
 // closed). The CA bundle of the spec, if any, is read and parsed here, once. An invalid spec changes nothing.
 func (f *Factory) Set(name string, spec Spec) error {
 	prep, err := f.prepare(name, spec)
@@ -177,7 +182,7 @@ func (f *Factory) Set(name string, spec Spec) error {
 	}
 
 	f.mu.Lock()
-	stale := f.put(name, prep)
+	stale := f.put(name, &prep)
 	f.mu.Unlock()
 
 	closeAll(stale)
@@ -185,8 +190,8 @@ func (f *Factory) Set(name string, spec Spec) error {
 	return nil
 }
 
-// Replace makes specs the whole set of connections, as a reload does: a connection whose identity did not
-// change keeps its client, a changed one gets a new client on next use, and a connection that is not in
+// Replace makes specs the whole set of connections, as a reload does: a connection whose identity and secrets did
+// not change keeps its client, a changed one gets a new client on next use, and a connection that is not in
 // specs is dropped. The idle connections of every dropped or replaced client are closed. An invalid spec
 // changes nothing.
 func (f *Factory) Replace(specs map[string]Spec) error {
@@ -214,7 +219,7 @@ func (f *Factory) Replace(specs map[string]Spec) error {
 	}
 
 	for name, prep := range preps {
-		stale = append(stale, f.put(name, prep)...)
+		stale = append(stale, f.put(name, &prep)...)
 	}
 
 	f.mu.Unlock()
@@ -271,8 +276,8 @@ func (f *Factory) Builds() map[string]int {
 	return maps.Clone(f.builds)
 }
 
-// AWSConfig returns a copy of the AWS configuration of the connection name, built once per identity. It
-// serves any AWS backed connection (S3, Kinesis, SQS, Redshift). The configuration carries the endpoint
+// AWSConfig returns a copy of the AWS configuration of the connection name, built once per identity and
+// secrets. It serves any AWS backed connection (S3, Kinesis, SQS, Redshift). The configuration carries the endpoint
 // and region of the spec and ignores the process environment and shared config files for them (and for
 // service endpoints), but a service client built from it must not be given another endpoint.
 //
@@ -304,8 +309,8 @@ func copyConfig(cfg *aws.Config) aws.Config {
 	return copied
 }
 
-// S3 returns the S3 client of the connection name: the same client for every caller until the identity of
-// the connection changes.
+// S3 returns the S3 client of the connection name: the same client for every caller until the identity or the
+// secrets of the connection change.
 func (f *Factory) S3(ctx context.Context, name string) (*s3.Client, error) {
 	var client *s3.Client
 
@@ -401,13 +406,15 @@ func (f *Factory) useLocked(
 }
 
 // put must be called with f.mu held. It returns the entry it replaced, if any.
-func (f *Factory) put(name string, prep prepared) []*entry {
+func (f *Factory) put(name string, prep *prepared) []*entry {
 	cur, ok := f.entries[name]
-	if ok && cur.identity == prep.identity {
+	if ok && cur.identity == prep.identity && subtle.ConstantTimeCompare(cur.credentials, prep.credentials) == 1 {
 		return nil
 	}
 
-	f.entries[name] = &entry{spec: prep.spec, kind: prep.kind, identity: prep.identity, roots: prep.roots}
+	f.entries[name] = &entry{
+		spec: prep.spec, kind: prep.kind, identity: prep.identity, credentials: prep.credentials, roots: prep.roots,
+	}
 
 	if ok {
 		return []*entry{cur}
@@ -417,8 +424,8 @@ func (f *Factory) put(name string, prep prepared) []*entry {
 }
 
 // prepare validates spec and reads its CA bundle, once. No lock is held: Validate, Identity and ReadFile
-// are callbacks. The identity of the entry is the one of the spec plus a digest of the bundle content, so a
-// bundle changed under the same path rebuilds the client on the next reload.
+// are callbacks. The identity of the entry is the one of the spec plus a digest of the bundle certificates, so a
+// certificate changed under the same path rebuilds the client on the next reload.
 func (f *Factory) prepare(name string, spec Spec) (prepared, error) {
 	if name == "" {
 		return prepared{}, &SpecError{Field: "name", Reason: "must not be empty"}
@@ -443,6 +450,10 @@ func (f *Factory) prepare(name string, spec Spec) (prepared, error) {
 	prep := prepared{spec: spec, kind: spec.Kind(), identity: spec.Identity()}
 
 	backed := spec.common()
+	if backed != nil {
+		prep.credentials = backed.Credentials.secretValues()
+	}
+
 	if backed == nil || backed.CABundleFile == "" {
 		return prep, nil
 	}
@@ -459,7 +470,7 @@ func (f *Factory) prepare(name string, spec Spec) (prepared, error) {
 		return prepared{}, &SpecError{Connection: name, Field: fieldCABundle, Reason: err.Error()}
 	}
 
-	sum := sha256.Sum256(data)
+	sum := sha256.Sum256(tlsroots.CertificateDER(data)) // never a key of a combined file
 	prep.identity += ":ca:" + hex.EncodeToString(sum[:])
 
 	return prep, nil

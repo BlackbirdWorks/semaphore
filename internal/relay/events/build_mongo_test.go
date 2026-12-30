@@ -164,7 +164,7 @@ func TestBuilder_MongoExporter_Identity(t *testing.T) {
 	same := build("a", mongoURI())
 	assert.Equal(t, same, build("a", mongoURI()), "the same entry is the same exporter")
 	assert.NotEqual(t, same, build("b", mongoURI()), "another prefix is another exporter")
-	assert.NotEqual(t, same, build("a", mongoURI()+"&appName=x"), "a rotated URI rebuilds the exporter")
+	assert.Equal(t, same, build("a", mongoURI()+"&appName=x"), "the identity says nothing of the secret")
 }
 
 // Building never dials; the flush fails with the class of the failure, with no address and no secret in it.

@@ -73,7 +73,7 @@ type exporterDefaultValues struct {
 func buildEnv() map[string]string {
 	return map[string]string{
 		"AK": "AKIDEXAMPLE", "SK": "sk-example", envURL: hookURL, envSecret(): secretValue(),
-		"HDR": headerValue, "CREDS": `{"type":"service_account"}`, "KEY": "azure-key",
+		envHeader: headerValue, "CREDS": `{"type":"service_account"}`, "KEY": "azure-key",
 	}
 }
 
@@ -808,7 +808,7 @@ func TestBuilder_Identity(t *testing.T) {
 		body string
 	}{
 		{name: "the same spec", body: entry, env: buildEnv(), want: assert.Equal},
-		{name: "a rotated secret, though the spec is the same", body: entry, env: rotated, want: assert.NotEqual},
+		{name: "a rotated secret says nothing in the identity", body: entry, env: rotated, want: assert.Equal},
 		{
 			name: "a changed setting",
 			env:  buildEnv(),

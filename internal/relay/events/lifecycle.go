@@ -18,11 +18,11 @@ import (
 
 // ReloadSet says what a reload did with the exporters (or the notifiers), by name.
 type ReloadSet struct {
-	// Kept are the entries whose identity did not change: their manager (and its queued events) stayed.
+	// Kept are the entries whose identity and secrets did not change: their manager (and its queued events) stayed.
 	Kept []string
 	// Added are the new entries.
 	Added []string
-	// Replaced are the entries whose identity changed: a new one runs, the old one was drained.
+	// Replaced are the entries whose identity or secrets changed: a new one runs, the old one was drained.
 	Replaced []string
 	// Removed are the entries that left: they were drained.
 	Removed []string
@@ -73,8 +73,8 @@ func (d *Dispatcher) Reload(ctx context.Context, specs Specs) (ReloadSet, error)
 	return d.Apply(ctx, defs)
 }
 
-// Apply replaces the set of exporters by defs, in place. An exporter whose name and identity did not change
-// keeps its manager and the events it holds. A new or changed one gets a new manager; the old one of a changed
+// Apply replaces the set of exporters by defs, in place. An exporter whose name, identity and secrets did not
+// change keeps its manager and the events it holds. A new or changed one gets a new manager; the old one of a changed
 // or removed exporter is no longer given events and is closed in the background: its hand-off is delivered,
 // then its manager is stopped, which flushes it. Apply waits for the closing of the exporters that left, in
 // parallel, for the drain timeout of the configuration, which does not depend on ctx: a request that is
@@ -178,7 +178,7 @@ func (d *Dispatcher) swapSetLocked(ctx context.Context, defs []ExporterDef) (Rel
 		prev := current[defs[i].Name]
 		delete(current, defs[i].Name)
 
-		if prev != nil && prev.def.Identity == defs[i].Identity {
+		if prev != nil && prev.def.sameBuild(&defs[i]) {
 			next = append(next, prev)
 			set.Kept = append(set.Kept, defs[i].Name)
 

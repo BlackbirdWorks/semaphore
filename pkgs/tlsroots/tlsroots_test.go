@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -69,6 +70,34 @@ func TestPoolTrustsTheBundle(t *testing.T) {
 
 	_, err = server.Certificate().Verify(x509.VerifyOptions{Roots: pool, DNSName: "example.com"})
 	require.NoError(t, err)
+}
+
+func TestCertificateDER(t *testing.T) {
+	t.Parallel()
+
+	block := func(kind, body string) []byte { return pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: []byte(body)}) }
+	first, second := block("CERTIFICATE", "one"), block("CERTIFICATE", "two")
+	key := block("PRIVATE KEY", "k")
+
+	tests := []struct {
+		name string
+		want string
+		in   []byte
+	}{
+		{name: "no bytes"},
+		{name: "text that is no PEM", in: []byte("hello")},
+		{name: "a key alone", in: key},
+		{name: "certificates in order", in: slices.Concat(first, second), want: "onetwo"},
+		{name: "a combined file", in: slices.Concat(key, first, []byte("note\n"), key, second), want: "onetwo"},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tcase.want, string(tlsroots.CertificateDER(tcase.in)))
+		})
+	}
 }
 
 func TestIsCertError(t *testing.T) {

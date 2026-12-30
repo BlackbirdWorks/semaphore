@@ -2,8 +2,6 @@ package relaycore
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -268,13 +266,6 @@ func (c *Core) newEngine(
 func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *Deps) error {
 	c.usage = usage.NewLedger(deps.Now)
 
-	var identityKey [sha256.Size]byte
-
-	_, err := rand.Read(identityKey[:])
-	if err != nil {
-		return fmt.Errorf("generate events identity key: %w", err)
-	}
-
 	c.events = events.NewRuntime(&events.RuntimeConfig{
 		Logger:     c.log,
 		Broadcast:  deps.Broadcast,
@@ -285,14 +276,13 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 			Now:     deps.Now,
 			Seams:   &events.ClientSeams{RoundTripper: deps.HTTPTransport},
 		},
-		IdentityKey: &identityKey,
-		Usage:       c.usage,
-		UsageTicks:  deps.UsageTicks,
-		Now:         deps.Now,
-		Hostname:    deps.Hostname,
+		Usage:      c.usage,
+		UsageTicks: deps.UsageTicks,
+		Now:        deps.Now,
+		Hostname:   deps.Hostname,
 	})
 
-	_, err = c.events.Reload(ctx, events.SpecsFrom(cfg))
+	_, err := c.events.Reload(ctx, events.SpecsFrom(cfg))
 	if err != nil {
 		return &BuildError{Path: "exporters, notifiers", Err: err}
 	}

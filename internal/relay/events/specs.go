@@ -2,8 +2,8 @@ package events
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json/v2"
 	"fmt"
@@ -28,9 +28,6 @@ type Specs struct {
 	Connections map[string]bootstrap.Connection
 	Exporters   map[string]bootstrap.Exporter
 	Notifiers   map[string]bootstrap.Notifier
-	// IdentityKey is an optional per-process key for HMAC-SHA256 entry identities; the runtime sets it. When nil,
-	// SHA-256 is used.
-	IdentityKey *[sha256.Size]byte
 	// Hostname is the name of the machine that the notifiers put in their messages and metadata; the runtime sets it.
 	Hostname string
 }
@@ -63,10 +60,18 @@ type Builder struct {
 	Secrets bootstrap.LoadOptions
 }
 
-// identity is the running hash that gives the identity of an entry: the spec, the resolved secrets and the
-// build count of the connection. Two builds with the same identity are interchangeable.
+// secretValues are the secret values an entry was built from, each with its label and its length. A reload compares
+// them in memory: they are never hashed, printed or written. A definition holds them by pointer, so that a print of
+// the definition shows an address and not the values.
+type secretValues struct{ encoded []byte }
+
+// identity is what tells two builds of an entry apart: a running hash of the spec and of the connection with its
+// build count, and, outside of the hash, the resolved secrets. Two builds with the same hash and the same secrets are
+// interchangeable.
 type identity struct {
 	sum hash.Hash
+	// compared are the labelled secret values, for the comparison of a reload.
+	compared secretValues
 	// hostname is the name of the machine that the exporter writes in its file names and metadata.
 	hostname string
 	// secrets are the resolved secret values, to hide them from the errors of the exporter.
@@ -78,13 +83,21 @@ func SpecsFrom(cfg *bootstrap.Config) Specs {
 	return Specs{Connections: cfg.Connections, Exporters: cfg.Exporters, Notifiers: cfg.Notifiers}
 }
 
-func newIdentity(kind string, spec any, key *[sha256.Size]byte) (*identity, error) {
-	sum := sha256.New()
-	if key != nil {
-		sum = hmac.New(sha256.New, key[:])
+// equal compares in constant time. A nil receiver or argument holds no value.
+func (v *secretValues) equal(other *secretValues) bool {
+	return subtle.ConstantTimeCompare(v.bytes(), other.bytes()) == 1
+}
+
+func (v *secretValues) bytes() []byte {
+	if v == nil {
+		return nil
 	}
 
-	id := &identity{sum: sum}
+	return v.encoded
+}
+
+func newIdentity(kind string, spec any) (*identity, error) {
+	id := &identity{sum: sha256.New()}
 
 	_, _ = id.sum.Write([]byte(kind + "\n"))
 
@@ -99,24 +112,30 @@ func newIdentity(kind string, spec any, key *[sha256.Size]byte) (*identity, erro
 	return id, nil
 }
 
+// String is the hash of everything but the secret values: it says nothing about them.
 func (id *identity) String() string { return hex.EncodeToString(id.sum.Sum(nil)) }
 
-// add mixes a labelled value in the identity.
+// add mixes a labelled value that is not a secret in the hash.
 func (id *identity) add(label, value string) {
-	_, _ = id.sum.Write([]byte("\n" + label + "=" + strconv.Itoa(len(value)) + ":" + value))
+	_, _ = id.sum.Write(labelled(label, value))
 }
 
-// addRawSecret mixes a secret value into the identity and records it for error scrubbing.
+// labelled is a value with its label and its length, so that no value can shift into the next one.
+func labelled(label, value string) []byte {
+	return []byte("\n" + label + "=" + strconv.Itoa(len(value)) + ":" + value)
+}
+
+// addRawSecret keeps a secret value for the comparison of a reload and for error scrubbing. It does not hash it.
 func (id *identity) addRawSecret(label, value string) {
-	id.add(label, value)
+	id.compared.encoded = append(id.compared.encoded, labelled(label, value)...)
 
 	if value != "" {
 		id.secrets = append(id.secrets, value)
 	}
 }
 
-// addSecret adds the value of a secret that the settings name (the reference s) to the identity and to the values that
-// the errors hide. A secret that is not set adds nothing.
+// addSecret keeps the value of a secret that the settings name (the reference s), as [identity.addRawSecret] does. A
+// secret that is not set adds nothing.
 func (id *identity) addSecret(label string, s bootstrap.Secret, value string) {
 	if !s.IsSet() {
 		return
@@ -125,7 +144,7 @@ func (id *identity) addSecret(label string, s bootstrap.Secret, value string) {
 	id.addRawSecret(label, value)
 }
 
-// secret resolves s, adds its value to the identity and returns it. An unset secret is the empty string.
+// secret resolves s, keeps its value in the identity and returns it. An unset secret is the empty string.
 func (b Builder) secret(id *identity, label string, s bootstrap.Secret) (string, error) {
 	if !s.IsSet() {
 		return "", nil
@@ -137,11 +156,7 @@ func (b Builder) secret(id *identity, label string, s bootstrap.Secret) (string,
 	}
 
 	value := resolved.Reveal()
-	id.add(label, value)
-
-	if value != "" {
-		id.secrets = append(id.secrets, value)
-	}
+	id.addRawSecret(label, value)
 
 	return value, nil
 }

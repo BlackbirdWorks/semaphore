@@ -3,7 +3,6 @@ package events
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -45,8 +44,6 @@ type RuntimeConfig struct {
 	// [DispatcherConfig.DrainContext].
 	ExporterDrainContext DrainContextFunc
 	NotifierDrainContext DrainContextFunc
-	// IdentityKey is an optional per-process key for HMAC-SHA256 entry identities. When nil, SHA-256 is used.
-	IdentityKey *[sha256.Size]byte
 	// Builder builds the exporters and notifiers.
 	Builder Builder
 	// Hostname is the name of the machine that the notifiers put in their messages and metadata.
@@ -69,9 +66,7 @@ type Runtime struct {
 	logger *slog.Logger
 	// readers are the readers of the usage stores of the exporters now running.
 	readers atomic.Pointer[usageReaders]
-	// identityKey is the optional per-process HMAC key applied on every reload.
-	identityKey *[sha256.Size]byte
-	builder     Builder
+	builder Builder
 	// hostname is the name of the machine, given to the notifiers that every reload builds.
 	hostname string
 	// checks are the startup checks of the exporters of the first reload, set before the runtime runs.
@@ -99,7 +94,7 @@ type swapped struct {
 // NewRuntime returns a runtime with no exporter and no notifier.
 func NewRuntime(cfg *RuntimeConfig) *Runtime {
 	runtime := &Runtime{
-		builder: cfg.Builder, hostname: cfg.Hostname, identityKey: cfg.IdentityKey,
+		builder: cfg.Builder, hostname: cfg.Hostname,
 		logger: nilguard.LoggerOrDiscard(cfg.Logger),
 		Dispatcher: NewDispatcher(&DispatcherConfig{
 			Logger: cfg.Logger, NewManager: cfg.NewManager, Builder: cfg.Builder, QueueSize: cfg.QueueSize,
@@ -153,7 +148,6 @@ func (r *Runtime) Reload(
 	ctx context.Context, specs Specs,
 ) (ReloadReport, error) {
 	specs.Hostname = r.hostname
-	specs.IdentityKey = r.identityKey
 
 	expDefs, expErr := r.builder.Exporters(ctx, specs)
 	notDefs, notErr := r.builder.Notifiers(ctx, specs)

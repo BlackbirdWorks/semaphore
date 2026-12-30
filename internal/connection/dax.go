@@ -293,13 +293,13 @@ func endSpan(span trace.Span, err error) {
 	}
 }
 
-// DAX returns the DAX client of the dynamodb connection name: the same client for every caller until the identity of
-// the connection changes, and [ErrNoDAX] when the connection has no daxEndpoint. It shares the credentials and the
-// region of the DynamoDB client. It returns at once: the client is built in the background, outside the lock of the
-// connection, so the DynamoDB client of the same connection (the flags) never waits for it. A cluster that does not
-// answer leaves the client without routes; the library asks again every few seconds, so the lookups work as soon as the
-// cluster answers, with no restart, and fail meanwhile as an unavailable cluster. The factory closes the client with
-// its connection.
+// DAX returns the DAX client of the dynamodb connection name: the same client for every caller until the identity or
+// the secrets of the connection change, and [ErrNoDAX] when the connection has no daxEndpoint. It shares the
+// credentials and the region of the DynamoDB client. It returns at once: the client is built in the background,
+// outside the lock of the connection, so the DynamoDB client of the same connection (the flags) never waits for it. A
+// cluster that does not answer leaves the client without routes; the library asks again every few seconds, so the
+// lookups work as soon as the cluster answers, with no restart, and fail meanwhile as an unavailable cluster. The
+// factory closes the client with its connection.
 func (f *Factory) DAX(ctx context.Context, name string) (*DAXClient, error) {
 	var (
 		client  *DAXClient

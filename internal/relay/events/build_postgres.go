@@ -34,8 +34,8 @@ func (b Builder) postgresExporter(
 		return builtExporter{}, err
 	}
 
-	// the URI is part of the identity: a rotated secret rebuilds the exporter. The pool is made from this same value,
-	// not from a second read, so the identity always names the database that the exporter writes to.
+	// the URI is kept for the reload's secret comparison: a rotated secret rebuilds the exporter. The pool is made
+	// from this same value, not from a second read, so the comparison is about the database it writes to.
 	uri, err := b.secret(id, "connection.uri", conn.Cloud.PostgreSQL().URI)
 	if err != nil {
 		return builtExporter{}, err
@@ -63,7 +63,7 @@ func (b Builder) postgresExporter(
 	pgConn, secrets, providers := conn.Cloud.PostgreSQL(), b.Secrets, b.tracing()
 
 	// the context only bounds the start of the pool, which opens a connection only for a minConns above zero; the uri is
-	// the value of the identity, read once at build time, for the writer and the reader alike
+	// the value that the reload compares, read once at build time, for the writer and the reader alike
 	newPool := func() (*pgxpool.Pool, error) {
 		pool, dialErr := storebuild.PostgreSQLPool(startCtx, pgConn, uri, secrets, providers)
 		if dialErr != nil {

@@ -3,7 +3,7 @@
 //
 // A [Spec] describes a connection. A [Factory] holds the specs by name, builds the client of a connection on
 // first use, hands the same client to every caller, and on a reload ([Factory.Replace]) keeps the client of a
-// connection whose [Spec.Identity] did not change. The AWS backed kinds live in this
+// connection whose [Spec.Identity] and secrets did not change. The AWS backed kinds live in this
 // package; a backend that is not AWS gets its own spec type and factory method.
 //
 // Every attempt of every request made through a client is reported to the [RequestObserver] of the

@@ -88,7 +88,9 @@ type lazyReader struct {
 	reader  *usage.Client
 	opening *opening
 	// logger is the logger of the runtime: the open is background work and logs through it, not through a request.
-	logger   *slog.Logger
+	logger *slog.Logger
+	// secrets are the secret values of the definition, see [ExporterDef].
+	secrets  *secretValues
 	name     string
 	kind     string
 	identity string
@@ -372,11 +374,11 @@ func (r *Runtime) syncReaders(defs []ExporterDef) []*lazyReader {
 			continue
 		}
 
-		if prev, ok := old.find(def.Name); ok && prev.identity == def.Identity {
+		if prev, ok := old.find(def.Name); ok && prev.identity == def.Identity && prev.secrets.equal(def.built) {
 			next.byName[def.Name] = prev
 		} else {
 			next.byName[def.Name] = &lazyReader{
-				source: def.Usage, identity: def.Identity, name: def.Name, kind: def.Kind,
+				source: def.Usage, identity: def.Identity, secrets: def.built, name: def.Name, kind: def.Kind,
 				logger: logctx.Component(r.logger, tracing.ComponentExporter),
 			}
 		}

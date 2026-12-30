@@ -2,7 +2,6 @@ package events
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -27,11 +26,14 @@ type builtNotifier struct {
 type NotifierDef struct {
 	// Notifier is the engine notifier. It is sealed: it holds the secrets of the entry in clear.
 	Notifier secret.Of[notifier.Notifier]
+	// built are the secret values the definition was built from.
+	built *secretValues
 	// Name is the name of the entry in the notifiers section.
 	Name string
 	// Kind is the kind of the notifier.
 	Kind string
-	// Identity changes when anything that affects the notifier changes, secrets included.
+	// Identity changes when the settings of the notifier change. It holds nothing of the secrets: a definition the
+	// builder made keeps them apart. A reload keeps a notifier whose identity and secrets did not change.
 	Identity string
 }
 
@@ -44,7 +46,7 @@ func (b Builder) Notifiers(_ context.Context, specs Specs) ([]NotifierDef, error
 	var errs []error
 
 	for i, name := range names {
-		def, err := b.notifier(name, new(specs.Notifiers[name]), specs.Hostname, specs.IdentityKey)
+		def, err := b.notifier(name, new(specs.Notifiers[name]), specs.Hostname)
 		if err != nil {
 			errs = append(errs, &EntryError{Resource: "notifiers", Index: i, Name: name, Err: err})
 
@@ -62,9 +64,9 @@ func (b Builder) Notifiers(_ context.Context, specs Specs) ([]NotifierDef, error
 }
 
 func (b Builder) notifier(
-	name string, spec *bootstrap.Notifier, hostname string, identityKey *[sha256.Size]byte,
+	name string, spec *bootstrap.Notifier, hostname string,
 ) (NotifierDef, error) {
-	id, err := newIdentity(spec.Kind, *spec, identityKey)
+	id, err := newIdentity(spec.Kind, *spec)
 	if err != nil {
 		return NotifierDef{}, err
 	}
@@ -84,7 +86,10 @@ func (b Builder) notifier(
 		return NotifierDef{}, err
 	}
 
-	return NewNotifierDef(name, spec.Kind, id.String(), built.Notifier), nil
+	def := NewNotifierDef(name, spec.Kind, id.String(), built.Notifier)
+	def.built = &id.compared
+
+	return def, nil
 }
 
 func (b Builder) chatNotifier(id *identity, spec *bootstrap.Notifier, hostname string) (builtNotifier, error) {
@@ -181,4 +186,9 @@ func (d NotifierDef) Format(f fmt.State, _ rune) {
 // LogValue implements [slog.LogValuer].
 func (d NotifierDef) LogValue() slog.Value {
 	return slog.StringValue(d.String())
+}
+
+// sameBuild tells whether a reload can keep what was built from d for other.
+func (d NotifierDef) sameBuild(other NotifierDef) bool {
+	return d.Identity == other.Identity && d.built.equal(other.built)
 }

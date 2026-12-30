@@ -206,7 +206,7 @@ func TestBuilder_ValkeyExporter_Identity(t *testing.T) {
 	same := build("a", "one")
 	assert.Equal(t, same, build("a", "one"), "the same entry is the same exporter")
 	assert.NotEqual(t, same, build("b", "one"), "another prefix is another exporter")
-	assert.NotEqual(t, same, build("a", "two"), "a rotated password rebuilds the exporter")
+	assert.Equal(t, same, build("a", "two"), "the identity says nothing of the secret")
 }
 
 // TestBuilder_ValkeyExporter_UnreachableStore: building never dials; the flush fails with the class of the

@@ -143,9 +143,9 @@ func (n *Notifications) Reload(ctx context.Context, specs Specs) (ReloadSet, err
 	return n.Apply(ctx, defs)
 }
 
-// Apply replaces the set of notifiers in place. A notifier whose identity did not change keeps its goroutine
-// and its queue. A new or changed one gets its own; the old one of a changed or removed notifier gets no more
-// changes, delivers what its queue holds within the drain timeout (which does not depend on ctx) and stops.
+// Apply replaces the set of notifiers in place. A notifier whose identity and secrets did not change keeps its
+// goroutine and its queue. A new or changed one gets its own; the old one of a changed or removed notifier gets no
+// more changes, delivers what its queue holds within the drain timeout (which does not depend on ctx) and stops.
 // The lifecycle lock is not held while waiting.
 func (n *Notifications) Apply(ctx context.Context, defs []NotifierDef) (ReloadSet, error) {
 	swap, drainCtx, err := n.swapSet(ctx, defs)
@@ -335,7 +335,7 @@ func (n *Notifications) swapSetLocked(ctx context.Context, defs []NotifierDef) (
 		prev := current[def.Name]
 		delete(current, def.Name)
 
-		if prev != nil && prev.def.Identity == def.Identity {
+		if prev != nil && prev.def.sameBuild(def) {
 			next = append(next, prev)
 			set.Kept = append(set.Kept, def.Name)
 

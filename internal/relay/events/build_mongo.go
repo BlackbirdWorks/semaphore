@@ -40,8 +40,8 @@ func (b Builder) mongoExporter(
 
 	mongoConn := conn.Cloud.MongoDB()
 
-	// the URI is part of the identity: a rotated secret rebuilds the exporter. The client is made from this same value,
-	// not from a second read, so the identity always names the database that the exporter writes to.
+	// the URI is kept for the reload's secret comparison: a rotated secret rebuilds the exporter. The client is made
+	// from this same value, not from a second read, so the comparison is about the database it writes to.
 	uri, err := b.secret(id, "connection.uri", mongoConn.URI)
 	if err != nil {
 		return builtExporter{}, err
