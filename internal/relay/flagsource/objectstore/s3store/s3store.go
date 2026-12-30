@@ -25,7 +25,7 @@ const requestTimeout = 60 * time.Second
 
 // ErrS3Held is the cause of the answer of a request that the store did not send, as it keeps a wait that the service
 // asked for (see [Store]). It is for [errors.Is]; the reader reports only the reason.
-var ErrS3Held = errors.New("objectstore: s3 requests held, as the service asked")
+var ErrS3Held = errors.New("objectstore: s3 requests throttled by the service, waiting")
 
 var _ objectstore.ObjectStore = (*Store)(nil)
 
@@ -41,8 +41,10 @@ type S3Provider interface {
 // Store is an [objectstore.ObjectStore] on the S3 client of a connection. It issues GetObject for reads, ListObjectsV2
 // for listings and HeadObject for the description of one key.
 //
-// An answer that asks for a wait (Retry-After) closes the store for that long: until then every Get, List and Head
-// returns a retryable throttling error with the time that is left, Check fails, and none of them sends a request. The
+// A throttling answer (429, 503 or a throttle code) that asks for a wait (Retry-After) closes the store for that long:
+// until then every Get, List and Head returns a retryable throttling error with the time that is left, Check fails
+// with [connectcheck.ClassWaiting], and none of them sends a request. A Retry-After of another answer closes nothing.
+// The
 // wait is kept in full; a later end extends it and an earlier one never shortens it. Stores of other connections are
 // not held.
 type Store struct {
@@ -348,7 +350,7 @@ func (s *Store) elapsed() time.Time {
 
 // held is the error of a request that the wait of the service stops, else nil. A call whose context ended gets that.
 func (s *Store) held(ctx context.Context) error {
-	refused := s.wait.Refuse(s.elapsed(), s.current(), ErrS3Held)
+	refused := s.wait.Refuse(s.elapsed(), s.current())
 	if refused == nil {
 		return nil
 	}
@@ -364,16 +366,27 @@ func (s *Store) held(ctx context.Context) error {
 // failed maps an SDK error and holds the store for the wait the answer asked for.
 func (s *Store) failed(err error, withVersion bool) error {
 	out := classifyS3(err, withVersion, s.current())
-	s.keepWait(out)
+
+	if fetch, ok := errors.AsType[*objectstore.FetchError](out); ok && throttleAnswer(err) {
+		s.wait.Extend(s.elapsed(), fetch.RetryAfter, ErrS3Held)
+	}
 
 	return out
 }
 
-// keepWait holds the store for the wait that a failed answer asked for.
-func (s *Store) keepWait(err error) {
-	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok {
-		s.wait.Extend(s.elapsed(), fetch.RetryAfter)
+// throttleAnswer tells whether the SDK error is a throttling answer: 429, 503 or a throttle code of the service. Only
+// such an answer holds the store.
+func throttleAnswer(err error) bool {
+	if respErr, found := errors.AsType[*awshttp.ResponseError](err); found {
+		switch respErr.HTTPStatusCode() {
+		case http.StatusTooManyRequests, http.StatusServiceUnavailable:
+			return true
+		}
 	}
+
+	apiErr, isAPI := errors.AsType[smithy.APIError](err)
+
+	return isAPI && throttleCode(apiErr.ErrorCode())
 }
 
 // listPage reads one page of a listing, bounded by the request timeout of the reader.

@@ -13,28 +13,30 @@ import (
 // is safe for concurrent use. The times given are elapsed time of the store, the same clock for every call.
 type Hold struct {
 	until time.Time
+	cause error // of the answer that set until
 	mu    sync.Mutex
 }
 
 // Extend keeps the wait asked by an answer that arrived at arrived. A later end extends the hold, an earlier one never
-// shortens it, and a wait that is not positive changes nothing. It returns what is left of the hold in force.
-func (h *Hold) Extend(arrived time.Time, wait time.Duration) time.Duration {
+// shortens it, and a wait that is not positive changes nothing. cause says what the server asked (a sentinel); the one
+// of the latest end is kept. It returns what is left of the hold in force.
+func (h *Hold) Extend(arrived time.Time, wait time.Duration, cause error) time.Duration {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	if until := arrived.Add(wait); wait > 0 && until.After(h.until) {
-		h.until = until
+		h.until, h.cause = until, cause
 	}
 
 	return h.left(arrived)
 }
 
 // Refuse is the answer of a request that the hold stops at at, nil when nothing is held: a retryable throttling
-// [*objectstore.FetchError] with the time that is left and Held set. Its text is cause and the date at which the hold
-// ends, counted from the wall date now.
-func (h *Hold) Refuse(at, now time.Time, cause error) error {
+// [*objectstore.FetchError] with the time that is left and Held set. Its text is the cause of the hold and the date at
+// which it ends, counted from the wall date now.
+func (h *Hold) Refuse(at, now time.Time) error {
 	h.mu.Lock()
-	left := h.left(at)
+	left, cause := h.left(at), h.cause
 	h.mu.Unlock()
 
 	if left == 0 {

@@ -177,6 +177,8 @@ type lane struct {
 	unstarted bool
 	// storeHeld tells that the store held a request of the pass, sending nothing, as it keeps a wait that was asked for.
 	storeHeld atomic.Bool
+	// otherFailed tells that the pass also failed for another reason than such a held request.
+	otherFailed atomic.Bool
 }
 
 func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec) *lane {
@@ -387,6 +389,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
 	s.unstarted = false
 	s.storeHeld.Store(false)
+	s.otherFailed.Store(false)
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them
 	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
@@ -420,10 +423,11 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	return err
 }
 
-// answerOf is what a [Source.Refresh] is told of a pass. A pass that its store held, sending nothing, is a place that
-// waits as its store asked, although its own wait starts only after the pass. The caller holds the lock.
+// answerOf is what a [Source.Refresh] is told of a pass. A pass that failed only as its store held requests, sending
+// nothing, is a place that waits as its store asked, although its own wait starts only after the pass. A pass that
+// also failed for another reason keeps its error, as does one that ended after the wait. The caller holds the lock.
 func (s *lane) answerOf(err error) error {
-	if err == nil || !s.storeHeld.Load() || s.latestAsked.IsZero() {
+	if err == nil || !s.storeHeld.Load() || s.otherFailed.Load() || !s.latestAsked.After(s.now()) {
 		return err
 	}
 
@@ -438,6 +442,8 @@ func (s *lane) guardedPass(ctx context.Context, out outlet, causes []trace.Link)
 
 	perr := panicguard.Call(ctx, "flag source pass", func() { err = s.pass(ctx, out, causes) })
 	if perr != nil {
+		s.otherFailed.Store(true)
+
 		err = fmt.Errorf("%w: %w", ErrPass, perr)
 		s.failed(ctx, err, false)
 
@@ -490,6 +496,8 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	err = out.send(ctx, s, res)
 	if err != nil {
 		err = fmt.Errorf("polling: %w", err)
+
+		s.otherFailed.Store(true)
 		s.endPass(ctx, span, res, err)
 
 		return err

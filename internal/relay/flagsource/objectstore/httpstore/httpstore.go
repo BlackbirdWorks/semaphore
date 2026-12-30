@@ -71,6 +71,9 @@ var (
 	// ErrHTTPRateLimited is the cause of an answer that says the request limit of the server is used up (see
 	// [Config.RateLimitHeaders]). The error text names the time the server gives for the reset, when it gives one.
 	ErrHTTPRateLimited = errors.New("objectstore: http request limit reached")
+	// ErrHTTPThrottled is the cause of the answer of a request that the store did not send, as a throttling answer
+	// that says nothing of a request limit (429 or 503 with Retry-After) asked for a wait.
+	ErrHTTPThrottled = errors.New("objectstore: throttled by the server, waiting")
 	// ErrHTTPDirectory is the cause of a key that the server answers with a directory listing instead of the object
 	// (see [Config.DirectoryMedia]). The text names the key. It is not retryable.
 	ErrHTTPDirectory = errors.New("objectstore: the key is a directory")
@@ -111,6 +114,9 @@ type Config struct {
 	// an [objectstore.FetchError] for a failure that tells the reader how to treat it; any other error counts as a
 	// retryable one. The value is a secret: it must never be in an error text. Nil means no such header.
 	Authorize func(ctx context.Context, client *http.Client) (string, error) `json:"-" yaml:"-"`
+	// AuthorizeWait, when set, is what is left of a wait that a throttling answer to a request of Authorize asked for.
+	// The store keeps it as its own, also when Authorize answered with a credential that is still valid.
+	AuthorizeWait func() time.Duration `json:"-" yaml:"-"`
 	// Reject is told the Authorization value of a request that the server refused with a 401, so that the credential
 	// source can drop it (an installation token that was revoked early). The store then calls Authorize once more
 	// and, when that returns another value, repeats the request once with it. Nil means a 401 is only an error.
@@ -188,7 +194,8 @@ type Config struct {
 // than two seconds older than the answer is not used as a validator (the digest of the body alone is), so a second
 // write within the same second is seen.
 //
-// An answer that asks for a wait (Retry-After) closes the store for that long, for every key: until then every Get
+// A throttling answer (429 or 503) that asks for a wait (Retry-After) closes the store for that long, for every key;
+// a Retry-After of another answer (408, 500) closes nothing. Until then every Get
 // returns the same retryable throttling error, with the time that is left, and sends no request. The wait is kept in
 // full; a later end extends it and an earlier one never shortens it.
 //
@@ -209,6 +216,7 @@ type Store struct {
 	transport      *http.Transport
 	headers        map[string]string
 	authorize      func(ctx context.Context, client *http.Client) (string, error)
+	authorizeWait  func() time.Duration
 	reject         func(authorization string)
 	now            func() time.Time
 	client         *http.Client
@@ -361,6 +369,7 @@ func New(cfg *Config) (*Store, error) {
 		},
 		headers:        headers,
 		authorize:      cfg.Authorize,
+		authorizeWait:  cfg.AuthorizeWait,
 		reject:         cfg.Reject,
 		base:           strings.TrimRight(base.EscapedPath(), "/"),
 		origin:         base.Scheme + "://" + base.Host,
@@ -521,8 +530,16 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		var authErr error
 
 		auth, authErr = s.authorize(ctx, s.client)
+		// a request for the credential is a request of the connection: its asked wait holds the connection too
+		s.keepAuthorizeWait()
+
 		if authErr != nil {
 			return objectstore.Object{}, s.authFailure(authErr)
+		}
+
+		err = s.closed()
+		if err != nil {
+			return objectstore.Object{}, err
 		}
 
 		httpReq.Header.Set("Authorization", auth)
@@ -574,11 +591,14 @@ func (s *Store) authFailure(authErr error) error {
 		}
 	}
 
-	// a request for the credential is a request of the connection: its asked wait holds the connection too
-	err := asFetchError(authErr)
-	s.keepWait(err)
+	return asFetchError(authErr)
+}
 
-	return err
+// keepAuthorizeWait holds the connection for the wait that a request for the credential was asked for.
+func (s *Store) keepAuthorizeWait() {
+	if s.authorizeWait != nil {
+		s.wait.Extend(s.elapsed(), s.authorizeWait(), ErrHTTPThrottled)
+	}
 }
 
 // remember keeps the 401 of a read that had a credential to drop, and forgets it after any other answer.
@@ -655,7 +675,7 @@ func (s *Store) elapsed() time.Time {
 // closed returns the throttling error while the store must not call the server, else nil. The wait is decided on
 // elapsed time; the date in the message is the wall date at which that wait ends.
 func (s *Store) closed() error {
-	err := s.wait.Refuse(s.elapsed(), s.current(), ErrHTTPRateLimited)
+	err := s.wait.Refuse(s.elapsed(), s.current())
 	if err != nil {
 		return fmt.Errorf("fetch object: %w", err)
 	}
@@ -686,7 +706,7 @@ func (s *Store) hold(resp *http.Response, wait time.Duration) time.Time {
 	}
 
 	// the hold in force, which a slower answer of another request may have set before this one
-	return now.Add(s.wait.Extend(s.elapsed(), left)).UTC()
+	return now.Add(s.wait.Extend(s.elapsed(), left, ErrHTTPRateLimited)).UTC()
 }
 
 // untilReset is the wait from now to the reset time (Unix seconds). A reset time too far away to be a duration is the
@@ -827,15 +847,18 @@ func (s *Store) answer(
 	}
 
 	err := s.failure(resp, wait)
-	s.keepWait(err)
+
+	s.holdThrottled(status, wait)
 
 	return objectstore.Object{}, err
 }
 
-// keepWait holds the connection for the wait that a failed answer asked for.
-func (s *Store) keepWait(err error) {
-	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok {
-		s.wait.Extend(s.elapsed(), fetch.RetryAfter)
+// holdThrottled holds the connection for the wait of a throttling answer. No other answer does: with no upper limit,
+// one header on a broken answer (408, 500) must not stop flag changes from arriving. A rate limit answer is held by
+// [Store.failure] already.
+func (s *Store) holdThrottled(status int, wait time.Duration) {
+	if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
+		s.wait.Extend(s.elapsed(), wait, ErrHTTPThrottled)
 	}
 }
 

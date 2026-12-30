@@ -78,6 +78,7 @@ type GitHubAppTokens struct {
 	expires time.Time
 	refresh time.Time
 	next    time.Time
+	asked   time.Time // the end of the wait that a throttled exchange asked for, elapsed time
 	lastErr error
 	key     *rsa.PrivateKey
 	now     func() time.Time // nil: the clock of the module
@@ -255,6 +256,19 @@ func (t *GitHubAppTokens) Reject(authorization string) {
 	t.token, t.expires, t.refresh = storekit.Secret{}, time.Time{}, time.Time{}
 }
 
+// AskedWait is [Config.AuthorizeWait]: what is left of the wait that a throttled exchange (429, 503 or a rate limit
+// answer) asked for, zero when none is. It runs also while [GitHubAppTokens.Authorize] still gives a valid token.
+func (t *GitHubAppTokens) AskedWait() time.Duration {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.asked.IsZero() {
+		return 0
+	}
+
+	return max(t.asked.Sub(t.elapsed()), 0)
+}
+
 // date is the current date.
 func (t *GitHubAppTokens) date() time.Time {
 	if t.now != nil {
@@ -338,6 +352,10 @@ func (t *GitHubAppTokens) run(
 		if ok && fetch.RetryAfter > appRetryDelay {
 			t.next = t.elapsed().Add(fetch.RetryAfter)
 		}
+
+		if ok && fetch.Throttled && fetch.RetryAfter > 0 {
+			t.asked = t.elapsed().Add(fetch.RetryAfter)
+		}
 	} else {
 		life := min(got.expires.Sub(now), appMaxLife)
 		t.token, t.expires = got.token, now.Add(life)
@@ -413,6 +431,7 @@ func exchangeStatus(resp *http.Response, hadToken bool, now time.Time) error {
 	default:
 		return &objectstore.FetchError{
 			Err: err, Reason: objectstore.ReasonError, Retryable: true,
+			Throttled:  status == http.StatusServiceUnavailable,
 			RetryAfter: storekit.RetryAfterAt(retryAfter, now),
 		}
 	}

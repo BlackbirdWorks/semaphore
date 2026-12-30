@@ -53,8 +53,20 @@ func TestHTTPStore_Get_AskedWait(t *testing.T) {
 			wantHeld: true, wantLeft: asked - passed, wantSent: []int64{1, 1, 2, 3},
 		},
 		{
-			name: "408", status: http.StatusRequestTimeout, retryAfter: "1200",
-			wantHeld: true, wantLeft: asked - passed, wantSent: []int64{1, 1, 2, 3},
+			name: "408 asks no hold", status: http.StatusRequestTimeout, retryAfter: "1200",
+			wantSent: []int64{1, 2, 3, 4},
+		},
+		{
+			name: "500 asks no hold", status: http.StatusInternalServerError, retryAfter: "1200",
+			wantSent: []int64{1, 2, 3, 4},
+		},
+		{
+			name: "502 asks no hold", status: http.StatusBadGateway, retryAfter: "1200",
+			wantSent: []int64{1, 2, 3, 4},
+		},
+		{
+			name: "504 asks no hold", status: http.StatusGatewayTimeout, retryAfter: "1200",
+			wantSent: []int64{1, 2, 3, 4},
 		},
 		{name: "429 that asks no wait", status: http.StatusTooManyRequests, wantSent: []int64{1, 2, 3, 4}},
 		{
@@ -106,7 +118,8 @@ func TestHTTPStore_Get_AskedWait(t *testing.T) {
 			assert.Equal(t, tt.wantHeld, fetch.Held)
 
 			if tt.wantHeld {
-				require.ErrorIs(t, err, httpstore.ErrHTTPRateLimited)
+				require.ErrorIs(t, err, httpstore.ErrHTTPThrottled)
+				require.NotErrorIs(t, err, httpstore.ErrHTTPRateLimited)
 				assert.Equal(t, &objectstore.FetchError{
 					Err: fetch.Err, Reason: objectstore.ReasonError,
 					Retryable: true, Throttled: true, Held: true, RetryAfter: tt.wantLeft,

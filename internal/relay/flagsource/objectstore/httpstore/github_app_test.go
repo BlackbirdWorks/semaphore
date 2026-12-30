@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -1360,14 +1361,15 @@ func TestGitHubAppTokens_Authorize(t *testing.T) {
 		advance       time.Duration
 		wantLeft      time.Duration
 		wantExchanges int
+		wantHeld      bool
 	}{
 		{
 			name: "throttled, inside the wait", status: http.StatusTooManyRequests, advance: 6 * time.Minute,
-			wantLeft: 14 * time.Minute, wantExchanges: 1,
+			wantLeft: 14 * time.Minute, wantExchanges: 1, wantHeld: true,
 		},
 		{
 			name: "unavailable, inside the wait", status: http.StatusServiceUnavailable, advance: 19 * time.Minute,
-			wantLeft: time.Minute, wantExchanges: 1,
+			wantLeft: time.Minute, wantExchanges: 1, wantHeld: true,
 		},
 		{
 			name: "after the wait", status: http.StatusTooManyRequests, advance: 20 * time.Minute,
@@ -1393,7 +1395,54 @@ func TestGitHubAppTokens_Authorize(t *testing.T) {
 
 			require.ErrorAs(t, err, &fetch)
 			assert.Equal(t, tt.wantLeft, fetch.RetryAfter)
+			assert.Equal(t, tt.wantHeld, fetch.Held)
+			assert.Equal(t, tt.wantHeld, errors.Is(err, httpstore.ErrHTTPThrottled), "%v", err)
 			assert.Len(t, env.fake.Exchanges(), tt.wantExchanges)
+		})
+	}
+}
+
+// A renewal that is throttled with a wait holds the reads of the connection, though the token that was held is still
+// valid; a renewal that fails in another way, or asks no wait, leaves them with that token.
+func TestGitHubAppTokens_AskedWait(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		retryAfter string
+		status     int
+		wantHeld   bool
+		wantReads  int
+	}{
+		{name: "429", status: http.StatusTooManyRequests, retryAfter: "120", wantHeld: true, wantReads: 1},
+		{name: "503", status: http.StatusServiceUnavailable, retryAfter: "120", wantHeld: true, wantReads: 1},
+		{name: "500 asks no hold", status: http.StatusInternalServerError, retryAfter: "120", wantReads: 3},
+		{name: "503 that asks no wait", status: http.StatusServiceUnavailable, wantReads: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := startApp(t, "", nil)
+
+			_, err := env.get(t.Context())
+			require.NoError(t, err)
+
+			env.fail.Store(int64(tt.status))
+
+			if tt.retryAfter != "" {
+				env.fake.ExchangeHeader("Retry-After", tt.retryAfter)
+			}
+
+			env.clock.Advance(56 * time.Minute) // inside the renewal margin of the token
+
+			for range 2 {
+				_, err = env.get(t.Context())
+				assert.Equal(t, tt.wantHeld, errors.Is(err, httpstore.ErrHTTPThrottled), "%v", err)
+			}
+
+			assert.Len(t, env.fake.Requests(), tt.wantReads)
+			assert.Len(t, env.fake.Exchanges(), 2)
 		})
 	}
 }

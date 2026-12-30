@@ -285,10 +285,14 @@ func (s *lane) note(err error) {
 
 	if errors.As(err, &fetch) && fetch.RetryAfter > 0 {
 		s.noteAsked(fetch.RetryAfter)
+	}
 
-		if fetch.Held {
-			s.storeHeld.Store(true)
-		}
+	switch {
+	case err == nil, errors.Is(err, objectstore.ErrNotFound), errors.Is(err, objectstore.ErrNotModified):
+	case fetch != nil && fetch.Held:
+		s.storeHeld.Store(true)
+	default:
+		s.otherFailed.Store(true)
 	}
 
 	switch {

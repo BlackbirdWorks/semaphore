@@ -412,7 +412,7 @@ func conclude(ctx context.Context, res *Result, out *outcome) Result {
 	}
 
 	cause := Cause(res.Class)
-	if detail := Detail(out.err); res.Class == ClassOther && detail != "" {
+	if detail := Detail(out.err); (res.Class == ClassOther || res.Class == ClassWaiting) && detail != "" {
 		cause += " (" + detail + ")"
 	}
 

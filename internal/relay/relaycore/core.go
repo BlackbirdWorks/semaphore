@@ -74,8 +74,8 @@ type Deps struct {
 	StateFS statedir.FS
 	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
 	NewManager events.NewManagerFunc
-	// Now is the clock of the request limits of the connections and of the schedule ticks; nil is [clock.Mono] for the
-	// limits (elapsed time) and [clock.Now] for the schedule ticks (dates).
+	// Now is the clock of the request limits of the connections, of the wait that an s3 store was asked for and of the
+	// schedule ticks; nil is [clock.Mono] for the limits and the waits (elapsed time) and [clock.Now] for the dates.
 	Now func() time.Time
 	// Hostname is the name of the machine in the messages of the notifiers; empty tells none.
 	Hostname string

@@ -42,9 +42,24 @@ type heldStore struct {
 	reads   atomic.Int64
 }
 
+// advancingWriter is the output of a logger that moves the clock on when a failed pass is logged: the pass then ends
+// after that time.
+type advancingWriter struct {
+	advance func()
+}
+
 // storeKind builds the store of one kind against the server at url; now is the clock of the stores that hold their
 // own requests after a rate limit answer.
 type storeKind func(t *testing.T, url string, now func() time.Time) (objectstore.ObjectStore, error)
+
+// Write implements [io.Writer].
+func (w advancingWriter) Write(line []byte) (int, error) {
+	if bytes.Contains(line, []byte("pass failed")) {
+		w.advance()
+	}
+
+	return len(line), nil
+}
 
 func httpKind(settings func(url string, now func() time.Time) (*httpstore.Config, error)) storeKind {
 	return func(t *testing.T, url string, now func() time.Time) (objectstore.ObjectStore, error) {
@@ -497,9 +512,12 @@ func TestSource_Refresh_AskedWaitOfAConnection(t *testing.T) {
 				backends[name] = polling.Backend{Store: store, Lister: store}
 			}
 
+			var logs logBuf
+
 			sched := newWaitScheduler()
 			src := newSource(t, newMemStore(nil), func(cfg *polling.Config) {
 				cfg.Backends, cfg.Scheduler, cfg.DisableJitter = backends, sched, true
+				cfg.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 				cfg.Sources = []polling.SourceSpec{
 					{Connection: connSrc, Prefix: setsPrefix},
 					{Connection: tt.second, Prefix: otherPrefix},
@@ -514,6 +532,7 @@ func TestSource_Refresh_AskedWaitOfAConnection(t *testing.T) {
 
 			first := flagsource.Ref{Connection: connSrc, Key: setsPrefix + "a.yaml"}
 			require.Error(t, src.RefreshFiles(t.Context(), []flagsource.Ref{first}))
+			<-sched.waits // the wait that the first lane was asked for began
 
 			before := sent.Load()
 			second := flagsource.Ref{Connection: tt.second, Key: otherPrefix + "a.yaml"}
@@ -527,6 +546,81 @@ func TestSource_Refresh_AskedWaitOfAConnection(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantSent, sent.Load()-before)
+			<-sched.waits // the wait of the second lane began
+			assert.Contains(t, src.Stats().LastError, "cannot list")
+			// a call during the wait adds no line: there is one for each lane and wait
+			require.Error(t, src.RefreshFiles(t.Context(), []flagsource.Ref{second}))
+			run.stop(t)
+
+			assert.Len(t, logs.lines("flag source: waiting, as its store asked"), 2)
+		})
+	}
+}
+
+// A Refresh is told that a place waits only when every failure of its pass was a request that the store held, and the
+// wait has not ended.
+func TestSource_Refresh_HeldPass(t *testing.T) {
+	t.Parallel()
+
+	const (
+		asked  = time.Minute
+		second = "second"
+		fileB  = "flags/b.yaml"
+	)
+
+	held := &objectstore.FetchError{
+		Err: errDown, Reason: objectstore.ReasonError, Retryable: true, Held: true, RetryAfter: asked,
+	}
+	down := &objectstore.FetchError{Err: errDown, Reason: objectstore.ReasonError, Retryable: true}
+
+	tests := []struct {
+		other       error // of the second connection, nil for one that works
+		name        string
+		passes      time.Duration // between the held answer and the end of the pass
+		wantWaiting bool
+	}{
+		{name: "only holds", other: held, wantWaiting: true},
+		{name: "a hold and a connection that works", wantWaiting: true},
+		{name: "another connection failed", other: down},
+		{name: "the wait ended during the pass", other: held, passes: 2 * asked},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var moved atomic.Int64
+
+			one := newMemStore(map[string]string{fileA: flagFile(1)})
+			two := newMemStore(map[string]string{fileB: flagFile(2)})
+			sched := newWaitScheduler()
+			src := newSource(t, one, func(cfg *polling.Config) {
+				cfg.Now = func() time.Time { return clock.Now().Add(time.Duration(moved.Load())) }
+				cfg.Scheduler, cfg.DisableJitter, cfg.Sources = sched, true, nil
+				cfg.Backends[second] = polling.Backend{Store: two}
+				cfg.Backends[connSrc] = polling.Backend{Store: one}
+				cfg.Default = &flagsource.SetFile{
+					APIKeys: []string{"k"},
+					Flags:   []flagsource.Entry{{Connection: connSrc, Key: fileA}, {Connection: second, Key: fileB}},
+				}
+				advance := func() { moved.Add(int64(tt.passes)) }
+				cfg.Logger = slog.New(slog.NewTextHandler(advancingWriter{advance: advance}, nil))
+			})
+			run := start(t, src)
+
+			<-sched.waits
+
+			one.mu.Lock()
+			one.getErr = held
+			one.mu.Unlock()
+			two.mu.Lock()
+			two.getErr = tt.other
+			two.mu.Unlock()
+
+			err := src.Refresh(t.Context())
+			require.Error(t, err)
+
+			_, ok := errors.AsType[*polling.WaitingError](err)
+			assert.Equal(t, tt.wantWaiting, ok, "%v", err)
 			run.stop(t)
 		})
 	}

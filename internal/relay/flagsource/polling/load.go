@@ -407,12 +407,14 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 	}
 
 	if errors.Is(err, errReadBound) {
+		s.otherFailed.Store(true)
 		run.tally.deadline(w.ref.Connection)
 
 		return s.timedOut(), nil
 	}
 
 	if panicked, isPanic := errors.AsType[*readPanicError](err); isPanic {
+		s.otherFailed.Store(true)
 		run.notePanic(w.ref.Connection, fmt.Sprintf("the read of %s panicked (%s)",
 			flagsource.Label(w.ref.String()), panicked.kind))
 
