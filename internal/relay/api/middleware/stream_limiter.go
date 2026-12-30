@@ -56,7 +56,7 @@ func StreamLimiter(limiter *stream.Limiter, transport stream.Transport, keys ser
 			// the drain of the shutdown ends the stream through its context
 			slot.Bind(cancel)
 
-			next.ServeHTTP(w, r.WithContext(ctx))
+			next.ServeHTTP(w, r.WithContext(stream.WithSlot(ctx, slot)))
 		})
 	}
 }

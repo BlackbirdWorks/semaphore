@@ -79,6 +79,7 @@ type segmentExpected struct {
 type segBinding struct {
 	tracing        tracing.Providers
 	source         segment.SnapshotSource
+	ownSource      segment.SnapshotSource
 	sizer          segment.Sizer
 	initer         segment.Initializer
 	accel          segment.AcceleratorChecker
@@ -120,6 +121,8 @@ type segBinding struct {
 	accelRunning   atomic.Bool
 	versioned      bool
 	metaLookups    bool
+	// metaFailed is true when the read of the metadata of the running pass failed.
+	metaFailed bool
 	// ownVersions is true when the versioner acts on what it reads, so it reads each version itself.
 	ownVersions bool
 }
@@ -711,12 +714,13 @@ func (b *segBinding) build(
 		b.initer, b.accel = caps.Initializer, caps.Accelerator
 	}
 
+	b.ownSource = binding.Source
 	b.lastClass = map[string]snapshot.Class{}
 	served := b.snapshots[:0:0]
 
 	for _, name := range b.snapshots {
 		if held, ok := take.holders[name]; ok {
-			b.takeHolder(name, held, binding.Source)
+			b.takeHolder(name, held)
 			served = append(served, name)
 
 			continue
@@ -752,27 +756,12 @@ func (b *segBinding) build(
 	b.snapshots = served
 }
 
-// takeHolder keeps the holder of the previous generation with the set and the token it holds. Its source is the one of
-// the new binding, switched when the generation is committed: the metadata that gives the version is read (refreshed)
-// by the provider of the binding that polls, never by the provider of a binding that is retired.
-func (b *segBinding) takeHolder(name string, held carriedHolder, source segment.SnapshotSource) {
+// takeHolder keeps the holder of the previous generation with the set and the token it holds. It reads through the
+// provider of the binding that refreshes it, see [segBinding.refreshHolders].
+func (b *segBinding) takeHolder(name string, held carriedHolder) {
 	b.holders[name] = held.holder
 	b.srcs[name] = held.src
 	b.lastClass[name] = held.holder.Status().LastError
-
-	if source == nil || held.src == nil {
-		return
-	}
-
-	prior := b.apply
-
-	b.apply = func() {
-		if prior != nil {
-			prior()
-		}
-
-		held.src.set(source)
-	}
 }
 
 // reuseResolver keeps the resolver of the previous generation and gives it the segments of this one: a segment whose
@@ -1248,6 +1237,7 @@ func (b *segBinding) refreshMeta(ctx context.Context) []error {
 	cancel()
 
 	b.inspectMeta(ctx, err)
+	b.metaFailed = err != nil
 
 	if err == nil {
 		b.metaErr.clear()
@@ -1379,6 +1369,15 @@ func (b *segBinding) reportMismatchState(ctx context.Context, name string, meta 
 		slog.String("segment", name))
 }
 
+// readThroughOwn points the holder of the segment at the provider of this binding. The holder is shared with the
+// bindings of other generations, and only the provider of the binding that refreshes it has just read the metadata that
+// gives the version, whichever binding bound the holder last.
+func (b *segBinding) readThroughOwn(name string) {
+	if swap := b.srcs[name]; swap != nil && b.ownSource != nil {
+		swap.set(b.ownSource)
+	}
+}
+
 // refreshHolders refreshes every holder, each under a deadline of its own.
 func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 	var errs []error
@@ -1391,6 +1390,8 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 		if b.takeRefresh(name, holder, env) {
 			continue
 		}
+
+		b.readThroughOwn(name)
 
 		before, _ := holder.Held()
 
@@ -1429,9 +1430,10 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 // takeRefresh takes over the outcome of the refresh that another binding of this pass did of the holder, if one did.
 // A set that follows the metadata of the writer is refreshed by each binding, after it has read the metadata: the
-// refresh that another binding did may have run before the provider of the held set read it. With no version (no
-// metadata item) that refresh pulled the members whole, so it is not done twice; one that failed is not taken over,
-// as it may have failed on a read of the metadata that this binding has since made again.
+// refresh that another binding did may have used an older read than the one this binding made. It is taken over when
+// it worked and either there is no version (no metadata item: it pulled the members whole, so it is not done twice) or
+// the read of this binding failed (its own refresh could only fail). One that failed is not taken over, as it may have
+// failed on a read of the metadata that this binding has since made again.
 func (b *segBinding) takeRefresh(name string, holder *snapshot.Holder, env *pollEnv) bool {
 	if env.share == nil || !env.share.holders[holder] {
 		return false
@@ -1441,7 +1443,7 @@ func (b *segBinding) takeRefresh(name string, holder *snapshot.Holder, env *poll
 	class := status.LastError
 	worked := class == snapshot.ClassNone || class == snapshot.ClassMissing
 
-	if b.sources[name] == VersionFromSDK && (status.Version != "" || !worked) {
+	if b.sources[name] == VersionFromSDK && (!worked || status.Version != "" && !b.metaFailed) {
 		return false
 	}
 

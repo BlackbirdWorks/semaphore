@@ -55,6 +55,9 @@ type Transport uint8
 // Reason is why a stream was refused.
 type Reason uint8
 
+// slotKey is the context key of [WithSlot].
+type slotKey struct{}
+
 // callerKind tells which share of the cap a stream counts against.
 type callerKind uint8
 
@@ -307,6 +310,22 @@ func (l *Limiter) AcquireFor(ctx context.Context, transport Transport, caller Ca
 	l.open[transport].Add(1)
 
 	return slot, 0, true
+}
+
+// WithSlot returns ctx with the slot of the stream it serves, for [SlotFrom].
+func WithSlot(ctx context.Context, slot *Slot) context.Context {
+	return context.WithValue(ctx, slotKey{}, slot)
+}
+
+// SlotFrom returns the slot of the stream of ctx, nil when it has none. A handler releases it before it returns for a
+// connection that only waits for its client to close, which is not an open stream.
+func SlotFrom(ctx context.Context) *Slot {
+	slot, ok := ctx.Value(slotKey{}).(*Slot)
+	if !ok {
+		return nil
+	}
+
+	return slot
 }
 
 // Bind gives the slot the function that ends its stream: [Limiter.Drain] calls it. When the slot was closed before the
