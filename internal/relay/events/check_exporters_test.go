@@ -1,12 +1,15 @@
 package events_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -17,17 +20,25 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	otelcodes "go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
 )
 
@@ -44,6 +55,9 @@ connections:
        credentials: *static}
   ddb: {type: dynamodb, region: eu-west-1, endpoint: "http://store.test", retry: {maxAttempts: 1},
         credentials: *static}
+  s3r: {type: s3, region: us-east-1, bucket: acme-events, endpoint: "http://store.test", pathStyle: true,
+        retry: {maxAttempts: 1}, credentials: {type: webIdentity, roleArn: "arn:aws:iam::123456789012:role/r",
+        tokenFile: "TOKENFILE"}}
   pg: {type: postgresql, uri: {fromEnv: PGURI}}
   mg: {type: mongodb, uri: {fromEnv: MGURI}, database: d}
   mgodd: {type: mongodb, uri: {fromEnv: MGODD}, database: d}
@@ -110,7 +124,7 @@ func (mongoDouble) Disconnect(context.Context) error { return nil }
 
 func checkEnv() map[string]string {
 	return map[string]string{
-		"AK": testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "SK": "s3cret-check-key-value",
+		"AK": testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "SK": testsecret.Decode("czNjcmV0LWNoZWNrLWtleS12YWx1ZQ=="),
 		"PGURI": "postgres://u@db.test:5433/d", "MGURI": "mongodb://db.test:27018/d",
 		// a password with a slash and a question mark that are not escaped
 		"MGODD": testsecret.Decode("bW9uZ29kYjovL3U6cGEvcz9zQGRiLnRlc3Q6MjcwMTgvZA=="),
@@ -135,18 +149,36 @@ func jsonError(status int, code string) answerTransport {
 	}
 }
 
+// nonRetriable is a transport error that the Azure SDK does not try again.
+type nonRetriable struct{ error }
+
+func (nonRetriable) NonRetriable() {}
+
+func (n nonRetriable) Unwrap() error { return n.error }
+
+// googleRefusal is the body of a 403 of a Google API with its reason.
+func googleRefusal(reason string) string {
+	return `{"error":{"code":403,"message":"m","errors":[{"reason":"` + reason + `"}]}}`
+}
+
 // runCheck builds the one exporter of the entry and runs its check.
-func runCheck(t *testing.T, entry string, builder *events.Builder, transport http.RoundTripper) (*events.Check, error) {
+func runCheck(
+	t *testing.T, entry string, builder *events.Builder, transport http.RoundTripper, options ...connection.Option,
+) (*events.Check, error) {
 	t.Helper()
 
-	cfg, opts := parseDoc(t, checkConnections+"exporters:\n  e: "+entry+"\n", checkEnv())
+	token := filepath.Join(t.TempDir(), "web-identity")
+	require.NoError(t, os.WriteFile(token, []byte("web identity of the test"), 0o600))
+
+	connections := strings.Replace(checkConnections, "TOKENFILE", filepath.ToSlash(token), 1)
+	cfg, opts := parseDoc(t, connections+"exporters:\n  e: "+entry+"\n", checkEnv())
 	builder.Secrets = opts
 
 	if transport != nil {
 		builder.Factory = connectionFactory(t, cfg, opts, connection.WithRoundTripper(transport))
 		builder.Seams = &events.ClientSeams{RoundTripper: transport}
 	} else {
-		builder.Factory = connectionFactory(t, cfg, opts)
+		builder.Factory = connectionFactory(t, cfg, opts, options...)
 	}
 
 	defs, err := builder.Exporters(t.Context(), events.SpecsFrom(cfg))
@@ -195,10 +227,30 @@ func TestBuilder_Exporters_Check(t *testing.T) {
 		wantConnection string
 		wantEndpoint   string
 		wantNotChecked string
+		wantDetail     string
 	}{
 		{
 			name: "s3 up, write only", entry: s3Entry, transport: xmlError("AccessDenied"),
 			wantConnection: connS3C, wantEndpoint: s3Endpoint,
+		},
+		{
+			name: "s3 role refused", entry: "{kind: s3, connection: s3r}", transport: xmlError("AccessDenied"),
+			wantClass: connectcheck.ClassAuth, wantDetail: `error "AccessDenied"`,
+			wantConnection: "s3r", wantEndpoint: s3Endpoint,
+		},
+		{
+			name: "s3 clock skew", entry: s3Entry, transport: xmlError("RequestTimeTooSkewed"),
+			wantClass: connectcheck.ClassOther, wantDetail: `error "RequestTimeTooSkewed"`,
+			wantConnection: connS3C, wantEndpoint: s3Endpoint,
+		},
+		{
+			name: "s3 unlisted refusal", entry: s3Entry, transport: xmlError("NotSignedUp"),
+			wantClass: connectcheck.ClassOther, wantDetail: `error "NotSignedUp"`,
+			wantConnection: connS3C, wantEndpoint: s3Endpoint,
+		},
+		{
+			name: "s3 invalid security", entry: s3Entry, transport: xmlError("InvalidSecurity"),
+			wantClass: connectcheck.ClassAuth, wantConnection: connS3C, wantEndpoint: s3Endpoint,
 		},
 		{
 			name: "s3 down", entry: s3Entry, transport: down, wantClass: connectcheck.ClassRefused,
@@ -259,6 +311,37 @@ func TestBuilder_Exporters_Check(t *testing.T) {
 			transport:      answerTransport{status: http.StatusNotFound, header: "ContainerNotFound"},
 			wantClass:      connectcheck.ClassNotFound,
 			wantConnection: ownCheckName, wantEndpoint: azureEndpoint,
+		},
+		{
+			name: "azure down", entry: azEntry,
+			transport: answerTransport{err: nonRetriable{refusedDial()}}, wantClass: connectcheck.ClassRefused,
+			wantConnection: ownCheckName, wantEndpoint: azureEndpoint,
+		},
+		{
+			name: "azure network rule", entry: azEntry,
+			transport: answerTransport{status: http.StatusForbidden, header: "AuthorizationFailure"},
+			wantClass: connectcheck.ClassOther, wantDetail: `error "AuthorizationFailure"`,
+			wantConnection: ownCheckName, wantEndpoint: azureEndpoint,
+		},
+		{
+			name: "postgresql no database", entry: pgEntry,
+			ping: &pgconn.PgError{Code: "3D000"}, wantClass: connectcheck.ClassNotFound,
+			wantConnection: "pg", wantEndpoint: pgEndpoint,
+		},
+		{
+			name: "postgresql no connect right", entry: pgEntry,
+			ping: &pgconn.PgError{Code: "42501"}, wantClass: connectcheck.ClassPermission,
+			wantConnection: "pg", wantEndpoint: pgEndpoint,
+		},
+		{
+			name: "postgresql starting up", entry: pgEntry,
+			ping: &pgconn.PgError{Code: "57P03"}, wantClass: connectcheck.ClassOther,
+			wantConnection: "pg", wantEndpoint: pgEndpoint,
+		},
+		{
+			name: "mongodb wrong password", entry: "{kind: mongodb, connection: mg, eventType: usage}",
+			ping: mongo.CommandError{Code: 18}, wantClass: connectcheck.ClassAuth,
+			wantConnection: "mg", wantEndpoint: mongoEndpoint,
 		},
 		{
 			name: "postgresql up", entry: pgEntry,
@@ -325,6 +408,10 @@ func TestBuilder_Exporters_Check(t *testing.T) {
 			assert.Equal(t, tt.wantEndpoint, check.Endpoint)
 			assert.Equal(t, tt.wantNotChecked, check.NotChecked)
 			assertClass(t, tt.wantClass, err)
+
+			if tt.wantDetail != "" {
+				assert.Equal(t, tt.wantDetail, connectcheck.Detail(err))
+			}
 		})
 	}
 }
@@ -344,7 +431,7 @@ func assertClass(t *testing.T, want connectcheck.Class, err error) {
 	assert.NotContains(t, err.Error(), "s3cret")
 }
 
-// The google cloud kinds check their bucket, topic or dataset, through a local server.
+// The google cloud kinds check their bucket, topic or dataset, through a local server or a transport of the test.
 func TestBuilder_Exporters_Check_Google(t *testing.T) {
 	t.Parallel()
 
@@ -354,26 +441,70 @@ func TestBuilder_Exporters_Check_Google(t *testing.T) {
 		psEntry  = "{kind: pubsub, projectId: p, topic: t}"
 	)
 
+	// not retried by the storage and bigquery clients
+	unreachable := &net.DNSError{Err: "no such host", Name: "store.test", IsNotFound: true}
+	disabled, err := status.New(codes.PermissionDenied, "m").WithDetails(&errdetails.ErrorInfo{
+		Reason: "SERVICE_DISABLED",
+	})
+	require.NoError(t, err)
+
 	tests := []struct {
 		name         string
 		entry        string
+		body         string
+		call         error
+		transport    error
 		wantClass    connectcheck.Class
 		wantEndpoint string
+		wantDetail   string
 		status       int
 		topic        bool
 	}{
 		{name: "gcs up", entry: gcsEntry, status: http.StatusOK, wantEndpoint: gcsEndpoint},
-		{name: "gcs up, write only", entry: gcsEntry, status: http.StatusForbidden, wantEndpoint: gcsEndpoint},
+		{
+			name: "gcs up, write only", entry: gcsEntry, status: http.StatusForbidden,
+			body: googleRefusal("forbidden"), wantEndpoint: gcsEndpoint,
+		},
+		{
+			name: "gcs billing disabled", entry: gcsEntry, status: http.StatusForbidden,
+			body: googleRefusal("accountDisabled"), wantClass: connectcheck.ClassOther,
+			wantDetail: `error "accountDisabled"`, wantEndpoint: gcsEndpoint,
+		},
 		{
 			name: "gcs no bucket", entry: gcsEntry, status: http.StatusNotFound,
 			wantClass: connectcheck.ClassNotFound, wantEndpoint: gcsEndpoint,
 		},
+		{
+			name: "gcs down", entry: gcsEntry, transport: unreachable,
+			wantClass: connectcheck.ClassDNS, wantEndpoint: gcsEndpoint,
+		},
 		{name: "bigquery up", entry: bqEntry, status: http.StatusOK, wantEndpoint: "p/d"},
+		{
+			name: "bigquery up, insert only", entry: bqEntry, status: http.StatusForbidden,
+			body: googleRefusal("accessDenied"), wantEndpoint: "p/d",
+		},
 		{
 			name: "bigquery refused login", entry: bqEntry, status: http.StatusUnauthorized,
 			wantClass: connectcheck.ClassAuth, wantEndpoint: "p/d",
 		},
+		{
+			name: "bigquery down", entry: bqEntry, transport: unreachable,
+			wantClass: connectcheck.ClassDNS, wantEndpoint: "p/d",
+		},
 		{name: "pubsub up", entry: psEntry, topic: true, wantEndpoint: pubsubTopicName},
+		{
+			name: "pubsub up, publish only", entry: psEntry, call: status.Error(codes.PermissionDenied, "m"),
+			wantEndpoint: pubsubTopicName,
+		},
+		{
+			name: "pubsub api disabled", entry: psEntry, call: disabled.Err(),
+			wantClass: connectcheck.ClassOther, wantDetail: `error "SERVICE_DISABLED"`,
+			wantEndpoint: pubsubTopicName,
+		},
+		{
+			name: "pubsub down", entry: psEntry, call: refusedDial(),
+			wantClass: connectcheck.ClassRefused, wantEndpoint: pubsubTopicName,
+		},
 		{
 			name: "pubsub no topic", entry: psEntry, wantClass: connectcheck.ClassNotFound,
 			wantEndpoint: pubsubTopicName,
@@ -385,17 +516,22 @@ func TestBuilder_Exporters_Check_Google(t *testing.T) {
 
 			var opts []option.ClientOption
 
-			if tt.status != 0 {
+			switch {
+			case tt.transport != nil:
+				opts = []option.ClientOption{option.WithHTTPClient(&http.Client{
+					Transport: answerTransport{err: tt.transport},
+				})}
+			case tt.status != 0:
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(tt.status)
-					_, err := io.WriteString(w, "{}")
+					_, err := io.WriteString(w, cmp.Or(tt.body, "{}"))
 					assert.NoError(t, err)
 				}))
 				t.Cleanup(server.Close)
 
 				opts = []option.ClientOption{option.WithEndpoint(server.URL + "/"), option.WithoutAuthentication()}
-			} else {
+			default:
 				server := pstest.NewServer()
 
 				t.Cleanup(func() { assert.NoError(t, server.Close()) })
@@ -409,54 +545,138 @@ func TestBuilder_Exporters_Check_Google(t *testing.T) {
 					option.WithEndpoint(server.Addr), option.WithoutAuthentication(),
 					option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 				}
+
+				if tt.call != nil {
+					opts = append(opts, option.WithGRPCDialOption(grpc.WithChainUnaryInterceptor(
+						func(context.Context, string, any, any, *grpc.ClientConn, grpc.UnaryInvoker,
+							...grpc.CallOption,
+						) error {
+							return tt.call
+						})))
+				}
 			}
 
 			check, err := runCheck(t, tt.entry, &events.Builder{Seams: &events.ClientSeams{GoogleOptions: opts}}, nil)
 
 			assert.Equal(t, tt.wantEndpoint, check.Endpoint)
 			assertClass(t, tt.wantClass, err)
+
+			if tt.wantDetail != "" {
+				assert.Equal(t, tt.wantDetail, connectcheck.Detail(err))
+			}
 		})
 	}
 }
 
-// The kafka check connects to the brokers as the producer does.
+// closingListener is a broker that is not one: it closes every connection. The test owns it.
+func closingListener(t *testing.T) string {
+	t.Helper()
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+
+			assert.NoError(t, conn.Close())
+		}
+	}()
+
+	t.Cleanup(func() {
+		assert.NoError(t, listener.Close())
+		<-done
+	})
+
+	return listener.Addr().String()
+}
+
+// The kafka check connects to the brokers as the producer does, and records a span of it.
 func TestBuilder_Exporters_Check_Kafka(t *testing.T) {
 	t.Parallel()
 
+	apiVersions := func(t *testing.T) sarama.MockResponse {
+		t.Helper()
+
+		return sarama.NewMockApiVersionsResponse(t).SetApiKeys([]sarama.ApiVersionsResponseKey{
+			{ApiKey: 3, MaxVersion: 5}, {ApiKey: 17, MaxVersion: 1}, {ApiKey: 18, MaxVersion: 3},
+			{ApiKey: 36, MaxVersion: 1},
+		})
+	}
+
 	tests := []struct {
-		name      string
-		wantClass connectcheck.Class
-		up        bool
+		name       string
+		extra      string
+		wantClass  connectcheck.Class
+		wantStatus otelcodes.Code
+		up         bool
+		badLogin   bool
 	}{
 		{name: "up", up: true},
-		{name: "down", wantClass: connectcheck.ClassRefused},
+		{name: "down", wantClass: connectcheck.ClassOther, wantStatus: otelcodes.Error},
+		{
+			name: "down, metadata not full", extra: ", metadata: {full: false}",
+			wantClass: connectcheck.ClassOther, wantStatus: otelcodes.Error,
+		},
+		{
+			name: "wrong password", badLogin: true, wantClass: connectcheck.ClassAuth, wantStatus: otelcodes.Error,
+			extra: ", net: {sasl: {enable: true, mechanism: PLAIN, user: u, password: {fromEnv: AK}}}",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			broker := sarama.NewMockBroker(t, 1)
-			address := broker.Addr()
+			var address string
 
-			if tt.up {
-				broker.SetHandlerByMap(map[string]sarama.MockResponse{
-					"MetadataRequest": sarama.NewMockMetadataResponse(t).SetBroker(address, broker.BrokerID()),
-				})
+			if tt.up || tt.badLogin {
+				broker := sarama.NewMockBroker(t, 1)
+				address = broker.Addr()
+				handlers := map[string]sarama.MockResponse{
+					"ApiVersionsRequest": apiVersions(t),
+					"MetadataRequest":    sarama.NewMockMetadataResponse(t).SetBroker(address, broker.BrokerID()),
+				}
+
+				if tt.badLogin {
+					handlers["SaslHandshakeRequest"] = sarama.NewMockSaslHandshakeResponse(t).
+						SetEnabledMechanisms([]string{sarama.SASLTypePlaintext})
+					handlers["SaslAuthenticateRequest"] = sarama.NewMockSaslAuthenticateResponse(t).
+						SetError(sarama.ErrSASLAuthenticationFailed)
+				}
+
+				broker.SetHandlerByMap(handlers)
 				t.Cleanup(broker.Close)
 			} else {
-				broker.Close()
+				address = closingListener(t)
 			}
 
+			recorder := tracetest.NewSpanRecorder()
+			traced := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 			check, err := runCheck(
 				t,
-				"{kind: kafka, kafka: {topic: t, version: '2.0.0', addresses: ['"+address+"']}}",
+				"{kind: kafka, kafka: {topic: t, version: '2.0.0', addresses: ['"+address+"']"+tt.extra+"}}",
 				&events.Builder{},
 				nil,
+				connection.WithTracing(tracing.New(traced, nil, nil)),
 			)
 
 			assert.Equal(t, ownCheckName, check.Connection)
 			assert.Equal(t, address, check.Endpoint)
 			assertClass(t, tt.wantClass, err)
+
+			spans := recorder.Ended()
+			require.Len(t, spans, 1)
+			assert.Equal(t, "exporter kafka connect", spans[0].Name())
+			assert.Equal(t, trace.SpanKindClient, spans[0].SpanKind())
+			assert.False(t, spans[0].Parent().IsValid())
+			assert.Equal(t, tt.wantStatus, spans[0].Status().Code)
 		})
 	}
 }

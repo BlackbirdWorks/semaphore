@@ -653,6 +653,12 @@ func connectionFactorySpecs(
 			}
 		}
 
+		if creds := aws.Credentials; creds != nil && creds.Type == bootstrap.CredentialsWebIdentity {
+			common.Credentials = connection.Credentials{
+				Type: connection.CredentialsWebIdentity, RoleARN: creds.RoleARN, TokenFile: creds.TokenFile,
+			}
+		}
+
 		if conn.S3 != nil {
 			specs[name] = &connection.S3Spec{Common: common, Bucket: conn.S3.Bucket, PathStyle: conn.S3.PathStyle}
 
