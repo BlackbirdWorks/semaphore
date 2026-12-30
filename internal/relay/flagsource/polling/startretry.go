@@ -90,6 +90,11 @@ func (s *lane) setAskedUntil(until time.Time) {
 	defer s.mu.Unlock()
 
 	s.askedUntil = until
+	if until.IsZero() {
+		// a later end that is still to be waited becomes the end of the next wait
+		s.latestAsked = time.Time{}
+	}
+
 	close(s.endCh)
 	s.endCh = make(chan struct{})
 }
@@ -102,7 +107,8 @@ func (s *lane) logAsked(ctx context.Context, asked time.Duration, until time.Tim
 		left := time.Until(s.cfg.StartDeadline)
 		if left > 0 && asked > left {
 			s.log.LogAttrs(ctx, slog.LevelWarn,
-				"flag source: waiting, as its store asked, past the start deadline: the start fails at startTimeout",
+				"flag source: waiting, as its store asked, past the start deadline: "+
+					"the start fails at startTimeout if nothing of this source was read or restored",
 				source, end)
 
 			return
@@ -142,11 +148,27 @@ func (s *lane) startWait(scheduled time.Duration) time.Duration {
 	return min(scheduled, short)
 }
 
+// reportedUntil is the end of the wait that a [Source.Refresh] is told, zero when no asked wait runs: the latest end
+// that is known. The caller holds the lock.
+func (s *lane) reportedUntil() time.Time {
+	if !s.askedUntil.IsZero() && s.latestAsked.After(s.askedUntil) {
+		return s.latestAsked
+	}
+
+	return s.askedUntil
+}
+
 // noteAsked keeps the end of the wait that the answer which just arrived asks for, the latest one of those that no wait
 // took yet. The end is kept, not the duration: the time until the wait is taken counts against it.
 func (s *lane) noteAsked(wait time.Duration) {
 	now := s.sinceBase()
 	deadline := now + min(int64(wait), math.MaxInt64-now)
+
+	s.mu.Lock()
+	if until := s.now().Add(wait); until.After(s.latestAsked) {
+		s.latestAsked = until
+	}
+	s.mu.Unlock()
 
 	for {
 		was := s.askedDeadline.Load()

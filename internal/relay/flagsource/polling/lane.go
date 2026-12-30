@@ -66,7 +66,10 @@ type lane struct {
 	runningSince time.Time
 	// askedUntil is the end of the asked wait that runs, zero when none does; under the lock of the source.
 	askedUntil time.Time
-	lastErr    error
+	// latestAsked is the latest end of a wait that an answer asked for since the last asked wait ended: an answer that
+	// arrives while a wait runs can ask for a later end than askedUntil. Under the lock of the source.
+	latestAsked time.Time
+	lastErr     error
 	// causes are the span contexts of the requests that asked for the next pass (a refresh): the pass links to them, it
 	// is never their child. At most [maxCauseLinks].
 	causes []trace.Link

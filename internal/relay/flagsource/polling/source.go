@@ -323,7 +323,7 @@ func (s *lane) waitEnded(ctx context.Context, need uint64) error {
 			return err
 		}
 
-		if until := s.askedUntil; !until.IsZero() && s.started < need {
+		if until := s.reportedUntil(); !until.IsZero() && s.started < need {
 			s.mu.Unlock()
 
 			return &WaitingError{Until: until}

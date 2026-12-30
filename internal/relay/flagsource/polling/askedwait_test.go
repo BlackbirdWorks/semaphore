@@ -277,6 +277,76 @@ func TestSource_Run_AskedWaitOfASlowRead(t *testing.T) {
 	}
 }
 
+// The answer of a slow read can arrive while an asked wait runs. A Refresh then tells the latest end that is known,
+// and the whole of it is waited.
+func TestSource_Refresh_AskedWaitExtendedByASlowRead(t *testing.T) {
+	t.Parallel()
+
+	const (
+		interval = time.Minute
+		running  = 10 * time.Minute
+		before   = 2 * time.Minute // from the start of the running wait to the arrival of the answer
+	)
+
+	tests := []struct {
+		name  string
+		asked time.Duration
+		// wantEnd is the end that a Refresh is told, from the start of the running wait.
+		wantEnd  time.Duration
+		wantNext time.Duration
+	}{
+		{name: "a later end", asked: 20 * time.Minute, wantEnd: before + 20*time.Minute, wantNext: 12 * time.Minute},
+		{name: "an earlier end", asked: time.Minute, wantEnd: running, wantNext: running},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				sched := newWaitScheduler()
+				clk := newNudgeClock()
+				begin := clk.now()
+				mem := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+				store := &heldStore{memStore: mem, release: make(chan struct{}), asked: tt.asked}
+				src := newSource(t, mem, func(cfg *polling.Config) {
+					cfg.Backends = map[string]polling.Backend{connSrc: {Store: store, Lister: store}}
+					cfg.Scheduler, cfg.DisableJitter, cfg.PollInterval, cfg.Now = sched, true, interval, clk.now
+					cfg.RefreshInterval = time.Second
+				})
+				run := start(t, src)
+
+				<-sched.waits // the pass stopped waiting for the read
+
+				mem.mu.Lock()
+				mem.failList, mem.failErr = true, &objectstore.FetchError{
+					Err: errDown, Reason: objectstore.ReasonError, Retryable: true, RetryAfter: running,
+				}
+				mem.mu.Unlock()
+
+				sched.release <- struct{}{}
+
+				require.Equal(t, running, <-sched.waits)
+
+				clk.advance(before)
+				close(store.release)
+				synctest.Wait()
+
+				waiting, ok := errors.AsType[*polling.WaitingError](src.Refresh(t.Context()))
+				require.True(t, ok)
+				assert.Equal(t, begin.Add(tt.wantEnd), waiting.Until)
+
+				clk.advance(running - before)
+
+				sched.release <- struct{}{}
+
+				assert.Equal(t, tt.wantNext, <-sched.waits)
+
+				run.stop(t)
+			})
+		})
+	}
+}
+
 // While a place waits as its store asked, a Refresh and a RefreshFiles answer at once with the time the wait ends. A
 // reload that keeps the place keeps the wait, one that removes it ends it.
 func TestSource_Refresh_AskedWait(t *testing.T) {
@@ -298,7 +368,8 @@ func TestSource_Refresh_AskedWait(t *testing.T) {
 		{name: "refresh of files", files: true, wantWaiting: true},
 		{
 			name: "past the start deadline", deadline: time.Minute, wantWaiting: true,
-			wantLog: "past the start deadline: the start fails at startTimeout",
+			wantLog: "past the start deadline: the start fails at startTimeout if nothing of this source was read " +
+				"or restored",
 		},
 		{name: "a reload keeps the place", reload: []polling.SourceSpec{sourceSpec(), other}, wantWaiting: true},
 		{name: "a reload removes the place", reload: []polling.SourceSpec{other}},

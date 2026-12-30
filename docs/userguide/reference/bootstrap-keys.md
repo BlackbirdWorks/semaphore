@@ -632,7 +632,8 @@ slow store) raise `startTimeout`.
   - The wait has no upper limit: a store that asks for 20 minutes, or a day, gets it.
   - `http`, `s3`, GitHub, GitLab, Bitbucket, Google Cloud Storage, Azure and ConfigMap stores can ask (`Retry-After`).
   - The relay waits longer than its usual backoff when asked, even when it misses `startTimeout`.
-    The start then fails at `startTimeout`; a `WARN` line before it names the source and the time (UTC) the wait ends.
+    The start then fails at `startTimeout` only for a source that was never read: nothing of it was read and the cache
+    directory restored nothing of it. A `WARN` line names the source and the time (UTC) the wait ends.
   - A change notification or a refresh request does not cut that wait short: it takes effect when the wait ends.
   - A refresh request does not wait either: it answers at once that the source is waiting, and until when.
 
