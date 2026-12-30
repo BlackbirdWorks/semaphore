@@ -363,7 +363,7 @@ Etag: "85-8be9d720345ac7fde8b5aa3d420c3c72fcdff8a9"
 
 ## What the official providers do
 
-The suites in `openfeature/provider_tests/` run the official providers against a real relay (see
+The tests in `openfeature/provider_tests/` run the official providers against a real relay (see
 [client compatibility](client-compatibility.md)).
 
 - The OFREP web provider (`@openfeature/ofrep-web-provider`) evaluates in bulk, sends `If-None-Match`, polls, and follows
