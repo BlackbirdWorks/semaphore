@@ -1,8 +1,8 @@
 'use strict';
 
-// Shared helper of the JavaScript OFREP provider suites: the relay (the real binary, a file store, one process per
+// Helper of the OFREP web provider suite (../../ofrep-js-web): the relay (the real binary, a file store, one process per
 // relay), the store the sequences publish to, and the readers of the language neutral files. The step types of
-// sequences.json are listed in ../README.md. A runner of another language mirrors this file.
+// sequences.json are listed in ../README.md.
 
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -15,7 +15,6 @@ const SCENARIOS_DIR = path.resolve(__dirname, '..');
 const PROVIDER_TESTS_DIR = path.resolve(SCENARIOS_DIR, '..');
 const RELAY_BIN = process.env.RELAY_BIN || path.resolve(PROVIDER_TESTS_DIR, '..', '..', 'out', 'bin', 'semaphore');
 
-const API_KEY = 'authorized_token';
 const READY_TIMEOUT_MS = 20000;
 const POLL_MS = 50;
 const START_ATTEMPTS = 3;
@@ -26,9 +25,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const readJSON = (name) => JSON.parse(fs.readFileSync(path.join(SCENARIOS_DIR, name), 'utf8'));
 
-const loadScenarios = () => readJSON('scenarios.json').scenarios;
 const loadSequences = () => readJSON('sequences.json');
-const loadFlagsYAML = () => fs.readFileSync(path.join(SCENARIOS_DIR, 'flags.yaml'), 'utf8');
 
 // waitUntil runs check every POLL_MS until it returns without throwing, and rethrows the last failure after the bound, and a failure marked fatal at once.
 async function waitUntil(check, timeoutMs = SYNC_TIMEOUT_MS) {
@@ -287,9 +284,6 @@ async function startBalancer() {
 
 // The fields of the files. A runner refuses a field or a step it does not know, so a new one cannot be skipped
 // without anybody noticing.
-const SCENARIO_FIELDS = [
-  'name', 'flag', 'context', 'status', 'body', 'bulk', 'absent', 'metadata', 'absentMetadata', 'source', 'basis',
-];
 const SEQUENCE_FIELDS = ['name', 'source', 'basis', 'relays', 'store', 'steps'];
 const STEP_FIELDS = {
   publish: ['do', 'store'],
@@ -309,13 +303,6 @@ function assertKnown(object, allowed, where) {
   }
 }
 
-// checkedScenarios is the list of scenarios of the file, with every field known.
-function checkedScenarios() {
-  const { scenarios } = readJSON('scenarios.json');
-  scenarios.forEach((scenario) => assertKnown(scenario, SCENARIO_FIELDS, `scenario ${scenario.name}`));
-  return scenarios;
-}
-
 // checkedSequences is the content of sequences.json, with every sequence, step and expectation field known.
 function checkedSequences() {
   const file = loadSequences();
@@ -333,85 +320,13 @@ function checkedSequences() {
   return file;
 }
 
-// startFixtureRelay serves flags.yaml, to the key API_KEY, and returns the relay.
-async function startFixtureRelay() {
-  const store = new LiveStore({ fixture: loadFlagsYAML() });
-  store.publish([{ name: 'integration', document: 'fixture', keys: [API_KEY] }]);
-  const relay = await startRelay(store, { poll: '1h' });
-  return {
-    url: relay.url,
-    stop: async () => {
-      await relay.stop();
-      store.close();
-    },
-  };
-}
-
-// expectedDetails maps the wire answer of a scenario to what the OpenFeature SDK surfaces for a typed evaluation:
-// an error answer gives the default value, reason ERROR and the error code; an answer with no value (a disabled
-// flag) gives the default value with the reason of the answer; otherwise the answer itself.
-function expectedDetails(scenario, defaultValue) {
-  const { body } = scenario;
-  if (body.errorCode) {
-    return { value: defaultValue, variant: undefined, reason: 'ERROR', errorCode: body.errorCode };
-  }
-  if (!('value' in body)) {
-    return { value: defaultValue, variant: body.variant, reason: body.reason };
-  }
-  return { value: body.value, variant: body.variant, reason: body.reason };
-}
-
-const TYPE_SUFFIXES = ['boolean', 'string', 'integer', 'float', 'object', 'array'];
-
-// scenarioType is the type the scenario is evaluated as: the type of its value, or the type named by its flag key.
-function scenarioType(scenario) {
-  const { value } = scenario.body;
-  if (typeof value === 'boolean' || typeof value === 'string') {
-    return typeof value;
-  }
-  if (typeof value === 'number') {
-    return 'number';
-  }
-  if (value !== undefined) {
-    return 'object';
-  }
-  const suffix = scenario.flag.split('_').pop();
-  if (suffix === 'string') {
-    return 'string';
-  }
-  return TYPE_SUFFIXES.includes(suffix) && suffix !== 'boolean' ? 'object' : 'boolean';
-}
-
-// defaultFor is a default value that differs from what the scenario expects, so a value that came from the
-// default instead of from the relay fails the assertion.
-function defaultFor(type, scenario) {
-  switch (type) {
-    case 'boolean':
-      return scenario.body.value === true ? false : scenario.body.value === false ? true : false;
-    case 'string':
-      return 'the-default';
-    case 'number':
-      return -1;
-    default:
-      return { default: true };
-  }
-}
-
 module.exports = {
-  API_KEY,
   LiveStore,
-  defaultFor,
-  expectedDetails,
-  loadFlagsYAML,
-  loadScenarios,
   loadSequences,
-  scenarioType,
   sleep,
   STREAM_PATH,
-  checkedScenarios,
   checkedSequences,
   startBalancer,
-  startFixtureRelay,
   startRelay,
   waitUntil,
 };

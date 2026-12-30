@@ -65,7 +65,6 @@ updates:
       # modules/core of the upstream project, pulled in by the go-feature-flag provider: a bump would pull upstream code in
       - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
       - dependency-name: "github.com/open-feature/go-sdk"
-      - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/ofrep"
       - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag"
 
   # Go modules: the lint tools module (tools/lint/go.mod), the only place that pins golangci-lint
@@ -136,7 +135,6 @@ updates:
     directories:
       - "/openfeature/provider_tests/js-integration-tests"
       - "/openfeature/provider_tests/js-web-integration-tests"
-      - "/openfeature/provider_tests/ofrep-js-server"
       - "/openfeature/provider_tests/ofrep-js-web"
     multi-ecosystem-group: clients
     patterns: ["*"]
@@ -149,7 +147,6 @@ updates:
     ignore:
       - dependency-name: "@openfeature/server-sdk"
       - dependency-name: "@openfeature/web-sdk"
-      - dependency-name: "@openfeature/ofrep-provider"
       - dependency-name: "@openfeature/ofrep-web-provider"
       - dependency-name: "@openfeature/go-feature-flag-provider"
       - dependency-name: "@openfeature/go-feature-flag-web-provider"
@@ -158,7 +155,6 @@ updates:
   - package-ecosystem: "maven"
     directories:
       - "/openfeature/provider_tests/java-integration-tests"
-      - "/openfeature/provider_tests/ofrep-java-tests"
     multi-ecosystem-group: clients
     patterns: ["*"]
     schedule:
@@ -170,14 +166,11 @@ updates:
     ignore:
       - dependency-name: "dev.openfeature:sdk"
       - dependency-name: "dev.openfeature.contrib.providers:go-feature-flag"
-      - dependency-name: "dev.openfeature.contrib.providers:ofrep"
 
   # NuGet: the .NET provider test projects (matrix packages ignored, see above)
   - package-ecosystem: "nuget"
     directories:
-      - "/openfeature/provider_tests/dotnet-integration-tests/ProviderTests"
       - "/openfeature/provider_tests/dotnet-integration-tests/ExtrasTests"
-      - "/openfeature/provider_tests/ofrep-dotnet-tests"
     multi-ecosystem-group: clients
     patterns: ["*"]
     schedule:
@@ -188,21 +181,18 @@ updates:
       default-days: 7
     ignore:
       - dependency-name: "OpenFeature"
-      - dependency-name: "OpenFeature.Providers.Ofrep"
       - dependency-name: "OpenFeature.Providers.GOFeatureFlag"
-      - dependency-name: "OpenFeature.Contrib.GOFeatureFlag"
 
-  # pip: the Python provider test project (matrix packages ignored, see above)
-  - package-ecosystem: "pip"
-    directory: "/openfeature/provider_tests/ofrep-python"
-    multi-ecosystem-group: clients
-    patterns: ["*"]
+  # The provider images of openfeature/provider_tests/compose.yaml (tag and digest): one pull request moves them all.
+  # An image with a new client version also changes the compatibility table (see ofrep-conformance/docs_test.go).
+  - package-ecosystem: "docker-compose"
+    directory: "/openfeature/provider_tests"
+    groups:
+      provider-images:
+        patterns: ["*"]
     schedule:
       interval: weekly
       day: monday
       time: "04:00"
     cooldown:
       default-days: 7
-    ignore:
-      - dependency-name: "openfeature-sdk"
-      - dependency-name: "openfeature-provider-ofrep"

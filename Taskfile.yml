@@ -359,9 +359,16 @@ tasks:
     cmds:
       - CGO_ENABLED=1 GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -race -count=1 -v ./openfeature/provider_tests/ofrep-conformance/
 
-  provider-tests:
-    desc: Run the integration tests for the OpenFeature Providers
+  provider-images:
+    desc: Run the provider images of openfeature/provider_tests/compose.yaml against a relay (needs docker, Linux)
     cmds:
+      - task: build-relayproxy
+      - ./openfeature/provider_tests/provider_images.sh
+
+  provider-tests:
+    desc: Run the integration tests for the OpenFeature Providers (the provider images, then the suites in code)
+    cmds:
+      - task: provider-images
       - ./openfeature/provider_tests/integration_tests.sh
 
   coverage:

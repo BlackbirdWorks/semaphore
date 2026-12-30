@@ -8,9 +8,8 @@ Language neutral description of what the relay answers, shared by every suite th
 | `scenarios.json` | One flag and one evaluation context per entry, with the expected single and bulk answer (fields in the `description` of the file). |
 | `sequences.json` | Flag documents, evaluation contexts and sequences of steps that need time: a store that changes, relays that follow it, a change stream. |
 | `provider-answers.json` | What a provider surfaces for a scenario where it does not follow the answer of the relay (by scenario name). A suite asserts it exactly; see [Provider answers](#provider-answers). |
-| `js/harness.js` | The JavaScript helper of the provider suites: starts the real relay binary on a free port, writes the store, reads these files. |
-| `store/` | The file store that serves `flags.yaml` to the API key `authorized_token` (a public test value): the flag file `flags/integration.yaml` and the flag set file `flagsets/integration.yaml`. It is committed, not generated; `ofrep-conformance` (`TestFixtureStore`) checks that the flag file is `flags.yaml` and that the flag set file names it and the key. The Python suite copies it for its relay. |
-| `py/harness.py` | The same for the Python suite, which copies `store/` instead of writing a store. The Go, Java and .NET suites have their own relay starter and scenario reader in their projects (`ofrep_relay_test.go`, `Relay.java` and `Scenarios.java`, `Relay.cs` and `Scenarios.cs`). |
+| `js/harness.js` | The helper of the OFREP web provider suite (`ofrep-js-web`): starts the real relay binary on a free port, writes the store, reads these files. |
+| `store/` | The file store that serves `flags.yaml` to the API key `authorized_token` (a public test value): the flag file `flags/integration.yaml` and the flag set file `flagsets/integration.yaml`. It is committed, not generated; `ofrep-conformance` (`TestFixtureStore`) checks that the flag file is `flags.yaml` and that the flag set file names it and the key. |
 
 Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says where the expectation comes from.
 
@@ -19,14 +18,22 @@ Each entry has a `source` (`spec`, `provider`, `relay`) and a `basis` that says 
 | Suite | Provider | Runs |
 | --- | --- | --- |
 | `ofrep-conformance` (Go, in process relay) | none, raw HTTP | every scenario (single and bulk), every sequence, every step |
-| `go-integration-tests` (`TestOFREPProviderScenarios`) | OFREP provider for Go | every scenario, single evaluation |
-| `ofrep-js-server` | `@openfeature/ofrep-provider` | every scenario, single evaluation |
-| `ofrep-js-web` | `@openfeature/ofrep-web-provider` | every scenario (bulk evaluation, one context change per scenario) and the sequences one provider can express |
-| `ofrep-java-tests` | `dev.openfeature.contrib.providers:ofrep` | every scenario, single evaluation |
-| `ofrep-dotnet-tests` | `OpenFeature.Providers.Ofrep` | every scenario, single evaluation |
-| `ofrep-python` | `openfeature-provider-ofrep` | every scenario, single evaluation |
+| image `go` | OFREP provider for Go | every scenario, single evaluation |
+| image `js-server` | `@openfeature/ofrep-provider` | every scenario, single evaluation |
+| image `js-web` | `@openfeature/ofrep-web-provider` | every scenario (bulk evaluation, one context change per scenario) |
+| `ofrep-js-web` | `@openfeature/ofrep-web-provider` | the sequences one provider can express, and the context change tests |
+| image `java` | `dev.openfeature.contrib.providers:ofrep` | every scenario, single evaluation |
+| image `dotnet` | `OpenFeature.Providers.Ofrep` | every scenario, single evaluation |
+| image `python` | `openfeature-provider-ofrep` | every scenario, single evaluation |
 
-The provider suites start the relay binary (`task build-relayproxy` writes `out/bin/semaphore`; `RELAY_BIN` overrides the path), each on a free port. Every starter counts a relay as ready only after it logged its own address and while it is still running, and stops it with a signal, then a kill after a bound (the stop that needed the kill fails the suite). Run them with `task provider-tests`.
+The images are built in [BlackbirdWorks/ofrep-providers](https://github.com/BlackbirdWorks/ofrep-providers), where their
+test code is; `../compose.yaml` pins them. `../provider_images.sh` (`task provider-images`) starts one relay from
+`../bootstrap-images.yaml` and runs every image against it, with this directory mounted as the scenarios.
+
+`ofrep-js-web` starts the relay binary itself (`task build-relayproxy` writes `out/bin/semaphore`; `RELAY_BIN` overrides
+the path), each on a free port. The starter counts a relay as ready only after it logged its own address and while it is
+still running, and stops it with a signal, then a kill after a bound (the stop that needed the kill fails the suite).
+`task provider-tests` runs the images and every suite in code.
 
 ## Sequences per provider
 
@@ -36,13 +43,13 @@ The sequences need bulk evaluation, `ETag` and `If-None-Match`, or the change st
 | --- | --- | --- |
 | `ofrep-conformance` | all 14, every step | raw HTTP |
 | `ofrep-js-web` | all 14, every step except the list below | web provider: bulk, `ETag`, change stream |
-| `go-integration-tests`, `ofrep-js-server`, `ofrep-java-tests`, `ofrep-dotnet-tests`, `ofrep-python` | none | the provider evaluates one flag per call: it sends no bulk request, no `If-None-Match`, and opens no stream |
+| images `go`, `js-server`, `js-web`, `java`, `dotnet`, `python` | none | they run scenarios only; the providers that evaluate one flag per call send no bulk request, no `If-None-Match`, and open no stream |
 
-The single evaluation suites also do not use the bulk fields of a scenario (`bulk`): the bulk answer of every scenario is checked by `ofrep-conformance` and, through the web provider, by `ofrep-js-web`.
+The single evaluation suites also do not use the bulk fields of a scenario (`bulk`): the bulk answer of every scenario is checked by `ofrep-conformance` and, through the web provider, by the image `js-web`.
 
 ## What a provider sees
 
-A suite asserts what the OpenFeature SDK surfaces, not the wire fields. The mapping used by the three suites:
+A suite asserts what the OpenFeature SDK surfaces, not the wire fields. The mapping the suites use:
 
 - An error answer (`errorCode`): the default value, reason `ERROR`, the error code.
 - An answer with no `value` (a disabled flag): the default value, the `variant` and `reason` of the answer.

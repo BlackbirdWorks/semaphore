@@ -21,6 +21,20 @@ const (
 	tableEnd   = "<!-- compatibility-table:end -->"
 )
 
+// The versions of the clients that no suite of this repository holds any more: their tests are in the provider images
+// of https://github.com/BlackbirdWorks/ofrep-providers that ../compose.yaml pins. When a pin moves to an image with
+// another version of a client, change it here and in the table of the page.
+const (
+	imageGoOfrep           = "0.1.7"
+	imageJSOfrep           = "0.2.5"
+	imageJavaOfrep         = "0.0.2"
+	imageDotnetOfrep       = "0.1.7"
+	imageDotnetSDK         = "2.14.2"
+	imageDotnetEarlierGoff = "0.2.1"
+	imagePythonOfrep       = "0.3.0"
+	imagePythonSDK         = "0.11.0"
+)
+
 const (
 	none          = "none"
 	oneByOne      = "none: one flag per call"
@@ -109,12 +123,6 @@ func nuget(t *testing.T, project, pkg string) string {
 		`<PackageReference Include="`+regexp.QuoteMeta(pkg)+`" Version="([^"]+)"`)
 }
 
-func pip(t *testing.T, file, pkg string) string {
-	t.Helper()
-
-	return pinned(t, file+" "+pkg, readFile(t, "ofrep-python", file), `(?m)^`+regexp.QuoteMeta(pkg)+`==(\S+?)(?: \\)?$`)
-}
-
 func (r *clientRow) String() string {
 	return fmt.Sprintf("| %s | %s | %s | %s | %s | %s | %s |\n",
 		r.client, r.pkg, r.sdk, r.covers, r.bulk, r.change, r.tracking)
@@ -153,18 +161,18 @@ func ofrepRows(t *testing.T) []clientRow {
 	}
 	notApplicable := none
 	goSDK := "`go-sdk` " + goMod(t, "github.com/open-feature/go-sdk")
-	serverSDK := "`@openfeature/server-sdk` " + npm(t, "ofrep-js-server", "@openfeature/server-sdk")
-	dotnetOfrep := filepath.Join("ofrep-dotnet-tests", "OfrepTests.csproj")
+	serverSDK := "`@openfeature/server-sdk` " + npm(t, "js-integration-tests", "@openfeature/server-sdk")
+	javaSDK := "`dev.openfeature:sdk` " + maven(t, "java-integration-tests", "sdk")
 
 	return []clientRow{
 		{
 			"Go, OFREP", "`github.com/open-feature/go-sdk-contrib/providers/ofrep` " +
-				goMod(t, "github.com/open-feature/go-sdk-contrib/providers/ofrep"),
+				imageGoOfrep,
 			goSDK, single, oneByOne, notApplicable, noTracking,
 		},
 		{
 			"JavaScript server, OFREP",
-			"`@openfeature/ofrep-provider` " + npm(t, "ofrep-js-server", "@openfeature/ofrep-provider"),
+			"`@openfeature/ofrep-provider` " + imageJSOfrep,
 			serverSDK, single, oneByOne, notApplicable, noTracking,
 		},
 		{
@@ -178,18 +186,18 @@ func ofrepRows(t *testing.T) []clientRow {
 			noTracking,
 		},
 		{
-			"Java, OFREP", "`dev.openfeature.contrib.providers:ofrep` " + maven(t, "ofrep-java-tests", "ofrep"),
-			"`dev.openfeature:sdk` " + maven(t, "ofrep-java-tests", "sdk"), differing("java"),
+			"Java, OFREP", "`dev.openfeature.contrib.providers:ofrep` " + imageJavaOfrep,
+			javaSDK, differing("java"),
 			oneByOne, notApplicable, noTracking,
 		},
 		{
-			".NET, OFREP", "`OpenFeature.Providers.Ofrep` " + nuget(t, dotnetOfrep, "OpenFeature.Providers.Ofrep"),
-			"`OpenFeature` " + nuget(t, dotnetOfrep, "OpenFeature"), single,
+			".NET, OFREP", "`OpenFeature.Providers.Ofrep` " + imageDotnetOfrep,
+			"`OpenFeature` " + imageDotnetSDK, single,
 			oneByOne, notApplicable, noTracking,
 		},
 		{
-			"Python, OFREP", "`openfeature-provider-ofrep` " + pip(t, "requirements.in", "openfeature-provider-ofrep"),
-			"`openfeature-sdk` " + pip(t, "requirements.txt", "openfeature-sdk"), single,
+			"Python, OFREP", "`openfeature-provider-ofrep` " + imagePythonOfrep,
+			"`openfeature-sdk` " + imagePythonSDK, single,
 			oneByOne, notApplicable, noTracking,
 		},
 	}
@@ -202,7 +210,6 @@ func goffRows(t *testing.T) []clientRow {
 	goSDK := "`go-sdk` " + goMod(t, "github.com/open-feature/go-sdk")
 	serverSDK := "`@openfeature/server-sdk` " + npm(t, "js-integration-tests", "@openfeature/server-sdk")
 	javaSDK := "`dev.openfeature:sdk` " + maven(t, "java-integration-tests", "sdk")
-	earlier := filepath.Join("dotnet-integration-tests", "ProviderTests", "ProviderTests.csproj")
 	current := filepath.Join("dotnet-integration-tests", "ExtrasTests", "ExtrasTests.csproj")
 	goff := "`github.com/open-feature/go-sdk-contrib/providers/go-feature-flag` " +
 		goMod(t, "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag")
@@ -252,8 +259,8 @@ func goffRows(t *testing.T) []clientRow {
 		},
 		{
 			".NET, GO Feature Flag (earlier package)",
-			"`OpenFeature.Contrib.GOFeatureFlag` " + nuget(t, earlier, "OpenFeature.Contrib.GOFeatureFlag"),
-			"`OpenFeature` " + nuget(t, earlier, "OpenFeature"), goffTypes,
+			"`OpenFeature.Contrib.GOFeatureFlag` " + imageDotnetEarlierGoff,
+			"`OpenFeature` " + imageDotnetSDK, goffTypes,
 			none, none, none,
 		},
 		{

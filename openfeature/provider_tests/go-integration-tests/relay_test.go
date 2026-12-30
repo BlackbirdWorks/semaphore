@@ -49,24 +49,6 @@ func ofrepRelayBinary(t *testing.T) string {
 	return bin
 }
 
-// writeOFREPStore writes a file store: the flag file, and the flag set file that serves it to the key ofrepAPIKey.
-func writeOFREPStore(t *testing.T, flagsYAML string) string {
-	t.Helper()
-
-	dir := t.TempDir()
-
-	put := func(key, content string) {
-		require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(key)), ofrepDirMode))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, key), []byte(content), ofrepFileMode))
-	}
-
-	put("flags/integration.yaml", flagsYAML)
-	put("flagsets/integration.yaml",
-		"name: integration\napiKeys: ["+ofrepAPIKey+"]\nflags:\n  - {key: flags/integration.yaml}\n")
-
-	return dir
-}
-
 // freeLoopbackPortPair returns two distinct loopback ports that nothing listened on when probed.
 // Both listeners stay open together before either closes so the two calls cannot return the same port.
 func freeLoopbackPortPair(t *testing.T) (int, int) {
@@ -93,42 +75,6 @@ func freeLoopbackPortPair(t *testing.T) (int, int) {
 	require.NoError(t, ln2.Close())
 
 	return addr1.Port, addr2.Port
-}
-
-// startOFREPRelay starts the relay binary on a free loopback port, serving flagsYAML, and returns its base URL.
-func startOFREPRelay(t *testing.T, flagsYAML string) string {
-	t.Helper()
-
-	store := writeOFREPStore(t, flagsYAML)
-
-	raw, err := os.ReadFile(filepath.Join("..", "bootstrap.yaml"))
-	require.NoError(t, err)
-
-	var lastErr error
-
-	for range ofrepStartTries {
-		port, opsPort := freeLoopbackPortPair(t)
-
-		cfg := strings.NewReplacer(
-			`address: ":1031"`, fmt.Sprintf(`address: "127.0.0.1:%d"`, port),
-			`address: ":2031"`, fmt.Sprintf(`address: "127.0.0.1:%d"`, opsPort),
-			"path: ./openfeature/provider_tests/store", "path: "+store,
-			"pollInterval: 1s", "pollInterval: 1h",
-		).Replace(string(raw))
-		cfgPath := filepath.Join(t.TempDir(), "bootstrap.yaml")
-		require.NoError(t, os.WriteFile(cfgPath, []byte(cfg), ofrepFileMode))
-
-		baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
-
-		lastErr = runOFREPRelay(t, cfgPath, baseURL, fmt.Sprintf("http://127.0.0.1:%d", opsPort))
-		if lastErr == nil {
-			return baseURL
-		}
-	}
-
-	require.NoError(t, lastErr)
-
-	return ""
 }
 
 // runOFREPRelay starts the process and waits for /readyz, which the ops listener at opsURL serves; it stops the process

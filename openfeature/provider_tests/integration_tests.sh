@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT=$(pwd)
 TESTS="${ROOT}/openfeature/provider_tests"
-# the attempts of every download: Maven, NuGet, PyPI, npm and the Go module proxy fail on a dropped connection
+# the attempts of every download: Maven, NuGet, npm and the Go module proxy fail on a dropped connection
 ATTEMPTS=3
 
 retry_cmd() {
@@ -61,9 +61,8 @@ wait_relay_proxy () {
   done
 }
 
-# build and launch relay proxies
-# the first two relay proxies serve the same store: the first one enriches the evaluation context, the second one
-# is the target of the API key tests. The third one (extras) has the exporters the tests read and a store they change.
+# build and launch the extras relay: it has the exporters the tests read and a store they change. The suites of the
+# provider images run before (provider_images.sh).
 task build-relayproxy
 WORK=$(mktemp -d)
 RELAY_PIDS=()
@@ -75,11 +74,6 @@ cleanup() {
   rm -rf "${WORK}"
 }
 trap cleanup EXIT
-
-./out/bin/semaphore --config "${TESTS}/bootstrap.yaml" &
-RELAY_PIDS+=($!)
-./out/bin/semaphore --config "${TESTS}/bootstrap-authenticated.yaml" &
-RELAY_PIDS+=($!)
 
 # the extras relay: one flag set per provider suite, each with its own flags, published by extras/publish.sh
 export PROVIDER_EXTRAS_DIR="${WORK}/extras"
@@ -93,13 +87,10 @@ sed "s#@DIR@#${PROVIDER_EXTRAS_DIR}#g" "${TESTS}/bootstrap-extras.yaml" >"${WORK
 ./out/bin/semaphore --config "${WORK}/bootstrap-extras.yaml" &
 RELAY_PIDS+=($!)
 
-# Waiting for the relay proxies to be ready
-wait_relay_proxy 2031
-wait_relay_proxy 2032
+# Waiting for the relay proxy to be ready
 wait_relay_proxy 2033
 
-# The suites below that start their own relay (the OFREP provider suites) use the binary built above, one relay per
-# suite or sequence, on free ports.
+# The OFREP web provider suite starts its own relay (the binary built above), one per sequence, on free ports.
 
 java_suites() {
   # the retry settings of .mvn/maven.config are those of the native transport of Maven 3.9
@@ -126,7 +117,7 @@ java_suites() {
   export -f mvn_retry
   export settings
   local dir surefire_version
-  for dir in java-integration-tests ofrep-java-tests; do
+  for dir in java-integration-tests; do
     surefire_version=$(awk '
       /<artifactId>maven-surefire-plugin<\/artifactId>/ { found = 1; next }
       found && /<version>/ { gsub(/.*<version>|<\/version>.*/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }
@@ -145,13 +136,11 @@ java_suites() {
 dotnet_suites() {
   retry_cmd dotnet restore --locked-mode "${TESTS}/dotnet-integration-tests"
   dotnet test --no-restore "${TESTS}/dotnet-integration-tests"
-  retry_cmd dotnet restore --locked-mode "${TESTS}/ofrep-dotnet-tests"
-  dotnet test --no-restore "${TESTS}/ofrep-dotnet-tests"
 }
 
 js_suites() {
   local suite
-  for suite in js-integration-tests js-web-integration-tests ofrep-js-server ofrep-js-web; do
+  for suite in js-integration-tests js-web-integration-tests ofrep-js-web; do
     retry_cmd npm ci --no-audit --no-fund --prefix "${TESTS}/${suite}"
     npm test --prefix "${TESTS}/${suite}"
   done
@@ -161,21 +150,11 @@ go_suites() {
   (
     cd "${TESTS}/go-integration-tests"
     retry_cmd env GOWORK=off go mod download
-    # the GO Feature Flag provider suites, then the official OFREP provider
-    GOWORK=off go test -count=1 -tags=integration -skip '^TestOFREP' .
-    GOWORK=off go test -count=1 -run '^TestOFREP' .
+    GOWORK=off go test -count=1 -tags=integration .
   )
 }
 
-python_suites() {
-  local venv="${WORK}/python-venv"
-  python3 -m venv "${venv}"
-  retry_cmd "${venv}/bin/pip" install --require-hashes --no-deps -r "${TESTS}/ofrep-python/requirements.txt"
-  (cd "${TESTS}/ofrep-python" && "${venv}/bin/python" -m pytest)
-}
-
-if require "Java" java mvn; then section "JAVA: GO Feature Flag provider and OFREP provider" java_suites; fi
-if require "JavaScript" node npm; then section "JAVASCRIPT: GO Feature Flag provider and OFREP providers" js_suites; fi
-if require "Go" go; then section "GO: GO Feature Flag provider and OFREP provider" go_suites; fi
-if require ".NET" dotnet; then section ".NET: GO Feature Flag providers and OFREP provider" dotnet_suites; fi
-if require "Python" python3; then section "PYTHON: OFREP provider" python_suites; fi
+if require "Java" java mvn; then section "JAVA: GO Feature Flag provider, extras" java_suites; fi
+if require "JavaScript" node npm; then section "JAVASCRIPT: extras and the OFREP web provider" js_suites; fi
+if require "Go" go; then section "GO: GO Feature Flag provider, extras and in process compatibility" go_suites; fi
+if require ".NET" dotnet; then section ".NET: GO Feature Flag provider, extras" dotnet_suites; fi

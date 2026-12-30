@@ -23,13 +23,11 @@ func matrixPackages() map[string]map[string][]string {
 		"gomod": {
 			providerTests + "go-integration-tests": {
 				"github.com/open-feature/go-sdk",
-				"github.com/open-feature/go-sdk-contrib/providers/ofrep",
 				"github.com/open-feature/go-sdk-contrib/providers/go-feature-flag",
 			},
 		},
 		"npm": {
-			providerTests + "ofrep-js-server": {"@openfeature/server-sdk", "@openfeature/ofrep-provider"},
-			providerTests + "ofrep-js-web":    {"@openfeature/web-sdk", "@openfeature/ofrep-web-provider"},
+			providerTests + "ofrep-js-web": {"@openfeature/web-sdk", "@openfeature/ofrep-web-provider"},
 			providerTests + "js-integration-tests": {
 				"@openfeature/server-sdk",
 				"@openfeature/go-feature-flag-provider",
@@ -44,21 +42,12 @@ func matrixPackages() map[string]map[string][]string {
 				"dev.openfeature:sdk",
 				"dev.openfeature.contrib.providers:go-feature-flag",
 			},
-			providerTests + "ofrep-java-tests": {"dev.openfeature:sdk", "dev.openfeature.contrib.providers:ofrep"},
 		},
 		"nuget": {
-			providerTests + "dotnet-integration-tests/ProviderTests": {
-				nugetSDK,
-				"OpenFeature.Contrib.GOFeatureFlag",
-			},
 			providerTests + "dotnet-integration-tests/ExtrasTests": {
 				nugetSDK,
 				"OpenFeature.Providers.GOFeatureFlag",
 			},
-			providerTests + "ofrep-dotnet-tests": {nugetSDK, "OpenFeature.Providers.Ofrep"},
-		},
-		"pip": {
-			providerTests + "ofrep-python": {"openfeature-sdk", "openfeature-provider-ofrep"},
 		},
 	}
 }
