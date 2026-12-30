@@ -60,24 +60,6 @@ func TestIdentity_EachFieldChangesIt(t *testing.T) {
 			mut:  func(spec *connection.S3Spec) { spec.Credentials = connection.Credentials{} },
 		},
 		{
-			name: "static access key id",
-			mut: func(spec *connection.S3Spec) {
-				spec.Credentials.AccessKeyID = secret.New(testsecret.Decode("QUtJRE9USEVS"))
-			},
-		},
-		{
-			name: "static secret access key",
-			mut: func(spec *connection.S3Spec) {
-				spec.Credentials.SecretAccessKey = secret.New(testsecret.Decode("YW5vdGhlci1zZWNyZXQ="))
-			},
-		},
-		{
-			name: "static session token",
-			mut: func(spec *connection.S3Spec) {
-				spec.Credentials.SessionToken = secret.New(testsecret.Decode("dG9r"))
-			},
-		},
-		{
 			name: "assume role arn",
 			base: assumeBase,
 			mut:  func(spec *connection.S3Spec) { spec.Credentials.RoleARN = "arn:x" },
@@ -88,30 +70,8 @@ func TestIdentity_EachFieldChangesIt(t *testing.T) {
 			mut:  func(spec *connection.S3Spec) { spec.Credentials.SessionName = "x" },
 		},
 		{
-			name: "assume external id",
-			base: assumeBase,
-			mut:  func(spec *connection.S3Spec) { spec.Credentials.ExternalID = "x" },
-		},
-		{
 			name: "assume sts endpoint", base: assumeBase,
 			mut: func(spec *connection.S3Spec) { spec.Credentials.STSEndpoint = testSTSEndpoint },
-		},
-		{
-			name: "assume source key",
-			base: assumeBase,
-			mut: func(spec *connection.S3Spec) {
-				spec.Credentials.AccessKeyID = secret.New(testsecret.Decode("QUtJRFg="))
-			},
-		},
-		{
-			name: "assume source secret",
-			base: assumeBase,
-			mut:  func(spec *connection.S3Spec) { spec.Credentials.SecretAccessKey = secret.New("x") },
-		},
-		{
-			name: "assume source token",
-			base: assumeBase,
-			mut:  func(spec *connection.S3Spec) { spec.Credentials.SessionToken = secret.New("x") },
 		},
 		{
 			name: "web role arn",
@@ -256,6 +216,7 @@ func TestIdentity_Stability(t *testing.T) {
 	}
 }
 
+// The identity holds nothing of the secrets, so it is the same whatever their values are.
 func TestIdentity_NeverContainsASecret(t *testing.T) {
 	t.Parallel()
 
@@ -273,4 +234,93 @@ func TestIdentity_NeverContainsASecret(t *testing.T) {
 	}
 
 	assert.Regexp(t, `^[0-9a-f]{64}$`, id)
+	assert.Equal(t, testS3().Identity(), id)
+}
+
+// A secret the identity leaves out still rebuilds the client when it changes.
+func TestFactory_Set_Secrets(t *testing.T) {
+	t.Parallel()
+
+	rotated := func() secret.Secret { return secret.New(testsecret.Decode("cm90YXRlZC12YWx1ZQ==")) }
+
+	tests := []struct {
+		base        func(*connection.S3Spec)
+		mut         func(*connection.S3Spec)
+		name        string
+		wantRebuilt bool
+	}{
+		{name: "same static secrets", mut: func(*connection.S3Spec) {}},
+		{
+			name:        "static access key id",
+			mut:         func(spec *connection.S3Spec) { spec.Credentials.AccessKeyID = rotated() },
+			wantRebuilt: true,
+		},
+		{
+			name:        "static secret access key",
+			mut:         func(spec *connection.S3Spec) { spec.Credentials.SecretAccessKey = rotated() },
+			wantRebuilt: true,
+		},
+		{
+			name:        "static session token",
+			mut:         func(spec *connection.S3Spec) { spec.Credentials.SessionToken = rotated() },
+			wantRebuilt: true,
+		},
+		{name: "same assumeRole secrets", base: assumeBase, mut: func(*connection.S3Spec) {}},
+		{
+			name:        "assume source key",
+			base:        assumeBase,
+			mut:         func(spec *connection.S3Spec) { spec.Credentials.AccessKeyID = rotated() },
+			wantRebuilt: true,
+		},
+		{
+			name:        "assume source secret",
+			base:        assumeBase,
+			mut:         func(spec *connection.S3Spec) { spec.Credentials.SecretAccessKey = rotated() },
+			wantRebuilt: true,
+		},
+		{
+			name:        "assume source token",
+			base:        assumeBase,
+			mut:         func(spec *connection.S3Spec) { spec.Credentials.SessionToken = rotated() },
+			wantRebuilt: true,
+		},
+		{
+			name:        "assume external id",
+			base:        assumeBase,
+			mut:         func(spec *connection.S3Spec) { spec.Credentials.ExternalID = "x" },
+			wantRebuilt: true,
+		},
+		{
+			name: "chain ignores leftover keys",
+			base: func(spec *connection.S3Spec) { spec.Credentials = connection.Credentials{} },
+			mut:  func(spec *connection.S3Spec) { spec.Credentials.SecretAccessKey = rotated() },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			before := other(func(spec *connection.S3Spec) {
+				if tt.base != nil {
+					tt.base(spec)
+				}
+			})
+			after := *before
+			tt.mut(&after)
+
+			fac := connection.New()
+			require.NoError(t, fac.Set("a", before))
+
+			first, err := fac.S3(t.Context(), "a")
+			require.NoError(t, err)
+
+			require.NoError(t, fac.Set("a", &after))
+
+			second, err := fac.S3(t.Context(), "a")
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantRebuilt, first != second)
+		})
+	}
 }

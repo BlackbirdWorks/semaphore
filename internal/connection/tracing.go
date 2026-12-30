@@ -89,8 +89,9 @@ func stsTracing(provider tracing.TracerProvider) func(*sts.Options) {
 	}
 }
 
-// DynamoDB returns the DynamoDB client of the connection name: the same client for every caller until the identity of
-// the connection changes. It records spans like the other clients, and its endpoint is the one of the connection.
+// DynamoDB returns the DynamoDB client of the connection name: the same client for every caller until the identity or
+// the secrets of the connection change. It records spans like the other clients, and its endpoint is the one of the
+// connection.
 func (f *Factory) DynamoDB(ctx context.Context, name string) (*dynamodb.Client, error) {
 	var (
 		client  *dynamodb.Client

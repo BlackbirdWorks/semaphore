@@ -1,9 +1,7 @@
 package events_test
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"testing"
@@ -15,38 +13,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
-
-func TestBuilder_IdentityKeyHMAC(t *testing.T) {
-	t.Parallel()
-
-	cfg, opts := parseDoc(t, "version: 2\n"+kafkaBase, map[string]string{})
-	specs := events.SpecsFrom(cfg)
-
-	var keyA, keyB [sha256.Size]byte
-	copy(keyA[:], bytes.Repeat([]byte{0x11}, sha256.Size))
-	copy(keyB[:], bytes.Repeat([]byte{0x22}, sha256.Size))
-
-	specsA := specs
-	specsA.IdentityKey = &keyA
-	specsB := specs
-	specsB.IdentityKey = &keyB
-
-	firstA, err := events.Builder{Secrets: opts}.Exporters(t.Context(), specsA)
-	require.NoError(t, err)
-	secondA, err := events.Builder{Secrets: opts}.Exporters(t.Context(), specsA)
-	require.NoError(t, err)
-	firstB, err := events.Builder{Secrets: opts}.Exporters(t.Context(), specsB)
-	require.NoError(t, err)
-
-	require.Len(t, firstA, 1)
-	require.Len(t, secondA, 1)
-	require.Len(t, firstB, 1)
-
-	assert.Equal(t, firstA[0].Identity, secondA[0].Identity)
-	assert.NotEqual(t, firstA[0].Identity, firstB[0].Identity)
-	assert.NotContains(t, firstA[0].String(), firstA[0].Identity[:8])
-	assert.NotContains(t, firstA[0].GoString(), firstA[0].Identity[:8])
-}
 
 func TestNewExporterDef_AuthAndKafkaKeyScrubbing(t *testing.T) {
 	t.Parallel()

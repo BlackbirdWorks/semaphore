@@ -1,6 +1,8 @@
 package connection_test
 
 import (
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -216,6 +218,51 @@ func TestFactory_CABundleRotation(t *testing.T) {
 	require.NoError(t, headAt(t, after, srvB.URL))
 	requireUntrustedCertError(t, headAt(t, after, srvA.URL))
 	assert.Equal(t, map[string]int{connC: 2}, fac.Builds())
+}
+
+// TestFactory_CABundleIdentity checks that only the certificates of the bundle decide a rebuild, not a key that a
+// combined file holds.
+func TestFactory_CABundleIdentity(t *testing.T) {
+	t.Parallel()
+
+	authority, other := newTestCA(t, "CA"), newTestCA(t, "other CA")
+
+	keyDER, err := x509.MarshalECPrivateKey(authority.key)
+	require.NoError(t, err)
+
+	key := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+
+	tests := []struct {
+		name string
+		next []byte
+		kept bool
+	}{
+		{name: "an added key block", next: slices.Concat(authority.pem, key), kept: true},
+		{name: "a changed certificate", next: other.pem},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := newBundleFiles(authority.pem)
+			fac := connection.New(connection.WithReadFile(files.read))
+			spec := testS3()
+			spec.CABundleFile = testCAPath
+
+			require.NoError(t, fac.Set(connC, spec))
+
+			before, errBefore := fac.S3(t.Context(), connC)
+			require.NoError(t, errBefore)
+
+			files.set(tcase.next)
+			require.NoError(t, fac.Set(connC, spec))
+
+			after, errAfter := fac.S3(t.Context(), connC)
+			require.NoError(t, errAfter)
+			assert.Equal(t, tcase.kept, before == after)
+		})
+	}
 }
 
 // TestFactory_CABundleIsReadOnceAtSet is one stateful scenario: the bundle is read once per Set, never by the

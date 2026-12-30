@@ -3,7 +3,6 @@ package events
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -102,6 +101,8 @@ type ExporterDef struct {
 	// Closer releases what the exporter holds (a client); the dispatcher calls it once, after the manager stopped. Nil
 	// for an exporter that holds nothing.
 	Closer io.Closer
+	// built are the secret values the definition was built from.
+	built *secretValues
 	// Name is the name of the entry in the exporters section.
 	Name string
 	// Kind is the kind of the exporter.
@@ -109,8 +110,9 @@ type ExporterDef struct {
 	// EventType is the type of the events the exporter takes: [EventTypeFeature] (also when empty),
 	// [EventTypeTracking] or [EventTypeUsage].
 	EventType string
-	// Identity changes when anything that affects the exporter changes: its settings, its secrets and the
-	// connection it uses. An exporter whose identity did not change is kept by a reload.
+	// Identity changes when the settings of the exporter or the connection it uses change. It holds nothing of the
+	// secrets: a definition the builder made keeps them apart. A reload keeps an exporter whose identity and secrets
+	// did not change.
 	Identity string
 	// Config is what [exporter.NewManager] takes. Its Exporter counts what is exported.
 	Config exporter.Config
@@ -139,7 +141,7 @@ type ExporterDefParams struct {
 	// Closer is what the definition closes once its manager stopped (nil when the exporter holds no client).
 	Closer io.Closer
 	// Name, Kind and Identity name the exporter in the configuration, the kind of its backend, and the identity that a
-	// reload compares.
+	// reload compares (with the secret values, for a definition of the builder).
 	Name, Kind, Identity string
 	// Secrets are the values that are hidden from the errors of the exporter.
 	Secrets []string
@@ -198,7 +200,7 @@ func (b Builder) Exporters(ctx context.Context, specs Specs) ([]ExporterDef, err
 
 	for i, name := range names {
 		def, err := b.exporter(
-			ctx, name, new(specs.Exporters[name]), specs.Connections, specs.Hostname, specs.IdentityKey,
+			ctx, name, new(specs.Exporters[name]), specs.Connections, specs.Hostname,
 		)
 		if err != nil {
 			errs = append(errs, &EntryError{Resource: "exporters", Index: i, Name: name, Err: err})
@@ -256,14 +258,14 @@ func (b Builder) databaseExporter(
 
 func (b Builder) exporter(
 	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
-	hostname string, identityKey *[sha256.Size]byte,
+	hostname string,
 ) (ExporterDef, error) {
 	err := checkEventType(exp)
 	if err != nil {
 		return ExporterDef{}, err
 	}
 
-	id, err := newIdentity(exp.Kind, *exp, identityKey)
+	id, err := newIdentity(exp.Kind, *exp)
 	if err != nil {
 		return ExporterDef{}, err
 	}
@@ -315,6 +317,7 @@ func (b Builder) exporter(
 		Secrets: id.secrets,
 	})
 	def.Pipeline = pipe
+	def.built = &id.compared
 
 	if wrapper := def.wrapper(); wrapper != nil {
 		wrapper.tracing, wrapper.exporterName, wrapper.kind = b.tracing(), name, exp.Kind
@@ -338,7 +341,8 @@ func (b Builder) exporter(
 // a failed export shows [bootstrap.RedactedValue] in place of each secret, in the forms it can take (raw, escaped
 // for JSON, a query or a path, base64 in both alphabets, padded or not). A secret shorter than eight characters is
 // not looked for. The builder uses it with the secrets of the entry; so does a caller with an exporter of its
-// own. Two definitions of one name with the same identity are the same exporter to a reload.
+// own. Two definitions of one name are the same exporter to a reload when they have the same identity and, for the ones
+// the builder made, the same secret values.
 //
 // closer is what the definition closes once its manager stopped and flushed the exporter: the exporter itself when it
 // holds a client (a producer, a connection), or nil when it holds none. The dispatcher does not look at the exporter
@@ -374,6 +378,11 @@ func (d *ExporterDef) Format(f fmt.State, _ rune) {
 // LogValue implements [slog.LogValuer].
 func (d *ExporterDef) LogValue() slog.Value {
 	return slog.StringValue(d.String())
+}
+
+// sameBuild tells whether a reload can keep what was built from d for other.
+func (d *ExporterDef) sameBuild(other *ExporterDef) bool {
+	return d.Identity == other.Identity && d.built.equal(other.built)
 }
 
 // wrapper returns the counting wrapper that NewExporterDef put in the configuration. It is not a field: a field of the

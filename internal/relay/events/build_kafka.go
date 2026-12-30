@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events/kafka"
+	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 )
 
 const (
@@ -191,7 +192,8 @@ func (b Builder) applyKafkaTLS(id *identity, cfg *sarama.Config, spec *bootstrap
 			return err
 		}
 
-		id.add("kafka.tls.ca", string(pem))
+		// only the certificates are public: a combined PEM file holds the key too
+		id.add("kafka.tls.ca", string(tlsroots.CertificateDER(pem)))
 
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM(pem) {
@@ -202,22 +204,9 @@ func (b Builder) applyKafkaTLS(id *identity, cfg *sarama.Config, spec *bootstrap
 	}
 
 	if spec.CertFile != "" {
-		certPEM, err := b.readFile("kafka.net.tls.certFile", spec.CertFile)
+		cert, err := b.kafkaClientCert(id, spec)
 		if err != nil {
 			return err
-		}
-
-		keyPEM, err := b.readFile("kafka.net.tls.keyFile", spec.KeyFile)
-		if err != nil {
-			return err
-		}
-
-		id.add("kafka.tls.cert", string(certPEM))
-		id.addRawSecret("kafka.tls.key", string(keyPEM))
-
-		cert, err := tls.X509KeyPair(certPEM, keyPEM)
-		if err != nil {
-			return settingsError("kafka.net.tls", "certFile and keyFile are not a key pair")
 		}
 
 		tlsCfg.Certificates = []tls.Certificate{cert}
@@ -226,6 +215,34 @@ func (b Builder) applyKafkaTLS(id *identity, cfg *sarama.Config, spec *bootstrap
 	cfg.Net.TLS.Config = tlsCfg
 
 	return nil
+}
+
+// kafkaClientCert loads the client certificate and its key. The certificates are mixed in the identity; the key is kept
+// for the reload's secret comparison.
+func (b Builder) kafkaClientCert(id *identity, spec *bootstrap.KafkaTLS) (tls.Certificate, error) {
+	certPEM, err := b.readFile("kafka.net.tls.certFile", spec.CertFile)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+
+	keyPEM, err := b.readFile("kafka.net.tls.keyFile", spec.KeyFile)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+
+	id.addRawSecret("kafka.tls.key", string(keyPEM))
+
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return tls.Certificate{}, settingsError("kafka.net.tls", "certFile and keyFile are not a key pair")
+	}
+
+	// only the certificates are public: a combined PEM file holds the key too
+	for _, der := range cert.Certificate {
+		id.add("kafka.tls.cert", string(der))
+	}
+
+	return cert, nil
 }
 
 // readFile reads a file of the settings through the injected reader. The error never holds the content.
