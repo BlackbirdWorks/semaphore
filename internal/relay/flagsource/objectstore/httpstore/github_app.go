@@ -280,7 +280,7 @@ func (t *GitHubAppTokens) withoutExchange(now time.Time) (string, error) {
 	case !t.token.IsZero() && now.Before(t.expires):
 		return "Bearer " + t.token.Reveal(), nil
 	case t.lastErr != nil:
-		return "", t.lastErr
+		return "", t.pausedError()
 	default:
 		return "", &objectstore.FetchError{
 			Err: fmt.Errorf(
@@ -289,6 +289,20 @@ func (t *GitHubAppTokens) withoutExchange(now time.Time) (string, error) {
 			Reason: objectstore.ReasonError, Retryable: true,
 		}
 	}
+}
+
+// pausedError is the error of the last exchange, with what is left of a wait that it asked for. The caller holds the
+// lock.
+func (t *GitHubAppTokens) pausedError() error {
+	fetch, ok := errors.AsType[*objectstore.FetchError](t.lastErr)
+	if !ok || fetch.RetryAfter <= 0 {
+		return t.lastErr
+	}
+
+	left := *fetch
+	left.RetryAfter = max(t.next.Sub(t.elapsed()), 0)
+
+	return &left
 }
 
 // run is the exchange of a flight. It holds the result, then lets the waiters go.
@@ -318,6 +332,11 @@ func (t *GitHubAppTokens) run(
 
 	if err != nil {
 		t.lastErr = err
+
+		// no exchange before the time that GitHub asked for
+		if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok && fetch.RetryAfter > appRetryDelay {
+			t.next = t.elapsed().Add(fetch.RetryAfter)
+		}
 	} else {
 		life := min(got.expires.Sub(now), appMaxLife)
 		t.token, t.expires = got.token, now.Add(life)
@@ -391,7 +410,10 @@ func exchangeStatus(resp *http.Response, hadToken bool, now time.Time) error {
 		status == http.StatusNotFound || status == http.StatusUnprocessableEntity):
 		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied}
 	default:
-		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+		return &objectstore.FetchError{
+			Err: err, Reason: objectstore.ReasonError, Retryable: true,
+			RetryAfter: storekit.RetryAfterAt(retryAfter, now),
+		}
 	}
 }
 

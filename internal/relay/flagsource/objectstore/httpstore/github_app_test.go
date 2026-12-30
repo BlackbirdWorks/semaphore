@@ -1349,3 +1349,51 @@ func TestNewGitHubAppTokens_Endpoint(t *testing.T) {
 func appTokenMarker() string {
 	return testsecret.Decode("Z2hzX1BMQU5URUQtSU5TVEFMTEFUSU9OLVRPS0VOLQ==")
 }
+
+// No exchange starts before the time that GitHub asked for, however long: a read meanwhile is told what is left.
+func TestGitHubAppTokens_Authorize(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		status        int
+		advance       time.Duration
+		wantLeft      time.Duration
+		wantExchanges int
+	}{
+		{
+			name: "throttled, inside the wait", status: http.StatusTooManyRequests, advance: 6 * time.Minute,
+			wantLeft: 14 * time.Minute, wantExchanges: 1,
+		},
+		{
+			name: "unavailable, inside the wait", status: http.StatusServiceUnavailable, advance: 19 * time.Minute,
+			wantLeft: time.Minute, wantExchanges: 1,
+		},
+		{
+			name: "after the wait", status: http.StatusTooManyRequests, advance: 20 * time.Minute,
+			wantLeft: 20 * time.Minute, wantExchanges: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := startApp(t, "", nil)
+			env.fail.Store(int64(tt.status))
+			env.fake.ExchangeHeader("Retry-After", "1200")
+
+			_, err := env.get(t.Context())
+			require.Error(t, err)
+
+			env.clock.Advance(tt.advance)
+
+			_, err = env.get(t.Context())
+
+			var fetch *objectstore.FetchError
+
+			require.ErrorAs(t, err, &fetch)
+			assert.Equal(t, tt.wantLeft, fetch.RetryAfter)
+			assert.Len(t, env.fake.Exchanges(), tt.wantExchanges)
+		})
+	}
+}
