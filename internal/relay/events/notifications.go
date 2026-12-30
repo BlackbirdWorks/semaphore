@@ -335,7 +335,7 @@ func (n *Notifications) swapSetLocked(ctx context.Context, defs []NotifierDef) (
 		prev := current[def.Name]
 		delete(current, def.Name)
 
-		if prev != nil && prev.def.Identity == def.Identity {
+		if prev != nil && prev.def.sameBuild(def) {
 			next = append(next, prev)
 			set.Kept = append(set.Kept, def.Name)
 

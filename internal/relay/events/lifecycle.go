@@ -178,7 +178,7 @@ func (d *Dispatcher) swapSetLocked(ctx context.Context, defs []ExporterDef) (Rel
 		prev := current[defs[i].Name]
 		delete(current, defs[i].Name)
 
-		if prev != nil && prev.def.Identity == defs[i].Identity {
+		if prev != nil && prev.def.sameBuild(&defs[i]) {
 			next = append(next, prev)
 			set.Kept = append(set.Kept, defs[i].Name)
 

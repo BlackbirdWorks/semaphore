@@ -169,7 +169,7 @@ func TestBuilder_PostgresExporter_Identity(t *testing.T) {
 	same := build("a", pgURI())
 	assert.Equal(t, same, build("a", pgURI()), "the same entry is the same exporter")
 	assert.NotEqual(t, same, build("b", pgURI()), "another table name is another exporter")
-	assert.NotEqual(t, same, build("a", pgURI()+"&application_name=x"), "a rotated URI rebuilds the exporter")
+	assert.Equal(t, same, build("a", pgURI()+"&application_name=x"), "the identity says nothing of the secret")
 }
 
 // Building never dials; the flush fails with the class of the failure, with no address and no secret in it.
