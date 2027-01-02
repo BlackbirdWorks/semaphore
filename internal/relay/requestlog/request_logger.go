@@ -59,6 +59,13 @@ type Record struct {
 	Preflight bool
 }
 
+// AccessLogOption changes what [AccessLog] writes.
+type AccessLogOption func(*accessLogOptions)
+
+type accessLogOptions struct {
+	debugRefusedPreflights bool
+}
+
 // From returns the logger of the code that serves a request: the logger the context carries ([logctx.With], as the
 // access log puts the one of its record), else the request logger of the logging middleware, which it builds the
 // first time it is asked for and keeps for the whole request, else [slog.Default]. Code of the relay that runs in the
@@ -87,15 +94,27 @@ func RecordError(ctx context.Context, err error) {
 	}
 }
 
+// WithDebugRefusedPreflights logs a refused CORS preflight ([Record.Preflight]) at the debug level. It is for a
+// listener with a CORS policy. Without it the refusal is a warning, as on the ops listener, where a 403 of a
+// preflight is the refusal of a cross-site request.
+func WithDebugRefusedPreflights() AccessLogOption {
+	return func(o *accessLogOptions) { o.debugRefusedPreflights = true }
+}
+
 // AccessLog writes the access log record of a request, the one [Log] defines, from what the accesslog
 // middleware of huma-middleware knows about it. It is the function given to accesslog.WithRecordFunc: the record is
 // pooled, everything is copied during the call. The error of the request ([RecordError]) is not read from the
 // record: the logger the function receives is the one of the request logger, which adds the attributes of the request
 // (the error among them) to the line.
-func AccessLog() func(ctx context.Context, logger *slog.Logger, r *accesslog.Record) {
+func AccessLog(opts ...AccessLogOption) func(ctx context.Context, logger *slog.Logger, r *accesslog.Record) {
+	var options accessLogOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
+
 	return func(ctx context.Context, logger *slog.Logger, r *accesslog.Record) {
 		// the record is built (the address is split, the URI is made) only for a line that is written
-		preflight := refusedPreflight(r)
+		preflight := options.debugRefusedPreflights && refusedPreflight(r)
 		if !logger.Enabled(ctx, requestLevel(r.Status, unmatched(r.Route), preflight)) {
 			return
 		}

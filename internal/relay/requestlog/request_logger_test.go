@@ -48,11 +48,13 @@ const healthPath = "/health"
 var errBoom = errors.New("boom")
 
 // requestLogger is the access log of a plain handler, as the relay proxy builds it.
-func requestLogger(logger *slog.Logger, debug bool) func(http.Handler) http.Handler {
+func requestLogger(
+	logger *slog.Logger, debug bool, opts ...requestlog.AccessLogOption,
+) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		access := accesslog.Handler(
 			accesslog.WithLogger(logger),
-			accesslog.WithRecordFunc(requestlog.AccessLog()),
+			accesslog.WithRecordFunc(requestlog.AccessLog(opts...)),
 			accesslog.WithRequestSkip(requestlog.Skip(debug, func(p string) bool { return p == healthPath })),
 		)
 

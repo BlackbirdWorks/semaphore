@@ -156,10 +156,10 @@ func (s *Server) requestLogger() middleware.Func {
 	}
 }
 
-func (s *Server) accessLog() middleware.Func {
+func (s *Server) accessLog(opts ...requestlog.AccessLogOption) middleware.Func {
 	return accesslog.Handler(
 		accesslog.WithLogger(s.logger),
-		accesslog.WithRecordFunc(requestlog.AccessLog()),
+		accesslog.WithRecordFunc(requestlog.AccessLog(opts...)),
 		accesslog.WithRequestSkip(requestlog.Skip(s.settings.Debug, IsQuietPath)),
 	)
 }
@@ -417,7 +417,8 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 
 	chain = append(chain,
 		s.requestLogger(),
-		s.accessLog(),
+		// the CORS policy of this listener refuses a preflight before any key is checked
+		s.accessLog(requestlog.WithDebugRefusedPreflights()),
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
 		nosniff.Handler(),

@@ -163,7 +163,7 @@ A bug can make a request handler or a background task panic. The relay keeps ser
 
 The request log cuts a long path, query, host or user agent at 2,048 bytes and writes the full length as
 `N`. A client that sends such values is the cause. A request ID over 256 bytes is cut before the log sees it, with no
-marker. A `404` for a path that no route serves is logged at `debug`, as is a refused CORS preflight (`403`).
+marker. A `404` for a path that no route serves is logged at `debug`, as is a CORS preflight (`403`) that the main port refuses.
 
 ## Shutdown with undelivered events
 

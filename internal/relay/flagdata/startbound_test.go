@@ -29,6 +29,8 @@ type rejectedStart struct {
 	// noPass gives the start up with no pass at all: only what the source sent is there
 	noPass  bool
 	stopped bool
+	// early gives the pass before the start bound and reads the status before the bound is over
+	early bool
 }
 
 // rejectedOutcome is what an operator sees of it.
@@ -173,6 +175,18 @@ func TestStartup_ReadyAtTheBoundSaysStartTimedOut(t *testing.T) {
 	}
 }
 
+// sendAhead sends the cut pass before the run when the row says so, and lets the deadline pass unless the row reads the
+// status before it.
+func sendAhead(events chan<- flagsource.Event, play rejectedStart, cut *flagsource.Event) {
+	if play.passFirst || play.stopped || play.early {
+		events <- *cut
+	}
+
+	if !play.early {
+		time.Sleep(startBound) // the deadline passes
+	}
+}
+
 // runRejectedStart plays the start on a consumer that refuses every generation with a flag set in it, inside a synctest
 // bubble.
 func runRejectedStart(t *testing.T, play rejectedStart) rejectedOutcome {
@@ -216,11 +230,7 @@ func runRejectedStart(t *testing.T, play rejectedStart) rejectedOutcome {
 		cut.Incomplete = []flagsource.Incomplete{{Scope: scope, Reason: flagsource.ReasonTimeout}}
 	}
 
-	if play.passFirst || play.stopped {
-		events <- cut
-	}
-
-	time.Sleep(startBound) // the deadline passes
+	sendAhead(events, play, &cut)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -243,7 +253,7 @@ func runRejectedStart(t *testing.T, play rejectedStart) rejectedOutcome {
 
 		synctest.Wait()
 
-		if !play.passFirst && !play.noPass {
+		if !play.passFirst && !play.noPass && !play.early {
 			events <- cut
 
 			synctest.Wait()
@@ -287,6 +297,7 @@ func TestConsumer_Run_StartTimedOutWithARejectedPass(t *testing.T) {
 		play rejectedStart
 		want rejectedOutcome
 	}{
+		{name: "a pass rejected before the bound", play: rejectedStart{early: true}},
 		{name: "no source waited for, the timer first", want: atBound},
 		{name: "no source waited for, the rejected pass first", play: rejectedStart{passFirst: true}, want: atBound},
 		{

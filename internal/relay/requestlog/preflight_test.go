@@ -10,11 +10,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// A preflight that the CORS policy refuses needs no key, so it is logged at the debug level; every other 403 stays a
-// warning.
+// With [requestlog.WithDebugRefusedPreflights], a preflight that the CORS policy refuses needs no key, so it is logged
+// at the debug level; every other 403 stays a warning, and so does a preflight without the option.
 func TestAccessLog_PreflightLevel(t *testing.T) {
 	t.Parallel()
 
@@ -28,12 +29,18 @@ func TestAccessLog_PreflightLevel(t *testing.T) {
 		headers   map[string]string
 		name      string
 		method    string
+		noOption  bool
 		wantLevel slog.Level
 	}{
 		{
 			name: "a refused preflight", method: http.MethodOptions,
 			headers:   map[string]string{origin: page, requestMethod: http.MethodTrace},
 			wantLevel: slog.LevelDebug,
+		},
+		{
+			name: "a refused preflight without the option", method: http.MethodOptions, noOption: true,
+			headers:   map[string]string{origin: page, requestMethod: http.MethodTrace},
+			wantLevel: slog.LevelWarn,
 		},
 		{
 			name: "a refused key on a route", method: http.MethodGet,
@@ -69,7 +76,12 @@ func TestAccessLog_PreflightLevel(t *testing.T) {
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			rec := httptest.NewRecorder()
 
-			requestLogger(logger, false)(policy(forbid)).ServeHTTP(rec, req)
+			var options []requestlog.AccessLogOption
+			if !tt.noOption {
+				options = append(options, requestlog.WithDebugRefusedPreflights())
+			}
+
+			requestLogger(logger, false, options...)(policy(forbid)).ServeHTTP(rec, req)
 
 			assert.Equal(t, http.StatusForbidden, rec.Code)
 			require.Equal(t, 1, logs.Len())
