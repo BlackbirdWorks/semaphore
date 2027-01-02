@@ -237,7 +237,8 @@ All relay proxy series use the `semaphore_` prefix. To also emit series under th
 - A wrong API key is logged at `debug` only.
   - Count them with `semaphore_requests_total{code="401"}` and alert on its rate, for example `sum(rate(semaphore_requests_total{code="401"}[5m]))`.
   - A rise is a wrong key in a client, or a flood (see [wrong keys and floods](../relay-proxy/security.md#wrong-keys-and-floods)).
-  - `403` and `5xx` are still logged as before.
+  - `403` and `5xx` are still logged as before, except for the refused CORS preflight on the main port, below.
+- A CORS preflight that the main port refuses (`403`, before any API key is checked) is logged at `debug` only.
 
 The metrics of the configuration (generations, reloads, rejected flags, objects by state), the reload log line and the probes are on the [probes page](probes.md#metrics).
 

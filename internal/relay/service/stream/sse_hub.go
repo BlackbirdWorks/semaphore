@@ -2,7 +2,16 @@ package stream
 
 import (
 	"sync"
+
+	"github.com/blackbirdworks/semaphore/pkgs/datestamp"
 )
+
+// eventOrder is the place of a configuration among the ones of a flag set (see [ConfigIdentity]).
+type eventOrder struct {
+	etag     string
+	stamp    string
+	snapshot uint64
+}
 
 // sseEvent is one change announced to the clients of a flag set: the frame as it is written, built once for all.
 type sseEvent struct {
@@ -10,8 +19,8 @@ type sseEvent struct {
 	id string
 	// wire is the frame as it is written on the stream.
 	wire string
-	// snapshot orders the events of a flag set (see [ConfigIdentity.Snapshot]); zero is the lowest number, not a wildcard.
-	snapshot uint64
+	// order orders the events of a flag set.
+	order eventOrder
 }
 
 // sseObserver is the place of one client of a stream. It holds at most one event that waits for the client: the newest
@@ -21,8 +30,8 @@ type sseObserver struct {
 	quit      chan struct{}
 	pending   *sseEvent
 	told      string
-	floor     uint64
-	newest    uint64
+	floor     eventOrder
+	newest    eventOrder
 	mu        sync.Mutex
 	heartbeat bool
 }
@@ -33,6 +42,19 @@ type sseHub struct {
 	streams map[streamKey]map[*sseObserver]struct{}
 	mu      sync.RWMutex
 	closed  bool
+}
+
+// olderThan reports whether the configuration is older than the other one: it has a lower snapshot, or an earlier
+// scheduled date with the same snapshot or the same ETag (a scheduled change carries the latest snapshot of the relay,
+// which may be higher than the one of the swap that made the flag set).
+func (o eventOrder) olderThan(other eventOrder) bool {
+	if o.snapshot < other.snapshot {
+		return true
+	}
+
+	sameContent := o.etag != "" && o.etag == other.etag
+
+	return (o.snapshot == other.snapshot || sameContent) && datestamp.After(other.stamp, o.stamp)
 }
 
 // redundant reports whether the live event with the id is the one that the client has already, and forgets it: the
@@ -53,13 +75,13 @@ func (o *sseObserver) redundant(id string) bool {
 func (o *sseObserver) offer(event *sseEvent) (bool, bool) {
 	o.mu.Lock()
 
-	if event.snapshot < o.floor || event.snapshot < o.newest {
+	if event.order.olderThan(o.floor) || event.order.olderThan(o.newest) {
 		o.mu.Unlock()
 
 		return true, false
 	}
 
-	o.newest = event.snapshot
+	o.newest = event.order
 
 	superseded := o.pending != nil
 	o.pending = event
@@ -70,11 +92,12 @@ func (o *sseObserver) offer(event *sseEvent) (bool, bool) {
 	return false, superseded
 }
 
-// setFloor fixes the snapshot of the state the client connected at; the events that are older are never sent. The
-// event of that very swap is: the client may not have been told of it, and a repeat only costs one more fetch.
-func (o *sseObserver) setFloor(snapshot uint64) {
+// setFloor fixes the state the client connected at; the events that are older are never sent. The event of that very
+// state is: the client may not have been told of it, and a repeat only costs one more fetch. It is called once for a
+// client.
+func (o *sseObserver) setFloor(state eventOrder) {
 	o.mu.Lock()
-	o.floor = max(o.floor, snapshot)
+	o.floor = state
 	o.mu.Unlock()
 }
 
@@ -96,7 +119,7 @@ func (o *sseObserver) take() (*sseEvent, bool, bool) {
 	event, heartbeat := o.pending, o.heartbeat
 	o.pending, o.heartbeat = nil, false
 
-	if event != nil && event.snapshot < o.floor {
+	if event != nil && event.order.olderThan(o.floor) {
 		return nil, heartbeat, true
 	}
 

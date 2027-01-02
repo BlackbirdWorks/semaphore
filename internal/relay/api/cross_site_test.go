@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -175,4 +176,53 @@ func TestOpsListener_CrossSiteRefusalIsCountedAndLoggedAndTheMainPortIgnoresIt(t
 	assert.Equal(t, slog.LevelWarn, access[0].Level)
 	assert.EqualValues(t, http.StatusForbidden, access[0].ContextMap()["status"])
 	assert.Equal(t, "GET "+pprofCmdline, access[0].ContextMap()["request"])
+}
+
+// The same refused preflight is a debug line on the main listener, whose CORS policy refuses it before any key is
+// checked, and stays a warning on the ops listener, where it is a cross-site attempt.
+func TestServer_RefusedPreflightLogLevel(t *testing.T) {
+	t.Parallel()
+
+	type logged struct {
+		level  slog.Level
+		status int
+	}
+
+	tests := []struct {
+		handler func(*api.Server) http.Handler
+		name    string
+		path    string
+		want    logged
+	}{
+		{
+			name: "the main listener", handler: (*api.Server).Handler, path: adminV1Retriever,
+			want: logged{status: http.StatusForbidden, level: slog.LevelDebug},
+		},
+		{
+			name: "the ops listener", handler: (*api.Server).OpsHandler, path: pprofCmdline,
+			want: logged{status: http.StatusForbidden, level: slog.LevelWarn},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			conf := testConfig(t)
+			conf.settings.MonitoringPort = 1
+			conf.flags = newDefaultFlags(t, nil)
+			srv := newTestServer(t, conf, &service.Services{MonitoringService: &probeService{}}, logger)
+
+			resp := serve(t, tt.handler(&srv), http.MethodOptions, tt.path, "", map[string]string{
+				"Origin":                   "https://app.example.com",
+				accessControlRequestMethod: http.MethodTrace,
+				secFetchSite:               crossSiteValue,
+			})
+
+			access := logs.FilterMessage("Client error").All()
+			require.Len(t, access, 1, "one access record")
+			assert.Equal(t, tt.want, logged{status: resp.status, level: access[0].Level})
+		})
+	}
 }
