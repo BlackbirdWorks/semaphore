@@ -2,6 +2,7 @@ package flagdef_test
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"testing"
 	"time"
@@ -1223,42 +1224,84 @@ func TestRule_EvaluateProgressiveRollout(t *testing.T) {
 	const flagName = "progressive-flag"
 
 	now := clocktest.Instant()
-	rule := &flagdef.Rule{
-		ProgressiveRollout: &flagdef.ProgressiveRollout{
-			Initial: &flagdef.ProgressiveRolloutStep{
-				Variation:  new("A"),
-				Percentage: new(float64(0)),
-				Date:       flagspec.UTCPtr(now.Add(-1 * time.Second)),
+	// The long ramp lasts 1e8 seconds: one nanosecond before its end the elapsed seconds round to the whole duration.
+	longStart := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	longEnd := time.Date(2033, 3, 3, 9, 46, 40, 0, time.UTC)
+
+	ramp := func(initial, end float64, start, finish time.Time) *flagdef.Rule {
+		return &flagdef.Rule{
+			ProgressiveRollout: &flagdef.ProgressiveRollout{
+				Initial: &flagdef.ProgressiveRolloutStep{
+					Variation:  new("A"),
+					Percentage: new(initial),
+					Date:       flagspec.UTCPtr(start),
+				},
+				End: &flagdef.ProgressiveRolloutStep{
+					Variation:  new("B"),
+					Percentage: new(end),
+					Date:       flagspec.UTCPtr(finish),
+				},
 			},
-			End: &flagdef.ProgressiveRolloutStep{
-				Variation:  new("B"),
-				Percentage: new(float64(25)),
-				Date:       flagspec.UTCPtr(now.Add(1 * time.Second)),
-			},
-		},
+		}
 	}
+	short := ramp(0, 25, now.Add(-1*time.Second), now.Add(1*time.Second))
+	rising := ramp(0, 1.013, longStart, longEnd)
+	descending := ramp(1.013, 0.5, longStart, longEnd)
+	equal := ramp(25, 25, longStart, longEnd)
+	nanInitial := ramp(math.NaN(), 25, longStart, longEnd)
 
 	tests := []struct {
+		rule *flagdef.Rule
 		date time.Time
 		name string
 		want string
 		hash uint32
 	}{
-		{name: "before the initial date a low hash is A", date: now.Add(-2 * time.Second), hash: 1, want: "A"},
-		{name: "before the initial date a high hash is A", date: now.Add(-2 * time.Second), hash: 99999, want: "A"},
-		{name: "half way, below the share of B", date: now, hash: 5, want: "B"},
-		{name: "half way, last hash of B", date: now, hash: 12499, want: "B"},
-		{name: "half way, first hash of A", date: now, hash: 12500, want: "A"},
-		{name: "at the end date, last hash of B", date: now.Add(1 * time.Second), hash: 24999, want: "B"},
-		{name: "at the end date, first hash of A", date: now.Add(1 * time.Second), hash: 25000, want: "A"},
-		{name: "after the end date, last hash of B", date: now.Add(5 * time.Second), hash: 24999, want: "B"},
-		{name: "after the end date, first hash of A", date: now.Add(5 * time.Second), hash: 25000, want: "A"},
+		{
+			name: "before the initial date a low hash is A",
+			rule: short, date: now.Add(-2 * time.Second), hash: 1, want: "A",
+		},
+		{
+			name: "before the initial date a high hash is A",
+			rule: short, date: now.Add(-2 * time.Second), hash: 99999, want: "A",
+		},
+		{name: "half way, below the share of B", rule: short, date: now, hash: 5, want: "B"},
+		{name: "half way, last hash of B", rule: short, date: now, hash: 12499, want: "B"},
+		{name: "half way, first hash of A", rule: short, date: now, hash: 12500, want: "A"},
+		{name: "at the end date, last hash of B", rule: short, date: now.Add(1 * time.Second), hash: 24999, want: "B"},
+		{name: "at the end date, first hash of A", rule: short, date: now.Add(1 * time.Second), hash: 25000, want: "A"},
+		{
+			name: "after the end date, last hash of B",
+			rule: short, date: now.Add(5 * time.Second), hash: 24999, want: "B",
+		},
+		{
+			name: "after the end date, first hash of A",
+			rule: short, date: now.Add(5 * time.Second), hash: 25000, want: "A",
+		},
+		{name: "rising ramp, before the start", rule: rising, date: longStart.Add(-1), hash: 0, want: "A"},
+		{
+			name: "rising ramp, 1ns before the end does not pass it",
+			rule: rising, date: longEnd.Add(-1), hash: 1012, want: "A",
+		},
+		{name: "rising ramp, at the end", rule: rising, date: longEnd, hash: 1012, want: "A"},
+		{name: "rising ramp, after the end", rule: rising, date: longEnd.Add(time.Hour), hash: 1011, want: "B"},
+		{name: "descending ramp, before the start", rule: descending, date: longStart.Add(-1), hash: 0, want: "A"},
+		{
+			name: "descending ramp, 1ns before the end does not pass it",
+			rule: descending, date: longEnd.Add(-1), hash: 499, want: "B",
+		},
+		{name: "descending ramp, at the end", rule: descending, date: longEnd, hash: 499, want: "B"},
+		{name: "descending ramp, after the end", rule: descending, date: longEnd.Add(time.Hour), hash: 500, want: "A"},
+		{name: "equal endpoints, last hash of B", rule: equal, date: longEnd.Add(-1), hash: 24999, want: "B"},
+		{name: "equal endpoints, first hash of A", rule: equal, date: longEnd.Add(-1), hash: 25000, want: "A"},
+		{name: "NaN initial, after the end, last hash of B", rule: nanInitial, date: longEnd, hash: 24999, want: "B"},
+		{name: "NaN initial, after the end, first hash of A", rule: nanInitial, date: longEnd, hash: 25000, want: "A"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := rule.EvaluateProgressiveRollout(keyWithHash(t, flagName, tt.hash), flagName, tt.date)
+			got, err := tt.rule.EvaluateProgressiveRollout(keyWithHash(t, flagName, tt.hash), flagName, tt.date)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})

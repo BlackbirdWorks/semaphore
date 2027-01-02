@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"time"
 
 	"github.com/diegoholiveira/jsonlogic/v3"
@@ -724,8 +725,7 @@ func (r *Rule) getVariationFromProgressiveRollout(
 		currentPercentage = elapsed*(percentage/total) + initialPercentage
 	}
 
-	// The ramp never leaves [0, 100]: whatever the steps hold, the conversion below is of a number in range.
-	currentPercentage = min(max(currentPercentage, 0), maxProgressivePercentage*PercentageMultiplier)
+	currentPercentage = clampRamp(currentPercentage, initialPercentage, endPercentage)
 
 	// The percentage represents how many users get the END variation
 	// Users with hash < currentPercentage get END variation
@@ -735,6 +735,21 @@ func (r *Rule) getVariationFromProgressiveRollout(
 	}
 
 	return r.ProgressiveRollout.Initial.getVariation(), nil
+}
+
+// clampRamp keeps the computed percentage of a ramp between its two endpoints, because float rounding can take it past
+// one of them, and then inside [0, 100]. A non-finite endpoint gets the second bound only, because min and max of a
+// NaN are NaN.
+func clampRamp(current, initial, end float64) float64 {
+	if isFinite(initial) && isFinite(end) {
+		current = min(max(current, min(initial, end)), max(initial, end))
+	}
+
+	return min(max(current, 0), maxProgressivePercentage*PercentageMultiplier)
+}
+
+func isFinite(f float64) bool {
+	return !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
 // isValid reports whether the rollout has everything it needs: both steps with a date and a variation, the end

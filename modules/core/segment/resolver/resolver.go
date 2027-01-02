@@ -103,7 +103,7 @@ type segState struct {
 	opts           SegmentOptions
 	mu             sync.Mutex
 	epoch          atomic.Uint64
-	recovered      atomic.Uint64 // the reconnects of the store that had succeeded when the breaker last looked while open
+	recovered      uint64        // the highest count of succeeded reconnects an open breaker has seen (under mu)
 	joined         atomic.Uint64 // the lookups that joined the flight of another caller
 	notLoadedSkips atomic.Uint64 // the lookups not asked because the segment was found not loaded
 	existsBusy     bool          // an existence check of the segment is in flight (under mu)
@@ -360,7 +360,8 @@ func (r *Resolver) AtomicExistence() bool { return segment.HasAtomicExistence(r.
 // new size (no cache object at all when NoCache is set), a new breaker and no version; a segment that is no longer
 // named is dropped. The neighbours of a segment never feel its change. A lookup that is in flight for a replaced
 // segment finishes against the old object and its answer is not kept. The function also puts inner in place of the
-// provider (nil keeps it), so that a changed segment is asked the way its new definition says.
+// provider (nil keeps it), so that a changed segment is asked the way its new definition says. A new provider
+// that has counted fewer reconnects than the one it replaces (see [segment.ReconnectReporter]) counts from there.
 //
 // Nothing is changed until the function is called, so a caller can decide later: a generation that is built and then
 // not used changes nothing of the live resolver. The functions must be called in the order of the generations; the
@@ -392,10 +393,30 @@ func (r *Resolver) PrepareReconfigure(inner segment.Provider, segments map[strin
 
 		if inner != nil {
 			r.inner.Store(&providerRef{Provider: inner})
+			rebaseReconnects(next, inner)
 		}
 
 		r.states.Store(&next)
 	}, nil
+}
+
+// rebaseReconnects lowers the count of reconnects that each segment has seen to the count of inner, when inner has
+// fewer: a provider that counts from the start again would otherwise open no early probe until it had passed the count
+// of the one it replaces. The count is lowered nowhere else, and it is never raised here, so that a reconnect that no
+// breaker has seen yet still lets its probe through.
+func rebaseReconnects(states map[string]*segState, inner segment.Provider) {
+	reporter := inner.Capabilities().Reconnect
+	if reporter == nil {
+		return
+	}
+
+	for _, sst := range states {
+		sst.mu.Lock()
+		// read under the lock of the segment: a count read before it could be older than one a lookup has just stored,
+		// and writing it back would let a second early probe through for the same reconnect
+		sst.recovered = min(sst.recovered, reporter.Reconnects().Succeeded)
+		sst.mu.Unlock()
+	}
 }
 
 func newSegState(name string, given *SegmentOptions) *segState {
@@ -922,7 +943,7 @@ func (r *Resolver) allowed(
 	}
 
 	if sst.brk != nil {
-		r.reviveBreaker(sst) // it asks the store: not under the lock of the gate
+		r.reviveBreaker(sst) // it asks the store: under sst.mu, not under the lock of the gate
 	}
 
 	free := gate.enter(func() bool {
@@ -961,7 +982,8 @@ func (r *Resolver) allowed(
 // breaker last looked while open: the reconnect succeeded on a real answer of the store, so waiting for the cool-down
 // would only keep clients from a store that answers. The breaker stays open until the probe succeeds; a store that is
 // down opens no connection, so a real outage changes nothing. A recovery that is older than the breaker lets one
-// probe through early, once: the probe is what the breaker sends at the end of the cool-down anyway.
+// probe through early, once: the probe is what the breaker sends at the end of the cool-down anyway. Only a count
+// above the one seen before is a recovery; an equal or lower reading changes nothing. The caller holds sst.mu.
 func (r *Resolver) reviveBreaker(sst *segState) {
 	if state, _ := sst.brk.Snapshot(); state != breaker.Open {
 		return
@@ -972,8 +994,8 @@ func (r *Resolver) reviveBreaker(sst *segState) {
 		return
 	}
 
-	done := reporter.Reconnects().Succeeded
-	if sst.recovered.Swap(done) != done {
+	if done := reporter.Reconnects().Succeeded; done > sst.recovered {
+		sst.recovered = done
 		sst.brk.Revive()
 	}
 }
