@@ -155,6 +155,79 @@ func TestSet_Count(t *testing.T) {
 	assert.Empty(t, ledger.Drain(epoch().Add(2*time.Minute)), "a flag not used in the window has no record")
 }
 
+// drainWhileCounting drains until done is closed and once more after it. It returns the answers the records counted and
+// the records whose last use is older than the newest answer they count, for a clock that gave the window its first
+// instant and then one instant to each answer, ticks being the last one given.
+func drainWhileCounting(ledger *usage.Ledger, ticks *atomic.Int64, done <-chan struct{}) (int64, []usage.Record) {
+	var (
+		counted int64
+		early   []usage.Record
+	)
+
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+
+		for _, rec := range ledger.Drain(epoch().Add(time.Duration(ticks.Load()))) {
+			counted += rec.Count
+
+			newest := epoch().Add(time.Duration(counted + 1))
+			if rec.Last.Before(newest) && rec.Last.Before(rec.End) {
+				early = append(early, rec)
+			}
+		}
+	}
+
+	return counted, early
+}
+
+// A drain that runs while answers are counted reports a last use that is not older than the newest answer it counted.
+// The clock gives each answer its own instant and one goroutine counts, so the instant of the newest answer of a record
+// follows from the counts of the records up to it.
+func TestLedger_DrainReportsTheTimeOfTheAnswersItCounts(t *testing.T) {
+	t.Parallel()
+
+	const answers = 100_000
+
+	tests := []struct {
+		count func(set *usage.Set)
+		name  string
+	}{
+		{name: "one flag", count: func(set *usage.Set) { set.Count("a") }},
+		{name: "a list of flags", count: func(set *usage.Set) { set.CountList(names("a")) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var ticks atomic.Int64
+
+			ledger := usage.NewLedger(func() time.Time { return epoch().Add(time.Duration(ticks.Add(1))) })
+			ledger.SetEnabled(true) // the first instant of the clock starts the window
+
+			set := ledger.Retain("s", 1, slices.Values(names("a")))
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				for range answers {
+					tt.count(set)
+				}
+			}()
+
+			counted, early := drainWhileCounting(ledger, &ticks, done)
+
+			assert.Equal(t, int64(answers), counted)
+			assert.Empty(t, early, "records with a last use older than an answer they count")
+		})
+	}
+}
+
 func TestSet_CountAll(t *testing.T) {
 	t.Parallel()
 

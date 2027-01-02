@@ -319,10 +319,11 @@ func (s *Set) CountAll() {
 	}
 }
 
-// hit adds one answer to the counter of a flag.
+// hit adds one answer to the counter of a flag. The time is stored before the count: a drain that takes the count
+// with no lock against requests then reads a time that is not older than the answers it took.
 func (s *Set) hit(held *slot, now int64) {
-	held.count.Add(1)
 	storeMax(&held.last, now)
+	held.count.Add(1)
 
 	if held.pruned.Load() {
 		s.ledger.revive(held)
