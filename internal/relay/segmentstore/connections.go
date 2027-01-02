@@ -650,16 +650,18 @@ func (l *lazyBinding) CheckAccelerator(ctx context.Context) string {
 	return checker.CheckAccelerator(ctx)
 }
 
-// Reconnects implements [segment.ReconnectReporter]: the counts of the store behind the binding, zero for a binding
-// that is not connected yet or whose store reopens no connection itself.
+// Reconnects implements [segment.ReconnectReporter]: the counts of the store behind the binding. Before the binding
+// is bound, they are the counts of the connection, which a new generation of the flags does not reset (zero for a kind
+// that reopens no connection itself): a resolver that takes this binding over must not read them as started again.
 func (l *lazyBinding) Reconnects() segment.Reconnects {
-	b := l.inner.Load()
-	if b == nil || b.Provider == nil {
-		return segment.Reconnects{}
+	if b := l.inner.Load(); b != nil && b.Provider != nil {
+		if reporter := b.Provider.Capabilities().Reconnect; reporter != nil {
+			return reporter.Reconnects()
+		}
 	}
 
-	if reporter := b.Provider.Capabilities().Reconnect; reporter != nil {
-		return reporter.Reconnects()
+	if l.conn.reconnects != nil {
+		return l.conn.reconnects()
 	}
 
 	return segment.Reconnects{}

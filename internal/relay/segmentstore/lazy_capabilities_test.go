@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -30,6 +31,13 @@ type capHandle struct {
 	provider *capProvider
 	gate     chan struct{}
 	binds    atomic.Int32
+}
+
+// reconnectingKind is a kind whose connections count their own reconnects.
+type reconnectingKind struct {
+	fakeKind
+
+	counts segment.Reconnects
 }
 
 // snapshotHandle binds a store that serves snapshots only: a binding with a source and no provider of lookups.
@@ -211,4 +219,44 @@ func TestConnections_HealthOfASnapshotOnlyBinding(t *testing.T) {
 
 	require.NotPanics(t, func() { health = binding.Provider.Capabilities().Health.Health() })
 	assert.True(t, health.Ready)
+}
+
+func (k *reconnectingKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore.Plan {
+	return segmentstore.Plan{
+		Dial:       func(context.Context) (segmentstore.Handle, error) { return nil, errDial },
+		Reconnects: func() segment.Reconnects { return k.counts },
+	}
+}
+
+// A binding that is not bound yet reports the counts of its connection: a new generation of the flags makes a new
+// binding, and its counts must not read as started again.
+func TestConnections_BindingReconnects(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		want segment.Reconnects
+	}{
+		{name: "a connection that has reopened nothing"},
+		{
+			name: "the counts of the connection before the binding is bound",
+			want: segment.Reconnects{Started: 3, Succeeded: 2, Failed: 1},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			kinds := kindsOf(t, &reconnectingKind{typ: bootstrap.TypeRedis, counts: tt.want})
+			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: kinds})
+
+			binding, err := conns.Bind(connCache, []segmentruntime.BoundDefinition{{Name: segAudience}})
+			require.NoError(t, err)
+
+			reporter := binding.Provider.Capabilities().Reconnect
+			require.NotNil(t, reporter)
+			assert.Equal(t, tt.want, reporter.Reconnects())
+		})
+	}
 }
