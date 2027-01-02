@@ -120,7 +120,8 @@ type ConfigIdentity struct {
 	// Snapshot orders the configurations of a flag set: the number of the swap of the relay that produced it, which only
 	// grows. A stream never announces a change that is older than the state its client connected at, nor older than
 	// one it announced already. Zero is the lowest number, not a wildcard: an event with no order known (zero) is
-	// dropped for a client that has a state or an event of any swap.
+	// dropped for a client that has a state or an event of any swap. Configurations of the same snapshot, or of the same
+	// ETag, are ordered by the scheduled date of Stamp.
 	Snapshot uint64
 }
 
@@ -211,6 +212,11 @@ func (c ConfigIdentity) ID() string {
 	return c.ETag + stampSeparator + c.Stamp
 }
 
+// order is the place of the configuration among the ones of its flag set.
+func (c ConfigIdentity) order() eventOrder {
+	return eventOrder{etag: c.ETag, stamp: c.Stamp, snapshot: c.Snapshot}
+}
+
 // BroadcastConfigChange sends the refetchEvaluation event with the identity of the configuration. The event id is
 // [ConfigIdentity.ID] (see [eventFrame]), so a client can resume with it on any replica.
 func (s *SSEBroker) BroadcastConfigChange(flagsetName string, config ConfigIdentity) error {
@@ -226,7 +232,7 @@ func (s *SSEBroker) BroadcastConfigChange(flagsetName string, config ConfigIdent
 		return fmt.Errorf("sse: failed to marshal OFREP event for stream %q: %w", flagsetName, err)
 	}
 
-	event := &sseEvent{id: built.id, wire: built.wire(), snapshot: config.Snapshot}
+	event := &sseEvent{id: built.id, wire: built.wire(), order: config.order()}
 
 	s.limiter.addStale(TransportSSE, s.hub.publish(keyed, event))
 	s.limiter.addStale(TransportSSE, s.hub.publish(anonymous, event))
@@ -637,7 +643,7 @@ func (s *SSEBroker) begin(ctx context.Context, observer *sseObserver, start *res
 		s.resumeStateFailed(ctx)
 	}
 
-	observer.setFloor(config.Snapshot)
+	observer.setFloor(config.order())
 
 	if !behind {
 		// a client that holds the state is not told of the live event that repeats it: the id it has is the one served

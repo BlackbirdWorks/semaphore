@@ -3,12 +3,11 @@ package flagruntime
 import (
 	"encoding/json/v2"
 	"fmt"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/datestamp"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -316,7 +315,7 @@ func compose(first, second *Change) {
 // the same configuration. A stamp is the date of the newest boundary that has passed, so a change that was computed
 // for an earlier time must not take back the stamp of a later one.
 func newerConfig(first, second *ConfigIdentity) *ConfigIdentity {
-	if first == nil || second == nil || first.ETag != second.ETag || !stampAfter(first.Stamp, second.Stamp) {
+	if first == nil || second == nil || first.ETag != second.ETag || !datestamp.After(first.Stamp, second.Stamp) {
 		return second
 	}
 
@@ -324,37 +323,4 @@ func newerConfig(first, second *ConfigIdentity) *ConfigIdentity {
 	kept.Stamp = first.Stamp
 
 	return &kept
-}
-
-// stampAfter reports whether the date of the stamp a is after the one of b. A stamp is a count of nanoseconds in base
-// 36 or, for a date outside what 64 bits of nanoseconds hold, "~" seconds "." nanoseconds ([stampOf]). No stamp (or
-// one that is no stamp) is before every date.
-func stampAfter(a, b string) bool {
-	dateA, okA := stampTime(a)
-	dateB, okB := stampTime(b)
-
-	if okA != okB {
-		return okA // a stamp is after no stamp
-	}
-
-	return dateA.After(dateB)
-}
-
-// stampTime is the date of a stamp, false for no stamp (or one that is no stamp).
-func stampTime(stamp string) (time.Time, bool) {
-	text, extreme := strings.CutPrefix(stamp, "~")
-	secText, nanoText, _ := strings.Cut(text, ".")
-
-	if !extreme {
-		secText, nanoText = "0", text // a count of nanoseconds
-	}
-
-	seconds, errSec := strconv.ParseInt(secText, stampBase, 64)
-	nanos, errNano := strconv.ParseInt(nanoText, stampBase, 64)
-
-	if errSec != nil || errNano != nil {
-		return time.Time{}, false
-	}
-
-	return time.Unix(seconds, nanos).UTC(), true
 }
