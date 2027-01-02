@@ -410,11 +410,11 @@ func rebaseReconnects(states map[string]*segState, inner segment.Provider) {
 		return
 	}
 
-	done := reporter.Reconnects().Succeeded
-
 	for _, sst := range states {
 		sst.mu.Lock()
-		sst.recovered = min(sst.recovered, done)
+		// read under the lock of the segment: a count read before it could be older than one a lookup has just stored,
+		// and writing it back would let a second early probe through for the same reconnect
+		sst.recovered = min(sst.recovered, reporter.Reconnects().Succeeded)
 		sst.mu.Unlock()
 	}
 }
