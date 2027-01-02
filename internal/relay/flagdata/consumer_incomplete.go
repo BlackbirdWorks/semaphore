@@ -23,6 +23,11 @@ func (c *Consumer) expire(ctx context.Context) {
 
 	c.timedOut = true
 
+	// told here and not with a generation: the one of what is there now can be refused
+	c.mu.Lock()
+	c.stats.StartTimedOut = true
+	c.mu.Unlock()
+
 	if c.lastPass == nil {
 		// no look ended at all: nothing was listed, and every place is waited for
 		last := &flagsource.Event{
@@ -32,10 +37,6 @@ func (c *Consumer) expire(ctx context.Context) {
 		}
 
 		c.decide(ctx, last, false)
-	} else {
-		c.mu.Lock()
-		c.stats.StartTimedOut = true
-		c.mu.Unlock()
 	}
 
 	if len(c.neverRead) == 0 {

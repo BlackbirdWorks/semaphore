@@ -44,6 +44,14 @@ func (l *logRecords) Write(data []byte) (int, error) {
 	return got, nil
 }
 
+// String is everything that was logged.
+func (l *logRecords) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.String()
+}
+
 // warnings is the number of WARN records about a flag set file that is not usable.
 func (l *logRecords) warnings(t *testing.T) int {
 	t.Helper()
