@@ -54,6 +54,9 @@ type Record struct {
 	// Unmatched is true for a request that no route serves (the fallback route answers it): its client error is
 	// logged at the debug level, like a refused key.
 	Unmatched bool
+	// Preflight is true for a CORS preflight (an OPTIONS request with the headers Origin and
+	// Access-Control-Request-Method): its refusal (403) is logged at the debug level, like a refused key.
+	Preflight bool
 }
 
 // From returns the logger of the code that serves a request: the logger the context carries ([logctx.With], as the
@@ -92,7 +95,8 @@ func RecordError(ctx context.Context, err error) {
 func AccessLog() func(ctx context.Context, logger *slog.Logger, r *accesslog.Record) {
 	return func(ctx context.Context, logger *slog.Logger, r *accesslog.Record) {
 		// the record is built (the address is split, the URI is made) only for a line that is written
-		if !logger.Enabled(ctx, requestLevel(r.Status, unmatched(r.Route))) {
+		preflight := refusedPreflight(r)
+		if !logger.Enabled(ctx, requestLevel(r.Status, unmatched(r.Route), preflight)) {
 			return
 		}
 
@@ -107,6 +111,7 @@ func AccessLog() func(ctx context.Context, logger *slog.Logger, r *accesslog.Rec
 			Status:    r.Status,
 			Size:      r.Size,
 			Unmatched: unmatched(r.Route),
+			Preflight: preflight,
 		}
 		Log(logctx.With(ctx, logger), &rec)
 	}
@@ -122,8 +127,15 @@ func remoteIP(addr string) string {
 	return host
 }
 
+// refusedPreflight says if the request is a CORS preflight that was answered 403. The headers are read for such an
+// answer only.
+func refusedPreflight(r *accesslog.Record) bool {
+	return r.Status == http.StatusForbidden && r.Method == http.MethodOptions &&
+		r.Header("Origin") != "" && r.Header("Access-Control-Request-Method") != ""
+}
+
 // requestLevel is the level of the line of a request with that status.
-func requestLevel(status int, unmatched bool) slog.Level {
+func requestLevel(status int, unmatched, preflight bool) slog.Level {
 	switch {
 	case status >= http.StatusInternalServerError || status == StatusNone:
 		return slog.LevelError
@@ -133,6 +145,10 @@ func requestLevel(status int, unmatched bool) slog.Level {
 		// a refused API key is logged at the debug level only: the keys are shipped in external clients, so a stream
 		// of wrong keys is expected traffic, and a warning per refusal would let a client flood the log. The
 		// requests metric counts them (code 401, by route).
+		return slog.LevelDebug
+	case preflight && status == http.StatusForbidden:
+		// the CORS policy refuses a preflight before any key is checked: a warning per refusal would let a caller
+		// without a key flood the log
 		return slog.LevelDebug
 	case unmatched && status == http.StatusNotFound:
 		// a caller without a key picks the path of an unmatched request: a warning per unknown path would let it
@@ -147,11 +163,11 @@ func requestLevel(status int, unmatched bool) slog.Level {
 }
 
 // Log logs a request at the level of its status, with the logger of the request ([From]): server errors
-// are errors, client errors warnings (a refused API key, 401, is debug), the rest is debug. Nothing is built when the
-// level is disabled.
+// are errors, client errors warnings (a refused API key, 401, and a refused CORS preflight are debug), the rest is
+// debug. Nothing is built when the level is disabled.
 func Log(ctx context.Context, r *Record) {
 	logger := From(ctx)
-	level := requestLevel(r.Status, r.Unmatched)
+	level := requestLevel(r.Status, r.Unmatched, r.Preflight)
 
 	if !logger.Enabled(ctx, level) {
 		return
